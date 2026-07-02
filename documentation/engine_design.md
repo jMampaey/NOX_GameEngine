@@ -364,15 +364,15 @@ Build the modules in this order to keep dependencies manageable and get somethin
 ### Phase 2 — Platform.dll
 **Goal:** Open a native Win32 window and poll keyboard/mouse input. No rendering yet.
 
-- [ ] Implement `IPlatform` in `Platform/src/Win32Platform.cpp`
-    - [ ] `CreateWindow()` using `RegisterClassEx` + `CreateWindowEx`
-    - [ ] `PollEvents()` — message pump (`PeekMessage` / `TranslateMessage` / `DispatchMessage`)
-    - [ ] `IsKeyDown(KeyCode)` — basic keyboard state via `GetAsyncKeyState` or a WM_KEYDOWN table
-    - [ ] `GetMousePosition()`, `IsMouseButtonDown()`
-    - [ ] `ShouldClose()` — returns true after `WM_DESTROY`
-- [ ] Export `CreatePlatform()` / `DestroyPlatform()` via `extern "C"`
-- [ ] Write a minimal test executable (`Sandbox/main.cpp`) that loads `Platform.dll`, opens a window, and runs a message loop until the window is closed
-- [ ] Confirm `Platform.dll` appears in `bin/` and the test exe loads it with `LoadLibrary`
+- [x] Implement `IPlatform` in `Platform/src/Win32Platform.cpp`
+    - [x] `CreateWindow()` using `RegisterClassEx` + `CreateWindowEx`
+    - [x] `PollEvents()` — message pump (`PeekMessage` / `TranslateMessage` / `DispatchMessage`)
+    - [x] `IsKeyDown(KeyCode)` — basic keyboard state via `GetAsyncKeyState` or a WM_KEYDOWN table
+    - [x] `GetMousePosition()`, `IsMouseButtonDown()`
+    - [x] `ShouldClose()` — returns true after `WM_DESTROY`
+- [x] Export `CreatePlatform()` / `DestroyPlatform()` via `extern "C"`
+- [x] Write a minimal test executable (`Sandbox/main.cpp`) that loads `Platform.dll`, opens a window, and runs a message loop until the window is closed
+- [x] Confirm `Platform.dll` appears in `bin/` and the test exe loads it with `LoadLibrary`
 
 **Milestone:** A resizable native window opens, stays open, and closes cleanly when the X button is clicked. No crashes on exit.
 
