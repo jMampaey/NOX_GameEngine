@@ -338,7 +338,7 @@ Build the modules in this order to keep dependencies manageable and get somethin
 ### Phase 1 — Shared Interfaces
 **Goal:** Define the contracts every module will implement before writing any implementation code.
 
-- [ ] Create `Shared/include/IModule.h` — base interface every DLL implements
+- [x] Create `Shared/include/IModule.h` — base interface every DLL implements
   ```cpp
   struct IModule {
       virtual bool Init()     = 0;
@@ -346,11 +346,11 @@ Build the modules in this order to keep dependencies manageable and get somethin
       virtual ~IModule()      = default;
   };
   ```
-- [ ] Create `Shared/include/IPlatform.h` — window and input interface
-- [ ] Create `Shared/include/IRenderer.h` — begin/end frame, swap chain
-- [ ] Create `Shared/include/IScene.h` — entity creation, transform queries
-- [ ] Create `Shared/include/Types.h` — shared POD types (`Vec3`, `Mat4`, `Handle<T>`, `ErrorCode`) that are safe to pass across DLL boundaries
-- [ ] Confirm `Engine.Interfaces` INTERFACE target exposes all of the above to every module via `target_link_libraries`
+- [x] Create `Shared/include/IPlatform.h` — window and input interface
+- [x] Create `Shared/include/IRenderer.h` — begin/end frame, swap chain
+- [x] Create `Shared/include/IScene.h` — entity creation, transform queries
+- [x] Create `Shared/include/Types.h` — shared POD types (`Vec3`, `Mat4`, `Handle<T>`, `ErrorCode`) that are safe to pass across DLL boundaries
+- [x] Confirm `Engine.Interfaces` INTERFACE target exposes all of the above to every module via `target_link_libraries`
 
 **Rules to follow while writing interfaces:**
 - No STL types in any method signature — use raw pointers, `const char*`, and `uint32_t` sizes

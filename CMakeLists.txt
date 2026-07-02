@@ -17,7 +17,12 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 # It only carries include paths — anything that links against it inherits
 # the Shared/include directory automatically.
 add_library(engine.interfaces INTERFACE
-        game/src/game_stub.cpp)
+        game/src/game_stub.cpp
+        shared/include/i_module.hpp
+        shared/include/i_platform.hpp
+        shared/include/i_renderer.hpp
+        shared/include/i_scene.hpp
+        shared/include/types.hpp)
 target_include_directories(engine.interfaces INTERFACE
     "${CMAKE_SOURCE_DIR}/shared/include"
 )

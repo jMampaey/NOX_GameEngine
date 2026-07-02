@@ -1,0 +1,18 @@
+﻿#pragma once
+
+#include "i_module.hpp"
+#include "types.hpp"
+
+struct IRenderer : IModule {
+    // Lifecycle
+    virtual bool Init(void* windowHandle, uint32_t width, uint32_t height) = 0;
+    bool Init() override = 0; // Hides IModule::Init - renderer uses the overload above
+
+    // Frame
+    virtual void BeginFrame() = 0;
+    virtual void Clear(float r, float g, float b) = 0;
+    virtual void EndFrame() = 0;
+
+    // Swap chain
+    virtual void Resize(uint32_t width, uint32_t height) = 0;
+};
