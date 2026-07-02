@@ -1,0 +1,1 @@
+// platform_stub.cpp — temporary, will be replaced in Phase 2
