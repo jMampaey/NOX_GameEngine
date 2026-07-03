@@ -382,7 +382,7 @@ Build the modules in this order to keep dependencies manageable and get somethin
 **Goal:** A working ECS and a linear memory allocator. No rendering, no platform dependency.
 
 **Memory allocator first:**
-- [ ] Implement a linear (arena) allocator in `Core/src/Memory/LinearAllocator.cpp`
+- [x] Implement a linear (arena) allocator in `Core/src/Memory/LinearAllocator.cpp`
     - Allocate a large block upfront with `VirtualAlloc`
     - Bump a pointer for each allocation
     - Reset the whole arena in one call (no per-object free)
