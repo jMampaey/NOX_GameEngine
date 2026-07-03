@@ -1,4 +1,5 @@
-﻿add_executable(engine.tests)
+﻿add_executable(engine.tests
+        test_event_bus.cpp)
 
 target_sources(engine.tests PRIVATE
         main.cpp

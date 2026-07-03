@@ -50,4 +50,4 @@ private:
 // Event ID helper
 // Usage: constexpr EventId k_event_on_collision = EVENT_ID(1);
 // Keep IDs unique across your codebase — use an enum or central header.
-#define EVENT_ID(n) static_cast<EventId>(n)
+#define EVENT_ID(n) static_cast<EventID>(n)
