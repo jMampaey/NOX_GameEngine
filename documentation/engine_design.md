@@ -389,13 +389,13 @@ Build the modules in this order to keep dependencies manageable and get somethin
 - [x] Implement a pool allocator for fixed-size objects (used later for ECS components)
 
 **ECS second:**
-- [ ] Define `EntityId` as a `uint32_t` typedef in `Shared/include/Types.h`
-- [ ] Implement `Registry` in `Core/src/ECS/Registry.cpp`
-    - [ ] `CreateEntity()` → returns `EntityId`
-    - [ ] `DestroyEntity(EntityId)`
-    - [ ] `AddComponent<T>(EntityId, T)` — stored in a typed component array
-    - [ ] `GetComponent<T>(EntityId)` → returns `T*` or `nullptr`
-    - [ ] `View<T...>()` — iterates entities that have all of T...
+- [x] Define `EntityId` as a `uint32_t` typedef in `Shared/include/Types.h`
+- [x] Implement `Registry` in `Core/src/ECS/Registry.cpp`
+    - [x] `CreateEntity()` → returns `EntityId`
+    - [x] `DestroyEntity(EntityId)`
+    - [x] `AddComponent<T>(EntityId, T)` — stored in a typed component array
+    - [x] `GetComponent<T>(EntityId)` → returns `T*` or `nullptr`
+    - [x] `View<T...>()` — iterates entities that have all of T...
 - [ ] Implement a basic `EventBus` — synchronous publish/subscribe, no heap allocation per dispatch
 
 **Milestone:** A unit-test executable creates 1000 entities, attaches components, iterates them with `View<>`, and destroys them without any memory leaks (verify with the Visual Studio diagnostic tools or AddressSanitizer).

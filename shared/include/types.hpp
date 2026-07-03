@@ -4,8 +4,8 @@
 
 // Primitive types
 
-using entityID = uint32_t;
-constexpr entityID invalidEntity = 0;
+using EntityID = uint32_t;
+constexpr EntityID invalidEntity = 0;
 
 enum class ErrorCode : uint32_t {
     ok = 0,
