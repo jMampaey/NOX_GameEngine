@@ -499,16 +499,16 @@ Build the modules in this order to keep dependencies manageable and get somethin
 ### Phase 5 — editor.exe (shell)
 **Goal:** An ImGui window docked inside the native window, with a menu bar and an empty viewport panel. No scene content yet.
 
-- [ ] Add [Dear ImGui](https://github.com/ocornut/imgui) via CMake `FetchContent`
-- [ ] Implement the ImGui D3D12 backend — `ImGui_ImplWin32_Init` + `ImGui_ImplDX12_Init`
-- [ ] Create an `EditorUI` class in `editor/src/`
-  - [ ] `BeginFrame()` — calls `ImGui_ImplDX12_NewFrame`, `ImGui_ImplWin32_NewFrame`, `ImGui::NewFrame`
-  - [ ] `EndFrame()` — calls `ImGui::Render`, records ImGui draw data into the command list
-  - [ ] `DrawMainMenuBar()` — File, Edit, Window menus (stubs for now)
-  - [ ] `DrawViewport()` — an `ImGui::Image` panel where the 3D scene will eventually render
-  - [ ] `DrawSceneTree()` — empty panel, placeholder for the entity list
-  - [ ] `DrawInspector()` — empty panel, placeholder for component properties
-- [ ] Wire `EditorUI` into the main loop between `BeginFrame` and `EndFrame`
+- [x] Add [Dear ImGui](https://github.com/ocornut/imgui) via CMake `FetchContent`
+- [x] Implement the ImGui D3D12 backend — `ImGui_ImplWin32_Init` + `ImGui_ImplDX12_Init`
+- [x] Create an `EditorUI` class in `editor/src/`
+  - [x] `BeginFrame()` — calls `ImGui_ImplDX12_NewFrame`, `ImGui_ImplWin32_NewFrame`, `ImGui::NewFrame`
+  - [x] `EndFrame()` — calls `ImGui::Render`, records ImGui draw data into the command list
+  - [x] `DrawMainMenuBar()` — File, Edit, Window menus (stubs for now)
+  - [x] `DrawViewport()` — an `ImGui::Image` panel where the 3D scene will eventually render
+  - [x] `DrawSceneTree()` — empty panel, placeholder for the entity list
+  - [x] `DrawInspector()` — empty panel, placeholder for component properties
+- [x] Wire `EditorUI` into the main loop between `BeginFrame` and `EndFrame`
 
 **Milestone:** The editor opens with a docked ImGui layout — menu bar at the top, viewport in the centre, scene tree on the left, inspector on the right. All panels are empty but stable.
 

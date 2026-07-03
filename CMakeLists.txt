@@ -30,39 +30,53 @@ FetchContent_Declare(
         GIT_TAG        v2.4.11
 )
 
-FetchContent_MakeAvailable(entt doctest)
+FetchContent_Declare(
+        imgui
+        GIT_REPOSITORY https://github.com/ocornut/imgui.git
+        GIT_TAG        docking
+)
+
+FetchContent_MakeAvailable(entt doctest imgui)
+
+# ── ImGui static lib ───────────────────────────────────────────────────────
+# ImGui has no CMakeLists.txt — we compile it as a static lib ourselves
+add_library(imgui STATIC
+        "${imgui_SOURCE_DIR}/imgui.cpp"
+        "${imgui_SOURCE_DIR}/imgui_draw.cpp"
+        "${imgui_SOURCE_DIR}/imgui_tables.cpp"
+        "${imgui_SOURCE_DIR}/imgui_widgets.cpp"
+        "${imgui_SOURCE_DIR}/backends/imgui_impl_win32.cpp"
+        "${imgui_SOURCE_DIR}/backends/imgui_impl_dx12.cpp"
+)
+
+target_include_directories(imgui PUBLIC
+        "${imgui_SOURCE_DIR}"
+        "${imgui_SOURCE_DIR}/backends"
+)
+
+target_compile_definitions(imgui PUBLIC
+        IMGUI_ENABLE_DOCKING
+)
+
+target_link_libraries(imgui PUBLIC
+        d3d12 dxgi d3dcompiler
+)
 
 enable_testing()
 
-# ── Platform ───────────────────────────────────────────────────────────────
+# ── Engine modules ─────────────────────────────────────────────────────────
 add_subdirectory(engine/platform)
-
-# ── Core ───────────────────────────────────────────────────────────────────
 add_subdirectory(engine/core)
-
-# ── Renderer ───────────────────────────────────────────────────────────────
 add_subdirectory(engine/renderer)
-
-# ── Scene ──────────────────────────────────────────────────────────────────
 add_subdirectory(engine/scene)
-
-# ── Physics ────────────────────────────────────────────────────────────────
 add_subdirectory(engine/physics)
-
-# ── Audio ──────────────────────────────────────────────────────────────────
 add_subdirectory(engine/audio)
-
-# ── Scripting (hot-reload host) ────────────────────────────────────────────
 add_subdirectory(engine/scripting)
 
-# ── Editor ─────────────────────────────────────────────────────────────────
+# ── Executables ───────────────────────────────────────────────────────────
 add_subdirectory(editor)
-
-# ── Sandbox ─────────────────────────────────────────────────────────────────
 add_subdirectory(sandbox)
-
-# ── Tests ─────────────────────────────────────────────────────────────────
 add_subdirectory(tests)
 
-# ── Game (hot-reloadable DLL — separate from engine targets) ───────────────
+# ── Game (hot-reloadable DLL) ──────────────────────────────────────────────
 add_subdirectory(game)
