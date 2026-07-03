@@ -1,0 +1,22 @@
+﻿add_executable(engine.tests)
+
+target_sources(engine.tests PRIVATE
+        main.cpp
+        test_linear_allocator.cpp
+        test_pool_allocator.cpp
+        test_registry.cpp
+)
+
+target_include_directories(engine.tests PRIVATE
+        "${CMAKE_SOURCE_DIR}/engine/core/src"
+)
+
+target_link_libraries(engine.tests PRIVATE
+        engine.core.objects
+        doctest::doctest
+)
+
+# Register with CTest
+list(APPEND CMAKE_MODULE_PATH "${doctest_SOURCE_DIR}/scripts/cmake")
+include(doctest)
+doctest_discover_tests(engine.tests)

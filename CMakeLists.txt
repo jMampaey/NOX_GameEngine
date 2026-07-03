@@ -17,12 +17,22 @@ target_include_directories(engine.interfaces INTERFACE
 
 # ── Third party ───────────────────────────────────────────────────────────
 include(FetchContent)
+
 FetchContent_Declare(
         entt
         GIT_REPOSITORY https://github.com/skypjack/entt.git
         GIT_TAG        v3.13.2
 )
-FetchContent_MakeAvailable(entt)
+
+FetchContent_Declare(
+        doctest
+        GIT_REPOSITORY https://github.com/doctest/doctest.git
+        GIT_TAG        v2.4.11
+)
+
+FetchContent_MakeAvailable(entt doctest)
+
+enable_testing()
 
 # ── Platform ───────────────────────────────────────────────────────────────
 add_subdirectory(engine/platform)
@@ -50,6 +60,9 @@ add_subdirectory(editor)
 
 # ── Sandbox ─────────────────────────────────────────────────────────────────
 add_subdirectory(sandbox)
+
+# ── Tests ─────────────────────────────────────────────────────────────────
+add_subdirectory(tests)
 
 # ── Game (hot-reloadable DLL — separate from engine targets) ───────────────
 add_subdirectory(game)
