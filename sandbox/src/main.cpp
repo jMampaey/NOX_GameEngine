@@ -2,16 +2,23 @@
 #include <Windows.h>
 #include <cstdio>
 
-// Forward declare just enough to call through function pointers.
-// We never include linear_allocator.hpp here — that's internal to engine.core.
 struct LinearAllocator;
+struct PoolAllocator;
 
+// ── Linear allocator function pointer types ────────────────────────────────
 using FnCreateAllocator  = LinearAllocator* (*)(size_t);
 using FnDestroyAllocator = void (*)(LinearAllocator*);
 using FnAllocate         = void* (*)(LinearAllocator*, size_t, size_t);
 using FnReset            = void  (*)(LinearAllocator*);
 using FnGetUsed          = size_t(*)(LinearAllocator*);
 using FnGetCapacity      = size_t(*)(LinearAllocator*);
+
+// ── Pool allocator function pointer types ──────────────────────────────────
+using FnCreatePool       = PoolAllocator* (*)(size_t, size_t);
+using FnDestroyPool      = void (*)(PoolAllocator*);
+using FnPoolAllocate     = void* (*)(PoolAllocator*);
+using FnPoolFree         = void  (*)(PoolAllocator*, void*);
+using FnGetUsedBlocks    = size_t(*)(PoolAllocator*);
 
 int main()
 {
@@ -23,22 +30,23 @@ int main()
         return 1;
     }
 
-    auto create_allocator  = reinterpret_cast<FnCreateAllocator>(GetProcAddress(core_lib, "CreateLinearAllocator"));
+    // ── Resolve linear allocator functions ────────────────────────────────
+    auto create_allocator  = reinterpret_cast<FnCreateAllocator> (GetProcAddress(core_lib, "CreateLinearAllocator"));
     auto destroy_allocator = reinterpret_cast<FnDestroyAllocator>(GetProcAddress(core_lib, "DestroyLinearAllocator"));
-    auto allocate          = reinterpret_cast<FnAllocate>(GetProcAddress(core_lib, "Allocate"));
-    auto reset             = reinterpret_cast<FnReset>(GetProcAddress(core_lib, "Reset"));
-    auto get_used          = reinterpret_cast<FnGetUsed>(GetProcAddress(core_lib, "GetUsed"));
-    auto get_capacity      = reinterpret_cast<FnGetCapacity>(GetProcAddress(core_lib, "GetCapacity"));
+    auto allocate          = reinterpret_cast<FnAllocate>         (GetProcAddress(core_lib, "Allocate"));
+    auto reset             = reinterpret_cast<FnReset>            (GetProcAddress(core_lib, "Reset"));
+    auto get_used          = reinterpret_cast<FnGetUsed>          (GetProcAddress(core_lib, "GetUsed"));
+    auto get_capacity      = reinterpret_cast<FnGetCapacity>      (GetProcAddress(core_lib, "GetCapacity"));
 
     if (!create_allocator || !destroy_allocator || !allocate || !reset || !get_used || !get_capacity)
     {
-        printf("Failed to resolve allocator functions\n");
+        printf("Failed to resolve linear allocator functions\n");
         FreeLibrary(core_lib);
         return 1;
     }
 
-    // ── Test the allocator ─────────────────────────────────────────────────
-    LinearAllocator* allocator = create_allocator(1024 * 1024); // 1MB
+    // ── Test linear allocator ─────────────────────────────────────────────
+    LinearAllocator* allocator = create_allocator(1024 * 1024);
 
     void* a = allocate(allocator, 3,  1);
     void* b = allocate(allocator, 16, 16);
@@ -46,19 +54,46 @@ int main()
 
     printf("Allocator capacity : %zu bytes\n", get_capacity(allocator));
     printf("After 3 allocations: %zu bytes used\n", get_used(allocator));
-
-    bool b_aligned = (reinterpret_cast<size_t>(b) % 16) == 0;
-    printf("b is 16-byte aligned: %s\n", b_aligned ? "YES" : "NO");
-
-    bool c_aligned = (reinterpret_cast<size_t>(c) % 4) == 0;
-    printf("c is 4-byte aligned : %s\n", c_aligned ? "YES" : "NO");
+    printf("b is 16-byte aligned: %s\n", (reinterpret_cast<size_t>(b) % 16) == 0 ? "YES" : "NO");
+    printf("c is 4-byte aligned : %s\n", (reinterpret_cast<size_t>(c) % 4)  == 0 ? "YES" : "NO");
 
     reset(allocator);
     printf("After reset         : %zu bytes used\n", get_used(allocator));
-
     destroy_allocator(allocator);
-    FreeLibrary(core_lib);
+    printf("Linear allocator test passed!\n");
 
-    printf("\nAll allocator tests passed!\n");
+    // ── Resolve pool allocator functions ──────────────────────────────────
+    auto create_pool     = reinterpret_cast<FnCreatePool>   (GetProcAddress(core_lib, "CreatePoolAllocator"));
+    auto destroy_pool    = reinterpret_cast<FnDestroyPool>  (GetProcAddress(core_lib, "DestroyPoolAllocator"));
+    auto pool_allocate   = reinterpret_cast<FnPoolAllocate> (GetProcAddress(core_lib, "PoolAllocate"));
+    auto pool_free       = reinterpret_cast<FnPoolFree>     (GetProcAddress(core_lib, "PoolFree"));
+    auto get_used_blocks = reinterpret_cast<FnGetUsedBlocks>(GetProcAddress(core_lib, "GetUsedBlocks"));
+
+    if (!create_pool || !destroy_pool || !pool_allocate || !pool_free || !get_used_blocks)
+    {
+        printf("Failed to resolve pool allocator functions\n");
+        FreeLibrary(core_lib);
+        return 1;
+    }
+
+    // ── Test pool allocator ───────────────────────────────────────────────
+    PoolAllocator* pool = create_pool(4, 10);
+
+    void* x = pool_allocate(pool);
+    void* y = pool_allocate(pool);
+    void* z = pool_allocate(pool);
+    printf("\nPool used after 3 allocs: %zu\n", get_used_blocks(pool));
+
+    pool_free(pool, y);
+    printf("Pool used after 1 free  : %zu\n", get_used_blocks(pool));
+
+    void* w = pool_allocate(pool);
+    printf("w == y (slot reused)    : %s\n", w == y ? "YES" : "NO");
+
+    destroy_pool(pool);
+    printf("Pool allocator test passed!\n");
+
+    // ── Cleanup ───────────────────────────────────────────────────────────
+    FreeLibrary(core_lib);
     return 0;
 }

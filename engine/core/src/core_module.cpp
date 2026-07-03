@@ -1,4 +1,5 @@
 ﻿#include "memory/linear_allocator.hpp"
+#include "memory/pool_allocator.hpp"
 
 // Factory functions — more will be exported as Core grows
 extern "C" __declspec(dllexport) LinearAllocator* CreateLinearAllocator(const size_t size)
@@ -29,4 +30,29 @@ extern "C" __declspec(dllexport) size_t GetUsed(LinearAllocator* a)
 extern "C" __declspec(dllexport) size_t GetCapacity(LinearAllocator* a)
 {
     return a->GetCapacity();
+}
+
+extern "C" __declspec(dllexport) PoolAllocator* CreatePoolAllocator(size_t block_size, size_t block_count)
+{
+    return new PoolAllocator(block_size, block_count);
+}
+
+extern "C" __declspec(dllexport) void DestroyPoolAllocator(PoolAllocator* allocator)
+{
+    delete allocator;
+}
+
+extern "C" __declspec(dllexport) void* PoolAllocate(PoolAllocator* a)
+{
+    return a->Allocate();
+}
+
+extern "C" __declspec(dllexport) void PoolFree(PoolAllocator* a, void* ptr)
+{
+    a->Free(ptr);
+}
+
+extern "C" __declspec(dllexport) size_t GetUsedBlocks(PoolAllocator* a)
+{
+    return a->GetUsedBlocks();
 }

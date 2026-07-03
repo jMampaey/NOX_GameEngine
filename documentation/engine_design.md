@@ -386,7 +386,7 @@ Build the modules in this order to keep dependencies manageable and get somethin
     - Allocate a large block upfront with `VirtualAlloc`
     - Bump a pointer for each allocation
     - Reset the whole arena in one call (no per-object free)
-- [ ] Implement a pool allocator for fixed-size objects (used later for ECS components)
+- [x] Implement a pool allocator for fixed-size objects (used later for ECS components)
 
 **ECS second:**
 - [ ] Define `EntityId` as a `uint32_t` typedef in `Shared/include/Types.h`
