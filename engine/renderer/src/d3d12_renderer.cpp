@@ -280,6 +280,8 @@ void D3D12Renderer::Resize(uint32_t width, uint32_t height) {
 }
 
 void D3D12Renderer::Shutdown() {
+    if (!m_commandQueue) return;
+
     WaitForGPU();
 
     if (m_fenceEvent) {
