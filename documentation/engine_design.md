@@ -481,16 +481,16 @@ Build the modules in this order to keep dependencies manageable and get somethin
 ### Phase 4 — engine.renderer.dll
 **Goal:** Clear the screen to a solid colour through an `IRenderer` interface. No geometry yet.
 
-- [ ] Choose your graphics API — **D3D12** (Windows-only, more complex, industry standard) or **Vulkan** (cross-platform, even more verbose). D3D12 is recommended to start.
-- [ ] Implement `IRenderer` in `engine/renderer/src/d3d12_renderer.cpp`
-  - [ ] `Init(void* hwnd, uint32_t w, uint32_t h)` — create device, command queue, swap chain, RTV heap, command allocator
-  - [ ] `BeginFrame()` — reset command allocator, transition back buffer to `RENDER_TARGET`
-  - [ ] `Clear(float r, float g, float b)` — record a `ClearRenderTargetView` command
-  - [ ] `EndFrame()` — transition to `PRESENT`, execute command list, `Present(1, 0)`
-  - [ ] `Resize(uint32_t w, uint32_t h)` — recreate swap chain buffers
-  - [ ] `Shutdown()` — flush the GPU, release all COM objects in reverse creation order
-- [ ] Export `CreateRenderer()` / `DestroyRenderer()` via `extern "C"`
-- [ ] Extend the sandbox to also load `engine.renderer.dll` and call `BeginFrame` / `Clear` / `EndFrame` each loop iteration
+- [x] Choose your graphics API — **D3D12** (Windows-only, more complex, industry standard) or **Vulkan** (cross-platform, even more verbose). D3D12 is recommended to start.
+- [x] Implement `IRenderer` in `engine/renderer/src/d3d12_renderer.cpp`
+  - [x] `Init(void* hwnd, uint32_t w, uint32_t h)` — create device, command queue, swap chain, RTV heap, command allocator
+  - [x] `BeginFrame()` — reset command allocator, transition back buffer to `RENDER_TARGET`
+  - [x] `Clear(float r, float g, float b)` — record a `ClearRenderTargetView` command
+  - [x] `EndFrame()` — transition to `PRESENT`, execute command list, `Present(1, 0)`
+  - [x] `Resize(uint32_t w, uint32_t h)` — recreate swap chain buffers
+  - [x] `Shutdown()` — flush the GPU, release all COM objects in reverse creation order
+- [x] Export `CreateRenderer()` / `DestroyRenderer()` via `extern "C"`
+- [x] Extend the sandbox to also load `engine.renderer.dll` and call `BeginFrame` / `Clear` / `EndFrame` each loop iteration
 
 **Milestone:** A window with a solid-colour background that redraws every frame at a stable frame rate. No validation errors from the D3D12 debug layer.
 
