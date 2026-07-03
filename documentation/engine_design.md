@@ -396,7 +396,7 @@ Build the modules in this order to keep dependencies manageable and get somethin
     - [x] `AddComponent<T>(EntityId, T)` — stored in a typed component array
     - [x] `GetComponent<T>(EntityId)` → returns `T*` or `nullptr`
     - [x] `View<T...>()` — iterates entities that have all of T...
-- [ ] Implement a basic `EventBus` — synchronous publish/subscribe, no heap allocation per dispatch
+- [x] Implement a basic `EventBus` — synchronous publish/subscribe, no heap allocation per dispatch
 
 **Milestone:** A unit-test executable creates 1000 entities, attaches components, iterates them with `View<>`, and destroys them without any memory leaks (verify with the Visual Studio diagnostic tools or AddressSanitizer).
 

@@ -7,6 +7,7 @@
 struct LinearAllocator;
 struct PoolAllocator;
 struct Registry;
+struct EventBus;
 
 // ── Linear allocator function pointer types ────────────────────────────────
 using FnCreateAllocator  = LinearAllocator* (*)(size_t);
@@ -29,6 +30,11 @@ using FnDestroyRegistry       = void      (*)(Registry*);
 using FnRegistryCreateEntity  = EntityID  (*)(Registry*);
 using FnRegistryDestroyEntity = void      (*)(Registry*, EntityID);
 using FnRegistryIsValid       = bool      (*)(Registry*, EntityID);
+
+// ── EventBus types ───────────────────────────────────────
+using EventCallback = void(*)(const void* event_data, void* user_data);
+using EventId = uint32_t;
+#define EVENT_ID(n) static_cast<EventId>(n)
 
 int main()
 {
@@ -136,6 +142,47 @@ int main()
 
     destroy_registry(registry);
     printf("Registry test passed!\n");
+
+    // ── Test event bus ────────────────────────────────────────────────────
+    using FnCreateEventBus    = EventBus* (*)(void);
+    using FnDestroyEventBus   = void      (*)(EventBus*);
+    using FnEventBusSubscribe = bool      (*)(EventBus*, EventId, EventCallback, void*);
+    using FnEventBusPublish   = void      (*)(EventBus*, EventId, const void*);
+
+    auto create_bus   = reinterpret_cast<FnCreateEventBus>   (GetProcAddress(core_lib, "CreateEventBus"));
+    auto destroy_bus  = reinterpret_cast<FnDestroyEventBus>  (GetProcAddress(core_lib, "DestroyEventBus"));
+    auto bus_subscribe = reinterpret_cast<FnEventBusSubscribe>(GetProcAddress(core_lib, "EventBusSubscribe"));
+    auto bus_publish   = reinterpret_cast<FnEventBusPublish>  (GetProcAddress(core_lib, "EventBusPublish"));
+
+    if (!create_bus || !destroy_bus || !bus_subscribe || !bus_publish)
+    {
+        printf("Failed to resolve event bus functions\n");
+        FreeLibrary(core_lib);
+        return 1;
+    }
+
+    // Define a simple event struct
+    struct PlayerDiedEvent { uint32_t player_id; };
+
+    // Event IDs — in a real engine these would live in a central header
+    constexpr EventId k_event_player_died = EVENT_ID(0);
+
+    EventBus* bus = create_bus();
+
+    // Subscribe — cast a plain lambda with no captures to a function pointer
+    bus_subscribe(bus, k_event_player_died, [](const void* data, void* user_data)
+    {
+        const auto* event = static_cast<const PlayerDiedEvent*>(data);
+        printf("Player %u died!\n", event->player_id);
+    }, nullptr);
+
+    // Publish
+    PlayerDiedEvent evt { 42 };
+    printf("\nPublishing PlayerDiedEvent...\n");
+    bus_publish(bus, k_event_player_died, &evt);
+
+    destroy_bus(bus);
+    printf("Event bus test passed!\n");
 
     // ── Cleanup ───────────────────────────────────────────────────────────
     FreeLibrary(core_lib);
