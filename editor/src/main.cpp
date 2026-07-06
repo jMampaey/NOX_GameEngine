@@ -7,6 +7,7 @@
 
 #include "i_platform.hpp"
 #include "i_renderer.hpp"
+#include "i_scene.hpp"
 #include "editor_ui.hpp"
 
 using Microsoft::WRL::ComPtr;
@@ -43,6 +44,14 @@ int main()
     auto destroy_renderer = reinterpret_cast<void(*)(IRenderer*)>(GetProcAddress(renderer_lib, "DestroyRenderer"));
     if (!create_renderer || !destroy_renderer) { printf("Failed to resolve renderer functions\n"); return 1; }
 
+    // ── Load scene ─────────────────────────────────────────────────────────
+    HMODULE scene_lib = LoadLibraryA("engine.scene.dll");
+    if (!scene_lib) { printf("Failed to load engine.scene.dll\n"); return 1; }
+
+    auto create_scene  = reinterpret_cast<IScene*(*)()>(GetProcAddress(scene_lib, "CreateScene"));
+    auto destroy_scene = reinterpret_cast<void(*)(IScene*)>(GetProcAddress(scene_lib, "DestroyScene"));
+    if (!create_scene || !destroy_scene) { printf("Failed to resolve scene functions\n"); return 1; }
+
     // ── Open window ────────────────────────────────────────────────────────
     IPlatform* platform = create_platform();
     if (!platform->OpenWindow("Nox Editor", 1280, 720)) { printf("Failed to open window\n"); return 1; }
@@ -52,6 +61,23 @@ int main()
     // ── Init renderer ──────────────────────────────────────────────────────
     IRenderer* renderer = create_renderer();
     if (!renderer->Init(g_hwnd, 1280, 720)) { printf("Failed to init renderer\n"); return 1; }
+
+    // ── Init scene and create test entities ────────────────────────────────
+    IScene* scene = create_scene();
+    scene->Init();
+
+    EntityID root_a  = scene->CreateEntity("Root A");
+    EntityID root_b  = scene->CreateEntity("Root B");
+    EntityID child_a = scene->CreateEntity("Child A");
+    EntityID child_b = scene->CreateEntity("Child B");
+    EntityID grandchild = scene->CreateEntity("Grandchild");
+
+    scene->SetParent(child_a,    root_a);
+    scene->SetParent(child_b,    root_a);
+    scene->SetParent(grandchild, child_a);
+
+    scene->SetLocalPosition(root_a,  { 1.f, 0.f, 0.f });
+    scene->SetLocalPosition(child_a, { 0.f, 2.f, 0.f });
 
     // ── Get the renderer's D3D12 device ────────────────────────────────────
     ComPtr<ID3D12Device> device;
@@ -84,9 +110,7 @@ int main()
     // ── Init EditorUI ──────────────────────────────────────────────────────
     EditorUI ui;
     if (!ui.Init(
-        g_hwnd,
-        device.Get(),
-        2,
+        g_hwnd, device.Get(), 2,
         DXGI_FORMAT_R8G8B8A8_UNORM,
         srv_heap.Get(),
         srv_heap->GetCPUDescriptorHandleForHeapStart(),
@@ -96,9 +120,10 @@ int main()
         return 1;
     }
 
+    ui.SetScene(scene);
+
     printf("Editor running...\n");
 
-    // Track window size for resize handling
     uint32_t win_width  = 1280;
     uint32_t win_height = 720;
     uint32_t prev_width  = win_width;
@@ -110,13 +135,11 @@ int main()
         platform->PollEvents();
         if (platform->IsKeyDown(KeyCode::Escape)) break;
 
-        // Query actual client area size each frame
         RECT client_rect;
         GetClientRect(g_hwnd, &client_rect);
         win_width  = static_cast<uint32_t>(client_rect.right  - client_rect.left);
         win_height = static_cast<uint32_t>(client_rect.bottom - client_rect.top);
 
-        // Resize the swap chain if the window size changed
         if (win_width != prev_width || win_height != prev_height)
         {
             renderer->Resize(win_width, win_height);
@@ -124,27 +147,21 @@ int main()
             prev_height = win_height;
         }
 
-        // Renderer clears the background
         renderer->BeginFrame();
         renderer->Clear(0.1f, 0.1f, 0.15f);
 
-        // Editor records ImGui draw calls into its own command list
         imgui_allocator->Reset();
         imgui_cmd_list->Reset(imgui_allocator.Get(), nullptr);
 
-        // Bind the same RTV the renderer is using so ImGui draws into it
         D3D12_CPU_DESCRIPTOR_HANDLE rtv = {};
         renderer->GetCurrentRTV(&rtv);
         imgui_cmd_list->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
 
-        // D3D12 requires viewport and scissor on every command list
-        // Use the actual window size so ImGui renders correctly at any resolution
-        D3D12_VIEWPORT vp      = { 0.0f, 0.0f, (float)win_width, (float)win_height, 0.0f, 1.0f };
+        D3D12_VIEWPORT vp      = { 0.f, 0.f, (float)win_width, (float)win_height, 0.f, 1.f };
         D3D12_RECT     scissor = { 0, 0, (LONG)win_width, (LONG)win_height };
         imgui_cmd_list->RSSetViewports(1, &vp);
         imgui_cmd_list->RSSetScissorRects(1, &scissor);
 
-        // Bind the SRV heap so ImGui can access its font texture
         ID3D12DescriptorHeap* heaps[] = { srv_heap.Get() };
         imgui_cmd_list->SetDescriptorHeaps(1, heaps);
 
@@ -152,15 +169,16 @@ int main()
         ui.EndFrame(imgui_cmd_list.Get());
 
         imgui_cmd_list->Close();
-
-        // Inject the ImGui command list into the renderer before Present
         renderer->SubmitCommandList(imgui_cmd_list.Get());
-
         renderer->EndFrame();
     }
 
     // ── Cleanup ───────────────────────────────────────────────────────────
     ui.Shutdown();
+
+    scene->Shutdown();
+    destroy_scene(scene);
+    FreeLibrary(scene_lib);
 
     renderer->Shutdown();
     destroy_renderer(renderer);

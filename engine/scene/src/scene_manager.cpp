@@ -1,0 +1,149 @@
+﻿#include "scene_manager.hpp"
+
+#include "math.hpp"
+
+// Entity lifecycle
+
+EntityID SceneManager::CreateEntity(const char* entityName) {
+    const EntityID entity = m_registry.CreateEntity();
+
+    auto& [name, parent, order] = m_registry.AddComponent<SceneNodeComponent>(entity);
+    strncpy_s(name, sizeof(name), entityName ? entityName : "Entity", _TRUNCATE);
+    parent = INVALID_ENTITY;
+    order = GetSiblingCount(parent);
+
+    m_registry.AddComponent<TransformComponent>(entity);
+
+    return entity;
+}
+
+void SceneManager::DestroyEntity(const EntityID entity) {
+    // Re-parent any children to this entity's parent before destroying
+    const auto* node = m_registry.GetComponent<SceneNodeComponent>(entity);
+    if (!node) return;
+
+    const EntityID newParent = node->parent;
+
+    m_registry.View<SceneNodeComponent>([&](SceneNodeComponent& childNode) {
+        // Can't get EntityID in View without refactoring - use Raw() for this
+    });
+
+    // Use raw registry to find and re-parent children
+    for (const auto view = m_registry.Raw().view<SceneNodeComponent>(); const auto childEntity: view) {
+        if (auto& [name, parent, order] = view.get<SceneNodeComponent>(childEntity);
+            parent == entity) parent = newParent;
+    }
+
+    m_registry.DestroyEntity(entity);
+}
+
+// Hierarchy
+
+void SceneManager::SetParent(const EntityID child, const EntityID parent) {
+    if (auto* node = m_registry.GetComponent<SceneNodeComponent>(child)) node->parent = parent;
+}
+
+void SceneManager::GetChildren(const EntityID entity, EntityID* outBuffer, uint32_t* outCount) {
+    uint32_t count = 0;
+
+    for (const auto view = m_registry.Raw().view<SceneNodeComponent>(); auto e: view) {
+        if (const auto& [name, parent, order] = view.get<SceneNodeComponent>(e); parent == entity) {
+            if (outBuffer) outBuffer[count++] = static_cast<EntityID>(e);
+        }
+    }
+
+    if (outBuffer)
+        std::sort(outBuffer, outBuffer + count, [&](EntityID a, EntityID b) {
+            const auto* na = m_registry.GetComponent<SceneNodeComponent>(a);
+            const auto* nb = m_registry.GetComponent<SceneNodeComponent>(b);
+            return na->order < nb->order;
+        });
+
+    if (outCount) *outCount = count;
+}
+
+void SceneManager::SetSiblingOrder(const EntityID entity, const uint32_t order) {
+    if (auto* node = m_registry.GetComponent<SceneNodeComponent>(entity)) node->order = order;
+}
+
+uint32_t SceneManager::GetRootEntities(EntityID* outBuffer, const uint32_t maxCount) {
+    uint32_t count = 0;
+
+    for (const auto view = m_registry.Raw().view<SceneNodeComponent>(); auto e: view) {
+        if (const auto& [name, parent, order] = view.get<SceneNodeComponent>(e);
+            parent == INVALID_ENTITY && count < maxCount) {
+            if (outBuffer) outBuffer[count] = static_cast<EntityID>(e);
+            ++count;
+        }
+    }
+
+    if (outBuffer)
+        std::sort(outBuffer, outBuffer + count, [&](EntityID a, EntityID b) {
+            const auto* na = m_registry.GetComponent<SceneNodeComponent>(a);
+            const auto* nb = m_registry.GetComponent<SceneNodeComponent>(b);
+            return na->order < nb->order;
+        });
+
+    return count;
+}
+
+mat4 SceneManager::LocalTransform(const EntityID entity) {
+    const auto* transform = m_registry.GetComponent<TransformComponent>(entity);
+    if (!transform) return Math::Identity();
+    return Math::TRS(transform->position, transform->rotation, transform->scale);
+}
+
+uint32_t SceneManager::GetSiblingCount(const EntityID parent) {
+    uint32_t count = 0;
+    for (const auto view = m_registry.Raw().view<SceneNodeComponent>(); const auto e: view)
+        if (view.get<SceneNodeComponent>(e).parent == parent) ++count;
+    return count;
+}
+
+// Transforms
+
+void SceneManager::SetLocalPosition(const EntityID entity, const vec3& position) {
+    if (auto* transform = m_registry.GetComponent<TransformComponent>(entity)) transform->position = position;
+}
+
+void SceneManager::SetLocalRotation(const EntityID entity, const vec3& rotation) {
+    if (auto* transform = m_registry.GetComponent<TransformComponent>(entity)) transform->rotation = rotation;
+}
+
+void SceneManager::SetLocalScale(const EntityID entity, const vec3& scale) {
+    if (auto* transform = m_registry.GetComponent<TransformComponent>(entity)) transform->scale = scale;
+}
+
+void SceneManager::GetWorldTransform(const EntityID entity, mat4* outTransform) {
+    if (!outTransform) return;
+
+    // Walk up the parent chain accumulating local transforms
+    // Start from the root and multiply down to avoid repeated traversal
+    std::vector<EntityID> chain;
+    EntityID current = entity;
+
+    while (current != INVALID_ENTITY && m_registry.IsValid(current)) {
+        chain.push_back(current);
+        const auto* node = m_registry.GetComponent<SceneNodeComponent>(current);
+        current = node ? node->parent : INVALID_ENTITY;
+    }
+
+    mat4 result = Math::Identity();
+    for (int i = static_cast<int>(chain.size()) - 1; i >= 0; --i) {
+        result = Math::MatMul(result, LocalTransform(chain[i]));
+    }
+
+    *outTransform = result;
+}
+
+void SceneManager::GetEntityName(const EntityID entity, char* outBuffer, const uint32_t bufferSize) {
+    const auto* node = m_registry.GetComponent<SceneNodeComponent>(entity);
+    if (!node || !outBuffer) return;
+    strncpy_s(outBuffer, bufferSize, node->name, bufferSize - 1);
+}
+
+// Factory functions
+
+extern "C" __declspec(dllexport) IScene* CreateScene() { return new SceneManager(); }
+
+extern "C" __declspec(dllexport) void DestroyScene(const IScene* scene) { delete scene; }

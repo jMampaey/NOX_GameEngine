@@ -121,12 +121,98 @@ void EditorUI::DrawViewport() {
 
 void EditorUI::DrawSceneTree() {
     ImGui::Begin("Scene Tree");
-    ImGui::TextDisabled("No entities");
+
+    if (!m_scene) {
+        ImGui::TextDisabled("No scene loaded");
+        ImGui::End();
+        return;
+    }
+
+    // Fetch all root entities and draw them recursively
+    static EntityID roots[256];
+    uint32_t rootCount = m_scene->GetRootEntities(roots, 256);
+
+    for (uint32_t i = 0; i < rootCount; ++i) {
+        DrawEntityNode(roots[i]);
+    }
+
+    // Clicking on empty space deselects
+    if (ImGui::IsMouseClicked(0) && ImGui::IsWindowHovered())
+        m_selected = INVALID_ENTITY;
+
     ImGui::End();
 }
 
 void EditorUI::DrawInspector() {
     ImGui::Begin("Inspector");
-    ImGui::TextDisabled("Nothing selected");
+
+    if (!m_scene || m_selected == INVALID_ENTITY)
+    {
+        ImGui::TextDisabled("Nothing selected");
+        ImGui::End();
+        return;
+    }
+
+    char name[64];
+    m_scene->GetEntityName(m_selected, name, sizeof(name));
+    ImGui::TextUnformatted(name);
+    ImGui::Separator();
+
+    if (ImGui::CollapsingHeader("Transform", ImGuiTreeNodeFlags_DefaultOpen))
+    {
+        mat4 world = {};
+        m_scene->GetWorldTransform(m_selected, &world);
+
+        // Extract position from the last row of the world matrix
+        // and display as editable fields
+        float pos[3] = { world.m[3][0], world.m[3][1], world.m[3][2] };
+
+        if (ImGui::DragFloat3("Position", pos, 0.1f))
+            m_scene->SetLocalPosition(m_selected, { pos[0], pos[1], pos[2] });
+
+        // Rotation and scale — read local values for editing
+        // (world matrix rotation extraction requires decomposition, out of scope for now)
+        ImGui::BeginDisabled();
+        float rot[3]   = { 0.f, 0.f, 0.f };
+        float scale[3] = { 1.f, 1.f, 1.f };
+        ImGui::DragFloat3("Rotation", rot,   0.1f);
+        ImGui::DragFloat3("Scale",    scale,  0.1f);
+        ImGui::EndDisabled();
+    }
+
     ImGui::End();
+}
+
+void EditorUI::DrawEntityNode(EntityID id) {
+    char name[64];
+    m_scene->GetEntityName(id, name, sizeof(name));
+
+    // Fetch children to know if this node is a leaf
+    static EntityID children[256];
+    uint32_t child_count = 0;
+    m_scene->GetChildren(id, children, &child_count);
+
+    ImGuiTreeNodeFlags flags =
+        ImGuiTreeNodeFlags_OpenOnArrow     |
+        ImGuiTreeNodeFlags_OpenOnDoubleClick |
+        ImGuiTreeNodeFlags_SpanAvailWidth;
+
+    if (child_count == 0)
+        flags |= ImGuiTreeNodeFlags_Leaf;
+
+    if (m_selected == id)
+        flags |= ImGuiTreeNodeFlags_Selected;
+
+    bool open = ImGui::TreeNodeEx(reinterpret_cast<void*>(static_cast<uintptr_t>(id)),
+                                  flags, "%s", name);
+
+    if (ImGui::IsItemClicked())
+        m_selected = id;
+
+    if (open)
+    {
+        for (uint32_t i = 0; i < child_count; ++i)
+            DrawEntityNode(children[i]);
+        ImGui::TreePop();
+    }
 }

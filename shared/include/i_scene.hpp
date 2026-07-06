@@ -10,11 +10,15 @@ struct IScene : IModule {
 
     // Hierarchy
     virtual void SetParent(EntityID child, EntityID parent) = 0;
-    virtual void GetChildren(EntityID id, EntityID* out_buffer, uint32_t* out_count) = 0;
+    virtual void GetChildren(EntityID id, EntityID* outBuffer, uint32_t* outCount) = 0;
+    virtual void SetSiblingOrder(EntityID id, uint32_t order) = 0;
 
     // Transforms
-    virtual void GetWorldTransform(EntityID id, mat4* out_transform) = 0;
+    virtual void GetWorldTransform(EntityID id, mat4* outTransform) = 0;
     virtual void SetLocalPosition(EntityID id, const vec3& position) = 0;
-    virtual void SetLocalRotation(EntityID id, const vec3& euler_degrees) = 0;
+    virtual void SetLocalRotation(EntityID id, const vec3& eulerDegrees) = 0;
     virtual void SetLocalScale(EntityID id, const vec3& scale) = 0;
+
+    virtual void GetEntityName(EntityID id, char* outBuffer, uint32_t bufferSize) = 0;
+    virtual uint32_t GetRootEntities(EntityID* outBuffer, uint32_t maxCount) = 0;
 };

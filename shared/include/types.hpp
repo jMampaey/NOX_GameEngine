@@ -5,7 +5,7 @@
 // ── Primitive types ────────────────────────────────────────────────────────
 
 using EntityID = uint32_t;
-constexpr EntityID INVALID_ENTITY = 0;
+constexpr EntityID INVALID_ENTITY = UINT32_MAX;
 
 enum class ErrorCode : uint32_t {
     ok = 0,
