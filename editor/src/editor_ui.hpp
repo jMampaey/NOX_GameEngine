@@ -6,6 +6,7 @@
 #include <d3d12.h>
 
 #include "i_scene.hpp"
+
 struct EditorUI {
     // Call once after the renderer is initialized
     bool Init(void* hwnd, ID3D12Device* device, int frame_count, DXGI_FORMAT rtv_format, ID3D12DescriptorHeap* srv_heap,
