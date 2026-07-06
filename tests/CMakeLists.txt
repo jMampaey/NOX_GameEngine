@@ -1,12 +1,13 @@
-﻿add_executable(engine.tests
-        test_event_bus.cpp
-        test_renderer.cpp)
+﻿add_executable(engine.tests)
 
 target_sources(engine.tests PRIVATE
         main.cpp
         test_linear_allocator.cpp
         test_pool_allocator.cpp
         test_registry.cpp
+        test_event_bus.cpp
+        test_renderer.cpp
+        test_math.cpp
 )
 
 target_include_directories(engine.tests PRIVATE

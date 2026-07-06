@@ -10,7 +10,8 @@ set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 
 # ── Shared headers (interface-only, no DLL) ────────────────────────────────
-add_library(engine.interfaces INTERFACE)
+add_library(engine.interfaces INTERFACE
+        shared/include/math.hpp)
 target_include_directories(engine.interfaces INTERFACE
         "${CMAKE_SOURCE_DIR}/Shared/include"
 )

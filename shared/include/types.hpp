@@ -2,10 +2,10 @@
 
 #include <cstdint>
 
-// Primitive types
+// ── Primitive types ────────────────────────────────────────────────────────
 
 using EntityID = uint32_t;
-constexpr EntityID invalidEntity = 0;
+constexpr EntityID INVALID_ENTITY = 0;
 
 enum class ErrorCode : uint32_t {
     ok = 0,
@@ -15,14 +15,180 @@ enum class ErrorCode : uint32_t {
     out_of_memory = 4
 };
 
-// Math types
-// Plain POD structs - safe to pass across DLL boundaries.
-// No operator overloads here; add a math utility header later
+// ── Math types ─────────────────────────────────────────────────────────────
+// Plain POD structs — safe to pass across DLL boundaries.
+// Operator overloads are defined inline so any module can use them
+// without linking against a separate math library.
 
-struct vec2 {float x,y;};
-struct vec3 {float x,y,z;};
-struct vec4 {float x,y,z,w;};
+struct vec2 {
+    union {
+        struct {
+            float x, y;
+        };
+
+        struct {
+            float u, v;
+        };
+    };
+
+    vec2() : x(0.f), y(0.f) {}
+    vec2(const float x, const float y) : x(x), y(y) {}
+
+    vec2 operator+(const vec2& o) const { return {x + o.x, y + o.y}; }
+    vec2 operator-(const vec2& o) const { return {x - o.x, y - o.y}; }
+    vec2 operator*(const float s) const { return {x * s, y * s}; }
+    vec2 operator/(const float s) const { return {x / s, y / s}; }
+
+    vec2& operator+=(const vec2& o) {
+        x += o.x;
+        y += o.y;
+        return *this;
+    }
+
+    vec2& operator-=(const vec2& o) {
+        x -= o.x;
+        y -= o.y;
+        return *this;
+    }
+
+    vec2& operator*=(const float s) {
+        x *= s;
+        y *= s;
+        return *this;
+    }
+
+    vec2& operator/=(const float s) {
+        x /= s;
+        y /= s;
+        return *this;
+    }
+
+    bool operator==(const vec2& o) const { return x == o.x && y == o.y; }
+    bool operator!=(const vec2& o) const { return !(*this == o); }
+};
+
+inline vec2 operator*(const float s, const vec2& v) { return v * s; }
+
+struct vec3 {
+    union {
+        struct {
+            float x, y, z;
+        };
+
+        struct {
+            float r, g, b;
+        };
+    };
+
+    vec3() : x(0.f), y(0.f), z(0.f) {}
+    vec3(const float x, const float y, const float z) : x(x), y(y), z(z) {}
+
+    vec3 operator+(const vec3& o) const { return {x + o.x, y + o.y, z + o.z}; }
+    vec3 operator-(const vec3& o) const { return {x - o.x, y - o.y, z - o.z}; }
+    vec3 operator*(const float s) const { return {x * s, y * s, z * s}; }
+    vec3 operator/(const float s) const { return {x / s, y / s, z / s}; }
+    vec3 operator-() const { return {-x, -y, -z}; }
+
+    vec3& operator+=(const vec3& o) {
+        x += o.x;
+        y += o.y;
+        z += o.z;
+        return *this;
+    }
+
+    vec3& operator-=(const vec3& o) {
+        x -= o.x;
+        y -= o.y;
+        z -= o.z;
+        return *this;
+    }
+
+    vec3& operator*=(const float s) {
+        x *= s;
+        y *= s;
+        z *= s;
+        return *this;
+    }
+
+    vec3& operator/=(const float s) {
+        x /= s;
+        y /= s;
+        z /= s;
+        return *this;
+    }
+
+    bool operator==(const vec3& o) const { return x == o.x && y == o.y && z == o.z; }
+    bool operator!=(const vec3& o) const { return !(*this == o); }
+};
+
+inline vec3 operator*(const float s, const vec3& v) { return v * s; }
+
+struct vec4 {
+    union {
+        struct {
+            float x, y, z, w;
+        };
+
+        struct {
+            float r, g, b, a;
+        };
+    };
+
+    vec4() : x(0.f), y(0.f), z(0.f), w(0.f) {}
+    vec4(const float x, const float y, const float z, const float w) : x(x), y(y), z(z), w(w) {}
+
+    vec4 operator+(const vec4& o) const { return {x + o.x, y + o.y, z + o.z, w + o.w}; }
+    vec4 operator-(const vec4& o) const { return {x - o.x, y - o.y, z - o.z, w - o.w}; }
+    vec4 operator*(const float s) const { return {x * s, y * s, z * s, w * s}; }
+    vec4 operator/(const float s) const { return {x / s, y / s, z / s, w / s}; }
+    vec4 operator-() const { return {-x, -y, -z, -w}; }
+
+    vec4& operator+=(const vec4& o) {
+        x += o.x;
+        y += o.y;
+        z += o.z;
+        w += o.w;
+        return *this;
+    }
+
+    vec4& operator-=(const vec4& o) {
+        x -= o.x;
+        y -= o.y;
+        z -= o.z;
+        w -= o.w;
+        return *this;
+    }
+
+    vec4& operator*=(const float s) {
+        x *= s;
+        y *= s;
+        z *= s;
+        w *= s;
+        return *this;
+    }
+
+    vec4& operator/=(const float s) {
+        x /= s;
+        y /= s;
+        z /= s;
+        w /= s;
+        return *this;
+    }
+
+    bool operator==(const vec4& o) const { return x == o.x && y == o.y && z == o.z && w == o.w; }
+    bool operator!=(const vec4& o) const { return !(*this == o); }
+};
+
+inline vec4 operator*(const float s, const vec4& v) { return v * s; }
 
 struct mat4 {
     float m[4][4];
+
+    bool operator==(const mat4& o) const {
+        for (auto r = 0; r < 4; ++r)
+            for (auto c = 0; c < 4; ++c) if (m[r][c] != o.m[r][c]) return false;
+        return true;
+    }
+
+    bool operator!=(const mat4& o) const { return !(*this == o); }
 };

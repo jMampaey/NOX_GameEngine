@@ -172,22 +172,22 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 # Shared interface headers — no DLL, just includes
 add_library(engine.interfaces INTERFACE)
 target_include_directories(engine.interfaces INTERFACE
-    "${CMAKE_SOURCE_DIR}/shared/include"
+        "${CMAKE_SOURCE_DIR}/shared/include"
 )
 
 # Third party
 include(FetchContent)
 
 FetchContent_Declare(
-    entt
-    GIT_REPOSITORY https://github.com/skypjack/entt.git
-    GIT_TAG        v3.13.2
+        entt
+        GIT_REPOSITORY https://github.com/skypjack/entt.git
+        GIT_TAG        v3.13.2
 )
 
 FetchContent_Declare(
-    doctest
-    GIT_REPOSITORY https://github.com/doctest/doctest.git
-    GIT_TAG        v2.4.11
+        doctest
+        GIT_REPOSITORY https://github.com/doctest/doctest.git
+        GIT_TAG        v2.4.11
 )
 
 FetchContent_MakeAvailable(entt doctest)
@@ -212,29 +212,29 @@ add_subdirectory(game)
 add_library(engine.core.objects OBJECT)
 
 target_sources(engine.core.objects PRIVATE
-    src/memory/linear_allocator.cpp
-    src/memory/pool_allocator.cpp
-    src/ecs/registry.cpp
-    src/events/event_bus.cpp
+        src/memory/linear_allocator.cpp
+        src/memory/pool_allocator.cpp
+        src/ecs/registry.cpp
+        src/events/event_bus.cpp
 )
 
 target_include_directories(engine.core.objects PUBLIC
-    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
 )
 
 target_link_libraries(engine.core.objects
-    PUBLIC engine.interfaces
-    PUBLIC EnTT::EnTT
+        PUBLIC engine.interfaces
+        PUBLIC EnTT::EnTT
 )
 
 add_library(engine.core SHARED)
 
 target_sources(engine.core PRIVATE
-    src/core_module.cpp
+        src/core_module.cpp
 )
 
 target_link_libraries(engine.core
-    PUBLIC engine.core.objects
+        PUBLIC engine.core.objects
 )
 
 target_compile_definitions(engine.core PRIVATE ENGINE_CORE_EXPORTS)
@@ -361,21 +361,21 @@ Unit tests live in `tests/` and use **doctest** via CMake `FetchContent`. Tests 
 add_executable(engine.tests)
 
 target_sources(engine.tests PRIVATE
-    main.cpp
-    test_linear_allocator.cpp
-    test_pool_allocator.cpp
-    test_registry.cpp
-    test_event_bus.cpp
+        main.cpp
+        test_linear_allocator.cpp
+        test_pool_allocator.cpp
+        test_registry.cpp
+        test_event_bus.cpp
 )
 
 target_include_directories(engine.tests PRIVATE
-    "${CMAKE_SOURCE_DIR}/engine/core/src"
-    "${doctest_SOURCE_DIR}"
+        "${CMAKE_SOURCE_DIR}/engine/core/src"
+        "${doctest_SOURCE_DIR}"
 )
 
 target_link_libraries(engine.tests PRIVATE
-    engine.core.objects
-    doctest::doctest
+        engine.core.objects
+        doctest::doctest
 )
 ```
 
@@ -481,36 +481,38 @@ Build the modules in this order to keep dependencies manageable and get somethin
 ### Phase 4 — engine.renderer.dll
 **Goal:** Clear the screen to a solid colour through an `IRenderer` interface. No geometry yet.
 
-- [x] Choose your graphics API — **D3D12** (Windows-only, more complex, industry standard) or **Vulkan** (cross-platform, even more verbose). D3D12 is recommended to start.
+- [x] Choose your graphics API — **D3D12**
 - [x] Implement `IRenderer` in `engine/renderer/src/d3d12_renderer.cpp`
   - [x] `Init(void* hwnd, uint32_t w, uint32_t h)` — create device, command queue, swap chain, RTV heap, command allocator
   - [x] `BeginFrame()` — reset command allocator, transition back buffer to `RENDER_TARGET`
   - [x] `Clear(float r, float g, float b)` — record a `ClearRenderTargetView` command
   - [x] `EndFrame()` — transition to `PRESENT`, execute command list, `Present(1, 0)`
   - [x] `Resize(uint32_t w, uint32_t h)` — recreate swap chain buffers
-  - [x] `Shutdown()` — flush the GPU, release all COM objects in reverse creation order
+  - [x] `Shutdown()` — flush the GPU, release all COM objects
 - [x] Export `CreateRenderer()` / `DestroyRenderer()` via `extern "C"`
-- [x] Extend the sandbox to also load `engine.renderer.dll` and call `BeginFrame` / `Clear` / `EndFrame` each loop iteration
+- [x] Extend the sandbox to load `engine.renderer.dll` and call `BeginFrame` / `Clear` / `EndFrame` each loop iteration
 
-**Milestone:** A window with a solid-colour background that redraws every frame at a stable frame rate. No validation errors from the D3D12 debug layer.
+**Milestone:** A window with a solid-colour background rendering at a stable frame rate through D3D12. 37 tests passing. ✅
 
 ---
 
 ### Phase 5 — editor.exe (shell)
 **Goal:** An ImGui window docked inside the native window, with a menu bar and an empty viewport panel. No scene content yet.
 
-- [x] Add [Dear ImGui](https://github.com/ocornut/imgui) via CMake `FetchContent`
+- [x] Add Dear ImGui via CMake `FetchContent` (docking branch)
 - [x] Implement the ImGui D3D12 backend — `ImGui_ImplWin32_Init` + `ImGui_ImplDX12_Init`
-- [x] Create an `EditorUI` class in `editor/src/`
+- [x] Create `EditorUI` class in `editor/src/`
   - [x] `BeginFrame()` — calls `ImGui_ImplDX12_NewFrame`, `ImGui_ImplWin32_NewFrame`, `ImGui::NewFrame`
   - [x] `EndFrame()` — calls `ImGui::Render`, records ImGui draw data into the command list
-  - [x] `DrawMainMenuBar()` — File, Edit, Window menus (stubs for now)
-  - [x] `DrawViewport()` — an `ImGui::Image` panel where the 3D scene will eventually render
-  - [x] `DrawSceneTree()` — empty panel, placeholder for the entity list
-  - [x] `DrawInspector()` — empty panel, placeholder for component properties
-- [x] Wire `EditorUI` into the main loop between `BeginFrame` and `EndFrame`
+  - [x] `DrawMainMenuBar()` — File, Edit, Window menus
+  - [x] `DrawViewport()` — centre panel
+  - [x] `DrawSceneTree()` — left panel
+  - [x] `DrawInspector()` — right panel
+- [x] Wire `EditorUI` into the main loop with its own D3D12 command list injected via `SubmitCommandList`
+- [x] Docked layout with `DockBuilder` — panels snap into place on first run
+- [x] Dynamic resize — viewport and scissor update with window size
 
-**Milestone:** The editor opens with a docked ImGui layout — menu bar at the top, viewport in the centre, scene tree on the left, inspector on the right. All panels are empty but stable.
+**Milestone:** The editor opens with a docked ImGui layout — menu bar at the top, viewport in the centre, scene tree on the left, inspector on the right. Panels are stable and resize correctly. ✅
 
 ---
 
