@@ -1,9 +1,17 @@
 add_library(game SHARED)
 
 target_sources(game PRIVATE
-    src/game_stub.cpp
+        src/game_module.cpp
 )
 
-target_link_libraries(game PRIVATE
-    engine.interfaces
+target_include_directories(game PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+)
+
+target_link_libraries(game
+        PUBLIC engine.interfaces
+)
+
+target_compile_definitions(game PRIVATE
+        GAME_EXPORTS
 )

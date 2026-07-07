@@ -8,6 +8,7 @@
 #include "i_platform.hpp"
 #include "i_renderer.hpp"
 #include "i_scene.hpp"
+#include "i_scripting.hpp"
 #include "editor_ui.hpp"
 
 using Microsoft::WRL::ComPtr;
@@ -52,6 +53,14 @@ int main()
     auto destroy_scene = reinterpret_cast<void(*)(IScene*)>(GetProcAddress(scene_lib, "DestroyScene"));
     if (!create_scene || !destroy_scene) { printf("Failed to resolve scene functions\n"); return 1; }
 
+    // ── Load scripting ─────────────────────────────────────────────────────
+    HMODULE scripting_lib = LoadLibraryA("engine.scripting.dll");
+    if (!scripting_lib) { printf("Failed to load engine.scripting.dll\n"); return 1; }
+
+    auto create_scripting  = reinterpret_cast<IScripting*(*)()>(GetProcAddress(scripting_lib, "CreateScripting"));
+    auto destroy_scripting = reinterpret_cast<void(*)(IScripting*)>(GetProcAddress(scripting_lib, "DestroyScripting"));
+    if (!create_scripting || !destroy_scripting) { printf("Failed to resolve scripting functions\n"); return 1; }
+
     // ── Open window ────────────────────────────────────────────────────────
     IPlatform* platform = create_platform();
     if (!platform->OpenWindow("Nox Editor", 1280, 720)) { printf("Failed to open window\n"); return 1; }
@@ -78,6 +87,13 @@ int main()
 
     scene->SetLocalPosition(root_a,  {1.f, 0.f, 0.f});
     scene->SetLocalPosition(child_a, {0.f, 2.f, 0.f});
+
+    // ── Init scripting ─────────────────────────────────────────────────────
+    IScripting* scripting = create_scripting();
+    scripting->Init();
+
+    if (!scripting->LoadGame("game.dll"))
+        printf("Warning: game.dll not loaded — hot reload unavailable\n");
 
     // ── Get D3D12 device from renderer ─────────────────────────────────────
     ComPtr<ID3D12Device> device;
@@ -151,6 +167,15 @@ int main()
         platform->PollEvents();
         if (platform->IsKeyDown(KeyCode::Escape)) break;
 
+        // ── Hot reload check ───────────────────────────────────────────────
+        // Tick checks the file watcher flag and triggers ReloadGame() if
+        // game.dll has changed — always on the main thread.
+        scripting->Tick();
+
+        // ── Update gameplay ────────────────────────────────────────────────
+        if (IGameModule* game = scripting->GetGame())
+            game->Update(0.016f); // TODO: replace with real delta time
+
         // ── Window resize ──────────────────────────────────────────────────
         RECT client_rect;
         GetClientRect(g_hwnd, &client_rect);
@@ -165,10 +190,6 @@ int main()
         }
 
         // ── Offscreen resize ───────────────────────────────────────────────
-        // Driven from last frame's cached viewport panel size. Doing this here,
-        // before BeginOffscreen(), guarantees the offscreen target is stable for
-        // the entire frame — no resource is released while a command list
-        // references it.
         ImVec2 vp_size = ui.GetViewportSize();
         if (vp_size.x >= 1.f && vp_size.y >= 1.f)
         {
@@ -176,8 +197,6 @@ int main()
                     static_cast<uint32_t>(vp_size.x),
                     static_cast<uint32_t>(vp_size.y)))
             {
-                // Re-copy the SRV descriptor into the shared heap slot whenever
-                // the offscreen target is recreated
                 renderer->CopyOffscreenSRVTo(&offscreen_cpu);
             }
         }
@@ -203,7 +222,6 @@ int main()
         imgui_cmd_list->RSSetViewports(1, &vp);
         imgui_cmd_list->RSSetScissorRects(1, &scissor);
 
-        // Both font and offscreen SRVs live in the same shader-visible heap
         ID3D12DescriptorHeap* heaps[] = {srv_heap.Get()};
         imgui_cmd_list->SetDescriptorHeaps(1, heaps);
 
@@ -217,6 +235,10 @@ int main()
 
     // ── Cleanup ────────────────────────────────────────────────────────────
     ui.Shutdown();
+
+    scripting->Shutdown();
+    destroy_scripting(scripting);
+    FreeLibrary(scripting_lib);
 
     scene->Shutdown();
     destroy_scene(scene);
