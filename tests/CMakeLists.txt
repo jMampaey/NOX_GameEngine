@@ -9,6 +9,7 @@ target_sources(engine.tests PRIVATE
         test_renderer.cpp
         test_math.cpp
         test_scene.cpp
+        test_scripting.cpp
 )
 
 target_include_directories(engine.tests PRIVATE
