@@ -519,15 +519,15 @@ Build the modules in this order to keep dependencies manageable and get somethin
 ### Phase 6 — engine.scene.dll
 **Goal:** Load a transform hierarchy and display entity names in the editor's scene tree panel.
 
-- [ ] Implement `IScene` in `engine/scene/src/scene_manager.cpp`
-  - [ ] `CreateEntity(const char* name)` → `EntityId`
-  - [ ] `DestroyEntity(EntityId)`
-  - [ ] `SetParent(EntityId child, EntityId parent)`
-  - [ ] `GetWorldTransform(EntityId)` → `Mat4`
-  - [ ] `GetChildren(EntityId, EntityId* outBuf, uint32_t* outCount)`
-- [ ] Add a `TransformComponent` to every entity via `engine.core`'s ECS
-- [ ] Update `DrawSceneTree()` to call `IScene::GetChildren` recursively and render with `ImGui::TreeNode`
-- [ ] Update `DrawInspector()` to show the selected entity's transform as `ImGui::DragFloat3` widgets
+- [x] Implement `IScene` in `engine/scene/src/scene_manager.cpp`
+  - [x] `CreateEntity(const char* name)` → `EntityId`
+  - [x] `DestroyEntity(EntityId)`
+  - [x] `SetParent(EntityId child, EntityId parent)`
+  - [x] `GetWorldTransform(EntityId)` → `Mat4`
+  - [x] `GetChildren(EntityId, EntityId* outBuf, uint32_t* outCount)`
+- [x] Add a `TransformComponent` to every entity via `engine.core`'s ECS
+- [x] Update `DrawSceneTree()` to call `IScene::GetChildren` recursively and render with `ImGui::TreeNode`
+- [x] Update `DrawInspector()` to show the selected entity's transform as `ImGui::DragFloat3` widgets
 - [ ] Add unit tests for scene hierarchy and transform queries
 
 **Milestone:** Entities appear in the scene tree, can be selected, and their transforms edited in the inspector.
