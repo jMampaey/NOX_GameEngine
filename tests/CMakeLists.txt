@@ -8,14 +8,17 @@ target_sources(engine.tests PRIVATE
         test_event_bus.cpp
         test_renderer.cpp
         test_math.cpp
+        test_scene.cpp
 )
 
 target_include_directories(engine.tests PRIVATE
         "${CMAKE_SOURCE_DIR}/engine/core/src"
+        "${CMAKE_SOURCE_DIR}/engine/scene/src"
 )
 
 target_link_libraries(engine.tests PRIVATE
         engine.core.objects
+        engine.scene.objects
         doctest::doctest
 )
 

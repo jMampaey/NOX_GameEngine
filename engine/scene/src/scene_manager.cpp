@@ -130,7 +130,7 @@ void SceneManager::GetWorldTransform(const EntityID entity, mat4* outTransform) 
 
     mat4 result = Math::Identity();
     for (int i = static_cast<int>(chain.size()) - 1; i >= 0; --i) {
-        result = Math::MatMul(result, LocalTransform(chain[i]));
+        result = Math::MatMul(LocalTransform(chain[i]), result);
     }
 
     *outTransform = result;

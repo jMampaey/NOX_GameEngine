@@ -528,7 +528,7 @@ Build the modules in this order to keep dependencies manageable and get somethin
 - [x] Add a `TransformComponent` to every entity via `engine.core`'s ECS
 - [x] Update `DrawSceneTree()` to call `IScene::GetChildren` recursively and render with `ImGui::TreeNode`
 - [x] Update `DrawInspector()` to show the selected entity's transform as `ImGui::DragFloat3` widgets
-- [ ] Add unit tests for scene hierarchy and transform queries
+- [x] Add unit tests for scene hierarchy and transform queries
 
 **Milestone:** Entities appear in the scene tree, can be selected, and their transforms edited in the inspector.
 

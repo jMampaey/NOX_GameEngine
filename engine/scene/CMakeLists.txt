@@ -1,21 +1,22 @@
-add_library(engine.scene SHARED
+add_library(engine.scene.objects OBJECT
         src/scene_manager.cpp
-        src/scene_manager.hpp)
-
-target_sources(engine.scene PRIVATE
-        src/scene_manager.cpp
+        src/scene_manager.hpp
 )
 
-target_include_directories(engine.scene PRIVATE
+target_include_directories(engine.scene.objects PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}/src"
 )
 
-# Links against engine.core.objects directly so it can use Registry internally
-target_link_libraries(engine.scene
-        PUBLIC  engine.interfaces
-        PRIVATE engine.core.objects
+target_link_libraries(engine.scene.objects
+        PUBLIC engine.interfaces
+        PUBLIC engine.core.objects
 )
 
-target_compile_definitions(engine.scene PRIVATE
-        ENGINE_SCENE_EXPORTS
+add_library(engine.scene SHARED)
+
+target_link_libraries(engine.scene
+        PUBLIC engine.scene.objects
+        PUBLIC engine.core.objects
 )
+
+target_compile_definitions(engine.scene PRIVATE ENGINE_SCENE_EXPORTS)
