@@ -1,4 +1,5 @@
-add_library(engine.renderer SHARED)
+add_library(engine.renderer SHARED
+        src/d3d12_renderer.hpp)
 
 target_sources(engine.renderer PRIVATE
         src/d3d12_renderer.cpp

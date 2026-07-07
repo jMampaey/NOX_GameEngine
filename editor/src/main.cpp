@@ -62,45 +62,62 @@ int main()
     IRenderer* renderer = create_renderer();
     if (!renderer->Init(g_hwnd, 1280, 720)) { printf("Failed to init renderer\n"); return 1; }
 
-    // ── Init scene and create test entities ────────────────────────────────
+    // ── Init scene ─────────────────────────────────────────────────────────
     IScene* scene = create_scene();
     scene->Init();
 
-    EntityID root_a  = scene->CreateEntity("Root A");
-    EntityID root_b  = scene->CreateEntity("Root B");
-    EntityID child_a = scene->CreateEntity("Child A");
-    EntityID child_b = scene->CreateEntity("Child B");
+    EntityID root_a     = scene->CreateEntity("Root A");
+    EntityID root_b     = scene->CreateEntity("Root B");
+    EntityID child_a    = scene->CreateEntity("Child A");
+    EntityID child_b    = scene->CreateEntity("Child B");
     EntityID grandchild = scene->CreateEntity("Grandchild");
 
     scene->SetParent(child_a,    root_a);
     scene->SetParent(child_b,    root_a);
     scene->SetParent(grandchild, child_a);
 
-    scene->SetLocalPosition(root_a,  { 1.f, 0.f, 0.f });
-    scene->SetLocalPosition(child_a, { 0.f, 2.f, 0.f });
+    scene->SetLocalPosition(root_a,  {1.f, 0.f, 0.f});
+    scene->SetLocalPosition(child_a, {0.f, 2.f, 0.f});
 
-    // ── Get the renderer's D3D12 device ────────────────────────────────────
+    // ── Get D3D12 device from renderer ─────────────────────────────────────
     ComPtr<ID3D12Device> device;
     device.Attach(static_cast<ID3D12Device*>(renderer->GetDevice()));
     device->AddRef();
 
-    // ── Create command allocator and list for ImGui ────────────────────────
+    // ── Create shared SRV heap ─────────────────────────────────────────────
+    // Slot 0 — ImGui font texture
+    // Slot 1 — offscreen render target (for viewport panel)
+    // This heap IS shader-visible so the GPU can sample from it.
+    ComPtr<ID3D12DescriptorHeap> srv_heap;
+    {
+        D3D12_DESCRIPTOR_HEAP_DESC desc = {};
+        desc.Type           = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+        desc.NumDescriptors = 2;
+        desc.Flags          = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+        device->CreateDescriptorHeap(&desc, IID_PPV_ARGS(&srv_heap));
+    }
+
+    const uint32_t srv_descriptor_size = device->GetDescriptorHandleIncrementSize(
+        D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+
+    // Slot 0 — ImGui font
+    D3D12_CPU_DESCRIPTOR_HANDLE font_cpu = srv_heap->GetCPUDescriptorHandleForHeapStart();
+    D3D12_GPU_DESCRIPTOR_HANDLE font_gpu = srv_heap->GetGPUDescriptorHandleForHeapStart();
+
+    // Slot 1 — offscreen render target
+    D3D12_CPU_DESCRIPTOR_HANDLE offscreen_cpu = {font_cpu.ptr + srv_descriptor_size};
+    D3D12_GPU_DESCRIPTOR_HANDLE offscreen_gpu = {font_gpu.ptr + srv_descriptor_size};
+
+    // Copy the renderer's offscreen SRV (from its CPU-readable staging heap) into slot 1
+    renderer->CopyOffscreenSRVTo(&offscreen_cpu);
+
+    // ── Create ImGui command allocator and list ────────────────────────────
     ComPtr<ID3D12CommandAllocator>    imgui_allocator;
     ComPtr<ID3D12GraphicsCommandList> imgui_cmd_list;
     device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&imgui_allocator));
     device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT,
         imgui_allocator.Get(), nullptr, IID_PPV_ARGS(&imgui_cmd_list));
     imgui_cmd_list->Close();
-
-    // ── Create SRV heap for ImGui's font texture ───────────────────────────
-    ComPtr<ID3D12DescriptorHeap> srv_heap;
-    {
-        D3D12_DESCRIPTOR_HEAP_DESC desc = {};
-        desc.Type           = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-        desc.NumDescriptors = 1;
-        desc.Flags          = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
-        device->CreateDescriptorHeap(&desc, IID_PPV_ARGS(&srv_heap));
-    }
 
     // ── Subclass window to forward messages to ImGui ───────────────────────
     g_original_wndproc = reinterpret_cast<WNDPROC>(
@@ -109,23 +126,22 @@ int main()
 
     // ── Init EditorUI ──────────────────────────────────────────────────────
     EditorUI ui;
-    if (!ui.Init(
-        g_hwnd, device.Get(), 2,
+    if (!ui.Init(g_hwnd, device.Get(), 2,
         DXGI_FORMAT_R8G8B8A8_UNORM,
-        srv_heap.Get(),
-        srv_heap->GetCPUDescriptorHandleForHeapStart(),
-        srv_heap->GetGPUDescriptorHandleForHeapStart()))
+        srv_heap.Get(), font_cpu, font_gpu))
     {
         printf("Failed to init EditorUI\n");
         return 1;
     }
 
     ui.SetScene(scene);
+    ui.SetRenderer(renderer);
+    ui.SetOffscreenHandles(offscreen_cpu, offscreen_gpu);
 
     printf("Editor running...\n");
 
-    uint32_t win_width  = 1280;
-    uint32_t win_height = 720;
+    uint32_t win_width   = 1280;
+    uint32_t win_height  = 720;
     uint32_t prev_width  = win_width;
     uint32_t prev_height = win_height;
 
@@ -135,6 +151,7 @@ int main()
         platform->PollEvents();
         if (platform->IsKeyDown(KeyCode::Escape)) break;
 
+        // ── Window resize ──────────────────────────────────────────────────
         RECT client_rect;
         GetClientRect(g_hwnd, &client_rect);
         win_width  = static_cast<uint32_t>(client_rect.right  - client_rect.left);
@@ -147,9 +164,33 @@ int main()
             prev_height = win_height;
         }
 
+        // ── Offscreen resize ───────────────────────────────────────────────
+        // Driven from last frame's cached viewport panel size. Doing this here,
+        // before BeginOffscreen(), guarantees the offscreen target is stable for
+        // the entire frame — no resource is released while a command list
+        // references it.
+        ImVec2 vp_size = ui.GetViewportSize();
+        if (vp_size.x >= 1.f && vp_size.y >= 1.f)
+        {
+            if (renderer->ResizeOffscreen(
+                    static_cast<uint32_t>(vp_size.x),
+                    static_cast<uint32_t>(vp_size.y)))
+            {
+                // Re-copy the SRV descriptor into the shared heap slot whenever
+                // the offscreen target is recreated
+                renderer->CopyOffscreenSRVTo(&offscreen_cpu);
+            }
+        }
+
+        // ── Render ────────────────────────────────────────────────────────
         renderer->BeginFrame();
         renderer->Clear(0.1f, 0.1f, 0.15f);
 
+        renderer->BeginOffscreen();
+        // (future: submit scene draw calls here)
+        renderer->EndOffscreen();
+
+        // ── ImGui ─────────────────────────────────────────────────────────
         imgui_allocator->Reset();
         imgui_cmd_list->Reset(imgui_allocator.Get(), nullptr);
 
@@ -157,12 +198,13 @@ int main()
         renderer->GetCurrentRTV(&rtv);
         imgui_cmd_list->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
 
-        D3D12_VIEWPORT vp      = { 0.f, 0.f, (float)win_width, (float)win_height, 0.f, 1.f };
-        D3D12_RECT     scissor = { 0, 0, (LONG)win_width, (LONG)win_height };
+        D3D12_VIEWPORT vp      = {0.f, 0.f, (float)win_width, (float)win_height, 0.f, 1.f};
+        D3D12_RECT     scissor = {0, 0, (LONG)win_width, (LONG)win_height};
         imgui_cmd_list->RSSetViewports(1, &vp);
         imgui_cmd_list->RSSetScissorRects(1, &scissor);
 
-        ID3D12DescriptorHeap* heaps[] = { srv_heap.Get() };
+        // Both font and offscreen SRVs live in the same shader-visible heap
+        ID3D12DescriptorHeap* heaps[] = {srv_heap.Get()};
         imgui_cmd_list->SetDescriptorHeaps(1, heaps);
 
         ui.BeginFrame();
@@ -173,7 +215,7 @@ int main()
         renderer->EndFrame();
     }
 
-    // ── Cleanup ───────────────────────────────────────────────────────────
+    // ── Cleanup ────────────────────────────────────────────────────────────
     ui.Shutdown();
 
     scene->Shutdown();
