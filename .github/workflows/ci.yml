@@ -58,9 +58,6 @@ jobs:
           cmake --build --preset debug --target engine.tests engine.renderer engine.physics engine.audio engine.scripting engine.scene game
 
       # ── 7. Test ──────────────────────────────────────────────────────────────
-      # All binaries land in build/Debug/bin. Run CTest from there so that
-      # bare LoadLibraryA("game.dll") and CopyFileA("game.dll", ...) calls
-      # resolve correctly without any staging step.
       - name: Run tests (CTest)
         id: ctest
         if: success()
@@ -75,21 +72,20 @@ jobs:
 
           [xml]$xml = Get-Content "${{ github.workspace }}\test_results.xml"
 
-          # Try reading totals from the <testsuites> root element first,
-          # then fall back to summing individual <testsuite> children.
-          $rootTotal = [int]($xml.testsuites.GetAttribute("tests"))
-          if ($rootTotal -gt 0) {
-            $total  = $rootTotal
-            $failed = [int]($xml.testsuites.GetAttribute("failures")) + [int]($xml.testsuites.GetAttribute("errors"))
-          } else {
-            $total  = 0
-            $failed = 0
-            foreach ($suite in @($xml.testsuites.testsuite)) {
-              $total  += [int]$suite.tests
-              $failed += [int]$suite.failures + [int]$suite.errors
-            }
+          # Debug: show root element name and first few lines so we can see the structure
+          Write-Host "Root element: $($xml.DocumentElement.Name)"
+          Get-Content "${{ github.workspace }}\test_results.xml" | Select-Object -First 5
+
+          # Use XPath to find all <testsuite> elements regardless of root element name
+          $total  = 0
+          $failed = 0
+          foreach ($suite in @($xml.DocumentElement.SelectNodes("//testsuite"))) {
+            $total  += [int]$suite.GetAttribute("tests")
+            $failed += [int]$suite.GetAttribute("failures") + [int]$suite.GetAttribute("errors")
           }
           $passed = $total - $failed
+
+          Write-Host "Totals: $passed passed, $failed failed, $total total"
 
           echo "total=$total"   >> $env:GITHUB_OUTPUT
           echo "passed=$passed" >> $env:GITHUB_OUTPUT
