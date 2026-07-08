@@ -46,6 +46,40 @@ target_link_libraries(engine.soak PRIVATE
         psapi
 )
 
+# ── ASan allocator tests ───────────────────────────────────────────────────
+add_library(engine.core.objects.asan OBJECT)
+
+target_sources(engine.core.objects.asan PRIVATE
+        "${CMAKE_SOURCE_DIR}/engine/core/src/memory/linear_allocator.cpp"
+        "${CMAKE_SOURCE_DIR}/engine/core/src/memory/pool_allocator.cpp"
+)
+
+target_include_directories(engine.core.objects.asan PUBLIC
+        "${CMAKE_SOURCE_DIR}/engine/core/src"
+)
+
+target_link_libraries(engine.core.objects.asan PUBLIC engine.interfaces)
+target_compile_options(engine.core.objects.asan PRIVATE /fsanitize=address /Zi)
+
+add_executable(engine.asan)
+
+target_sources(engine.asan PRIVATE
+        main.cpp
+        test_linear_allocator.cpp
+        test_pool_allocator.cpp
+)
+
+target_include_directories(engine.asan PRIVATE
+        "${CMAKE_SOURCE_DIR}/engine/core/src"
+)
+
+target_link_libraries(engine.asan PRIVATE
+        engine.core.objects.asan
+        doctest::doctest
+)
+
+target_compile_options(engine.asan PRIVATE /fsanitize=address /Zi)
+
 # Register with CTest
 include(doctest)
 doctest_discover_tests(engine.tests)
