@@ -1,6 +1,4 @@
-﻿add_executable(engine.tests
-        test_physics.cpp
-        test_audio.cpp)
+﻿add_executable(engine.tests)
 
 target_sources(engine.tests PRIVATE
         main.cpp
@@ -12,6 +10,8 @@ target_sources(engine.tests PRIVATE
         test_math.cpp
         test_scene.cpp
         test_scripting.cpp
+        test_physics.cpp
+        test_audio.cpp
 )
 
 target_include_directories(engine.tests PRIVATE

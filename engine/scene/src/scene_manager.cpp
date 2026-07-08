@@ -24,10 +24,6 @@ void SceneManager::DestroyEntity(const EntityID entity) {
 
     const EntityID newParent = node->parent;
 
-    m_registry.View<SceneNodeComponent>([&](SceneNodeComponent& childNode) {
-        // Can't get EntityID in View without refactoring - use Raw() for this
-    });
-
     // Use raw registry to find and re-parent children
     for (const auto view = m_registry.Raw().view<SceneNodeComponent>(); const auto childEntity: view) {
         if (auto& [name, parent, order] = view.get<SceneNodeComponent>(childEntity);
@@ -95,8 +91,8 @@ mat4 SceneManager::LocalTransform(const EntityID entity) {
 
 uint32_t SceneManager::GetSiblingCount(const EntityID parent) {
     uint32_t count = 0;
-    for (const auto view = m_registry.Raw().view<SceneNodeComponent>(); const auto e: view)
-        if (view.get<SceneNodeComponent>(e).parent == parent) ++count;
+    for (const auto view = m_registry.Raw().view<SceneNodeComponent>(); const auto e: view) if (
+        view.get<SceneNodeComponent>(e).parent == parent) ++count;
     return count;
 }
 

@@ -1,16 +1,19 @@
 ﻿#include <doctest/doctest.h>
 #include "ecs/registry.hpp"
 
-// A simple component for testing
-struct TransformComponent
-{
-    float x, y, z;
-};
+namespace {
+    // Test-only components — anonymous namespace prevents ODR clash
+    // with TransformComponent in scene_manager.hpp
+    struct TransformComponent
+    {
+        float x, y, z;
+    };
 
-struct HealthComponent
-{
-    int hp;
-};
+    struct HealthComponent
+    {
+        int hp;
+    };
+}
 
 TEST_SUITE("Registry")
 {

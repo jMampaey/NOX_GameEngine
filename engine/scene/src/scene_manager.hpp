@@ -14,7 +14,7 @@ struct TransformComponent {
 // Stores name and hierarchy info - not exposes across the boundary
 struct SceneNodeComponent {
     char name[64] = {};
-    EntityID parent = entt::null;
+    EntityID parent = INVALID_ENTITY;
     uint32_t order = 0; // Position among siblings
 };
 
