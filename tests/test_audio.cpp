@@ -47,7 +47,7 @@ struct AudioFixture {
 
 // ── DLL boundary ───────────────────────────────────────────────────────────
 
-TEST_SUITE("Audio — DLL boundary") {
+TEST_SUITE("Audio - DLL boundary") {
     TEST_CASE("DLL loads and factory functions resolve") {
         AudioFixture f;
         CHECK(f.lib != nullptr);
@@ -86,7 +86,7 @@ TEST_SUITE("Audio — DLL boundary") {
 
 // ── Asset management ───────────────────────────────────────────────────────
 
-TEST_SUITE("Audio — asset management") {
+TEST_SUITE("Audio - asset management") {
     TEST_CASE("LoadAsset with null path returns INVALID_SOUND_ASSET") {
         AudioFixture f;
         IAudio* a = f.Make();
@@ -137,7 +137,7 @@ TEST_SUITE("Audio — asset management") {
 
 // ── Sound instances ────────────────────────────────────────────────────────
 
-TEST_SUITE("Audio — sound instances") {
+TEST_SUITE("Audio - sound instances") {
     TEST_CASE("PlaySound with INVALID_SOUND_ASSET returns INVALID_SOUND") {
         AudioFixture f;
         IAudio* a = f.Make();
@@ -187,7 +187,7 @@ TEST_SUITE("Audio — sound instances") {
 
 // ── Listener ───────────────────────────────────────────────────────────────
 
-TEST_SUITE("Audio — listener") {
+TEST_SUITE("Audio - listener") {
     TEST_CASE("SetListenerTransform does not crash") {
         AudioFixture f;
         IAudio* a = f.Make();
@@ -215,7 +215,7 @@ TEST_SUITE("Audio — listener") {
 
 // ── Volume ─────────────────────────────────────────────────────────────────
 
-TEST_SUITE("Audio — volume") {
+TEST_SUITE("Audio - volume") {
     TEST_CASE("SetMasterVolume with valid values does not crash") {
         AudioFixture f;
         IAudio* a = f.Make();
@@ -235,7 +235,7 @@ TEST_SUITE("Audio — volume") {
         IAudio* a = f.create();
         REQUIRE(a != nullptr);
 
-        // Safe no-op — m_initialised guards the call
+        // Safe no-op - m_initialised guards the call
         a->SetMasterVolume(0.5f);
 
         f.destroy(a);
@@ -244,7 +244,7 @@ TEST_SUITE("Audio — volume") {
 
 // ── Update ─────────────────────────────────────────────────────────────────
 
-TEST_SUITE("Audio — Update") {
+TEST_SUITE("Audio - Update") {
     TEST_CASE("Update without Init does not crash") {
         AudioFixture f;
         REQUIRE(f.valid);

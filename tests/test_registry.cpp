@@ -2,7 +2,7 @@
 #include "ecs/registry.hpp"
 
 namespace {
-    // Test-only components — anonymous namespace prevents ODR clash
+    // Test-only components - anonymous namespace prevents ODR clash
     // with TransformComponent in scene_manager.hpp
     struct TransformComponent
     {
@@ -40,7 +40,7 @@ TEST_SUITE("Registry")
         reg.DestroyEntity(a);
         EntityID c = reg.CreateEntity();
 
-        // c reuses a's slot but has a different generation — so IDs differ
+        // c reuses a's slot but has a different generation - so IDs differ
         CHECK(c != a);
         CHECK(reg.IsValid(c));
         CHECK_FALSE(reg.IsValid(a));

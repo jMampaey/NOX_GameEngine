@@ -32,8 +32,8 @@ struct SuppressStdout
 
 // ── Scene soak ─────────────────────────────────────────────────────────────
 
-TEST_SUITE("Soak — engine.scene.dll") {
-    TEST_CASE("Entity create and destroy 1000 times — no handle growth") {
+TEST_SUITE("Soak - engine.scene.dll") {
+    TEST_CASE("Entity create and destroy 1000 times - no handle growth") {
         HMODULE lib = LoadLibraryA("engine.scene.dll");
         REQUIRE(lib != nullptr);
 
@@ -58,7 +58,7 @@ TEST_SUITE("Soak — engine.scene.dll") {
             }
         }
 
-        // Scene entities are pure memory — no OS handles involved.
+        // Scene entities are pure memory - no OS handles involved.
         // Verify the registry is empty after all destroys rather than checking handle count.
         const uint32_t root_count = scene->GetRootEntities(nullptr, 0);
         CHECK(root_count == 0);
@@ -68,7 +68,7 @@ TEST_SUITE("Soak — engine.scene.dll") {
         FreeLibrary(lib);
     }
 
-    TEST_CASE("Scene create and destroy 10 times — no handle growth") {
+    TEST_CASE("Scene create and destroy 10 times - no handle growth") {
         HMODULE lib = LoadLibraryA("engine.scene.dll");
         REQUIRE(lib != nullptr);
 
@@ -96,8 +96,8 @@ TEST_SUITE("Soak — engine.scene.dll") {
 
 // ── Physics soak ───────────────────────────────────────────────────────────
 
-TEST_SUITE("Soak — engine.physics.dll") {
-    TEST_CASE("Body create and destroy 1000 times — no handle growth") {
+TEST_SUITE("Soak - engine.physics.dll") {
+    TEST_CASE("Body create and destroy 1000 times - no handle growth") {
         HMODULE lib = LoadLibraryA("engine.physics.dll");
         REQUIRE(lib != nullptr);
 
@@ -144,7 +144,7 @@ TEST_SUITE("Soak — engine.physics.dll") {
         FreeLibrary(lib);
     }
 
-    TEST_CASE("World create and destroy 10 times — no handle growth") {
+    TEST_CASE("World create and destroy 10 times - no handle growth") {
         HMODULE lib = LoadLibraryA("engine.physics.dll");
         REQUIRE(lib != nullptr);
 
@@ -176,8 +176,8 @@ TEST_SUITE("Soak — engine.physics.dll") {
 
 // ── Audio soak ─────────────────────────────────────────────────────────────
 
-TEST_SUITE("Soak — engine.audio.dll") {
-    TEST_CASE("Audio operations 1000 times — no handle growth") {
+TEST_SUITE("Soak - engine.audio.dll") {
+    TEST_CASE("Audio operations 1000 times - no handle growth") {
         HMODULE lib = LoadLibraryA("engine.audio.dll");
         REQUIRE(lib != nullptr);
 
@@ -193,7 +193,7 @@ TEST_SUITE("Soak — engine.audio.dll") {
         destroy(probe);
 
         if (!device_available) {
-            printf("Soak/Audio: no audio device — skipping\n");
+            printf("Soak/Audio: no audio device - skipping\n");
             return;
         }
 
@@ -221,7 +221,7 @@ TEST_SUITE("Soak — engine.audio.dll") {
         FreeLibrary(lib);
     }
 
-    TEST_CASE("Audio engine create and destroy 10 times — no handle growth") {
+    TEST_CASE("Audio engine create and destroy 10 times - no handle growth") {
         HMODULE lib = LoadLibraryA("engine.audio.dll");
         REQUIRE(lib != nullptr);
 
@@ -237,7 +237,7 @@ TEST_SUITE("Soak — engine.audio.dll") {
         destroy(probe);
 
         if (!device_available) {
-            printf("Soak/Audio: no audio device — skipping\n");
+            printf("Soak/Audio: no audio device - skipping\n");
             return;
         }
 
@@ -264,8 +264,8 @@ TEST_SUITE("Soak — engine.audio.dll") {
 
 // ── Scripting soak ─────────────────────────────────────────────────────────
 
-TEST_SUITE("Soak — engine.scripting.dll") {
-    TEST_CASE("LoadGame and UnloadGame 1000 times — no handle growth") {
+TEST_SUITE("Soak - engine.scripting.dll") {
+    TEST_CASE("LoadGame and UnloadGame 1000 times - no handle growth") {
         HMODULE lib = LoadLibraryA("engine.scripting.dll");
         REQUIRE(lib != nullptr);
 
@@ -282,7 +282,7 @@ TEST_SUITE("Soak — engine.scripting.dll") {
         destroy(probe);
 
         if (!game_available) {
-            printf("Soak/Scripting: game.dll not found — skipping\n");
+            printf("Soak/Scripting: game.dll not found - skipping\n");
             return;
         }
 
@@ -309,7 +309,7 @@ TEST_SUITE("Soak — engine.scripting.dll") {
         FreeLibrary(lib);
     }
 
-    TEST_CASE("Scripting module create and destroy 10 times — no handle growth") {
+    TEST_CASE("Scripting module create and destroy 10 times - no handle growth") {
         HMODULE lib = LoadLibraryA("engine.scripting.dll");
         REQUIRE(lib != nullptr);
 
@@ -326,7 +326,7 @@ TEST_SUITE("Soak — engine.scripting.dll") {
         destroy(probe);
 
         if (!game_available) {
-            printf("Soak/Scripting: game.dll not found — skipping\n");
+            printf("Soak/Scripting: game.dll not found - skipping\n");
             return;
         }
 

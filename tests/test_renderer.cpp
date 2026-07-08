@@ -6,7 +6,7 @@
 
 // Load the renderer DLL and resolve factory functions for each test.
 // We do this manually rather than linking against engine.renderer directly
-// because the renderer is a SHARED library — its internals aren't exposed.
+// because the renderer is a SHARED library - its internals aren't exposed.
 struct RendererFixture
 {
     using FnCreate  = IRenderer*(*)();
@@ -33,7 +33,7 @@ struct RendererFixture
     }
 };
 
-TEST_SUITE("Renderer — DLL boundary")
+TEST_SUITE("Renderer - DLL boundary")
 {
     TEST_CASE("DLL loads and factory functions resolve")
     {
@@ -90,7 +90,7 @@ TEST_SUITE("Renderer — DLL boundary")
         IRenderer* renderer = f.create();
         REQUIRE(renderer != nullptr);
 
-        // Should not crash — Shutdown on an uninitialised renderer must be safe
+        // Should not crash - Shutdown on an uninitialised renderer must be safe
         renderer->Shutdown();
         f.destroy(renderer);
     }

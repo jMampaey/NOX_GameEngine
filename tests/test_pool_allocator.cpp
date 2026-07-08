@@ -48,7 +48,7 @@ TEST_SUITE("PoolAllocator")
 
     TEST_CASE("Block size is clamped to at least sizeof(void*)")
     {
-        // Request a block size smaller than a pointer — should still work
+        // Request a block size smaller than a pointer - should still work
         PoolAllocator pool(1, 10);
         CHECK(pool.GetBlockSize() >= sizeof(void*));
 

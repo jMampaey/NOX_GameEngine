@@ -33,7 +33,7 @@ struct ScriptingFixture
 
 // ── DLL boundary ───────────────────────────────────────────────────────────
 
-TEST_SUITE("Scripting — DLL boundary")
+TEST_SUITE("Scripting - DLL boundary")
 {
     TEST_CASE("DLL loads and factory functions resolve")
     {
@@ -68,7 +68,7 @@ TEST_SUITE("Scripting — DLL boundary")
 
 // ── LoadGame / UnloadGame ──────────────────────────────────────────────────
 
-TEST_SUITE("Scripting — LoadGame")
+TEST_SUITE("Scripting - LoadGame")
 {
     TEST_CASE("LoadGame with null path returns false and does not crash")
     {
@@ -158,7 +158,7 @@ TEST_SUITE("Scripting — LoadGame")
 
 // ── ReloadGame ─────────────────────────────────────────────────────────────
 
-TEST_SUITE("Scripting — ReloadGame")
+TEST_SUITE("Scripting - ReloadGame")
 {
     TEST_CASE("ReloadGame without a prior LoadGame does not crash")
     {
@@ -169,7 +169,7 @@ TEST_SUITE("Scripting — ReloadGame")
         REQUIRE(s != nullptr);
         s->Init();
 
-        // No game loaded — should print a warning and return cleanly
+        // No game loaded - should print a warning and return cleanly
         s->ReloadGame();
         CHECK(s->GetGame() == nullptr);
 
@@ -245,11 +245,11 @@ TEST_SUITE("Scripting — ReloadGame")
 
 // ── State preservation ─────────────────────────────────────────────────────
 
-TEST_SUITE("Scripting — state preservation")
+TEST_SUITE("Scripting - state preservation")
 {
     TEST_CASE("StateBlob fits within its declared capacity")
     {
-        // Compile-time guard — if this fires the blob definition changed
+        // Compile-time guard - if this fires the blob definition changed
         static_assert(StateBlob::MAX_SIZE >= 4096,
             "StateBlob capacity dropped below minimum");
         CHECK(StateBlob::MAX_SIZE >= 4096);
@@ -282,7 +282,7 @@ TEST_SUITE("Scripting — state preservation")
         for (int i = 0; i < 10; ++i)
             game->Update(0.016f);
 
-        // Reload — SaveState runs on the old module, LoadState on the new one
+        // Reload - SaveState runs on the old module, LoadState on the new one
         s->ReloadGame();
 
         // The new module should have been initialised (non-null)
@@ -295,7 +295,7 @@ TEST_SUITE("Scripting — state preservation")
 
 // ── Tick ───────────────────────────────────────────────────────────────────
 
-TEST_SUITE("Scripting — Tick")
+TEST_SUITE("Scripting - Tick")
 {
     TEST_CASE("Tick with no game loaded does not crash")
     {

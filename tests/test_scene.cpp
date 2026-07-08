@@ -27,7 +27,7 @@ static vec3 ExtractPosition(const mat4& m)
 
 // ── Entity lifecycle ───────────────────────────────────────────────────────
 
-TEST_SUITE("Scene — entity lifecycle")
+TEST_SUITE("Scene - entity lifecycle")
 {
     TEST_CASE("CreateEntity returns a valid entity")
     {
@@ -56,7 +56,7 @@ TEST_SUITE("Scene — entity lifecycle")
 
         char buf[64] = {};
         scene.GetEntityName(e, buf, sizeof(buf));
-        // Should produce a non-empty string — the fallback is "Entity"
+        // Should produce a non-empty string - the fallback is "Entity"
         CHECK(strlen(buf) > 0);
     }
 
@@ -65,7 +65,7 @@ TEST_SUITE("Scene — entity lifecycle")
         SceneManager scene;
         scene.Init();
         EntityID e = scene.CreateEntity("Safe");
-        // Must not crash — implementation guards against nullptr outBuffer
+        // Must not crash - implementation guards against nullptr outBuffer
         scene.GetEntityName(e, nullptr, 64);
     }
 
@@ -119,7 +119,7 @@ TEST_SUITE("Scene — entity lifecycle")
 
 // ── Hierarchy ──────────────────────────────────────────────────────────────
 
-TEST_SUITE("Scene — hierarchy")
+TEST_SUITE("Scene - hierarchy")
 {
     TEST_CASE("New entities are roots by default")
     {
@@ -283,7 +283,7 @@ TEST_SUITE("Scene — hierarchy")
 
 // ── Transform queries ──────────────────────────────────────────────────────
 
-TEST_SUITE("Scene — transforms")
+TEST_SUITE("Scene - transforms")
 {
     TEST_CASE("Root entity with no transform has an identity world transform")
     {

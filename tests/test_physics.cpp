@@ -7,7 +7,7 @@
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
-static constexpr float k_epsilon = 1e-3f; // coarser than math tests — physics is approximate
+static constexpr float k_epsilon = 1e-3f; // coarser than math tests - physics is approximate
 
 static bool Near(float a, float b) { return fabsf(a - b) < k_epsilon; }
 
@@ -49,7 +49,7 @@ struct PhysicsFixture
 
 // ── DLL boundary ───────────────────────────────────────────────────────────
 
-TEST_SUITE("Physics — DLL boundary")
+TEST_SUITE("Physics - DLL boundary")
 {
     TEST_CASE("DLL loads and factory functions resolve")
     {
@@ -92,7 +92,7 @@ TEST_SUITE("Physics — DLL boundary")
 
 // ── Body creation ──────────────────────────────────────────────────────────
 
-TEST_SUITE("Physics — body creation")
+TEST_SUITE("Physics - body creation")
 {
     TEST_CASE("CreateBody returns a valid BodyID for a box")
     {
@@ -162,7 +162,7 @@ TEST_SUITE("Physics — body creation")
         BodyID floor = p->CreateBody(desc);
         REQUIRE(floor != INVALID_BODY);
 
-        // Step many times — static body should not move
+        // Step many times - static body should not move
         for (int i = 0; i < 60; ++i)
             p->Step(1.f / 60.f);
 
@@ -216,7 +216,7 @@ TEST_SUITE("Physics — body creation")
 
 // ── Simulation ─────────────────────────────────────────────────────────────
 
-TEST_SUITE("Physics — simulation")
+TEST_SUITE("Physics - simulation")
 {
     TEST_CASE("Dynamic body falls under gravity")
     {
@@ -240,7 +240,7 @@ TEST_SUITE("Physics — simulation")
         p->GetTransform(id, &pos, nullptr);
 
         // After 1s under -9.81 gravity starting at y=10,
-        // y ≈ 10 - 0.5*9.81*1^2 = 5.095 — body should have fallen
+        // y ≈ 10 - 0.5*9.81*1^2 = 5.095 - body should have fallen
         CHECK(pos.y < 9.f);
 
         p->Shutdown();
@@ -302,14 +302,14 @@ TEST_SUITE("Physics — simulation")
         BodyID sphere = p->CreateBody(sphere_desc);
         REQUIRE(sphere != INVALID_BODY);
 
-        // Simulate 3 seconds — enough to land and settle
+        // Simulate 3 seconds - enough to land and settle
         for (int i = 0; i < 180; ++i)
             p->Step(1.f / 60.f);
 
         vec3 pos = {};
         p->GetTransform(sphere, &pos, nullptr);
 
-        // Sphere radius 0.5, floor top surface at y=0 — sphere centre at y≈0.5
+        // Sphere radius 0.5, floor top surface at y=0 - sphere centre at y≈0.5
         CHECK(pos.y < 2.f);   // definitely landed
         CHECK(pos.y > -1.f);  // didn't fall through the floor
 
@@ -333,7 +333,7 @@ TEST_SUITE("Physics — simulation")
         BodyID id = p->CreateBody(desc);
         REQUIRE(id != INVALID_BODY);
 
-        // Step briefly — body should barely move
+        // Step briefly - body should barely move
         for (int i = 0; i < 10; ++i)
             p->Step(1.f / 60.f);
 
@@ -368,7 +368,7 @@ TEST_SUITE("Physics — simulation")
 
         p->Step(1.f / 60.f);
 
-        // Both null — must be a safe no-op
+        // Both null - must be a safe no-op
         p->GetTransform(id, nullptr, nullptr);
 
         // Position only
