@@ -18,6 +18,6 @@
 
 // Use miniaudio's built-in 3D spatialization
 #define MA_ENABLE_ONLY_SPECIFIC_BACKENDS  // uncomment to limit backends
-// #define MA_ENABLE_WASAPI               // Windows WASAPI only
+#define MA_ENABLE_WASAPI               // Windows WASAPI only
 
 #include <miniaudio.h>
