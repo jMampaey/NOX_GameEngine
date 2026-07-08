@@ -2,6 +2,18 @@
 
 #include <cstdio>
 
+// ── FILETIME <-> uint64_t packing helpers ──────────────────────────────────
+static uint64_t PackFileTime(FILETIME ft) {
+    return (static_cast<uint64_t>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
+}
+
+static FILETIME UnpackFileTime(uint64_t v) {
+    FILETIME ft;
+    ft.dwHighDateTime = static_cast<DWORD>(v >> 32);
+    ft.dwLowDateTime = static_cast<DWORD>(v & 0xFFFFFFFF);
+    return ft;
+}
+
 // ── IModule ────────────────────────────────────────────────────────────────
 
 bool ScriptingModule::Init() { return true; }
@@ -31,7 +43,7 @@ bool ScriptingModule::LoadGame(const char* path) {
 
     // Record the current write time as the baseline so the watcher doesn't immediately trigger a reload
     // on first load
-    m_lastWriteTime = GetLastWriteTime(m_sourcePath);
+    m_lastWriteTime.store(PackFileTime(GetLastWriteTime(m_sourcePath)));
 
     // Copy to a temp file and load the copy
     char tempPath[MAX_PATH] = {};
@@ -120,7 +132,7 @@ void ScriptingModule::ReloadGame() {
     if (blob.size > 0) m_gameModule->LoadState(blob);
 
     // Update the write-time baseline so the watcher doesn't re-fire
-    m_lastWriteTime = GetLastWriteTime(m_sourcePath);
+    m_lastWriteTime.store(PackFileTime(GetLastWriteTime(m_sourcePath)));
 
     printf("Scripting: reload complete (%u bytes of state preserved)\n", blob.size);
 
@@ -222,15 +234,10 @@ DWORD ScriptingModule::WatcherThreadProc(void* param) {
 
         FILETIME current = GetLastWriteTime(self->m_sourcePath);
 
-        // CompareFileTime returns non-zero if the times differ
-        if (CompareFileTime(&current, &self->m_lastWriteTime) != 0) {
-            // Signal the main thread — don't reload here
+        FILETIME baseline = UnpackFileTime(self->m_lastWriteTime.load());
+        if (CompareFileTime(&current, &baseline) != 0) {
             self->m_reloadPending.store(true);
-
-            // Update baseline immediately so we don't fire again for the
-            // same write before the main thread processes the reload
-            self->m_lastWriteTime = current;
-
+            self->m_lastWriteTime.store(PackFileTime(current));
             printf("Scripting: change detected in %s — reload queued\n", self->m_sourcePath);
         }
     }

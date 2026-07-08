@@ -41,10 +41,10 @@ private:
     void*          m_reloadUserData = nullptr;
 
     // ── File watcher ───────────────────────────────────────────────────────
-    HANDLE             m_watcherThread = nullptr;
-    std::atomic<bool>  m_reloadPending = false;
-    std::atomic<bool>  m_watcherStop   = false;
-    FILETIME           m_lastWriteTime = {};
+    HANDLE                  m_watcherThread  = nullptr;
+    std::atomic<bool>       m_reloadPending  = false;
+    std::atomic<bool>       m_watcherStop    = false;
+    std::atomic<uint64_t>   m_lastWriteTime  = 0;   // packed FILETIME, atomically accessed
 
     // ── Helpers ────────────────────────────────────────────────────────────
 
