@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: ["**"]
+    branches: [ "**" ]
   pull_request:
-    branches: ["**"]
+    branches: [ "**" ]
 
 jobs:
   build-and-test:
@@ -73,22 +73,20 @@ jobs:
         shell: pwsh
         working-directory: build/Debug
         run: |
-          # --output-junit writes a JUnit XML we can parse for the Discord embed
-          ctest --output-on-failure --no-header -j1 `
-                --output-junit "${{ github.workspace }}/test_results.xml" `
-          ; $exit = $LASTEXITCODE
-
-          # Summarise counts from the XML for later steps
-          [xml]$xml = Get-Content "${{ github.workspace }}/test_results.xml"
-          $suite   = $xml.testsuites.testsuite
-          $total   = [int]$suite.tests
-          $failed  = [int]$suite.failures + [int]$suite.errors
-          $passed  = $total - $failed
-
+          ctest --output-on-failure -j1 `
+                --output-junit "${{ github.workspace }}\test_results.xml"
+          $exit = $LASTEXITCODE
+          
+          [xml]$xml = Get-Content "${{ github.workspace }}\test_results.xml"
+          $suite  = $xml.testsuites.testsuite
+          $total  = [int]$suite.tests
+          $failed = [int]$suite.failures + [int]$suite.errors
+          $passed = $total - $failed
+          
           echo "total=$total"   >> $env:GITHUB_OUTPUT
           echo "passed=$passed" >> $env:GITHUB_OUTPUT
           echo "failed=$failed" >> $env:GITHUB_OUTPUT
-
+          
           if ($exit -ne 0) {
             echo "tests_ok=false" >> $env:GITHUB_OUTPUT
           } else {
