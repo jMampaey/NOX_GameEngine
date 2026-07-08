@@ -2,9 +2,9 @@
 #include "math.hpp"
 #include <cmath>
 
-static constexpr float k_epsilon = 1e-4f;
+static constexpr float EPSILON = 1e-4f;
 
-static bool Near(float a, float b)            { return fabsf(a - b) < k_epsilon; }
+static bool Near(float a, float b)            { return fabsf(a - b) < EPSILON; }
 static bool Near(const vec2& a, const vec2& b) { return Near(a.x, b.x) && Near(a.y, b.y); }
 static bool Near(const vec3& a, const vec3& b) { return Near(a.x, b.x) && Near(a.y, b.y) && Near(a.z, b.z); }
 static bool Near(const vec4& a, const vec4& b) { return Near(a.x, b.x) && Near(a.y, b.y) && Near(a.z, b.z) && Near(a.w, b.w); }

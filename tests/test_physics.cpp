@@ -7,9 +7,9 @@
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
-static constexpr float k_epsilon = 1e-3f; // coarser than math tests - physics is approximate
+static constexpr float EPSILON = 1e-3f; // coarser than math tests - physics is approximate
 
-static bool Near(float a, float b) { return fabsf(a - b) < k_epsilon; }
+static bool Near(float a, float b) { return fabsf(a - b) < EPSILON; }
 
 // ── Fixture ────────────────────────────────────────────────────────────────
 

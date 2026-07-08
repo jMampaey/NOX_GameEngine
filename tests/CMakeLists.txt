@@ -12,6 +12,7 @@ target_sources(engine.tests PRIVATE
         test_scripting.cpp
         test_physics.cpp
         test_audio.cpp
+        test_physics_baseline.cpp
 )
 
 target_include_directories(engine.tests PRIVATE
@@ -25,6 +26,9 @@ target_link_libraries(engine.tests PRIVATE
         doctest::doctest
         psapi
 )
+
+# Temporarily defined to capture golden baseline values — remove after capturing
+target_compile_definitions(engine.tests PRIVATE)
 
 # ── Soak tests (run separately — too slow for the test panel) ─────────────
 add_executable(engine.soak)

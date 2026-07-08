@@ -6,9 +6,9 @@
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
-static constexpr float k_epsilon = 1e-4f;
+static constexpr float EPSILON = 1e-4f;
 
-static bool Near(float a, float b) { return fabsf(a - b) < k_epsilon; }
+static bool Near(float a, float b) { return fabsf(a - b) < EPSILON; }
 
 static bool Near(const mat4& a, const mat4& b)
 {
