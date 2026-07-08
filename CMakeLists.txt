@@ -28,9 +28,7 @@ find_package(imgui CONFIG REQUIRED)
 enable_testing()
 
 # ── Warning levels ─────────────────────────────────────────────────────────
-# /W4 on all targets — /WX (warnings-as-errors) added once warnings are clean
-# /external:W0 suppresses warnings from vcpkg headers
-add_compile_options(/W4 /external:anglebrackets /external:W0)
+add_compile_options(/W4 /WX /external:anglebrackets /external:W0)
 
 # ── Engine modules ─────────────────────────────────────────────────────────
 add_subdirectory(engine/platform)
