@@ -1,5 +1,5 @@
 ﻿#pragma once
-
+#pragma warning(disable: 4201) // nameless struct/union — used for vec swizzle aliases
 #include <cstdint>
 
 // ── Primitive types ────────────────────────────────────────────────────────
@@ -185,8 +185,7 @@ struct mat4 {
     float m[4][4];
 
     bool operator==(const mat4& o) const {
-        for (auto r = 0; r < 4; ++r)
-            for (auto c = 0; c < 4; ++c) if (m[r][c] != o.m[r][c]) return false;
+        for (auto r = 0; r < 4; ++r) for (auto c = 0; c < 4; ++c) if (m[r][c] != o.m[r][c]) return false;
         return true;
     }
 

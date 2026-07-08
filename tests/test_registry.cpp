@@ -36,7 +36,7 @@ TEST_SUITE("Registry")
     {
         Registry reg;
         EntityID a = reg.CreateEntity();
-        EntityID b = reg.CreateEntity();
+        reg.CreateEntity();
         reg.DestroyEntity(a);
         EntityID c = reg.CreateEntity();
 

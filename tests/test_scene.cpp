@@ -126,8 +126,8 @@ TEST_SUITE("Scene - hierarchy")
         SceneManager scene;
         scene.Init();
 
-        EntityID a = scene.CreateEntity("A");
-        EntityID b = scene.CreateEntity("B");
+        scene.CreateEntity("A");
+        scene.CreateEntity("B");
 
         EntityID roots[8];
         uint32_t count = scene.GetRootEntities(roots, 8);
