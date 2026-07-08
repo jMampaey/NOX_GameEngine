@@ -57,31 +57,31 @@ jobs:
         run: |
           cmake --build --preset debug --target engine.tests engine.renderer engine.physics engine.audio engine.scripting engine.scene game
 
-      # ── 7. Stage DLLs for CTest ──────────────────────────────────────────────
-      # CTest runs tests from build/Debug, but DLLs land in build/Debug/bin.
-      # Copy them up so bare LoadLibraryA("game.dll") calls resolve correctly.
-      - name: Stage DLLs for CTest
-        if: success()
-        shell: pwsh
-        run: |
-          Copy-Item build/Debug/bin/*.dll build/Debug/ -Force
-
-      # ── 8. Test ──────────────────────────────────────────────────────────────
+      # ── 7. Test ──────────────────────────────────────────────────────────────
+      # All binaries land in build/Debug/bin. Run CTest from there so that
+      # bare LoadLibraryA("game.dll") and CopyFileA("game.dll", ...) calls
+      # resolve correctly without any staging step.
       - name: Run tests (CTest)
         id: ctest
         if: success()
         shell: pwsh
-        working-directory: build/Debug
+        working-directory: build/Debug/bin
         run: |
-          ctest --output-on-failure -j1 `
+          ctest --test-dir "${{ github.workspace }}\build\Debug" `
+                --output-on-failure -j1 `
                 --exclude-regex "engine\.soak" `
                 --output-junit "${{ github.workspace }}\test_results.xml"
           $exit = $LASTEXITCODE
 
-          [xml]$xml = Get-Content "${{ github.workspace }}\test_results.xml"
-          $suite  = $xml.testsuites.testsuite
-          $total  = [int]$suite.tests
-          $failed = [int]$suite.failures + [int]$suite.errors
+          # --output-junit produces one <testsuite> per test binary.
+          # Sum across all suites to get accurate totals.
+          [xml]$xml  = Get-Content "${{ github.workspace }}\test_results.xml"
+          $total  = 0
+          $failed = 0
+          foreach ($suite in $xml.testsuites.testsuite) {
+            $total  += [int]$suite.tests
+            $failed += [int]$suite.failures + [int]$suite.errors
+          }
           $passed = $total - $failed
 
           echo "total=$total"   >> $env:GITHUB_OUTPUT
@@ -94,14 +94,14 @@ jobs:
             echo "tests_ok=true" >> $env:GITHUB_OUTPUT
           }
 
-      # ── 9. Discord notification ───────────────────────────────────────────────
+      # ── 8. Discord notification ───────────────────────────────────────────────
       - name: Notify Discord
         if: always()
         shell: pwsh
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: |
-          $buildOk = "${{ steps.build.outcome }}"  -eq "success"
+          $buildOk = "${{ steps.build.outcome }}" -eq "success"
           $testsOk = "${{ steps.ctest.outputs.tests_ok }}" -eq "true"
           $total   = "${{ steps.ctest.outputs.total }}"
           $passed  = "${{ steps.ctest.outputs.passed }}"
@@ -112,7 +112,7 @@ jobs:
           $actor   = "${{ github.actor }}"
           $runUrl  = "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
 
-          # Colour: green = all good, orange = build ok / tests failed, red = build failed
+          # Colour: green = all good, orange = tests failed, red = build failed
           if (-not $buildOk) {
             $colour      = 15158332   # red
             $statusEmoji = ":x:"
