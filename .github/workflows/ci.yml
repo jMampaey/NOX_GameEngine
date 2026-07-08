@@ -66,9 +66,10 @@ jobs:
         id: ctest
         if: success()
         shell: pwsh
-        working-directory: build/Debug
+        working-directory: build/Debug/bin
         run: |
-          ctest --output-on-failure -j1 `
+          ctest --test-dir "${{ github.workspace }}/build/Debug" `
+                --output-on-failure -j1 `
                 --exclude-regex "engine\.soak" `
                 --output-junit "${{ github.workspace }}\test_results.xml"
           $exit = $LASTEXITCODE
