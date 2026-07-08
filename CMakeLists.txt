@@ -17,7 +17,7 @@ add_library(engine.interfaces INTERFACE
         shared/include/i_physics.hpp
         shared/include/i_audio.hpp)
 target_include_directories(engine.interfaces INTERFACE
-        "${CMAKE_SOURCE_DIR}/Shared/include"
+        "${CMAKE_SOURCE_DIR}/shared/include"
 )
 
 # ── Third party ────────────────────────────────────────────────────────────
