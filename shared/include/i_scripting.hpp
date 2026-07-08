@@ -12,6 +12,8 @@ using ReloadCallback = void(*)(void* userData);
 // Owns the file watcher thread and the game DLL lifetime.
 // All methods except Init/Shutdown must be called from the main thread.
 struct IScripting : IModule {
+    virtual bool Init() = 0;
+
     // Load game.dll from path. Copies it to a temp file before loading so the
     // original stays writable by the compiler.
     // Returns false if the DLL or its factory functions can't be found.

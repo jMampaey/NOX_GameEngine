@@ -23,6 +23,8 @@ struct MousePosition
 
 struct IPlatform : IModule
 {
+    virtual bool Init() = 0;
+
     // Window
     virtual bool OpenWindow(const char* title, uint32_t width, uint32_t height) = 0;
     virtual void PollEvents()      = 0;

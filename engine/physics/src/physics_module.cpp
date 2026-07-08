@@ -148,8 +148,8 @@ BodyID PhysicsModule::CreateBody(const BodyDesc& desc)
 
     // ── Build the Jolt body ────────────────────────────────────────────────
     const JPH::ObjectLayer layer = desc.is_static
-        ? Layers::k_static
-        : Layers::k_dynamic;
+        ? Layers::STATIC
+        : Layers::DYNAMIC;
 
     const JPH::EMotionType motion = desc.is_static
         ? JPH::EMotionType::Static

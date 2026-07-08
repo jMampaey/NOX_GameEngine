@@ -20,6 +20,7 @@ struct StateBlob {
 // and drives Update each frame. On hot reload, SaveState/LoadState are
 // called around the unload/load cycle to preserve gameplay state.
 struct IGameModule : IModule {
+    virtual bool Init() = 0;
     // Called once per frame with the delta time in seconds
     virtual void Update(float deltaTime) = 0;
 

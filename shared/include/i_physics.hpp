@@ -33,9 +33,6 @@ struct BodyDesc {
 
 // ── IPhysics ───────────────────────────────────────────────────────────────
 struct IPhysics : IModule {
-    // IModule::Init is hidden - use the parameterised overload below
-    bool Init() override { return false; }
-
     // Initialise the physics world with a gravity vector
     // Must be called before any other method
     virtual bool Init(const vec3& gravity) = 0;

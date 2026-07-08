@@ -16,7 +16,6 @@ static constexpr uint32_t FRAME_COUNT = 2;
 class D3D12Renderer : public IRenderer {
 public:
     bool Init(void* windowHandle, uint32_t width, uint32_t height) override;
-    bool Init() override { return true; }
     void Shutdown() override;
 
     void BeginFrame() override;

@@ -19,9 +19,6 @@ constexpr SoundID INVALID_SOUND = UINT32_MAX;
 
 // ── IAudio ─────────────────────────────────────────────────────────────────
 struct IAudio : IModule {
-    // IModule::Init is hidden - use the parameterised overload below
-    bool Init() override { return false; }
-
     // Initialise the audio engine and open the default output device
     virtual bool Init(float masterVolume) = 0;
 

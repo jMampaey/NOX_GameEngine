@@ -4,6 +4,7 @@
 #include "types.hpp"
 
 struct IScene : IModule {
+    virtual bool Init() = 0;
     // Entities
     virtual EntityID CreateEntity(const char* name) = 0;
     virtual void DestroyEntity(EntityID entity) = 0;

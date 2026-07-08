@@ -4,9 +4,6 @@
 #include "types.hpp"
 
 struct IRenderer : IModule {
-    // IModule::Init is hidden — use the parameterised overload below
-    bool Init() override { return false; }
-
     // Lifecycle
     virtual bool Init(void* windowHandle, uint32_t width, uint32_t height) = 0;
     void Shutdown() override = 0;

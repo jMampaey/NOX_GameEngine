@@ -10,7 +10,6 @@
 class AudioModule : public IAudio {
 public:
     // IModule
-    bool Init() override { return false; }
     void Shutdown() override;
 
     // IAudio
