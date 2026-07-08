@@ -14,6 +14,7 @@ struct IRenderer : IModule {
     // Frame
     virtual void BeginFrame() = 0;
     virtual void Clear(float r, float g, float b) = 0;
+    [[nodiscard]] virtual uint32_t GetFrameIndex() const = 0;
 
     // Offscreen render target — 3D scene renders here, ImGui samples it
     virtual void BeginOffscreen() = 0;

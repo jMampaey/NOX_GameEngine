@@ -35,21 +35,21 @@ bool D3D12Renderer::Init(void* windowHandle, const uint32_t width, const uint32_
         return false;
     }
 
-    printf("Init: offscreen target=%p width=%u height=%u\n",
-        m_offscreenTarget.Get(), m_offscreenWidth, m_offscreenHeight);
+    printf("Init: offscreen target=%p width=%u height=%u\n", m_offscreenTarget.Get(), m_offscreenWidth,
+           m_offscreenHeight);
 
     return true;
 }
 
 void D3D12Renderer::BeginFrame() {
-    m_commandAllocator->Reset();
-    m_commandList->Reset(m_commandAllocator.Get(), nullptr);
+    m_commandAllocators[m_frameIndex]->Reset();
+    m_commandList->Reset(m_commandAllocators[m_frameIndex].Get(), nullptr);
 
     D3D12_RESOURCE_BARRIER barrier = {};
-    barrier.Type                   = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-    barrier.Transition.pResource   = m_renderTargets[m_frameIndex].Get();
+    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    barrier.Transition.pResource = m_renderTargets[m_frameIndex].Get();
     barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_PRESENT;
-    barrier.Transition.StateAfter  = D3D12_RESOURCE_STATE_RENDER_TARGET;
+    barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_RENDER_TARGET;
     barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
     m_commandList->ResourceBarrier(1, &barrier);
 
@@ -71,15 +71,14 @@ void D3D12Renderer::Clear(const float r, const float g, const float b) {
 void D3D12Renderer::BeginOffscreen() {
     if (!m_offscreenTarget) return;
 
-    // Use the dedicated offscreen list — m_commandList is already closed at this point
-    m_offscreenAllocator->Reset();
-    m_offscreenList->Reset(m_offscreenAllocator.Get(), nullptr);
+    m_offscreenAllocators[m_frameIndex]->Reset();
+    m_offscreenList->Reset(m_offscreenAllocators[m_frameIndex].Get(), nullptr);
 
     D3D12_RESOURCE_BARRIER barrier = {};
-    barrier.Type                   = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-    barrier.Transition.pResource   = m_offscreenTarget.Get();
+    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    barrier.Transition.pResource = m_offscreenTarget.Get();
     barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
-    barrier.Transition.StateAfter  = D3D12_RESOURCE_STATE_RENDER_TARGET;
+    barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_RENDER_TARGET;
     barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
     m_offscreenList->ResourceBarrier(1, &barrier);
 
@@ -88,8 +87,8 @@ void D3D12Renderer::BeginOffscreen() {
     m_offscreenList->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
     m_offscreenList->ClearRenderTargetView(rtv, clear_color, 0, nullptr);
 
-    D3D12_VIEWPORT vp      = {0, 0, (float)m_offscreenWidth, (float)m_offscreenHeight, 0, 1};
-    D3D12_RECT     scissor = {0, 0, (LONG)m_offscreenWidth,  (LONG)m_offscreenHeight};
+    D3D12_VIEWPORT vp = {0, 0, (float) m_offscreenWidth, (float) m_offscreenHeight, 0, 1};
+    D3D12_RECT scissor = {0, 0, (LONG) m_offscreenWidth, (LONG) m_offscreenHeight};
     m_offscreenList->RSSetViewports(1, &vp);
     m_offscreenList->RSSetScissorRects(1, &scissor);
 }
@@ -98,10 +97,10 @@ void D3D12Renderer::EndOffscreen() {
     if (!m_offscreenTarget) return;
 
     D3D12_RESOURCE_BARRIER barrier = {};
-    barrier.Type                   = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-    barrier.Transition.pResource   = m_offscreenTarget.Get();
+    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    barrier.Transition.pResource = m_offscreenTarget.Get();
     barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET;
-    barrier.Transition.StateAfter  = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+    barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
     barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
     m_offscreenList->ResourceBarrier(1, &barrier);
     m_offscreenList->Close();
@@ -115,54 +114,77 @@ void D3D12Renderer::SubmitCommandList(void* commandList) {
 }
 
 void D3D12Renderer::EndFrame() {
-    m_transitionAllocator->Reset();
-    m_transitionList->Reset(m_transitionAllocator.Get(), nullptr);
+    m_transitionAllocators[m_frameIndex]->Reset();
+    m_transitionList->Reset(m_transitionAllocators[m_frameIndex].Get(), nullptr);
 
     D3D12_RESOURCE_BARRIER barrier = {};
-    barrier.Type                   = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-    barrier.Transition.pResource   = m_renderTargets[m_frameIndex].Get();
+    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    barrier.Transition.pResource = m_renderTargets[m_frameIndex].Get();
     barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET;
-    barrier.Transition.StateAfter  = D3D12_RESOURCE_STATE_PRESENT;
+    barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_PRESENT;
     barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
     m_transitionList->ResourceBarrier(1, &barrier);
     m_transitionList->Close();
 
     m_pendingLists.push_back(m_transitionList.Get());
 
-    m_commandQueue->ExecuteCommandLists(
-        static_cast<UINT>(m_pendingLists.size()), m_pendingLists.data());
+    m_commandQueue->ExecuteCommandLists(static_cast<UINT>(m_pendingLists.size()), m_pendingLists.data());
 
     HRESULT device_hr = m_device->GetDeviceRemovedReason();
-    if (FAILED(device_hr))
-        printf("DEVICE REMOVED after ExecuteCommandLists: 0x%08lX\n", device_hr);
+    if (FAILED(device_hr)) printf("DEVICE REMOVED after ExecuteCommandLists: 0x%08lX\n", device_hr);
 
     HRESULT present_hr = m_swapChain->Present(1, 0);
-    if (FAILED(present_hr))
-        printf("Present FAILED: 0x%08lX\n", present_hr);
+    if (FAILED(present_hr)) printf("Present FAILED: 0x%08lX\n", present_hr);
 
-    WaitForGPU();
+    // Signal the fence for this frame and record which value belongs to this buffer
+    m_frameFenceValues[m_frameIndex] = m_fenceValue;
+    m_commandQueue->Signal(m_fence.Get(), m_fenceValue);
+    ++m_fenceValue;
+
+    // Advance to the next back buffer
+    m_frameIndex = m_swapChain->GetCurrentBackBufferIndex();
+
+    // Wait only if the GPU hasn't finished with this buffer's previous frame yet
+    const uint64_t required = m_frameFenceValues[m_frameIndex];
+    if (m_fence->GetCompletedValue() < required) {
+        m_fence->SetEventOnCompletion(required, m_fenceEvent);
+        WaitForSingleObject(m_fenceEvent, INFINITE);
+    }
 }
 
 void D3D12Renderer::Resize(const uint32_t width, const uint32_t height) {
     if (width == m_width && height == m_height) return;
 
+    // Full flush needed here — we're about to release all render target resources
     WaitForGPU();
 
-    for (auto& rt : m_renderTargets) rt.Reset();
+    for (auto& rt: m_renderTargets) rt.Reset();
 
-    m_swapChain->ResizeBuffers(FRAME_COUNT, width, height, DXGI_FORMAT_R8G8B8A8_UNORM, 0);
+    HRESULT hr = m_swapChain->ResizeBuffers(FRAME_COUNT, width, height, DXGI_FORMAT_R8G8B8A8_UNORM, 0);
+    if (FAILED(hr)) {
+        printf("Renderer: ResizeBuffers failed 0x%08lX\n", hr);
+        return;
+    }
 
-    m_width  = width;
+    m_width = width;
     m_height = height;
 
     D3D12_CPU_DESCRIPTOR_HANDLE handle = m_rtvHeap->GetCPUDescriptorHandleForHeapStart();
     for (uint32_t i = 0; i < FRAME_COUNT; ++i) {
-        m_swapChain->GetBuffer(i, IID_PPV_ARGS(&m_renderTargets[i]));
+        hr = m_swapChain->GetBuffer(i, IID_PPV_ARGS(&m_renderTargets[i]));
+        if (FAILED(hr)) {
+            printf("Renderer: GetBuffer(%u) failed 0x%08lX\n", i, hr);
+            return;
+        }
         m_device->CreateRenderTargetView(m_renderTargets[i].Get(), nullptr, handle);
         handle.ptr += m_rtvDescriptorSize;
     }
 
     m_frameIndex = m_swapChain->GetCurrentBackBufferIndex();
+
+    // Reset per-frame fence values — after a resize the buffers are new,
+    // so there's no prior GPU work to wait for on either slot
+    for (uint64_t& v: m_frameFenceValues) v = 0;
 }
 
 bool D3D12Renderer::ResizeOffscreen(uint32_t width, uint32_t height) {
@@ -225,7 +247,7 @@ bool D3D12Renderer::CreateDevice() {
 
 bool D3D12Renderer::CreateCommandQueue() {
     D3D12_COMMAND_QUEUE_DESC desc = {};
-    desc.Type  = D3D12_COMMAND_LIST_TYPE_DIRECT;
+    desc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
     desc.Flags = D3D12_COMMAND_QUEUE_FLAG_NONE;
 
     return SUCCEEDED(m_device->CreateCommandQueue(&desc, IID_PPV_ARGS(&m_commandQueue)));
@@ -236,13 +258,13 @@ bool D3D12Renderer::CreateSwapChain() {
     if (FAILED(CreateDXGIFactory2(0, IID_PPV_ARGS(&factory)))) return false;
 
     DXGI_SWAP_CHAIN_DESC1 desc = {};
-    desc.BufferCount  = FRAME_COUNT;
-    desc.Width        = m_width;
-    desc.Height       = m_height;
-    desc.Format       = DXGI_FORMAT_R8G8B8A8_UNORM;
-    desc.BufferUsage  = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-    desc.SwapEffect   = DXGI_SWAP_EFFECT_FLIP_DISCARD;
-    desc.SampleDesc   = {1, 0};
+    desc.BufferCount = FRAME_COUNT;
+    desc.Width = m_width;
+    desc.Height = m_height;
+    desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+    desc.SampleDesc = {1, 0};
 
     ComPtr<IDXGISwapChain1> swap_chain;
     if (FAILED(factory->CreateSwapChainForHwnd(
@@ -256,9 +278,9 @@ bool D3D12Renderer::CreateSwapChain() {
 
 bool D3D12Renderer::CreateRTVHeap() {
     D3D12_DESCRIPTOR_HEAP_DESC desc = {};
-    desc.Type           = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
+    desc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
     desc.NumDescriptors = FRAME_COUNT;
-    desc.Flags          = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
+    desc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
 
     if (FAILED(m_device->CreateDescriptorHeap(&desc, IID_PPV_ARGS(&m_rtvHeap)))) return false;
 
@@ -275,43 +297,47 @@ bool D3D12Renderer::CreateRTVHeap() {
 }
 
 bool D3D12Renderer::CreateCommandAllocatorAndList() {
-    // ── Main list: back buffer clear ───────────────────────────────────────
-    if (FAILED(m_device->CreateCommandAllocator(
-        D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&m_commandAllocator)))) {
-        printf("Renderer: failed to create main command allocator\n");
-        return false;
+    // ── Main list: one allocator per back buffer ───────────────────────────
+    for (uint32_t i = 0; i < FRAME_COUNT; ++i) {
+        if (FAILED(m_device->CreateCommandAllocator(
+            D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&m_commandAllocators[i])))) {
+            printf("Renderer: failed to create command allocator %u\n", i);
+            return false;
+        }
     }
     if (FAILED(m_device->CreateCommandList(
-        0, D3D12_COMMAND_LIST_TYPE_DIRECT, m_commandAllocator.Get(), nullptr,
-        IID_PPV_ARGS(&m_commandList)))) {
+        0, D3D12_COMMAND_LIST_TYPE_DIRECT, m_commandAllocators[0].Get(), nullptr, IID_PPV_ARGS(&m_commandList)))) {
         printf("Renderer: failed to create main command list\n");
         return false;
     }
     m_commandList->Close();
 
-    // ── Transition list: RENDER_TARGET → PRESENT barrier ──────────────────
-    if (FAILED(m_device->CreateCommandAllocator(
-        D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&m_transitionAllocator)))) {
-        printf("Renderer: failed to create transition command allocator\n");
-        return false;
+    // ── Transition list: one allocator per back buffer ────────────────────
+    for (uint32_t i = 0; i < FRAME_COUNT; ++i) {
+        if (FAILED(m_device->CreateCommandAllocator(
+            D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&m_transitionAllocators[i])))) {
+            printf("Renderer: failed to create transition allocator %u\n", i);
+            return false;
+        }
     }
     if (FAILED(m_device->CreateCommandList(
-        0, D3D12_COMMAND_LIST_TYPE_DIRECT, m_transitionAllocator.Get(), nullptr,
-        IID_PPV_ARGS(&m_transitionList)))) {
+        0, D3D12_COMMAND_LIST_TYPE_DIRECT, m_transitionAllocators[0].Get(), nullptr, IID_PPV_ARGS(&m_transitionList)
+    ))) {
         printf("Renderer: failed to create transition command list\n");
         return false;
     }
     m_transitionList->Close();
 
-    // ── Offscreen list: offscreen target clear + barriers ─────────────────
-    if (FAILED(m_device->CreateCommandAllocator(
-        D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&m_offscreenAllocator)))) {
-        printf("Renderer: failed to create offscreen command allocator\n");
-        return false;
+    // ── Offscreen list: one allocator per back buffer ─────────────────────
+    for (uint32_t i = 0; i < FRAME_COUNT; ++i) {
+        if (FAILED(m_device->CreateCommandAllocator(
+            D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&m_offscreenAllocators[i])))) {
+            printf("Renderer: failed to create offscreen allocator %u\n", i);
+            return false;
+        }
     }
     if (FAILED(m_device->CreateCommandList(
-        0, D3D12_COMMAND_LIST_TYPE_DIRECT, m_offscreenAllocator.Get(), nullptr,
-        IID_PPV_ARGS(&m_offscreenList)))) {
+        0, D3D12_COMMAND_LIST_TYPE_DIRECT, m_offscreenAllocators[0].Get(), nullptr, IID_PPV_ARGS(&m_offscreenList)))) {
         printf("Renderer: failed to create offscreen command list\n");
         return false;
     }
@@ -324,6 +350,8 @@ bool D3D12Renderer::CreateFence() {
     if (FAILED(m_device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_fence)))) return false;
 
     m_fenceValue = 1;
+    for (uint64_t& v: m_frameFenceValues) v = 0;
+
     m_fenceEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     return m_fenceEvent != nullptr;
 }
@@ -331,17 +359,17 @@ bool D3D12Renderer::CreateFence() {
 bool D3D12Renderer::CreateOffscreenTarget(uint32_t width, uint32_t height) {
     // ── Texture ────────────────────────────────────────────────────────────
     D3D12_RESOURCE_DESC desc = {};
-    desc.Dimension        = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-    desc.Width            = width;
-    desc.Height           = height;
+    desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    desc.Width = width;
+    desc.Height = height;
     desc.DepthOrArraySize = 1;
-    desc.MipLevels        = 1;
-    desc.Format           = DXGI_FORMAT_R8G8B8A8_UNORM;
-    desc.SampleDesc       = {1, 0};
-    desc.Flags            = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+    desc.MipLevels = 1;
+    desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    desc.SampleDesc = {1, 0};
+    desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
 
     D3D12_CLEAR_VALUE clear_value = {};
-    clear_value.Format   = DXGI_FORMAT_R8G8B8A8_UNORM;
+    clear_value.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
     clear_value.Color[0] = 0.1f;
     clear_value.Color[1] = 0.1f;
     clear_value.Color[2] = 0.15f;
@@ -350,52 +378,50 @@ bool D3D12Renderer::CreateOffscreenTarget(uint32_t width, uint32_t height) {
     D3D12_HEAP_PROPERTIES heap_props = {};
     heap_props.Type = D3D12_HEAP_TYPE_DEFAULT;
 
-    HRESULT hr = m_device->CreateCommittedResource(
-        &heap_props, D3D12_HEAP_FLAG_NONE, &desc,
-        D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &clear_value,
-        IID_PPV_ARGS(&m_offscreenTarget));
+    HRESULT hr = m_device->CreateCommittedResource(&heap_props, D3D12_HEAP_FLAG_NONE, &desc,
+                                                   D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &clear_value,
+                                                   IID_PPV_ARGS(&m_offscreenTarget));
 
     if (FAILED(hr)) {
         printf("CreateOffscreenTarget: CreateCommittedResource failed 0x%08lX for %ux%u\n", hr, width, height);
         // Reset dimensions so ResizeOffscreen's early-out doesn't block a future retry
-        m_offscreenWidth  = 0;
+        m_offscreenWidth = 0;
         m_offscreenHeight = 0;
         return false;
     }
 
     // Only record the dimensions after the resource is confirmed alive
-    m_offscreenWidth  = width;
+    m_offscreenWidth = width;
     m_offscreenHeight = height;
 
     // ── RTV heap — for rendering into the texture ──────────────────────────
     D3D12_DESCRIPTOR_HEAP_DESC rtv_desc = {};
-    rtv_desc.Type           = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
+    rtv_desc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
     rtv_desc.NumDescriptors = 1;
-    rtv_desc.Flags          = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
+    rtv_desc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
     if (FAILED(m_device->CreateDescriptorHeap(&rtv_desc, IID_PPV_ARGS(&m_offscreenRtvHeap)))) return false;
 
-    m_device->CreateRenderTargetView(
-        m_offscreenTarget.Get(), nullptr,
-        m_offscreenRtvHeap->GetCPUDescriptorHandleForHeapStart());
+    m_device->CreateRenderTargetView(m_offscreenTarget.Get(), nullptr,
+                                     m_offscreenRtvHeap->GetCPUDescriptorHandleForHeapStart());
 
     // ── SRV heap — CPU-readable staging heap, used as CopyDescriptorsSimple source
     //    Must NOT be shader-visible: shader-visible heaps are CPU write-only,
     //    making them invalid as a copy source (error #654).
     //    The actual shader-visible descriptor lives in the shared srv_heap in main.cpp.
     D3D12_DESCRIPTOR_HEAP_DESC srv_desc = {};
-    srv_desc.Type           = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+    srv_desc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
     srv_desc.NumDescriptors = 1;
-    srv_desc.Flags          = D3D12_DESCRIPTOR_HEAP_FLAG_NONE; // NOT shader-visible
+    srv_desc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_NONE; // NOT shader-visible
     if (FAILED(m_device->CreateDescriptorHeap(&srv_desc, IID_PPV_ARGS(&m_offscreenSrvHeap)))) return false;
 
-    m_device->CreateShaderResourceView(
-        m_offscreenTarget.Get(), nullptr,
-        m_offscreenSrvHeap->GetCPUDescriptorHandleForHeapStart());
+    m_device->CreateShaderResourceView(m_offscreenTarget.Get(), nullptr,
+                                       m_offscreenSrvHeap->GetCPUDescriptorHandleForHeapStart());
 
     return true;
 }
 
 void D3D12Renderer::WaitForGPU() {
+    // Hard full flush — used on resize/shutdown only, not per-frame
     const uint64_t value = m_fenceValue;
     m_commandQueue->Signal(m_fence.Get(), value);
     ++m_fenceValue;
