@@ -64,12 +64,12 @@ jobs:
       # ── 7. Test ──────────────────────────────────────────────────────────────
       - name: Run tests (CTest)
         id: ctest
-        if: steps.build.outputs.build_ok == 'true'
+        if: success()
         shell: pwsh
         working-directory: build/Debug
         run: |
-          ctest --output-on-failure -j1 \
-                --exclude-regex "engine\.soak" \
+          ctest --output-on-failure -j1 `
+                --exclude-regex "engine\.soak" `
                 --output-junit "${{ github.workspace }}\test_results.xml"
           $exit = $LASTEXITCODE
           
