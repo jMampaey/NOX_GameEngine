@@ -73,14 +73,21 @@ jobs:
                 --output-junit "${{ github.workspace }}\test_results.xml"
           $exit = $LASTEXITCODE
 
-          # --output-junit produces one <testsuite> per test binary.
-          # Sum across all suites to get accurate totals.
-          [xml]$xml  = Get-Content "${{ github.workspace }}\test_results.xml"
-          $total  = 0
-          $failed = 0
-          foreach ($suite in $xml.testsuites.testsuite) {
-            $total  += [int]$suite.tests
-            $failed += [int]$suite.failures + [int]$suite.errors
+          [xml]$xml = Get-Content "${{ github.workspace }}\test_results.xml"
+
+          # Try reading totals from the <testsuites> root element first,
+          # then fall back to summing individual <testsuite> children.
+          $rootTotal = [int]($xml.testsuites.GetAttribute("tests"))
+          if ($rootTotal -gt 0) {
+            $total  = $rootTotal
+            $failed = [int]($xml.testsuites.GetAttribute("failures")) + [int]($xml.testsuites.GetAttribute("errors"))
+          } else {
+            $total  = 0
+            $failed = 0
+            foreach ($suite in @($xml.testsuites.testsuite)) {
+              $total  += [int]$suite.tests
+              $failed += [int]$suite.failures + [int]$suite.errors
+            }
           }
           $passed = $total - $failed
 
