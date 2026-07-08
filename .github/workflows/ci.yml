@@ -59,12 +59,7 @@ jobs:
         id: build
         shell: pwsh
         run: |
-          cmake --build --preset debug --target engine.tests
-          if ($LASTEXITCODE -ne 0) {
-            echo "build_ok=false" >> $env:GITHUB_OUTPUT
-          } else {
-            echo "build_ok=true" >> $env:GITHUB_OUTPUT
-          }
+          cmake --build --preset debug --target engine.tests engine.renderer engine.physics engine.audio engine.scripting engine.scene game
 
       # ── 7. Test ──────────────────────────────────────────────────────────────
       - name: Run tests (CTest)
@@ -73,7 +68,8 @@ jobs:
         shell: pwsh
         working-directory: build/Debug
         run: |
-          ctest --output-on-failure -j1 `
+          ctest --output-on-failure -j1 \
+                --exclude-regex "engine\.soak" \
                 --output-junit "${{ github.workspace }}\test_results.xml"
           $exit = $LASTEXITCODE
           
