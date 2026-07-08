@@ -537,14 +537,14 @@ Build the modules in this order to keep dependencies manageable and get somethin
 ### Phase 7 — game.dll & Hot Reload
 **Goal:** Gameplay code lives in a separate DLL that can be recompiled and reloaded while the editor is running.
 
-- [ ] Define `IGameModule` in `shared/include/i_game_module.hpp`
-- [ ] Implement `engine.scripting.dll`
-  - [ ] `LoadGame(const char* dllPath)`
-  - [ ] `UnloadGame()`
-  - [ ] `ReloadGame()` — copy to timestamped temp path, unload old, load new
-  - [ ] File watcher thread — polls `game.dll` last-write time every 500ms
-- [ ] Implement `game.dll` with a stub `IGameModule`
-- [ ] Add a console panel to the editor (`DrawConsole()`)
+- [x] Define `IGameModule` in `shared/include/i_game_module.hpp`
+- [x] Implement `engine.scripting.dll`
+  - [x] `LoadGame(const char* dllPath)`
+  - [x] `UnloadGame()`
+  - [x] `ReloadGame()` — copy to timestamped temp path, unload old, load new
+  - [x] File watcher thread — polls `game.dll` last-write time every 500ms
+- [x] Implement `game.dll` with a stub `IGameModule`
+- [x] Add a console panel to the editor (`DrawConsole()`)
 
 **Milestone:** Recompiling `game.dll` while the editor runs triggers an automatic reload within one second.
 
@@ -553,10 +553,10 @@ Build the modules in this order to keep dependencies manageable and get somethin
 ### Phase 8 — engine.physics.dll & engine.audio.dll
 
 **Physics:**
-- [ ] Integrate [Jolt Physics](https://github.com/jrouwe/JoltPhysics) (MIT licence) as a static lib
-- [ ] Expose `IPhysics` — `CreateRigidbody`, `SetVelocity`, `Step(float dt)`, `GetTransform(bodyId)`
-- [ ] Wire `IPhysics::Step` into the main loop
+- [x] Integrate [Jolt Physics](https://github.com/jrouwe/JoltPhysics) (MIT licence) as a static lib
+- [x] Expose `IPhysics` — `CreateRigidbody`, `SetVelocity`, `Step(float dt)`, `GetTransform(bodyId)`
+- [x] Wire `IPhysics::Step` into the main loop
 
 **Audio:**
-- [ ] Integrate [miniaudio](https://miniaud.io/) (single-header, MIT)
-- [ ] Expose `IAudio` — `LoadSound(const char* path)`, `PlaySound(SoundId)`, `SetListenerTransform(Mat4)`
+- [x] Integrate [miniaudio](https://miniaud.io/) (single-header, MIT)
+- [x] Expose `IAudio` — `LoadSound(const char* path)`, `PlaySound(SoundId)`, `SetListenerTransform(Mat4)`
