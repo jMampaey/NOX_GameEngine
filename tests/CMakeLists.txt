@@ -1,5 +1,6 @@
 ﻿add_executable(engine.tests
-        test_physics.cpp)
+        test_physics.cpp
+        test_audio.cpp)
 
 target_sources(engine.tests PRIVATE
         main.cpp
