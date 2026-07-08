@@ -14,7 +14,7 @@
 6. [IDE Setup](#ide-setup)
 7. [The Interface Pattern](#the-interface-pattern)
 8. [Testing](#testing)
-9. [Build Order](#build-order)
+9. [Fixes & Next Steps](#fixes--next-steps)
 
 ---
 
@@ -427,180 +427,107 @@ cmake --build --preset debug --target engine.tests
 
 ---
 
-## Build Order & Implementation Plan
+## Fixes & Next Steps
 
-Build the modules in this order to keep dependencies manageable and get something on screen as early as possible. Each phase builds on the previous one — don't move to the next phase until the current one compiles cleanly and the milestone is met.
-
----
-
-### Phase 0 — Project Scaffold
-**Goal:** Empty but correctly structured CMake project that configures and builds without errors.
-
-- [x] Create the folder structure from the [Project Layout](#project-layout) section
-- [x] Write the root `CMakeLists.txt` with all `add_subdirectory` calls
-- [x] Write a stub `CMakeLists.txt` in every module folder (empty `add_library` / `add_executable` targets are fine for now)
-- [x] Write `CMakePresets.json` with Debug and Release presets
-- [x] Run `cmake --preset debug` and confirm it configures without errors
-- [x] Run `cmake --build --preset debug` and confirm it builds (even though nothing does anything yet)
-- [x] Open the project in CLion and confirm all targets appear in the CMake tool window
-
-**Milestone:** `cmake --build --preset debug` succeeds with zero errors. All stub DLLs exist in `bin/`.
+Phases 0–8 are complete. What follows is a prioritised backlog of bugs, gaps, and improvements identified by static code analysis of the current working tree. Work through these before adding new feature phases — several of them will become significantly harder to fix once more code is built on top of them.
 
 ---
 
-### Phase 1 — Shared Interfaces
-**Goal:** Define the contracts every module will implement before writing any implementation code.
+### Priority 1 — Blockers (fix before anything else)
 
-- [x] Create `shared/include/i_module.hpp` — base interface every DLL implements
-- [x] Create `shared/include/i_platform.hpp` — window and input interface
-- [x] Create `shared/include/i_renderer.hpp` — begin/end frame, swap chain
-- [x] Create `shared/include/i_scene.hpp` — entity creation, transform queries
-- [x] Create `shared/include/types.hpp` — shared POD types (`Vec3`, `Mat4`, `EntityId`, `ErrorCode`) that are safe to pass across DLL boundaries
-- [x] Confirm `engine.interfaces` INTERFACE target exposes all of the above to every module via `target_link_libraries`
+#### 1a. Put the project under git
+Nothing here is safe to iterate on without version control. Every recommendation below — CI, bisecting a future bug, diffing regressions — depends on this existing first.
 
-**Milestone:** All interface headers compile in isolation. Every module's stub `CMakeLists.txt` links against `engine.interfaces` and builds cleanly.
+#### 1b. Fix the miniaudio backend (audio is dead on arrival)
+`engine/audio/src/miniaudio_config.hpp:20` has `MA_ENABLE_ONLY_SPECIFIC_BACKENDS` **already active** but every specific backend below it is commented out. In miniaudio, that means the compiled backend list is empty and `ma_engine_init` fails on every machine. The test suite stays green because every audio test silently no-ops when `deviceAvailable` is false — so the suite is green while almost none of `test_audio.cpp`'s assertions ever execute.
 
----
+- [ ] Delete line 20, or uncomment `MA_ENABLE_WASAPI` explicitly
+- [ ] Verify the fix by actually hearing a sound in the running editor, not just by a passing test
+- [ ] Re-run `engine.tests.exe --duration=true` and confirm the real test count (the design doc claimed 183; static analysis found ~156 `TEST_CASE` occurrences — the discrepancy is likely caused by this silent-skip pattern)
 
-### Phase 2 — engine.platform.dll
-**Goal:** Open a native Win32 window and poll keyboard/mouse input. No rendering yet.
+#### 1c. Wire physics and audio into the main loop
+`engine.physics.dll` and `engine.audio.dll` are never `LoadLibrary`'d by `editor/src/main.cpp` — only by their own unit tests. Phase 8 is complete on paper, but there is currently no gravity, no collision, and no sound anywhere in the actual running editor.
 
-- [x] Implement `IPlatform` in `engine/platform/src/win32_platform.cpp`
-  - [x] `OpenWindow()` using `RegisterClassEx` + `CreateWindowEx`
-  - [x] `PollEvents()` — message pump (`PeekMessage` / `TranslateMessage` / `DispatchMessage`)
-  - [x] `IsKeyDown(KeyCode)` — basic keyboard state via `GetAsyncKeyState`
-  - [x] `GetMousePosition()`, `IsMouseButtonDown()`
-  - [x] `ShouldClose()` — returns true after `WM_CLOSE`
-- [x] Export `CreatePlatform()` / `DestroyPlatform()` via `extern "C"`
-- [x] Write a minimal test executable (`sandbox/src/main.cpp`) that loads `engine.platform.dll`, opens a window, and runs a message loop until the window is closed
-- [x] Confirm `engine.platform.dll` appears in `bin/` and the test exe loads it with `LoadLibrary`
-
-**Milestone:** A resizable native window opens, stays open, and closes cleanly when the X button is clicked or Escape is pressed. No crashes on exit.
+- [ ] Load `engine.physics.dll` in `main.cpp`, call `Step(dt)` each frame, add a floor body and a falling body, sync transforms to the scene graph
+- [ ] Load `engine.audio.dll` in `main.cpp`, call `Update()` each frame, play one sound on startup to confirm the device initialises
+- [ ] Make an explicit decision about `engine.core.dll`: either give it a real `LoadLibrary` consumer in the editor, or formally retire the DLL export table and document that core is always linked as an OBJECT library
 
 ---
 
-### Phase 3 — engine.core.dll
-**Goal:** A working ECS, memory allocators, and event bus. No rendering, no platform dependency.
+### Priority 2 — High (fix before adding real rendering work)
 
-**Memory allocators:**
-- [x] Implement a linear (arena) allocator in `engine/core/src/memory/linear_allocator.cpp`
-  - Allocate a large block upfront with `VirtualAlloc`
-  - Bump a pointer for each allocation
-  - Reset the whole arena in one call (no per-object free)
-- [x] Implement a pool allocator for fixed-size objects in `engine/core/src/memory/pool_allocator.cpp`
-  - Fixed block size with a free list stored inside the pool's own memory
-  - O(1) allocate and free
+#### 2a. Per-frame GPU stall in `EndFrame()`
+`d3d12_renderer.cpp` calls `WaitForGPU()` unconditionally every frame, immediately after `Present`. This blocks the CPU until the GPU finishes, so despite the double-buffered swap chain (`FRAME_COUNT = 2`) you get single-buffered throughput. It's invisible now because the only work submitted is a screen clear, but every feature added on top of this will inherit the frame-rate ceiling, and it gets more invasive to change the more code calls into the renderer.
 
-**ECS:**
-- [x] Define `EntityId` as a `uint32_t` typedef in `shared/include/types.hpp`
-- [x] Integrate EnTT via vcpkg
-- [x] Implement `Registry` wrapper in `engine/core/src/ecs/registry.cpp`
-  - [x] `CreateEntity()` → returns `EntityId`
-  - [x] `DestroyEntity(EntityId)`
-  - [x] `AddComponent<T>(EntityId, T)`
-  - [x] `GetComponent<T>(EntityId)` → returns `T*` or `nullptr`
-  - [x] `View<T...>()` — iterates entities that have all of T...
+- [ ] Switch to per-frame-in-flight fence tracking — store one fence value per back buffer index, wait on it lazily at the start of `BeginFrame()` only if that buffer's prior frame hasn't finished
+- [ ] Add a rolling CPU frame-time display in an ImGui panel *before* making this change, so there's a measurable before/after
 
-**Events:**
-- [x] Implement `EventBus` in `engine/core/src/events/event_bus.cpp`
-  - Synchronous publish/subscribe
-  - No heap allocation per dispatch
-  - Fixed-size subscriber array per event type
+#### 2b. Data race in the hot-reload watcher thread
+`scripting_module.cpp`: `m_lastWriteTime` (a `FILETIME`) is read by the watcher thread every 500 ms and written by `ReloadGame()` on the main thread with no lock, no atomic, and no memory fence. `m_reloadPending` is correctly `std::atomic<bool>` — the concurrency was clearly thought about, just not applied uniformly to every shared field. A torn read of `m_lastWriteTime` can cause spurious reloads or silently missed reloads.
 
-**Tests:**
-- [x] `tests/test_linear_allocator.cpp` — alignment, reset, 1000 sequential allocations
-- [x] `tests/test_pool_allocator.cpp` — free list reuse, 1000 alloc/free cycles
-- [x] `tests/test_registry.cpp` — entity lifecycle, components, view iteration
-- [x] `tests/test_event_bus.cpp` — subscribe, publish, unsubscribe, crossfire isolation
-
-**Milestone:** All 26 unit tests pass. Allocators, ECS, and event bus verified correct. ✅
+- [ ] Make `m_lastWriteTime` updates fully owned by one thread — either guard with a `CRITICAL_SECTION`, or restructure so the watcher thread only reads `m_sourcePath` (set once before the thread starts) and uses the existing `exchange`-based handoff for everything else
 
 ---
 
-### Phase 4 — engine.renderer.dll
-**Goal:** Clear the screen to a solid colour through an `IRenderer` interface. No geometry yet.
+### Priority 3 — Medium (clean up before the next feature phase)
 
-- [x] Choose your graphics API — **D3D12**
-- [x] Implement `IRenderer` in `engine/renderer/src/d3d12_renderer.cpp`
-  - [x] `Init(void* hwnd, uint32_t w, uint32_t h)` — create device, command queue, swap chain, RTV heap, command allocator
-  - [x] `BeginFrame()` — reset command allocator, transition back buffer to `RENDER_TARGET`
-  - [x] `Clear(float r, float g, float b)` — record a `ClearRenderTargetView` command
-  - [x] `EndFrame()` — transition to `PRESENT`, execute command list, `Present(1, 0)`
-  - [x] `Resize(uint32_t w, uint32_t h)` — recreate swap chain buffers
-  - [x] `Shutdown()` — flush the GPU, release all COM objects
-- [x] Export `CreateRenderer()` / `DestroyRenderer()` via `extern "C"`
-- [x] Extend the sandbox to load `engine.renderer.dll` and call `BeginFrame` / `Clear` / `EndFrame` each loop iteration
+#### 3a. Fix the `CMakeLists.txt` case-sensitivity bug
+Root `CMakeLists.txt` references `"${CMAKE_SOURCE_DIR}/Shared/include"` (capital S). The actual directory is `shared/include`. This works today because NTFS is case-insensitive, but will break on Linux CI, WSL, or a case-sensitive macOS volume.
 
-**Milestone:** A window with a solid-colour background rendering at a stable frame rate through D3D12. 37 tests passing. ✅
+- [ ] Change `Shared/include` → `shared/include` in the root `CMakeLists.txt`
 
----
+#### 3b. Resolve the `IModule::Init()` override pattern
+`IRenderer`, `IPhysics`, and `IAudio` each override `Init()` with a version that always returns `false`, to hide the base zero-arg `Init()` behind a parameterised one. This is an identical workaround repeated three times, and it allows calling code holding an `IModule*` to invoke the hidden `Init()` and get a silent failure instead of a compile error.
 
-### Phase 5 — editor.exe (shell)
-**Goal:** An ImGui window docked inside the native window, with a menu bar and an empty viewport panel. No scene content yet.
+- [ ] Consider dropping `Init()` from `IModule` entirely and letting each module define its own typed init method — eliminates the mismatch rather than papering over it per-module
 
-- [x] Add Dear ImGui via vcpkg (docking-experimental, dx12-binding, win32-binding features)
-- [x] Implement the ImGui D3D12 backend — `ImGui_ImplWin32_Init` + `ImGui_ImplDX12_Init`
-- [x] Create `EditorUI` class in `editor/src/`
-  - [x] `BeginFrame()` — calls `ImGui_ImplDX12_NewFrame`, `ImGui_ImplWin32_NewFrame`, `ImGui::NewFrame`
-  - [x] `EndFrame()` — calls `ImGui::Render`, records ImGui draw data into the command list
-  - [x] `DrawMainMenuBar()` — File, Edit, Window menus
-  - [x] `DrawViewport()` — centre panel
-  - [x] `DrawSceneTree()` — left panel
-  - [x] `DrawInspector()` — right panel
-- [x] Wire `EditorUI` into the main loop with its own D3D12 command list injected via `SubmitCommandList`
-- [x] Docked layout with `DockBuilder` — panels snap into place on first run
-- [x] Dynamic resize — viewport and scissor update with window size
+#### 3c. `engine.core` doesn't follow the "one factory per DLL" rule
+`core_module.cpp` exports ~17 flat C functions rather than a single interface-returning factory. There is no `ICore` in `shared/include`. This is a mismatch between the stated architecture rule and what was actually built — and the export table has zero callers in the codebase anyway (tests link `engine.core.objects` directly).
 
-**Milestone:** The editor opens with a docked ImGui layout — menu bar at the top, viewport in the centre, scene tree on the left, inspector on the right. Panels are stable and resize correctly. ✅
+- [ ] Either: introduce `ICore` and consolidate the exports behind it, or formally document that `engine.core` is always linked as an OBJECT library and remove the dead export table from `core_module.cpp`
 
 ---
 
-### Phase 6 — engine.scene.dll
-**Goal:** Load a transform hierarchy and display entity names in the editor's scene tree panel.
+### Priority 4 — Low (cheap to fix now, annoying later)
 
-- [x] Implement `IScene` in `engine/scene/src/scene_manager.cpp`
-  - [x] `CreateEntity(const char* name)` → `EntityId`
-  - [x] `DestroyEntity(EntityId)`
-  - [x] `SetParent(EntityId child, EntityId parent)`
-  - [x] `GetWorldTransform(EntityId)` → `Mat4`
-  - [x] `GetChildren(EntityId, EntityId* outBuf, uint32_t* outCount)`
-- [x] Add a `TransformComponent` to every entity via `engine.core`'s ECS
-- [x] Update `DrawSceneTree()` to call `IScene::GetChildren` recursively and render with `ImGui::TreeNode`
-- [x] Update `DrawInspector()` to show the selected entity's transform as `ImGui::DragFloat3` widgets
-- [x] Add unit tests for scene hierarchy and transform queries
+#### 4a. Dead code in `SceneManager::DestroyEntity`
+`scene_manager.cpp:27-29`: an empty-lambda `View<SceneNodeComponent>` call sits directly above the `Raw()`-based loop that actually does the work. It's an abandoned first attempt that should be deleted.
 
-**Milestone:** Entities appear in the scene tree, can be selected, and their transforms edited in the inspector. ✅
+#### 4b. Two spellings of "no parent"
+`scene_manager.hpp` defaults `parent` to `entt::null`; `scene_manager.cpp` assigns `INVALID_ENTITY` in `CreateEntity`. Both evaluate to the same bit pattern today, but `INVALID_ENTITY` exists precisely to avoid depending on EnTT internals. Consolidate to `INVALID_ENTITY` everywhere.
 
----
+#### 4c. ODR violation in `test_registry.cpp`
+`test_registry.cpp` declares a global `struct TransformComponent { float x, y, z; }` — a different definition of the same name as `TransformComponent` in `scene_manager.hpp`, which is also compiled into `engine.tests` via `engine.scene.objects`. Two definitions of the same class name in one binary is undefined behaviour under the ODR.
 
-### Phase 7 — game.dll & Hot Reload
-**Goal:** Gameplay code lives in a separate DLL that can be recompiled and reloaded while the editor is running.
+- [ ] Wrap test-only components in an anonymous namespace, or rename them (`TestTransformComponent`)
 
-- [x] Define `IGameModule` in `shared/include/i_game_module.hpp`
-- [x] Implement `engine.scripting.dll`
-  - [x] `LoadGame(const char* dllPath)`
-  - [x] `UnloadGame()`
-  - [x] `ReloadGame()` — copy to timestamped temp path, unload old, load new
-  - [x] File watcher thread — polls `game.dll` last-write time every 500ms
-- [x] Implement `game.dll` with a stub `IGameModule`
-- [x] State preservation across reloads via fixed-size POD `StateBlob`
+#### 4d. `tests/CMakeLists.txt` adds sources two different ways
+`add_executable(engine.tests test_physics.cpp test_audio.cpp)` followed by a separate `target_sources(engine.tests PRIVATE main.cpp ...)` for the rest. Consolidate to one `target_sources` call to match every other module's CMakeLists.
 
-**Milestone:** Recompiling `game.dll` while the editor runs triggers an automatic reload within one second. State is preserved across the reload boundary. ✅
+#### 4e. Minor renderer inconsistencies
+- `CreateDXGIFactory2` is called separately in both `CreateDevice()` and `CreateSwapChain()` — create it once and reuse
+- `Resize()` doesn't check the `HRESULT` of `ResizeBuffers`/`GetBuffer`; `CreateRTVHeap()` doing the same kind of calls does check — make error handling consistent
 
 ---
 
-### Phase 8 — engine.physics.dll & engine.audio.dll
+### Priority 5 — Stability tooling (before the next feature phase)
 
-**Physics:**
-- [x] Integrate [Jolt Physics](https://github.com/jrouwe/JoltPhysics) (MIT licence) via vcpkg
-- [x] Expose `IPhysics` — `CreateBody`, `DestroyBody`, `SetVelocity`, `Step(float dt)`, `GetTransform(bodyId)`, `SetGravity`
-- [x] Support box, sphere, and capsule shapes
-- [x] Separate physics and scene transforms — sync manually in the main loop
+These aren't bugs, but they're what keeps bugs from hiding indefinitely as the codebase grows.
 
-**Audio:**
-- [x] Integrate [miniaudio](https://miniaud.io/) (single-header, MIT) via vcpkg
-- [x] Expose `IAudio` — `LoadAsset`, `PlaySound`, `StopSound`, `SetSoundPosition`, `SetListenerTransform`, `SetMasterVolume`
-- [x] 3D positional audio with listener transform
-- [x] Engine-managed sound instance lifetime via `SoundID`
+1. **CI that runs the test suite.** Add a `.github/workflows` job that runs `cmake --preset debug && cmake --build --preset debug && ctest` on every push. "N tests passing" should be a machine-verified fact, not a hand-maintained claim in this doc.
 
-**Milestone:** Physics simulation running with Jolt, 3D audio via miniaudio, 183 tests passing. ✅
+2. **DLL load/unload soak test.** Loop `Create*()`/`Destroy*()` 100–1000× for each module and watch process handle count and working set for growth. This is the highest-value new test for this architecture — DLL-boundary lifetime bugs (leaked COM objects, Jolt bodies never removed, `ma_sound` never uninitialised) won't be caught by a "create one, assert, destroy one" unit test but will show up in an editor session running for hours.
+
+3. **Hot-reload stress test.** Call `ReloadGame()` in a tight loop while the file watcher thread is live, to exercise the race in bug 2b and to confirm `DeleteFileA` on temp DLL files doesn't silently fail and accumulate orphans.
+
+4. **Warnings-as-errors.** No `CMakeLists.txt` currently sets a warning level. Add `/W4` to all targets; work toward `/WX`. The float/double and signed/unsigned conversions in the renderer and physics code are exactly what `/W4` surfaces for free.
+
+5. **ASan on the allocator tests.** MSVC's `/fsanitize=address` on `test_linear_allocator.cpp` and `test_pool_allocator.cpp` directly validates the hand-written pointer arithmetic over `VirtualAlloc`'d memory — there is currently no sanitizer coverage at all.
+
+6. **Physics regression baseline.** Capture Jolt body positions at a fixed step count and commit them as a golden baseline. This catches accidental behaviour changes from tuning step count, job count, or body limits — the kind of change that's easy to make for an unrelated reason and hard to notice broke simulation output.
+
+---
+
+### Next feature phase — Real geometry in the viewport
+
+Once the above is addressed, the natural next milestone is submitting actual draw calls. Every phase so far has only ever cleared the screen to a solid colour. This will also be the first real stress test of the renderer's frame-pacing (after fixing 2a) and offscreen-target handling under real workload.
