@@ -9,6 +9,8 @@
 #include "i_renderer.hpp"
 #include "i_scene.hpp"
 #include "i_scripting.hpp"
+#include "i_physics.hpp"
+#include "i_audio.hpp"
 #include "editor_ui.hpp"
 
 using Microsoft::WRL::ComPtr;
@@ -61,6 +63,22 @@ int main()
     auto destroy_scripting = reinterpret_cast<void(*)(IScripting*)>(GetProcAddress(scripting_lib, "DestroyScripting"));
     if (!create_scripting || !destroy_scripting) { printf("Failed to resolve scripting functions\n"); return 1; }
 
+    // ── Load physics ───────────────────────────────────────────────────────
+    HMODULE physics_lib = LoadLibraryA("engine.physics.dll");
+    if (!physics_lib) { printf("Failed to load engine.physics.dll\n"); return 1; }
+
+    auto create_physics  = reinterpret_cast<IPhysics*(*)()>(GetProcAddress(physics_lib, "CreatePhysics"));
+    auto destroy_physics = reinterpret_cast<void(*)(IPhysics*)>(GetProcAddress(physics_lib, "DestroyPhysics"));
+    if (!create_physics || !destroy_physics) { printf("Failed to resolve physics functions\n"); return 1; }
+
+    // ── Load audio ─────────────────────────────────────────────────────────
+    HMODULE audio_lib = LoadLibraryA("engine.audio.dll");
+    if (!audio_lib) { printf("Failed to load engine.audio.dll\n"); return 1; }
+
+    auto create_audio  = reinterpret_cast<IAudio*(*)()>(GetProcAddress(audio_lib, "CreateAudio"));
+    auto destroy_audio = reinterpret_cast<void(*)(IAudio*)>(GetProcAddress(audio_lib, "DestroyAudio"));
+    if (!create_audio || !destroy_audio) { printf("Failed to resolve audio functions\n"); return 1; }
+
     // ── Open window ────────────────────────────────────────────────────────
     IPlatform* platform = create_platform();
     if (!platform->OpenWindow("Nox Editor", 1280, 720)) { printf("Failed to open window\n"); return 1; }
@@ -75,18 +93,35 @@ int main()
     IScene* scene = create_scene();
     scene->Init();
 
-    EntityID root_a     = scene->CreateEntity("Root A");
-    EntityID root_b     = scene->CreateEntity("Root B");
-    EntityID child_a    = scene->CreateEntity("Child A");
-    EntityID child_b    = scene->CreateEntity("Child B");
-    EntityID grandchild = scene->CreateEntity("Grandchild");
+    // ── Init physics ───────────────────────────────────────────────────────
+    IPhysics* physics = create_physics();
+    if (!physics->Init({0.f, -9.8f, 0.f})) { printf("Failed to init physics\n"); return 1; }
 
-    scene->SetParent(child_a,    root_a);
-    scene->SetParent(child_b,    root_a);
-    scene->SetParent(grandchild, child_a);
+    // Create a static floor and a dynamic falling box so there's something to simulate
+    BodyID floor_body = physics->CreateBody({
+        .shape       = ShapeType::Box,
+        .position    = {0.f, -1.f, 0.f},
+        .half_extents = {10.f, 0.5f, 10.f},
+        .is_static   = true
+    });
 
-    scene->SetLocalPosition(root_a,  {1.f, 0.f, 0.f});
-    scene->SetLocalPosition(child_a, {0.f, 2.f, 0.f});
+    BodyID box_body = physics->CreateBody({
+        .shape        = ShapeType::Box,
+        .position     = {0.f, 50.f, 0.f},
+        .half_extents = {0.5f, 0.5f, 0.5f},
+        .mass         = 1.f,
+        .is_static    = false
+    });
+
+    // Mirror physics bodies as scene entities so the scene tree shows them
+    EntityID floor_entity = scene->CreateEntity("Floor");
+    EntityID box_entity   = scene->CreateEntity("Box");
+    scene->SetLocalPosition(floor_entity, {0.f, -1.f, 0.f});
+    scene->SetLocalPosition(box_entity,   {0.f,  5.f, 0.f});
+
+    // ── Init audio ─────────────────────────────────────────────────────────
+    IAudio* audio = create_audio();
+    if (!audio->Init(1.0f)) { printf("Failed to init audio\n"); return 1; }
 
     // ── Init scripting ─────────────────────────────────────────────────────
     IScripting* scripting = create_scripting();
@@ -103,7 +138,6 @@ int main()
     // ── Create shared SRV heap ─────────────────────────────────────────────
     // Slot 0 — ImGui font texture
     // Slot 1 — offscreen render target (for viewport panel)
-    // This heap IS shader-visible so the GPU can sample from it.
     ComPtr<ID3D12DescriptorHeap> srv_heap;
     {
         D3D12_DESCRIPTOR_HEAP_DESC desc = {};
@@ -116,15 +150,11 @@ int main()
     const uint32_t srv_descriptor_size = device->GetDescriptorHandleIncrementSize(
         D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
 
-    // Slot 0 — ImGui font
-    D3D12_CPU_DESCRIPTOR_HANDLE font_cpu = srv_heap->GetCPUDescriptorHandleForHeapStart();
-    D3D12_GPU_DESCRIPTOR_HANDLE font_gpu = srv_heap->GetGPUDescriptorHandleForHeapStart();
-
-    // Slot 1 — offscreen render target
+    D3D12_CPU_DESCRIPTOR_HANDLE font_cpu      = srv_heap->GetCPUDescriptorHandleForHeapStart();
+    D3D12_GPU_DESCRIPTOR_HANDLE font_gpu      = srv_heap->GetGPUDescriptorHandleForHeapStart();
     D3D12_CPU_DESCRIPTOR_HANDLE offscreen_cpu = {font_cpu.ptr + srv_descriptor_size};
     D3D12_GPU_DESCRIPTOR_HANDLE offscreen_gpu = {font_gpu.ptr + srv_descriptor_size};
 
-    // Copy the renderer's offscreen SRV (from its CPU-readable staging heap) into slot 1
     renderer->CopyOffscreenSRVTo(&offscreen_cpu);
 
     // ── Create ImGui command allocator and list ────────────────────────────
@@ -161,20 +191,44 @@ int main()
     uint32_t prev_width  = win_width;
     uint32_t prev_height = win_height;
 
+    LARGE_INTEGER perf_freq, perf_prev;
+    QueryPerformanceFrequency(&perf_freq);
+    QueryPerformanceCounter(&perf_prev);
+
     // ── Main loop ──────────────────────────────────────────────────────────
     while (!platform->ShouldClose())
     {
+        // ── Delta time ─────────────────────────────────────────────────────
+        LARGE_INTEGER perf_now;
+        QueryPerformanceCounter(&perf_now);
+        float dt = static_cast<float>(perf_now.QuadPart - perf_prev.QuadPart)
+                 / static_cast<float>(perf_freq.QuadPart);
+        dt       = (dt > 0.1f) ? 0.1f : dt; // clamp to avoid spiral of death on stalls
+        perf_prev = perf_now;
+
         platform->PollEvents();
         if (platform->IsKeyDown(KeyCode::Escape)) break;
 
         // ── Hot reload check ───────────────────────────────────────────────
-        // Tick checks the file watcher flag and triggers ReloadGame() if
-        // game.dll has changed — always on the main thread.
         scripting->Tick();
 
         // ── Update gameplay ────────────────────────────────────────────────
         if (IGameModule* game = scripting->GetGame())
-            game->Update(0.016f); // TODO: replace with real delta time
+            game->Update(dt);
+
+        // ── Step physics ───────────────────────────────────────────────────
+        physics->Step(dt);
+
+        // Sync physics transforms back into the scene graph
+        {
+            vec3 pos, rot;
+            physics->GetTransform(box_body, &pos, &rot);
+            scene->SetLocalPosition(box_entity, pos);
+            scene->SetLocalRotation(box_entity, rot);
+        }
+
+        // ── Update audio ───────────────────────────────────────────────────
+        audio->Update();
 
         // ── Window resize ──────────────────────────────────────────────────
         RECT client_rect;
@@ -201,7 +255,7 @@ int main()
             }
         }
 
-        // ── Render ────────────────────────────────────────────────────────
+        // ── Render ─────────────────────────────────────────────────────────
         renderer->BeginFrame();
         renderer->Clear(0.1f, 0.1f, 0.15f);
 
@@ -209,7 +263,7 @@ int main()
         // (future: submit scene draw calls here)
         renderer->EndOffscreen();
 
-        // ── ImGui ─────────────────────────────────────────────────────────
+        // ── ImGui ──────────────────────────────────────────────────────────
         imgui_allocator->Reset();
         imgui_cmd_list->Reset(imgui_allocator.Get(), nullptr);
 
@@ -239,6 +293,16 @@ int main()
     scripting->Shutdown();
     destroy_scripting(scripting);
     FreeLibrary(scripting_lib);
+
+    audio->Shutdown();
+    destroy_audio(audio);
+    FreeLibrary(audio_lib);
+
+    physics->DestroyBody(box_body);
+    physics->DestroyBody(floor_body);
+    physics->Shutdown();
+    destroy_physics(physics);
+    FreeLibrary(physics_lib);
 
     scene->Shutdown();
     destroy_scene(scene);
