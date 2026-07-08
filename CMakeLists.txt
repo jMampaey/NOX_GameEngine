@@ -26,6 +26,7 @@ find_package(doctest CONFIG REQUIRED)
 find_package(imgui CONFIG REQUIRED)
 
 enable_testing()
+set(CTEST_TEST_TIMEOUT 120)
 
 # ── Engine modules ─────────────────────────────────────────────────────────
 add_subdirectory(engine/platform)

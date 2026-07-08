@@ -10,7 +10,7 @@ EntityID SceneManager::CreateEntity(const char* entityName) {
     auto& [name, parent, order] = m_registry.AddComponent<SceneNodeComponent>(entity);
     strncpy_s(name, sizeof(name), entityName ? entityName : "Entity", _TRUNCATE);
     parent = INVALID_ENTITY;
-    order = GetSiblingCount(parent);
+    order  = 0; // Set explicitly via SetSiblingOrder; default to 0
 
     m_registry.AddComponent<TransformComponent>(entity);
 
