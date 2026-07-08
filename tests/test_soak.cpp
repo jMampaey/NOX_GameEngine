@@ -1,7 +1,8 @@
 ﻿#include <doctest/doctest.h>
+#include "module_loader.hpp"
 
-#define WIN32_LEAN_AND_MEAN
 #include <cstdio>
+#include <string>
 #include <Windows.h>
 #include <psapi.h>
 
@@ -10,23 +11,42 @@
 #include "i_audio.hpp"
 #include "i_scripting.hpp"
 
-static constexpr int SOAK_ITERATIONS           = 1000;
-static constexpr int MODULE_LIFETIME_ITERATIONS = 10;
+static constexpr auto SOAK_ITERATIONS = 1000;
+static constexpr auto MODULE_LIFETIME_ITERATIONS = 10;
 
-static DWORD GetHandleCount()
-{
+static DWORD GetHandleCount() {
     DWORD count = 0;
     GetProcessHandleCount(GetCurrentProcess(), &count);
     return count;
 }
 
-// ── RAII stdout suppressor ─────────────────────────────────────────────────
-struct SuppressStdout
-{
-    SuppressStdout()  { FILE* f; freopen_s(&f, "NUL", "w", stdout); }
-    ~SuppressStdout() { FILE* f; freopen_s(&f, "CON", "w", stdout); }
+// ── Helpers ────────────────────────────────────────────────────────────────
 
-    SuppressStdout(const SuppressStdout&)            = delete;
+static std::string ExeDir() {
+    char buf[MAX_PATH] = {};
+    GetModuleFileNameA(nullptr, buf, MAX_PATH);
+    char* last = buf;
+    for (char* p = buf; *p; ++p) if (*p == '\\' || *p == '/') last = p;
+    *(last + 1) = '\0';
+    return std::string(buf);
+}
+
+static std::string GameDllPath() { return ExeDir() + "game.dll"; }
+
+// ── RAII stdout suppressor ─────────────────────────────────────────────────
+
+struct SuppressStdout {
+    SuppressStdout() {
+        FILE* f;
+        freopen_s(&f, "NUL", "w", stdout);
+    }
+
+    ~SuppressStdout() {
+        FILE* f;
+        freopen_s(&f, "CON", "w", stdout);
+    }
+
+    SuppressStdout(const SuppressStdout&) = delete;
     SuppressStdout& operator=(const SuppressStdout&) = delete;
 };
 
@@ -34,21 +54,16 @@ struct SuppressStdout
 
 TEST_SUITE("Soak - engine.scene.dll") {
     TEST_CASE("Entity create and destroy 1000 times - no handle growth") {
-        HMODULE lib = LoadLibraryA("engine.scene.dll");
-        REQUIRE(lib != nullptr);
+        ScopedModule<IScene> f;
+        REQUIRE(f.Load("engine.scene.dll", "CreateScene", "DestroyScene"));
 
-        auto create  = reinterpret_cast<IScene*(*)()>(GetProcAddress(lib, "CreateScene"));
-        auto destroy = reinterpret_cast<void(*)(IScene*)>(GetProcAddress(lib, "DestroyScene"));
-        REQUIRE(create  != nullptr);
-        REQUIRE(destroy != nullptr);
-
-        IScene* scene = create();
+        IScene* scene = f.Create();
         REQUIRE(scene != nullptr);
         scene->Init();
 
         {
             SuppressStdout suppress;
-            for (int i = 0; i < SOAK_ITERATIONS; ++i) {
+            for (auto i = 0; i < SOAK_ITERATIONS; ++i) {
                 EntityID a = scene->CreateEntity("A");
                 EntityID b = scene->CreateEntity("B");
                 scene->SetParent(b, a);
@@ -59,38 +74,30 @@ TEST_SUITE("Soak - engine.scene.dll") {
         }
 
         // Scene entities are pure memory - no OS handles involved.
-        // Verify the registry is empty after all destroys rather than checking handle count.
+        // Verify the registry is empty after all destroys.
         const uint32_t root_count = scene->GetRootEntities(nullptr, 0);
         CHECK(root_count == 0);
 
         scene->Shutdown();
-        destroy(scene);
-        FreeLibrary(lib);
+        f.Destroy(scene);
     }
 
     TEST_CASE("Scene create and destroy 10 times - no handle growth") {
-        HMODULE lib = LoadLibraryA("engine.scene.dll");
-        REQUIRE(lib != nullptr);
-
-        auto create  = reinterpret_cast<IScene*(*)()>(GetProcAddress(lib, "CreateScene"));
-        auto destroy = reinterpret_cast<void(*)(IScene*)>(GetProcAddress(lib, "DestroyScene"));
-        REQUIRE(create  != nullptr);
-        REQUIRE(destroy != nullptr);
+        ScopedModule<IScene> f;
+        REQUIRE(f.Load("engine.scene.dll", "CreateScene", "DestroyScene"));
 
         {
             SuppressStdout suppress;
-            for (int i = 0; i < MODULE_LIFETIME_ITERATIONS; ++i) {
-                IScene* scene = create();
+            for (auto i = 0; i < MODULE_LIFETIME_ITERATIONS; ++i) {
+                IScene* scene = f.Create();
                 REQUIRE(scene != nullptr);
                 scene->Init();
                 EntityID a = scene->CreateEntity("A");
                 CHECK(a != INVALID_ENTITY);
                 scene->Shutdown();
-                destroy(scene);
+                f.Destroy(scene);
             }
         }
-
-        FreeLibrary(lib);
     }
 }
 
@@ -98,15 +105,10 @@ TEST_SUITE("Soak - engine.scene.dll") {
 
 TEST_SUITE("Soak - engine.physics.dll") {
     TEST_CASE("Body create and destroy 1000 times - no handle growth") {
-        HMODULE lib = LoadLibraryA("engine.physics.dll");
-        REQUIRE(lib != nullptr);
+        ScopedModule<IPhysics> f;
+        REQUIRE(f.Load("engine.physics.dll", "CreatePhysics", "DestroyPhysics"));
 
-        auto create  = reinterpret_cast<IPhysics*(*)()>(GetProcAddress(lib, "CreatePhysics"));
-        auto destroy = reinterpret_cast<void(*)(IPhysics*)>(GetProcAddress(lib, "DestroyPhysics"));
-        REQUIRE(create  != nullptr);
-        REQUIRE(destroy != nullptr);
-
-        IPhysics* physics = create();
+        IPhysics* physics = f.Create();
         REQUIRE(physics != nullptr);
         REQUIRE(physics->Init({0.f, -9.8f, 0.f}));
 
@@ -114,19 +116,14 @@ TEST_SUITE("Soak - engine.physics.dll") {
 
         {
             SuppressStdout suppress;
-            for (int i = 0; i < SOAK_ITERATIONS; ++i) {
+            for (auto i = 0; i < SOAK_ITERATIONS; ++i) {
                 BodyID floor = physics->CreateBody({
-                    .shape        = ShapeType::Box,
-                    .position     = {0.f, -1.f, 0.f},
-                    .half_extents = {10.f, 0.5f, 10.f},
-                    .is_static    = true
+                    .shape = ShapeType::Box, .position = {0.f, -1.f, 0.f}, .half_extents = {10.f, 0.5f, 10.f},
+                    .is_static = true
                 });
                 BodyID box = physics->CreateBody({
-                    .shape        = ShapeType::Box,
-                    .position     = {0.f, 5.f, 0.f},
-                    .half_extents = {0.5f, 0.5f, 0.5f},
-                    .mass         = 1.f,
-                    .is_static    = false
+                    .shape = ShapeType::Box, .position = {0.f, 5.f, 0.f}, .half_extents = {0.5f, 0.5f, 0.5f},
+                    .mass = 1.f, .is_static = false
                 });
 
                 physics->Step(0.016f);
@@ -140,37 +137,29 @@ TEST_SUITE("Soak - engine.physics.dll") {
         CHECK(handles_after <= handles_before + 10);
 
         physics->Shutdown();
-        destroy(physics);
-        FreeLibrary(lib);
+        f.Destroy(physics);
     }
 
     TEST_CASE("World create and destroy 10 times - no handle growth") {
-        HMODULE lib = LoadLibraryA("engine.physics.dll");
-        REQUIRE(lib != nullptr);
-
-        auto create  = reinterpret_cast<IPhysics*(*)()>(GetProcAddress(lib, "CreatePhysics"));
-        auto destroy = reinterpret_cast<void(*)(IPhysics*)>(GetProcAddress(lib, "DestroyPhysics"));
-        REQUIRE(create  != nullptr);
-        REQUIRE(destroy != nullptr);
+        ScopedModule<IPhysics> f;
+        REQUIRE(f.Load("engine.physics.dll", "CreatePhysics", "DestroyPhysics"));
 
         const DWORD handles_before = GetHandleCount();
 
         {
             SuppressStdout suppress;
-            for (int i = 0; i < MODULE_LIFETIME_ITERATIONS; ++i) {
-                IPhysics* physics = create();
+            for (auto i = 0; i < MODULE_LIFETIME_ITERATIONS; ++i) {
+                IPhysics* physics = f.Create();
                 REQUIRE(physics != nullptr);
                 REQUIRE(physics->Init({0.f, -9.8f, 0.f}));
                 physics->Step(0.016f);
                 physics->Shutdown();
-                destroy(physics);
+                f.Destroy(physics);
             }
         }
 
         const DWORD handles_after = GetHandleCount();
         CHECK(handles_after <= handles_before + 10);
-
-        FreeLibrary(lib);
     }
 }
 
@@ -178,26 +167,22 @@ TEST_SUITE("Soak - engine.physics.dll") {
 
 TEST_SUITE("Soak - engine.audio.dll") {
     TEST_CASE("Audio operations 1000 times - no handle growth") {
-        HMODULE lib = LoadLibraryA("engine.audio.dll");
-        REQUIRE(lib != nullptr);
+        ScopedModule<IAudio> f;
+        REQUIRE(f.Load("engine.audio.dll", "CreateAudio", "DestroyAudio"));
 
-        auto create  = reinterpret_cast<IAudio*(*)()>(GetProcAddress(lib, "CreateAudio"));
-        auto destroy = reinterpret_cast<void(*)(IAudio*)>(GetProcAddress(lib, "DestroyAudio"));
-        REQUIRE(create  != nullptr);
-        REQUIRE(destroy != nullptr);
-
-        IAudio* probe = create();
+        // Probe for device availability
+        IAudio* probe = f.Create();
         REQUIRE(probe != nullptr);
         const bool device_available = probe->Init(1.f);
         probe->Shutdown();
-        destroy(probe);
+        f.Destroy(probe);
 
         if (!device_available) {
             printf("Soak/Audio: no audio device - skipping\n");
             return;
         }
 
-        IAudio* audio = create();
+        IAudio* audio = f.Create();
         REQUIRE(audio != nullptr);
         REQUIRE(audio->Init(1.f));
 
@@ -205,7 +190,7 @@ TEST_SUITE("Soak - engine.audio.dll") {
 
         {
             SuppressStdout suppress;
-            for (int i = 0; i < SOAK_ITERATIONS; ++i) {
+            for (auto i = 0; i < SOAK_ITERATIONS; ++i) {
                 audio->Update();
                 audio->SetMasterVolume(0.5f);
                 audio->SetListenerTransform({0.f, 0.f, 0.f}, {0.f, 0.f, -1.f}, {0.f, 1.f, 0.f});
@@ -217,24 +202,19 @@ TEST_SUITE("Soak - engine.audio.dll") {
         CHECK(handles_after <= handles_before + 10);
 
         audio->Shutdown();
-        destroy(audio);
-        FreeLibrary(lib);
+        f.Destroy(audio);
     }
 
     TEST_CASE("Audio engine create and destroy 10 times - no handle growth") {
-        HMODULE lib = LoadLibraryA("engine.audio.dll");
-        REQUIRE(lib != nullptr);
+        ScopedModule<IAudio> f;
+        REQUIRE(f.Load("engine.audio.dll", "CreateAudio", "DestroyAudio"));
 
-        auto create  = reinterpret_cast<IAudio*(*)()>(GetProcAddress(lib, "CreateAudio"));
-        auto destroy = reinterpret_cast<void(*)(IAudio*)>(GetProcAddress(lib, "DestroyAudio"));
-        REQUIRE(create  != nullptr);
-        REQUIRE(destroy != nullptr);
-
-        IAudio* probe = create();
+        // Probe for device availability
+        IAudio* probe = f.Create();
         REQUIRE(probe != nullptr);
         const bool device_available = probe->Init(1.f);
         probe->Shutdown();
-        destroy(probe);
+        f.Destroy(probe);
 
         if (!device_available) {
             printf("Soak/Audio: no audio device - skipping\n");
@@ -245,20 +225,18 @@ TEST_SUITE("Soak - engine.audio.dll") {
 
         {
             SuppressStdout suppress;
-            for (int i = 0; i < MODULE_LIFETIME_ITERATIONS; ++i) {
-                IAudio* audio = create();
+            for (auto i = 0; i < MODULE_LIFETIME_ITERATIONS; ++i) {
+                IAudio* audio = f.Create();
                 REQUIRE(audio != nullptr);
                 REQUIRE(audio->Init(1.f));
                 audio->Update();
                 audio->Shutdown();
-                destroy(audio);
+                f.Destroy(audio);
             }
         }
 
         const DWORD handles_after = GetHandleCount();
         CHECK(handles_after <= handles_before + 10);
-
-        FreeLibrary(lib);
     }
 }
 
@@ -266,27 +244,23 @@ TEST_SUITE("Soak - engine.audio.dll") {
 
 TEST_SUITE("Soak - engine.scripting.dll") {
     TEST_CASE("LoadGame and UnloadGame 1000 times - no handle growth") {
-        HMODULE lib = LoadLibraryA("engine.scripting.dll");
-        REQUIRE(lib != nullptr);
+        ScopedModule<IScripting> f;
+        REQUIRE(f.Load("engine.scripting.dll", "CreateScripting", "DestroyScripting"));
 
-        auto create  = reinterpret_cast<IScripting*(*)()>(GetProcAddress(lib, "CreateScripting"));
-        auto destroy = reinterpret_cast<void(*)(IScripting*)>(GetProcAddress(lib, "DestroyScripting"));
-        REQUIRE(create  != nullptr);
-        REQUIRE(destroy != nullptr);
-
-        IScripting* probe = create();
+        // Probe for game.dll availability
+        IScripting* probe = f.Create();
         REQUIRE(probe != nullptr);
         probe->Init();
-        const bool game_available = probe->LoadGame("game.dll");
+        const bool game_available = probe->LoadGame(GameDllPath().c_str());
         probe->Shutdown();
-        destroy(probe);
+        f.Destroy(probe);
 
         if (!game_available) {
             printf("Soak/Scripting: game.dll not found - skipping\n");
             return;
         }
 
-        IScripting* scripting = create();
+        IScripting* scripting = f.Create();
         REQUIRE(scripting != nullptr);
         scripting->Init();
 
@@ -294,8 +268,8 @@ TEST_SUITE("Soak - engine.scripting.dll") {
 
         {
             SuppressStdout suppress;
-            for (int i = 0; i < SOAK_ITERATIONS; ++i) {
-                REQUIRE(scripting->LoadGame("game.dll"));
+            for (auto i = 0; i < SOAK_ITERATIONS; ++i) {
+                REQUIRE(scripting->LoadGame(GameDllPath().c_str()));
                 scripting->Tick();
                 scripting->UnloadGame();
             }
@@ -305,25 +279,20 @@ TEST_SUITE("Soak - engine.scripting.dll") {
         CHECK(handles_after <= handles_before + 10);
 
         scripting->Shutdown();
-        destroy(scripting);
-        FreeLibrary(lib);
+        f.Destroy(scripting);
     }
 
     TEST_CASE("Scripting module create and destroy 10 times - no handle growth") {
-        HMODULE lib = LoadLibraryA("engine.scripting.dll");
-        REQUIRE(lib != nullptr);
+        ScopedModule<IScripting> f;
+        REQUIRE(f.Load("engine.scripting.dll", "CreateScripting", "DestroyScripting"));
 
-        auto create  = reinterpret_cast<IScripting*(*)()>(GetProcAddress(lib, "CreateScripting"));
-        auto destroy = reinterpret_cast<void(*)(IScripting*)>(GetProcAddress(lib, "DestroyScripting"));
-        REQUIRE(create  != nullptr);
-        REQUIRE(destroy != nullptr);
-
-        IScripting* probe = create();
+        // Probe for game.dll availability
+        IScripting* probe = f.Create();
         REQUIRE(probe != nullptr);
         probe->Init();
-        const bool game_available = probe->LoadGame("game.dll");
+        const bool game_available = probe->LoadGame(GameDllPath().c_str());
         probe->Shutdown();
-        destroy(probe);
+        f.Destroy(probe);
 
         if (!game_available) {
             printf("Soak/Scripting: game.dll not found - skipping\n");
@@ -334,21 +303,19 @@ TEST_SUITE("Soak - engine.scripting.dll") {
 
         {
             SuppressStdout suppress;
-            for (int i = 0; i < MODULE_LIFETIME_ITERATIONS; ++i) {
-                IScripting* scripting = create();
+            for (auto i = 0; i < MODULE_LIFETIME_ITERATIONS; ++i) {
+                IScripting* scripting = f.Create();
                 REQUIRE(scripting != nullptr);
                 scripting->Init();
-                REQUIRE(scripting->LoadGame("game.dll"));
+                REQUIRE(scripting->LoadGame(GameDllPath().c_str()));
                 scripting->Tick();
                 scripting->UnloadGame();
                 scripting->Shutdown();
-                destroy(scripting);
+                f.Destroy(scripting);
             }
         }
 
         const DWORD handles_after = GetHandleCount();
         CHECK(handles_after <= handles_before + 10);
-
-        FreeLibrary(lib);
     }
 }

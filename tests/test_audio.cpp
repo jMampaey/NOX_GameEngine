@@ -1,45 +1,31 @@
 ﻿#include <doctest/doctest.h>
 #include "i_audio.hpp"
-
-#define WIN32_LEAN_AND_MEAN
-#include <Windows.h>
+#include "module_loader.hpp"
 
 // ── Fixture ────────────────────────────────────────────────────────────────
 
 struct AudioFixture {
-    using FnCreate = IAudio*(*)();
-    using FnDestroy = void(*)(IAudio*);
-
-    HMODULE lib = nullptr;
-    FnCreate create = nullptr;
-    FnDestroy destroy = nullptr;
-    bool valid = false;
+    ScopedModule<IAudio> mod;
     bool deviceAvailable = false;
 
     AudioFixture() {
-        lib = LoadLibraryA("engine.audio.dll");
-        if (!lib) return;
-        create = reinterpret_cast<FnCreate>(GetProcAddress(lib, "CreateAudio"));
-        destroy = reinterpret_cast<FnDestroy>(GetProcAddress(lib, "DestroyAudio"));
-        valid = create && destroy;
+        if (!mod.Load("engine.audio.dll", "CreateAudio", "DestroyAudio")) return;
 
         // Check once whether an audio device is available
-        if (valid) {
-            IAudio* probe = create();
-            deviceAvailable = probe && probe->Init(1.f);
-            if (probe) {
-                probe->Shutdown();
-                destroy(probe);
-            }
+        IAudio* probe = mod.Create();
+        deviceAvailable = probe && probe->Init(1.f);
+        if (probe) {
+            probe->Shutdown();
+            mod.Destroy(probe);
         }
     }
 
-    ~AudioFixture() { if (lib) FreeLibrary(lib); }
+    bool Valid() const { return mod.Valid(); }
 
     // Returns a fully initialised module, or nullptr if no device is available
     IAudio* Make() {
-        if (!valid || !deviceAvailable) return nullptr;
-        IAudio* a = create();
+        if (!mod.Valid() || !deviceAvailable) return nullptr;
+        IAudio* a = mod.Create();
         if (a) a->Init(1.f);
         return a;
     }
@@ -49,38 +35,36 @@ struct AudioFixture {
 
 TEST_SUITE("Audio - DLL boundary") {
     TEST_CASE("DLL loads and factory functions resolve") {
-        AudioFixture f;
-        CHECK(f.lib != nullptr);
-        CHECK(f.create != nullptr);
-        CHECK(f.destroy != nullptr);
+        ScopedModule<IAudio> f;
+        REQUIRE(f.Load("engine.audio.dll", "CreateAudio", "DestroyAudio"));
     }
 
     TEST_CASE("CreateAudio returns a non-null pointer") {
-        AudioFixture f;
-        REQUIRE(f.valid);
-        IAudio* a = f.create();
+        ScopedModule<IAudio> f;
+        REQUIRE(f.Load("engine.audio.dll", "CreateAudio", "DestroyAudio"));
+        IAudio* a = f.Create();
         CHECK(a != nullptr);
-        f.destroy(a);
+        f.Destroy(a);
     }
 
     TEST_CASE("Init with valid volume succeeds") {
         AudioFixture f;
-        REQUIRE(f.valid);
+        REQUIRE(f.Valid());
         if (!f.deviceAvailable) { return; }
-        IAudio* a = f.create();
+        IAudio* a = f.mod.Create();
         REQUIRE(a != nullptr);
         CHECK(a->Init(1.f));
         a->Shutdown();
-        f.destroy(a);
+        f.mod.Destroy(a);
     }
 
     TEST_CASE("Shutdown without Init does not crash") {
-        AudioFixture f;
-        REQUIRE(f.valid);
-        IAudio* a = f.create();
+        ScopedModule<IAudio> f;
+        REQUIRE(f.Load("engine.audio.dll", "CreateAudio", "DestroyAudio"));
+        IAudio* a = f.Create();
         REQUIRE(a != nullptr);
         a->Shutdown();
-        f.destroy(a);
+        f.Destroy(a);
     }
 }
 
@@ -96,7 +80,7 @@ TEST_SUITE("Audio - asset management") {
         CHECK(id == INVALID_SOUND_ASSET);
 
         a->Shutdown();
-        f.destroy(a);
+        f.mod.Destroy(a);
     }
 
     TEST_CASE("LoadAsset with non-existent file returns INVALID_SOUND_ASSET") {
@@ -108,7 +92,7 @@ TEST_SUITE("Audio - asset management") {
         CHECK(id == INVALID_SOUND_ASSET);
 
         a->Shutdown();
-        f.destroy(a);
+        f.mod.Destroy(a);
     }
 
     TEST_CASE("UnloadAsset with INVALID_SOUND_ASSET does not crash") {
@@ -119,7 +103,7 @@ TEST_SUITE("Audio - asset management") {
         a->UnloadAsset(INVALID_SOUND_ASSET);
 
         a->Shutdown();
-        f.destroy(a);
+        f.mod.Destroy(a);
     }
 
     TEST_CASE("UnloadAsset on already-unloaded ID does not crash") {
@@ -131,7 +115,7 @@ TEST_SUITE("Audio - asset management") {
         a->UnloadAsset(42);
 
         a->Shutdown();
-        f.destroy(a);
+        f.mod.Destroy(a);
     }
 }
 
@@ -147,7 +131,7 @@ TEST_SUITE("Audio - sound instances") {
         CHECK(id == INVALID_SOUND);
 
         a->Shutdown();
-        f.destroy(a);
+        f.mod.Destroy(a);
     }
 
     TEST_CASE("StopSound with INVALID_SOUND does not crash") {
@@ -158,7 +142,7 @@ TEST_SUITE("Audio - sound instances") {
         a->StopSound(INVALID_SOUND);
 
         a->Shutdown();
-        f.destroy(a);
+        f.mod.Destroy(a);
     }
 
     TEST_CASE("StopSound on already-stopped ID does not crash") {
@@ -170,7 +154,7 @@ TEST_SUITE("Audio - sound instances") {
         a->StopSound(42);
 
         a->Shutdown();
-        f.destroy(a);
+        f.mod.Destroy(a);
     }
 
     TEST_CASE("SetSoundPosition with INVALID_SOUND does not crash") {
@@ -181,7 +165,7 @@ TEST_SUITE("Audio - sound instances") {
         a->SetSoundPosition(INVALID_SOUND, {1.f, 2.f, 3.f});
 
         a->Shutdown();
-        f.destroy(a);
+        f.mod.Destroy(a);
     }
 }
 
@@ -196,7 +180,7 @@ TEST_SUITE("Audio - listener") {
         a->SetListenerTransform({0.f, 0.f, 0.f}, {0.f, 0.f, -1.f}, {0.f, 1.f, 0.f});
 
         a->Shutdown();
-        f.destroy(a);
+        f.mod.Destroy(a);
     }
 
     TEST_CASE("SetListenerTransform can be called multiple times") {
@@ -204,12 +188,10 @@ TEST_SUITE("Audio - listener") {
         IAudio* a = f.Make();
         if (!a) { return; }
 
-        for (int i = 0; i < 10; ++i) {
-            a->SetListenerTransform({(float) i, 0.f, 0.f}, {0.f, 0.f, -1.f}, {0.f, 1.f, 0.f});
-        }
+        for (int i = 0; i < 10; ++i) a->SetListenerTransform({(float) i, 0.f, 0.f}, {0.f, 0.f, -1.f}, {0.f, 1.f, 0.f});
 
         a->Shutdown();
-        f.destroy(a);
+        f.mod.Destroy(a);
     }
 }
 
@@ -226,19 +208,19 @@ TEST_SUITE("Audio - volume") {
         a->SetMasterVolume(1.f);
 
         a->Shutdown();
-        f.destroy(a);
+        f.mod.Destroy(a);
     }
 
     TEST_CASE("SetMasterVolume before Init does not crash") {
-        AudioFixture f;
-        REQUIRE(f.valid);
-        IAudio* a = f.create();
+        ScopedModule<IAudio> f;
+        REQUIRE(f.Load("engine.audio.dll", "CreateAudio", "DestroyAudio"));
+        IAudio* a = f.Create();
         REQUIRE(a != nullptr);
 
         // Safe no-op - m_initialised guards the call
         a->SetMasterVolume(0.5f);
 
-        f.destroy(a);
+        f.Destroy(a);
     }
 }
 
@@ -246,15 +228,15 @@ TEST_SUITE("Audio - volume") {
 
 TEST_SUITE("Audio - Update") {
     TEST_CASE("Update without Init does not crash") {
-        AudioFixture f;
-        REQUIRE(f.valid);
-        IAudio* a = f.create();
+        ScopedModule<IAudio> f;
+        REQUIRE(f.Load("engine.audio.dll", "CreateAudio", "DestroyAudio"));
+        IAudio* a = f.Create();
         REQUIRE(a != nullptr);
 
         a->Update();
         a->Update();
 
-        f.destroy(a);
+        f.Destroy(a);
     }
 
     TEST_CASE("Update with no sounds playing does not crash") {
@@ -265,6 +247,6 @@ TEST_SUITE("Audio - Update") {
         for (int i = 0; i < 10; ++i) a->Update();
 
         a->Shutdown();
-        f.destroy(a);
+        f.mod.Destroy(a);
     }
 }

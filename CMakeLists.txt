@@ -15,7 +15,8 @@ add_library(engine.interfaces INTERFACE
         shared/include/i_game_module.hpp
         shared/include/i_scripting.hpp
         shared/include/i_physics.hpp
-        shared/include/i_audio.hpp)
+        shared/include/i_audio.hpp
+        shared/include/module_loader.hpp)
 target_include_directories(engine.interfaces INTERFACE
         "${CMAKE_SOURCE_DIR}/shared/include"
 )
