@@ -71,7 +71,7 @@ private:
     uint32_t m_height = 0;
     HWND m_hwnd = nullptr;
 
-    // ── Helpers ────────────────────────────────────────────────────────────
+    // ── Private helpers ───────────────────────────────────────────────────
     bool CreateDevice();
     bool CreateCommandQueue();
     bool CreateSwapChain();
@@ -82,4 +82,13 @@ private:
     void WaitForGPU();
 
     [[nodiscard]] D3D12_CPU_DESCRIPTOR_HANDLE CurrentRTV() const;
+
+    // Emit a single transition barrier on the given command list.
+    static void TransitionBarrier(ID3D12GraphicsCommandList* list, ID3D12Resource* resource,
+                                  D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after);
+
+    // Create FRAME_COUNT allocators and one command list, all closed and
+    // ready to Reset(). Prints a diagnostic and returns false on any failure.
+    bool CreatePerFrameAllocators(ComPtr<ID3D12CommandAllocator> outAllocators[FRAME_COUNT],
+                                  ComPtr<ID3D12GraphicsCommandList>& outList, const char* debugName);
 };
