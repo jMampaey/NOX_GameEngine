@@ -15,18 +15,3 @@ target_link_libraries(engine.core.objects
         PUBLIC engine.interfaces
         PUBLIC EnTT::EnTT
 )
-
-# ── The actual DLL ─────────────────────────────────────────────────────────
-add_library(engine.core SHARED)
-
-target_sources(engine.core PRIVATE
-        src/core_module.cpp
-)
-
-target_link_libraries(engine.core
-        PUBLIC engine.core.objects
-)
-
-target_compile_definitions(engine.core PRIVATE
-        ENGINE_CORE_EXPORTS
-)
