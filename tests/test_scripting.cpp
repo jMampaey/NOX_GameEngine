@@ -1,5 +1,6 @@
 ﻿#include <doctest/doctest.h>
 #include "i_scripting.hpp"
+#include "game_context.hpp"
 #include "module_loader.hpp"
 
 #include <string>
@@ -8,7 +9,8 @@
 
 // Resolve a DLL name relative to the test executable's own directory rather
 // than the process working directory, which CTest may set to anything.
-static std::string ExeDir() {
+static std::string ExeDir()
+{
     char buf[MAX_PATH] = {};
     GetModuleFileNameA(nullptr, buf, MAX_PATH);
     char* last = buf;
@@ -21,23 +23,30 @@ static std::string GameDllPath() { return ExeDir() + "game.dll"; }
 
 // ── Fixture ────────────────────────────────────────────────────────────────
 
-struct ScriptingFixture {
+struct ScriptingFixture
+{
     ScopedModule<IScripting> mod;
 
-    ScriptingFixture() { mod.Load("engine.scripting.dll", "CreateScripting", "DestroyScripting"); }
+    ScriptingFixture()
+    {
+        mod.Load("engine.scripting.dll", "CreateScripting", "DestroyScripting");
+    }
 
     bool Valid() const { return mod.Valid(); }
 };
 
 // ── DLL boundary ───────────────────────────────────────────────────────────
 
-TEST_SUITE("Scripting - DLL boundary") {
-    TEST_CASE("DLL loads and factory functions resolve") {
+TEST_SUITE("Scripting - DLL boundary")
+{
+    TEST_CASE("DLL loads and factory functions resolve")
+    {
         ScopedModule<IScripting> f;
         REQUIRE(f.Load("engine.scripting.dll", "CreateScripting", "DestroyScripting"));
     }
 
-    TEST_CASE("CreateScripting returns a non-null pointer") {
+    TEST_CASE("CreateScripting returns a non-null pointer")
+    {
         ScopedModule<IScripting> f;
         REQUIRE(f.Load("engine.scripting.dll", "CreateScripting", "DestroyScripting"));
 
@@ -46,7 +55,8 @@ TEST_SUITE("Scripting - DLL boundary") {
         f.Destroy(s);
     }
 
-    TEST_CASE("Init and Shutdown without LoadGame does not crash") {
+    TEST_CASE("Init and Shutdown without LoadGame does not crash")
+    {
         ScopedModule<IScripting> f;
         REQUIRE(f.Load("engine.scripting.dll", "CreateScripting", "DestroyScripting"));
 
@@ -60,8 +70,10 @@ TEST_SUITE("Scripting - DLL boundary") {
 
 // ── LoadGame / UnloadGame ──────────────────────────────────────────────────
 
-TEST_SUITE("Scripting - LoadGame") {
-    TEST_CASE("LoadGame with null path returns false and does not crash") {
+TEST_SUITE("Scripting - LoadGame")
+{
+    TEST_CASE("LoadGame with null path returns false and does not crash")
+    {
         ScriptingFixture f;
         REQUIRE(f.Valid());
 
@@ -69,7 +81,7 @@ TEST_SUITE("Scripting - LoadGame") {
         REQUIRE(s != nullptr);
         s->Init();
 
-        bool result = s->LoadGame(nullptr);
+        bool result = s->LoadGame(nullptr, GameContext{});
         CHECK_FALSE(result);
         CHECK(s->GetGame() == nullptr);
 
@@ -77,7 +89,8 @@ TEST_SUITE("Scripting - LoadGame") {
         f.mod.Destroy(s);
     }
 
-    TEST_CASE("LoadGame with a non-existent path returns false") {
+    TEST_CASE("LoadGame with a non-existent path returns false")
+    {
         ScriptingFixture f;
         REQUIRE(f.Valid());
 
@@ -85,7 +98,7 @@ TEST_SUITE("Scripting - LoadGame") {
         REQUIRE(s != nullptr);
         s->Init();
 
-        bool result = s->LoadGame("does_not_exist.dll");
+        bool result = s->LoadGame("does_not_exist.dll", GameContext{});
         CHECK_FALSE(result);
         CHECK(s->GetGame() == nullptr);
 
@@ -93,7 +106,8 @@ TEST_SUITE("Scripting - LoadGame") {
         f.mod.Destroy(s);
     }
 
-    TEST_CASE("LoadGame with game.dll returns true and GetGame is non-null") {
+    TEST_CASE("LoadGame with game.dll returns true and GetGame is non-null")
+    {
         ScriptingFixture f;
         REQUIRE(f.Valid());
 
@@ -101,7 +115,7 @@ TEST_SUITE("Scripting - LoadGame") {
         REQUIRE(s != nullptr);
         s->Init();
 
-        bool loaded = s->LoadGame(GameDllPath().c_str());
+        bool loaded = s->LoadGame(GameDllPath().c_str(), GameContext{});
         REQUIRE(loaded);
         CHECK(s->GetGame() != nullptr);
 
@@ -109,7 +123,8 @@ TEST_SUITE("Scripting - LoadGame") {
         f.mod.Destroy(s);
     }
 
-    TEST_CASE("UnloadGame clears GetGame to null") {
+    TEST_CASE("UnloadGame clears GetGame to null")
+    {
         ScriptingFixture f;
         REQUIRE(f.Valid());
 
@@ -117,7 +132,7 @@ TEST_SUITE("Scripting - LoadGame") {
         REQUIRE(s != nullptr);
         s->Init();
 
-        REQUIRE(s->LoadGame(GameDllPath().c_str()));
+        REQUIRE(s->LoadGame(GameDllPath().c_str(), GameContext{}));
         s->UnloadGame();
         CHECK(s->GetGame() == nullptr);
 
@@ -125,7 +140,8 @@ TEST_SUITE("Scripting - LoadGame") {
         f.mod.Destroy(s);
     }
 
-    TEST_CASE("UnloadGame is safe to call when no game is loaded") {
+    TEST_CASE("UnloadGame is safe to call when no game is loaded")
+    {
         ScriptingFixture f;
         REQUIRE(f.Valid());
 
@@ -144,8 +160,10 @@ TEST_SUITE("Scripting - LoadGame") {
 
 // ── ReloadGame ─────────────────────────────────────────────────────────────
 
-TEST_SUITE("Scripting - ReloadGame") {
-    TEST_CASE("ReloadGame without a prior LoadGame does not crash") {
+TEST_SUITE("Scripting - ReloadGame")
+{
+    TEST_CASE("ReloadGame without a prior LoadGame does not crash")
+    {
         ScriptingFixture f;
         REQUIRE(f.Valid());
 
@@ -161,7 +179,8 @@ TEST_SUITE("Scripting - ReloadGame") {
         f.mod.Destroy(s);
     }
 
-    TEST_CASE("ReloadGame leaves a live IGameModule after completion") {
+    TEST_CASE("ReloadGame leaves a live IGameModule after completion")
+    {
         ScriptingFixture f;
         REQUIRE(f.Valid());
 
@@ -169,7 +188,7 @@ TEST_SUITE("Scripting - ReloadGame") {
         REQUIRE(s != nullptr);
         s->Init();
 
-        REQUIRE(s->LoadGame(GameDllPath().c_str()));
+        REQUIRE(s->LoadGame(GameDllPath().c_str(), GameContext{}));
         s->ReloadGame();
 
         // After reload the module should still be live
@@ -179,17 +198,20 @@ TEST_SUITE("Scripting - ReloadGame") {
         f.mod.Destroy(s);
     }
 
-    TEST_CASE("Reload callback fires after ReloadGame") {
+    TEST_CASE("Reload callback fires after ReloadGame")
+    {
         ScriptingFixture f;
         REQUIRE(f.Valid());
 
         IScripting* s = f.mod.Create();
         REQUIRE(s != nullptr);
         s->Init();
-        REQUIRE(s->LoadGame(GameDllPath().c_str()));
+        REQUIRE(s->LoadGame(GameDllPath().c_str(), GameContext{}));
 
         int callCount = 0;
-        s->SetReloadCallback([](void* ud) { ++(*static_cast<int*>(ud)); }, &callCount);
+        s->SetReloadCallback([](void* ud) {
+            ++(*static_cast<int*>(ud));
+        }, &callCount);
 
         s->ReloadGame();
         CHECK(callCount == 1);
@@ -201,21 +223,22 @@ TEST_SUITE("Scripting - ReloadGame") {
         f.mod.Destroy(s);
     }
 
-    TEST_CASE("SetReloadCallback with nullptr clears the callback") {
+    TEST_CASE("SetReloadCallback with nullptr clears the callback")
+    {
         ScriptingFixture f;
         REQUIRE(f.Valid());
 
         IScripting* s = f.mod.Create();
         REQUIRE(s != nullptr);
         s->Init();
-        REQUIRE(s->LoadGame(GameDllPath().c_str()));
+        REQUIRE(s->LoadGame(GameDllPath().c_str(), GameContext{}));
 
         int callCount = 0;
         s->SetReloadCallback([](void* ud) { ++(*static_cast<int*>(ud)); }, &callCount);
         s->SetReloadCallback(nullptr, nullptr);
 
         s->ReloadGame();
-        CHECK(callCount == 0); // callback was cleared
+        CHECK(callCount == 0);  // callback was cleared
 
         s->Shutdown();
         f.mod.Destroy(s);
@@ -224,30 +247,36 @@ TEST_SUITE("Scripting - ReloadGame") {
 
 // ── State preservation ─────────────────────────────────────────────────────
 
-TEST_SUITE("Scripting - state preservation") {
-    TEST_CASE("StateBlob fits within its declared capacity") {
-        static_assert(StateBlob::MAX_SIZE >= 4096, "StateBlob capacity dropped below minimum");
+TEST_SUITE("Scripting - state preservation")
+{
+    TEST_CASE("StateBlob fits within its declared capacity")
+    {
+        static_assert(StateBlob::MAX_SIZE >= 4096,
+            "StateBlob capacity dropped below minimum");
         CHECK(StateBlob::MAX_SIZE >= 4096);
     }
 
-    TEST_CASE("StateBlob zero-initialises correctly") {
+    TEST_CASE("StateBlob zero-initialises correctly")
+    {
         StateBlob blob;
         CHECK(blob.size == 0);
         CHECK(blob.data[0] == 0);
     }
 
-    TEST_CASE("ReloadGame preserves state across the boundary") {
+    TEST_CASE("ReloadGame preserves state across the boundary")
+    {
         ScriptingFixture f;
         REQUIRE(f.Valid());
 
         IScripting* s = f.mod.Create();
         REQUIRE(s != nullptr);
         s->Init();
-        REQUIRE(s->LoadGame(GameDllPath().c_str()));
+        REQUIRE(s->LoadGame(GameDllPath().c_str(), GameContext{}));
 
         IGameModule* game = s->GetGame();
         REQUIRE(game != nullptr);
-        for (int i = 0; i < 10; ++i) game->Update(0.016f);
+        for (int i = 0; i < 10; ++i)
+            game->Update(0.016f);
 
         // Reload - SaveState runs on the old module, LoadState on the new one
         s->ReloadGame();
@@ -261,8 +290,10 @@ TEST_SUITE("Scripting - state preservation") {
 
 // ── Tick ───────────────────────────────────────────────────────────────────
 
-TEST_SUITE("Scripting - Tick") {
-    TEST_CASE("Tick with no game loaded does not crash") {
+TEST_SUITE("Scripting - Tick")
+{
+    TEST_CASE("Tick with no game loaded does not crash")
+    {
         ScriptingFixture f;
         REQUIRE(f.Valid());
 
@@ -278,14 +309,15 @@ TEST_SUITE("Scripting - Tick") {
         f.mod.Destroy(s);
     }
 
-    TEST_CASE("Tick with game loaded does not crash") {
+    TEST_CASE("Tick with game loaded does not crash")
+    {
         ScriptingFixture f;
         REQUIRE(f.Valid());
 
         IScripting* s = f.mod.Create();
         REQUIRE(s != nullptr);
         s->Init();
-        REQUIRE(s->LoadGame(GameDllPath().c_str()));
+        REQUIRE(s->LoadGame(GameDllPath().c_str(), GameContext{}));
 
         s->Tick();
 

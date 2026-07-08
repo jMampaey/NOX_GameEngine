@@ -17,7 +17,7 @@ struct IScripting : IModule {
     // Load game.dll from path. Copies it to a temp file before loading so the
     // original stays writable by the compiler.
     // Returns false if the DLL or its factory functions can't be found.
-    virtual bool LoadGame(const char* path) = 0;
+    virtual bool LoadGame(const char* path, const GameContext& context) = 0;
 
     // Unload the current game.dll. Calls SaveState first if a module is live.
     // Safe to call even if no game is loaded

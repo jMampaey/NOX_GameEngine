@@ -14,7 +14,7 @@ public:
     void Shutdown() override;
 
     // IScripting
-    bool LoadGame(const char* path) override;
+    bool LoadGame(const char* path, const GameContext& context) override;
     void UnloadGame() override;
     void ReloadGame() override;
     IGameModule* GetGame() override;
@@ -35,6 +35,9 @@ private:
     char m_sourcePath[MAX_PATH] = {};
     // Path to the temp copy we actually loaded
     char m_loadedPath[MAX_PATH] = {};
+
+    // Context forwarded to IGameModule::Init on every load and reload
+    GameContext m_context;
 
     // ── Reload callback ────────────────────────────────────────────────────
     ReloadCallback m_reloadCallback = nullptr;

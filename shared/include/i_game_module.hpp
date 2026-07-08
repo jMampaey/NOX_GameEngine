@@ -3,6 +3,8 @@
 #include "i_module.hpp"
 #include <cstdint>
 
+#include "game_context.hpp"
+
 // ── State serialization ────────────────────────────────────────────────────
 // A fixed-size POD blob passed across the DLL boundary during hot reload.
 // game.dll writes its state into data[0..size-1] in SaveState, and reads
@@ -20,7 +22,10 @@ struct StateBlob {
 // and drives Update each frame. On hot reload, SaveState/LoadState are
 // called around the unload/load cycle to preserve gameplay state.
 struct IGameModule : IModule {
-    virtual bool Init() = 0;
+    // Called once after loading. context provides access to engine subsystems.
+    // Store any pointers you need for Update - the context itself is transient.
+    virtual bool Init(const GameContext& context) = 0;
+
     // Called once per frame with the delta time in seconds
     virtual void Update(float deltaTime) = 0;
 

@@ -1,0 +1,23 @@
+﻿#pragma once
+
+// ── game_context.hpp ───────────────────────────────────────────────────────
+//
+// POD struct passed from engine to game.dll on Init.
+// Gives gameplay code access to engine subsystems without coupling game.dll
+// to any concrete engine types - only the pure abstract interfaces.
+//
+// DLL boundary rules:
+//   - All members are pointers to pure abstract interfaces (stable ABI)
+//   - The struct itself is POD - safe to pass by const reference
+//   - game.dll must never store the context beyond the Init call lifetime
+//   - the engine owns all pointed-to objects
+
+#include "i_scene.hpp"
+#include "i_physics.hpp"
+#include "i_audio.hpp"
+
+struct GameContext {
+    IScene* scene = nullptr;
+    IPhysics* physics = nullptr;
+    IAudio* audio = nullptr;
+};

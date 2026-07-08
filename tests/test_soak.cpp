@@ -1,5 +1,6 @@
 ﻿#include <doctest/doctest.h>
 #include "module_loader.hpp"
+#include "game_context.hpp"
 
 #include <cstdio>
 #include <string>
@@ -11,8 +12,8 @@
 #include "i_audio.hpp"
 #include "i_scripting.hpp"
 
-static constexpr auto SOAK_ITERATIONS = 1000;
-static constexpr auto MODULE_LIFETIME_ITERATIONS = 10;
+static constexpr int SOAK_ITERATIONS = 1000;
+static constexpr int MODULE_LIFETIME_ITERATIONS = 10;
 
 static DWORD GetHandleCount() {
     DWORD count = 0;
@@ -63,7 +64,7 @@ TEST_SUITE("Soak - engine.scene.dll") {
 
         {
             SuppressStdout suppress;
-            for (auto i = 0; i < SOAK_ITERATIONS; ++i) {
+            for (int i = 0; i < SOAK_ITERATIONS; ++i) {
                 EntityID a = scene->CreateEntity("A");
                 EntityID b = scene->CreateEntity("B");
                 scene->SetParent(b, a);
@@ -88,7 +89,7 @@ TEST_SUITE("Soak - engine.scene.dll") {
 
         {
             SuppressStdout suppress;
-            for (auto i = 0; i < MODULE_LIFETIME_ITERATIONS; ++i) {
+            for (int i = 0; i < MODULE_LIFETIME_ITERATIONS; ++i) {
                 IScene* scene = f.Create();
                 REQUIRE(scene != nullptr);
                 scene->Init();
@@ -116,7 +117,7 @@ TEST_SUITE("Soak - engine.physics.dll") {
 
         {
             SuppressStdout suppress;
-            for (auto i = 0; i < SOAK_ITERATIONS; ++i) {
+            for (int i = 0; i < SOAK_ITERATIONS; ++i) {
                 BodyID floor = physics->CreateBody({
                     .shape = ShapeType::Box, .position = {0.f, -1.f, 0.f}, .half_extents = {10.f, 0.5f, 10.f},
                     .is_static = true
@@ -148,7 +149,7 @@ TEST_SUITE("Soak - engine.physics.dll") {
 
         {
             SuppressStdout suppress;
-            for (auto i = 0; i < MODULE_LIFETIME_ITERATIONS; ++i) {
+            for (int i = 0; i < MODULE_LIFETIME_ITERATIONS; ++i) {
                 IPhysics* physics = f.Create();
                 REQUIRE(physics != nullptr);
                 REQUIRE(physics->Init({0.f, -9.8f, 0.f}));
@@ -190,7 +191,7 @@ TEST_SUITE("Soak - engine.audio.dll") {
 
         {
             SuppressStdout suppress;
-            for (auto i = 0; i < SOAK_ITERATIONS; ++i) {
+            for (int i = 0; i < SOAK_ITERATIONS; ++i) {
                 audio->Update();
                 audio->SetMasterVolume(0.5f);
                 audio->SetListenerTransform({0.f, 0.f, 0.f}, {0.f, 0.f, -1.f}, {0.f, 1.f, 0.f});
@@ -225,7 +226,7 @@ TEST_SUITE("Soak - engine.audio.dll") {
 
         {
             SuppressStdout suppress;
-            for (auto i = 0; i < MODULE_LIFETIME_ITERATIONS; ++i) {
+            for (int i = 0; i < MODULE_LIFETIME_ITERATIONS; ++i) {
                 IAudio* audio = f.Create();
                 REQUIRE(audio != nullptr);
                 REQUIRE(audio->Init(1.f));
@@ -251,7 +252,7 @@ TEST_SUITE("Soak - engine.scripting.dll") {
         IScripting* probe = f.Create();
         REQUIRE(probe != nullptr);
         probe->Init();
-        const bool game_available = probe->LoadGame(GameDllPath().c_str());
+        const bool game_available = probe->LoadGame(GameDllPath().c_str(), GameContext{});
         probe->Shutdown();
         f.Destroy(probe);
 
@@ -268,8 +269,8 @@ TEST_SUITE("Soak - engine.scripting.dll") {
 
         {
             SuppressStdout suppress;
-            for (auto i = 0; i < SOAK_ITERATIONS; ++i) {
-                REQUIRE(scripting->LoadGame(GameDllPath().c_str()));
+            for (int i = 0; i < SOAK_ITERATIONS; ++i) {
+                REQUIRE(scripting->LoadGame(GameDllPath().c_str(), GameContext{}));
                 scripting->Tick();
                 scripting->UnloadGame();
             }
@@ -290,7 +291,7 @@ TEST_SUITE("Soak - engine.scripting.dll") {
         IScripting* probe = f.Create();
         REQUIRE(probe != nullptr);
         probe->Init();
-        const bool game_available = probe->LoadGame(GameDllPath().c_str());
+        const bool game_available = probe->LoadGame(GameDllPath().c_str(), GameContext{});
         probe->Shutdown();
         f.Destroy(probe);
 
@@ -303,11 +304,11 @@ TEST_SUITE("Soak - engine.scripting.dll") {
 
         {
             SuppressStdout suppress;
-            for (auto i = 0; i < MODULE_LIFETIME_ITERATIONS; ++i) {
+            for (int i = 0; i < MODULE_LIFETIME_ITERATIONS; ++i) {
                 IScripting* scripting = f.Create();
                 REQUIRE(scripting != nullptr);
                 scripting->Init();
-                REQUIRE(scripting->LoadGame(GameDllPath().c_str()));
+                REQUIRE(scripting->LoadGame(GameDllPath().c_str(), GameContext{}));
                 scripting->Tick();
                 scripting->UnloadGame();
                 scripting->Shutdown();

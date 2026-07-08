@@ -32,17 +32,20 @@ void ScriptingModule::Shutdown() {
 
 // ── IScripting ─────────────────────────────────────────────────────────────
 
-bool ScriptingModule::LoadGame(const char* path) {
+bool ScriptingModule::LoadGame(const char* path, const GameContext& ctx) {
     if (!path || path[0] == '\0') {
         printf("Scripting: LoadGame called with empty path\n");
         return false;
     }
 
+    // Store the context so ReloadGame can forward it to the new module
+    m_context = ctx;
+
     // Stash the source path so the watcher knows what to poll
     strncpy_s(m_sourcePath, sizeof(m_sourcePath), path, _TRUNCATE);
 
-    // Record the current write time as the baseline so the watcher doesn't immediately trigger a reload
-    // on first load
+    // Record the current write time as the baseline so the watcher doesn't
+    // immediately trigger a reload on first load
     m_lastWriteTime.store(PackFileTime(GetLastWriteTime(m_sourcePath)));
 
     // Copy to a temp file and load the copy
@@ -56,13 +59,6 @@ bool ScriptingModule::LoadGame(const char* path) {
 
     if (!LoadDLL(tempPath)) { return false; }
 
-    if (!m_gameModule->Init()) {
-        printf("Scripting: IGameModule::Init() failed\n");
-        UnloadDLL();
-        return false;
-    }
-
-    printf("Scripting: loaded %s\n", tempPath);
     // Start the file watcher thread if it isn't running yet
     if (!m_watcherThread) {
         m_watcherStop.store(false);
@@ -78,8 +74,7 @@ void ScriptingModule::UnloadGame() {
     m_gameModule->Shutdown();
     UnloadDLL();
 
-    // Delete the temp copy - it's no longer needed and we don't want stale copies
-    // accumulating on disk
+    // Delete the temp copy — it's no longer needed
     if (m_loadedPath[0] != '\0') {
         DeleteFileA(m_loadedPath);
         m_loadedPath[0] = '\0';
@@ -119,12 +114,6 @@ void ScriptingModule::ReloadGame() {
 
     if (!LoadDLL(tempPath)) {
         printf("Scripting: reload failed — LoadDLL returned false\n");
-        return;
-    }
-
-    if (!m_gameModule->Init()) {
-        printf("Scripting: reload failed — IGameModule::Init() returned false\n");
-        UnloadDLL();
         return;
     }
 
@@ -181,7 +170,15 @@ bool ScriptingModule::LoadDLL(const char* path) {
         return false;
     }
 
+    // Forward the stored context to the new module
+    if (!m_gameModule->Init(m_context)) {
+        printf("Scripting: IGameModule::Init() failed\n");
+        UnloadDLL();
+        return false;
+    }
+
     strncpy_s(m_loadedPath, sizeof(m_loadedPath), path, _TRUNCATE);
+    printf("Scripting: loaded %s\n", path);
     return true;
 }
 
@@ -199,20 +196,14 @@ void ScriptingModule::UnloadDLL() {
 }
 
 void ScriptingModule::MakeTempPath(char* outBuf, uint32_t bufSize) const {
-    // Build:  <dir>\game_<tick>.dll
-    // e.g.   C:\bin\game_18374684.dll
-    // Using GetTickCount64 gives a unique-enough suffix for a dev tool.
-
-    // Extract the directory from m_sourcePath
     char dir[MAX_PATH] = {};
     strncpy_s(dir, sizeof(dir), m_sourcePath, _TRUNCATE);
 
-    // Find the last backslash or forward slash
     char* lastSep = nullptr;
     for (char* p = dir; *p; ++p) if (*p == '\\' || *p == '/') lastSep = p;
 
-    if (lastSep) *(lastSep + 1) = '\0'; // truncate to directory
-    else dir[0] = '\0'; // no directory — use current
+    if (lastSep) *(lastSep + 1) = '\0';
+    else dir[0] = '\0';
 
     sprintf_s(outBuf, bufSize, "%sgame_%llu.dll", dir, GetTickCount64());
 }
@@ -233,8 +224,8 @@ DWORD ScriptingModule::WatcherThreadProc(void* param) {
         if (self->m_sourcePath[0] == '\0') continue;
 
         FILETIME current = GetLastWriteTime(self->m_sourcePath);
-
         FILETIME baseline = UnpackFileTime(self->m_lastWriteTime.load());
+
         if (CompareFileTime(&current, &baseline) != 0) {
             self->m_reloadPending.store(true);
             self->m_lastWriteTime.store(PackFileTime(current));
@@ -248,5 +239,4 @@ DWORD ScriptingModule::WatcherThreadProc(void* param) {
 // ── Factory ────────────────────────────────────────────────────────────────
 
 extern "C" __declspec(dllexport) IScripting* CreateScripting() { return new ScriptingModule(); }
-
 extern "C" __declspec(dllexport) void DestroyScripting(IScripting* s) { delete s; }

@@ -13,6 +13,7 @@
 #include "i_audio.hpp"
 #include "editor_ui.hpp"
 #include "module_loader.hpp"
+#include "game_context.hpp"
 
 using Microsoft::WRL::ComPtr;
 
@@ -56,12 +57,6 @@ struct EditorApp {
     D3D12_GPU_DESCRIPTOR_HANDLE offscreen_gpu = {};
 
     EditorUI ui;
-
-    // ── Scene objects ─────────────────────────────────────────────────────
-    BodyID floor_body = INVALID_BODY;
-    BodyID box_body = INVALID_BODY;
-    EntityID floor_entity = INVALID_ENTITY;
-    EntityID box_entity = INVALID_ENTITY;
 
     // ── Window state ──────────────────────────────────────────────────────
     uint32_t win_width = 1280;
@@ -107,19 +102,6 @@ struct EditorApp {
             return false;
         }
 
-        floor_body = physics->CreateBody({
-            .shape = ShapeType::Box, .position = {0.f, -1.f, 0.f}, .half_extents = {10.f, 0.5f, 10.f}, .is_static = true
-        });
-        box_body = physics->CreateBody({
-            .shape = ShapeType::Box, .position = {0.f, 5.f, 0.f}, .half_extents = {0.5f, 0.5f, 0.5f}, .mass = 1.f,
-            .is_static = false
-        });
-
-        floor_entity = scene->CreateEntity("Floor");
-        box_entity = scene->CreateEntity("Box");
-        scene->SetLocalPosition(floor_entity, {0.f, -1.f, 0.f});
-        scene->SetLocalPosition(box_entity, {0.f, 5.f, 0.f});
-
         // ── Audio ─────────────────────────────────────────────────────────
         audio = audioMod.Create();
         if (!audio->Init(1.0f)) {
@@ -130,7 +112,13 @@ struct EditorApp {
         // ── Scripting ─────────────────────────────────────────────────────
         scripting = scriptingMod.Create();
         scripting->Init();
-        if (!scripting->LoadGame("game.dll")) printf("Warning: game.dll not loaded — hot reload unavailable\n");
+
+        GameContext ctx;
+        ctx.scene = scene;
+        ctx.physics = physics;
+        ctx.audio = audio;
+
+        if (!scripting->LoadGame("game.dll", ctx)) printf("Warning: game.dll not loaded — hot reload unavailable\n");
 
         // ── D3D12 device ──────────────────────────────────────────────────
         device.Attach(static_cast<ID3D12Device*>(renderer->GetDevice()));
@@ -148,8 +136,8 @@ struct EditorApp {
         const uint32_t srv_descriptor_size = device->GetDescriptorHandleIncrementSize(
             D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
 
-        const D3D12_CPU_DESCRIPTOR_HANDLE font_cpu = srv_heap->GetCPUDescriptorHandleForHeapStart();
-        const D3D12_GPU_DESCRIPTOR_HANDLE font_gpu = srv_heap->GetGPUDescriptorHandleForHeapStart();
+        D3D12_CPU_DESCRIPTOR_HANDLE font_cpu = srv_heap->GetCPUDescriptorHandleForHeapStart();
+        D3D12_GPU_DESCRIPTOR_HANDLE font_gpu = srv_heap->GetGPUDescriptorHandleForHeapStart();
         offscreen_cpu = {font_cpu.ptr + srv_descriptor_size};
         offscreen_gpu = {font_gpu.ptr + srv_descriptor_size};
 
@@ -204,17 +192,8 @@ struct EditorApp {
             // ── Hot reload check ───────────────────────────────────────────
             scripting->Tick();
 
-            // ── Update gameplay ────────────────────────────────────────────
+            // ── Update gameplay (physics step happens inside game->Update) ──
             if (IGameModule* game = scripting->GetGame()) game->Update(dt);
-
-            // ── Step physics ───────────────────────────────────────────────
-            physics->Step(dt);
-            {
-                vec3 pos, rot;
-                physics->GetTransform(box_body, &pos, &rot);
-                scene->SetLocalPosition(box_entity, pos);
-                scene->SetLocalRotation(box_entity, rot);
-            }
 
             // ── Update audio ───────────────────────────────────────────────
             audio->Update();
@@ -232,7 +211,8 @@ struct EditorApp {
             }
 
             // ── Offscreen resize ───────────────────────────────────────────
-            if (const ImVec2 vp_size = ui.GetViewportSize(); vp_size.x >= 1.f && vp_size.y >= 1.f) {
+            ImVec2 vp_size = ui.GetViewportSize();
+            if (vp_size.x >= 1.f && vp_size.y >= 1.f) {
                 if (renderer->ResizeOffscreen(static_cast<uint32_t>(vp_size.x), static_cast<uint32_t>(vp_size.y))) {
                     renderer->CopyOffscreenSRVTo(&offscreen_cpu);
                 }
@@ -253,8 +233,8 @@ struct EditorApp {
             renderer->GetCurrentRTV(&rtv);
             imgui_cmd_list->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
 
-            D3D12_VIEWPORT vp = {0.f, 0.f, static_cast<float>(win_width), static_cast<float>(win_height), 0.f, 1.f};
-            D3D12_RECT scissor = {0, 0, static_cast<LONG>(win_width), static_cast<LONG>(win_height)};
+            D3D12_VIEWPORT vp = {0.f, 0.f, (float) win_width, (float) win_height, 0.f, 1.f};
+            D3D12_RECT scissor = {0, 0, (LONG) win_width, (LONG) win_height};
             imgui_cmd_list->RSSetViewports(1, &vp);
             imgui_cmd_list->RSSetScissorRects(1, &scissor);
 
@@ -283,8 +263,7 @@ struct EditorApp {
         audio->Shutdown();
         audioMod.Destroy(audio);
 
-        physics->DestroyBody(box_body);
-        physics->DestroyBody(floor_body);
+        // Bodies and entities are owned and destroyed by game.dll's Shutdown
         physics->Shutdown();
         physicsMod.Destroy(physics);
 

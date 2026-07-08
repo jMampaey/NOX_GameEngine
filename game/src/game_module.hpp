@@ -17,7 +17,7 @@ struct GameState {
 
 class GameModule : public IGameModule {
 public:
-    bool Init() override;
+    bool Init(const GameContext& context) override;
     void Shutdown() override;
     void Update(float deltaTime) override;
     void SaveState(StateBlob& blob) override;
@@ -25,4 +25,13 @@ public:
 
 private:
     GameState m_state;
+    GameContext m_context;
+
+    // Physics bodies owned by game code
+    BodyID m_floorBody = INVALID_BODY;
+    BodyID m_boxBody = INVALID_BODY;
+
+    // Scene entities owned by game code
+    EntityID m_floorEntity = INVALID_ENTITY;
+    EntityID m_boxEntity = INVALID_ENTITY;
 };
