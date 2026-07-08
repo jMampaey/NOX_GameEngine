@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [ "**" ]
+    branches: ["**"]
   pull_request:
-    branches: [ "**" ]
+    branches: ["**"]
 
 jobs:
   build-and-test:
@@ -26,8 +26,6 @@ jobs:
           arch: x64
 
       # ── 3. vcpkg ────────────────────────────────────────────────────────────
-      # windows-latest ships vcpkg at C:\vcpkg — bootstrap it fresh so the
-      # version matches your vcpkg-configuration.json baseline.
       - name: Bootstrap vcpkg
         shell: pwsh
         run: |
@@ -46,8 +44,6 @@ jobs:
         uses: seanmiddleditch/gha-setup-ninja@v5
 
       # ── 5. Configure ─────────────────────────────────────────────────────────
-      # Override CMAKE_TOOLCHAIN_FILE so it points to the runner's vcpkg,
-      # not the hardcoded C:/vcpkg path in CMakePresets.json.
       - name: Configure (Debug)
         shell: pwsh
         run: |
@@ -55,49 +51,57 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE="C:/vcpkg/scripts/buildsystems/vcpkg.cmake"
 
       # ── 6. Build ─────────────────────────────────────────────────────────────
-      - name: Build engine.tests
+      - name: Build
         id: build
         shell: pwsh
         run: |
           cmake --build --preset debug --target engine.tests engine.renderer engine.physics engine.audio engine.scripting engine.scene game
 
-      # ── 7. Test ──────────────────────────────────────────────────────────────
+      # ── 7. Stage DLLs for CTest ──────────────────────────────────────────────
+      # CTest runs tests from build/Debug, but DLLs land in build/Debug/bin.
+      # Copy them up so bare LoadLibraryA("game.dll") calls resolve correctly.
+      - name: Stage DLLs for CTest
+        if: success()
+        shell: pwsh
+        run: |
+          Copy-Item build/Debug/bin/*.dll build/Debug/ -Force
+
+      # ── 8. Test ──────────────────────────────────────────────────────────────
       - name: Run tests (CTest)
         id: ctest
         if: success()
         shell: pwsh
-        working-directory: build/Debug/bin
+        working-directory: build/Debug
         run: |
-          ctest --test-dir "${{ github.workspace }}/build/Debug" `
-                --output-on-failure -j1 `
+          ctest --output-on-failure -j1 `
                 --exclude-regex "engine\.soak" `
                 --output-junit "${{ github.workspace }}\test_results.xml"
           $exit = $LASTEXITCODE
-          
+
           [xml]$xml = Get-Content "${{ github.workspace }}\test_results.xml"
           $suite  = $xml.testsuites.testsuite
           $total  = [int]$suite.tests
           $failed = [int]$suite.failures + [int]$suite.errors
           $passed = $total - $failed
-          
+
           echo "total=$total"   >> $env:GITHUB_OUTPUT
           echo "passed=$passed" >> $env:GITHUB_OUTPUT
           echo "failed=$failed" >> $env:GITHUB_OUTPUT
-          
+
           if ($exit -ne 0) {
             echo "tests_ok=false" >> $env:GITHUB_OUTPUT
           } else {
             echo "tests_ok=true" >> $env:GITHUB_OUTPUT
           }
 
-      # ── 8. Discord notification ───────────────────────────────────────────────
+      # ── 9. Discord notification ───────────────────────────────────────────────
       - name: Notify Discord
         if: always()
         shell: pwsh
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: |
-          $buildOk = "${{ steps.build.outputs.build_ok }}"  -eq "true"
+          $buildOk = "${{ steps.build.outcome }}"  -eq "success"
           $testsOk = "${{ steps.ctest.outputs.tests_ok }}" -eq "true"
           $total   = "${{ steps.ctest.outputs.total }}"
           $passed  = "${{ steps.ctest.outputs.passed }}"
@@ -132,12 +136,12 @@ jobs:
               description = $description
               color       = $colour
               fields      = @(
-                @{ name = "Branch";  value = $branch;           inline = $true },
-                @{ name = "Commit";  value = $commit;           inline = $true },
-                @{ name = "Author";  value = $actor;            inline = $true },
+                @{ name = "Branch";  value = $branch;                inline = $true },
+                @{ name = "Commit";  value = $commit;                inline = $true },
+                @{ name = "Author";  value = $actor;                 inline = $true },
                 @{ name = "Run";     value = "[View logs]($runUrl)"; inline = $false }
               )
-              footer = @{ text = "Nox Engine CI" }
+              footer    = @{ text = "Nox Engine CI" }
               timestamp = (Get-Date -Format "yyyy-MM-ddTHH:mm:ssZ")
             })
           } | ConvertTo-Json -Depth 10
