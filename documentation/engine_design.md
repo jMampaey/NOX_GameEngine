@@ -101,11 +101,16 @@ extern "C" __declspec(dllexport) void       DestroyRenderer(IRenderer*);
 ```
 /
 ├── shared/
-│   └── include/          # Pure abstract headers — no DLL
+│   └── include/                # Pure abstract headers — no DLL
 │       ├── i_module.hpp
 │       ├── i_platform.hpp
 │       ├── i_renderer.hpp
 │       ├── i_scene.hpp
+│       ├── i_physics.hpp
+│       ├── i_audio.hpp
+│       ├── i_game_module.hpp
+│       ├── i_scripting.hpp
+│       ├── math.hpp
 │       └── types.hpp
 │
 ├── engine/
@@ -143,9 +148,17 @@ extern "C" __declspec(dllexport) void       DestroyRenderer(IRenderer*);
 │   ├── test_linear_allocator.cpp
 │   ├── test_pool_allocator.cpp
 │   ├── test_registry.cpp
-│   └── test_event_bus.cpp
+│   ├── test_event_bus.cpp
+│   ├── test_renderer.cpp
+│   ├── test_math.cpp
+│   ├── test_scene.cpp
+│   ├── test_scripting.cpp
+│   ├── test_physics.cpp
+│   └── test_audio.cpp
 │
-├── CMakeLists.txt        # Root
+├── vcpkg.json                # vcpkg manifest — declares all dependencies
+├── vcpkg-configuration.json  # pins registry baseline for reproducible builds
+├── CMakeLists.txt            # Root
 └── CMakePresets.json
 ```
 
@@ -154,6 +167,27 @@ extern "C" __declspec(dllexport) void       DestroyRenderer(IRenderer*);
 ## Build System
 
 **Use CMake 3.25+ with CMakePresets.json.** A Visual Studio `.sln` becomes unmanageable with 8+ interdependent DLL targets. CMake handles the `.lib`/`.dll` split on MSVC automatically, models interface layering cleanly through `target_link_libraries`, and keeps the project portable.
+
+### Dependency Management — vcpkg
+
+All external dependencies are managed via **vcpkg** in manifest mode. Dependencies are declared in `vcpkg.json` and pinned via `vcpkg-configuration.json`. On first configure, CMake automatically runs `vcpkg install` and makes all packages available via `find_package`.
+
+**Prerequisites:**
+- vcpkg installed at `C:\vcpkg` (clone from https://github.com/microsoft/vcpkg and run `bootstrap-vcpkg.bat`)
+- `C:\vcpkg` on your system PATH
+- The vcpkg toolchain file referenced in `CMakePresets.json`
+
+**Current dependencies (`vcpkg.json`):**
+
+| Package | Version | Used by |
+|---|---|---|
+| `entt` | ≥ 3.13.2 | engine.core (ECS) |
+| `doctest` | ≥ 2.4.11 | tests |
+| `imgui` | ≥ 1.91.0 | editor (docking, DX12, Win32 backends) |
+| `joltphysics` | ≥ 5.1.0 | engine.physics |
+| `miniaudio` | ≥ 0.11.21 | engine.audio |
+
+To add a new dependency, add it to `vcpkg.json` and run `cmake --preset debug` — vcpkg installs it automatically.
 
 ### Root CMakeLists.txt
 
@@ -175,22 +209,11 @@ target_include_directories(engine.interfaces INTERFACE
         "${CMAKE_SOURCE_DIR}/shared/include"
 )
 
-# Third party
-include(FetchContent)
+# Third party — all managed via vcpkg
+find_package(EnTT   CONFIG REQUIRED)
+find_package(doctest CONFIG REQUIRED)
+find_package(imgui  CONFIG REQUIRED)
 
-FetchContent_Declare(
-        entt
-        GIT_REPOSITORY https://github.com/skypjack/entt.git
-        GIT_TAG        v3.13.2
-)
-
-FetchContent_Declare(
-        doctest
-        GIT_REPOSITORY https://github.com/doctest/doctest.git
-        GIT_TAG        v2.4.11
-)
-
-FetchContent_MakeAvailable(entt doctest)
 enable_testing()
 
 add_subdirectory(engine/platform)
@@ -254,7 +277,9 @@ target_compile_definitions(engine.core PRIVATE ENGINE_CORE_EXPORTS)
       "cacheVariables": {
         "CMAKE_CXX_COMPILER":            "cl",
         "CMAKE_BUILD_TYPE":              "Debug",
-        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "CMAKE_POLICY_VERSION_MINIMUM":  "3.5",
+        "CMAKE_TOOLCHAIN_FILE":          "C:/vcpkg/scripts/buildsystems/vcpkg.cmake"
       }
     },
     {
@@ -265,7 +290,9 @@ target_compile_definitions(engine.core PRIVATE ENGINE_CORE_EXPORTS)
       "cacheVariables": {
         "CMAKE_CXX_COMPILER":            "cl",
         "CMAKE_BUILD_TYPE":              "Release",
-        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "CMAKE_POLICY_VERSION_MINIMUM":  "3.5",
+        "CMAKE_TOOLCHAIN_FILE":          "C:/vcpkg/scripts/buildsystems/vcpkg.cmake"
       }
     }
   ],
@@ -279,7 +306,7 @@ target_compile_definitions(engine.core PRIVATE ENGINE_CORE_EXPORTS)
 ### Common build commands
 
 ```bash
-# Configure (first time only)
+# Configure (first time — also runs vcpkg install automatically)
 cmake --preset debug
 
 # Build everything
@@ -290,6 +317,7 @@ cmake --build --preset debug --target engine.core
 
 # Run tests
 cmake --build --preset debug --target engine.tests
+./build/Debug/bin/engine.tests.exe --duration=true
 ```
 
 ---
@@ -306,6 +334,7 @@ CLion is the JetBrains C/C++ IDE — the workflow is immediately familiar coming
 - The CMake tool window lists all your DLL targets and builds them individually
 - Run/Debug configurations map directly to your CMake build presets
 - Built-in memory profiler integration — useful when writing custom allocators
+- Native vcpkg integration — detects the toolchain file from `CMakePresets.json` automatically
 
 **Cost:** CLion requires a JetBrains subscription, but it's free for students via the [JetBrains Education Programme](https://www.jetbrains.com/community/education/).
 
@@ -352,7 +381,7 @@ renderer->Init(hwnd, 1920, 1080);
 
 ## Testing
 
-Unit tests live in `tests/` and use **doctest** via CMake `FetchContent`. Tests link directly against `engine.core.objects` (the OBJECT library) rather than the DLL, so they can access internal headers without going through the exported C functions.
+Unit tests live in `tests/` and use **doctest** (installed via vcpkg). Tests link directly against `engine.core.objects` and `engine.scene.objects` (OBJECT libraries) rather than their DLLs, so they can access internal headers without going through the exported C functions. Tests that exercise DLL boundaries (renderer, scripting, physics, audio) load DLLs at runtime via `LoadLibraryA`, mirroring the runtime pattern.
 
 **Rule: every new system gets a test file before moving to the next phase.**
 
@@ -366,17 +395,27 @@ target_sources(engine.tests PRIVATE
         test_pool_allocator.cpp
         test_registry.cpp
         test_event_bus.cpp
+        test_renderer.cpp
+        test_math.cpp
+        test_scene.cpp
+        test_scripting.cpp
+        test_physics.cpp
+        test_audio.cpp
 )
 
 target_include_directories(engine.tests PRIVATE
         "${CMAKE_SOURCE_DIR}/engine/core/src"
-        "${doctest_SOURCE_DIR}"
+        "${CMAKE_SOURCE_DIR}/engine/scene/src"
 )
 
 target_link_libraries(engine.tests PRIVATE
         engine.core.objects
+        engine.scene.objects
         doctest::doctest
 )
+
+include(doctest)
+doctest_discover_tests(engine.tests)
 ```
 
 Run tests from CLion by selecting the `engine.tests` target, or from the terminal:
@@ -454,7 +493,7 @@ Build the modules in this order to keep dependencies manageable and get somethin
 
 **ECS:**
 - [x] Define `EntityId` as a `uint32_t` typedef in `shared/include/types.hpp`
-- [x] Integrate EnTT v3.13.2 via `FetchContent`
+- [x] Integrate EnTT via vcpkg
 - [x] Implement `Registry` wrapper in `engine/core/src/ecs/registry.cpp`
   - [x] `CreateEntity()` → returns `EntityId`
   - [x] `DestroyEntity(EntityId)`
@@ -499,7 +538,7 @@ Build the modules in this order to keep dependencies manageable and get somethin
 ### Phase 5 — editor.exe (shell)
 **Goal:** An ImGui window docked inside the native window, with a menu bar and an empty viewport panel. No scene content yet.
 
-- [x] Add Dear ImGui via CMake `FetchContent` (docking branch)
+- [x] Add Dear ImGui via vcpkg (docking-experimental, dx12-binding, win32-binding features)
 - [x] Implement the ImGui D3D12 backend — `ImGui_ImplWin32_Init` + `ImGui_ImplDX12_Init`
 - [x] Create `EditorUI` class in `editor/src/`
   - [x] `BeginFrame()` — calls `ImGui_ImplDX12_NewFrame`, `ImGui_ImplWin32_NewFrame`, `ImGui::NewFrame`
@@ -530,7 +569,7 @@ Build the modules in this order to keep dependencies manageable and get somethin
 - [x] Update `DrawInspector()` to show the selected entity's transform as `ImGui::DragFloat3` widgets
 - [x] Add unit tests for scene hierarchy and transform queries
 
-**Milestone:** Entities appear in the scene tree, can be selected, and their transforms edited in the inspector.
+**Milestone:** Entities appear in the scene tree, can be selected, and their transforms edited in the inspector. ✅
 
 ---
 
@@ -544,19 +583,24 @@ Build the modules in this order to keep dependencies manageable and get somethin
   - [x] `ReloadGame()` — copy to timestamped temp path, unload old, load new
   - [x] File watcher thread — polls `game.dll` last-write time every 500ms
 - [x] Implement `game.dll` with a stub `IGameModule`
-- [x] Add a console panel to the editor (`DrawConsole()`)
+- [x] State preservation across reloads via fixed-size POD `StateBlob`
 
-**Milestone:** Recompiling `game.dll` while the editor runs triggers an automatic reload within one second.
+**Milestone:** Recompiling `game.dll` while the editor runs triggers an automatic reload within one second. State is preserved across the reload boundary. ✅
 
 ---
 
 ### Phase 8 — engine.physics.dll & engine.audio.dll
 
 **Physics:**
-- [x] Integrate [Jolt Physics](https://github.com/jrouwe/JoltPhysics) (MIT licence) as a static lib
-- [x] Expose `IPhysics` — `CreateRigidbody`, `SetVelocity`, `Step(float dt)`, `GetTransform(bodyId)`
-- [x] Wire `IPhysics::Step` into the main loop
+- [x] Integrate [Jolt Physics](https://github.com/jrouwe/JoltPhysics) (MIT licence) via vcpkg
+- [x] Expose `IPhysics` — `CreateBody`, `DestroyBody`, `SetVelocity`, `Step(float dt)`, `GetTransform(bodyId)`, `SetGravity`
+- [x] Support box, sphere, and capsule shapes
+- [x] Separate physics and scene transforms — sync manually in the main loop
 
 **Audio:**
-- [x] Integrate [miniaudio](https://miniaud.io/) (single-header, MIT)
-- [x] Expose `IAudio` — `LoadSound(const char* path)`, `PlaySound(SoundId)`, `SetListenerTransform(Mat4)`
+- [x] Integrate [miniaudio](https://miniaud.io/) (single-header, MIT) via vcpkg
+- [x] Expose `IAudio` — `LoadAsset`, `PlaySound`, `StopSound`, `SetSoundPosition`, `SetListenerTransform`, `SetMasterVolume`
+- [x] 3D positional audio with listener transform
+- [x] Engine-managed sound instance lifetime via `SoundID`
+
+**Milestone:** Physics simulation running with Jolt, 3D audio via miniaudio, 183 tests passing. ✅

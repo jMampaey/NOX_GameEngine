@@ -1,18 +1,6 @@
-include(FetchContent)
+find_path(MINIAUDIO_INCLUDE_DIRS "miniaudio.h")
 
-FetchContent_Declare(
-        miniaudio
-        GIT_REPOSITORY https://github.com/mackron/miniaudio.git
-        GIT_TAG        0.11.21
-)
-
-# Miniaudio has no CMakeLists.txt — FetchContent just downloads the repo.
-# We grab the header path manually after population.
-FetchContent_MakeAvailable(miniaudio)
-FetchContent_GetProperties(miniaudio SOURCE_DIR MINIAUDIO_SOURCE_DIR)
-
-add_library(engine.audio SHARED
-        src/audio_module.hpp)
+add_library(engine.audio SHARED)
 
 target_sources(engine.audio PRIVATE
         src/audio_module.cpp
@@ -21,7 +9,7 @@ target_sources(engine.audio PRIVATE
 )
 
 target_include_directories(engine.audio PRIVATE
-        "${MINIAUDIO_SOURCE_DIR}"
+        "${MINIAUDIO_INCLUDE_DIRS}"
         "${CMAKE_CURRENT_SOURCE_DIR}/src"
 )
 
@@ -33,7 +21,6 @@ target_compile_definitions(engine.audio PRIVATE
         ENGINE_AUDIO_EXPORTS
 )
 
-# Miniaudio needs these system libs on Windows
 target_link_libraries(engine.audio PRIVATE
         ole32
         winmm

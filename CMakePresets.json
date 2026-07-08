@@ -7,10 +7,11 @@
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/Debug",
       "cacheVariables": {
-        "CMAKE_CXX_COMPILER":             "cl",
-        "CMAKE_BUILD_TYPE":               "Debug",
-        "CMAKE_EXPORT_COMPILE_COMMANDS":  "ON",
-        "CMAKE_POLICY_VERSION_MINIMUM":   "3.5"
+        "CMAKE_CXX_COMPILER":            "cl",
+        "CMAKE_BUILD_TYPE":              "Debug",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "CMAKE_POLICY_VERSION_MINIMUM":  "3.5",
+        "CMAKE_TOOLCHAIN_FILE":          "C:/vcpkg/scripts/buildsystems/vcpkg.cmake"
       }
     },
     {
@@ -19,23 +20,16 @@
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/Release",
       "cacheVariables": {
-        "CMAKE_CXX_COMPILER":             "cl",
-        "CMAKE_BUILD_TYPE":               "Release",
-        "CMAKE_EXPORT_COMPILE_COMMANDS":  "ON",
-        "CMAKE_POLICY_VERSION_MINIMUM":   "3.5"
+        "CMAKE_CXX_COMPILER":            "cl",
+        "CMAKE_BUILD_TYPE":              "Release",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "CMAKE_POLICY_VERSION_MINIMUM":  "3.5",
+        "CMAKE_TOOLCHAIN_FILE":          "C:/vcpkg/scripts/buildsystems/vcpkg.cmake"
       }
     }
   ],
   "buildPresets": [
-    {
-      "name": "debug",
-      "displayName": "Debug",
-      "configurePreset": "debug"
-    },
-    {
-      "name": "release",
-      "displayName": "Release",
-      "configurePreset": "release"
-    }
+    { "name": "debug",   "displayName": "Debug",   "configurePreset": "debug"   },
+    { "name": "release", "displayName": "Release",  "configurePreset": "release" }
   ]
 }

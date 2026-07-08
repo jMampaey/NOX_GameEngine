@@ -26,6 +26,5 @@ target_link_libraries(engine.tests PRIVATE
 )
 
 # Register with CTest
-list(APPEND CMAKE_MODULE_PATH "${doctest_SOURCE_DIR}/scripts/cmake")
 include(doctest)
 doctest_discover_tests(engine.tests)

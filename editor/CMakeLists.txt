@@ -14,7 +14,10 @@ target_include_directories(editor PRIVATE
 
 target_link_libraries(editor PRIVATE
         engine.interfaces
-        imgui
+        imgui::imgui
+        d3d12
+        dxgi
+        d3dcompiler
 )
 
 # Keep the console window for debug output
