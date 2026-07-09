@@ -3,20 +3,23 @@
 #include "i_panel.hpp"
 
 // ── PerformancePanel ───────────────────────────────────────────────────────
-// Displays a rolling CPU frame-time graph using ImGui::PlotLines.
-// Call PushFrameTime(deltaTime) once per frame from the main loop before Draw()
+// Displays rolling CPU and GPU frame-time graphs using ImGui::PlotLines.
+// Call PushFrameTime(cpu_dt, gpu_ms) once per frame from the main loop.
 
 class PerformancePanel : public IPanel {
 public:
-    static constexpr auto HISTORY = 120; // Number of samples kept
+    static constexpr int HISTORY = 120;
 
-    // Feed the current frame delta (seconds) from the main loop
-    void PushFrameTime(float deltaTime);
+    // Feed the current CPU frame delta (seconds) and GPU frame time (ms).
+    // gpu_ms comes from IRenderer::GetLastGPUFrameTimeMs().
+    void PushFrameTime(float cpu_dt, float gpu_ms);
 
     void Draw() override;
 
 private:
-    float m_samples[HISTORY] = {};
-    int m_offset = 0; // ring buffer write head
-    float m_worst = 0.0f; // rolling worst over current buffer
+    float m_cpuSamples[HISTORY] = {};
+    float m_gpuSamples[HISTORY] = {};
+    int   m_offset              = 0;
+    float m_cpuWorst            = 0.f;
+    float m_gpuWorst            = 0.f;
 };

@@ -12,6 +12,7 @@
 using Microsoft::WRL::ComPtr;
 
 static constexpr uint32_t FRAME_COUNT = 2;
+static constexpr uint32_t TIMESTAMPS_PER_FRAME = 2; // begin + end
 
 class D3D12Renderer : public IRenderer {
 public:
@@ -30,6 +31,8 @@ public:
 
     [[nodiscard]] void* GetDevice() const override;
     [[nodiscard]] uint32_t GetFrameIndex() const override { return m_frameIndex; }
+    [[nodiscard]] float GetLastGPUFrameTimeMs() const override { return m_lastGPUFrameTimeMs; }
+
     void GetCurrentRTV(void* outCpuHandle) const override;
     void GetOffscreenSRV(void* outCpuHandle, void* outGpuHandle) const override;
     void CopyOffscreenSRVTo(void* outCpuHandle) const override;
@@ -64,6 +67,25 @@ private:
     uint64_t m_fenceValue = 0;
     uint64_t m_frameFenceValues[FRAME_COUNT] = {};
 
+    // ── GPU timestamp queries ──────────────────────────────────────────────
+    // One query heap with TIMESTAMPS_PER_FRAME * FRAME_COUNT slots so each
+    // frame in flight uses its own pair of begin/end timestamps.
+    //
+    // The readback buffer is persistently mapped (no CPU cache flush needed
+    // for READBACK heaps). We read slot [prevFrame] at the start of BeginFrame
+    // — by then the GPU has finished that frame and the fence has been signalled.
+    ComPtr<ID3D12QueryHeap> m_timestampHeap;
+    ComPtr<ID3D12Resource> m_timestampReadback;
+    uint64_t* m_timestampData = nullptr; // persistent map
+    uint64_t m_gpuTimestampFreq = 0; // ticks per second
+    float m_lastGPUFrameTimeMs = 0.f;
+    bool m_timestampsReady = false; // false for first frame
+
+    // Dedicated allocator/list for the post-execute resolve — must never share
+    // an allocator with work that was just submitted to the queue.
+    ComPtr<ID3D12CommandAllocator> m_resolveAllocators[FRAME_COUNT];
+    ComPtr<ID3D12GraphicsCommandList> m_resolveList;
+
     // ── State ──────────────────────────────────────────────────────────────
     uint32_t m_rtvDescriptorSize = 0;
     uint32_t m_frameIndex = 0;
@@ -71,7 +93,7 @@ private:
     uint32_t m_height = 0;
     HWND m_hwnd = nullptr;
 
-    // ── Private helpers ───────────────────────────────────────────────────
+    // ── Private helpers ────────────────────────────────────────────────────
     bool CreateDevice();
     bool CreateCommandQueue();
     bool CreateSwapChain();
@@ -79,16 +101,14 @@ private:
     bool CreateCommandAllocatorAndList();
     bool CreateFence();
     bool CreateOffscreenTarget(uint32_t width, uint32_t height);
+    bool CreateTimestampQueryHeap();
     void WaitForGPU();
 
     [[nodiscard]] D3D12_CPU_DESCRIPTOR_HANDLE CurrentRTV() const;
 
-    // Emit a single transition barrier on the given command list.
     static void TransitionBarrier(ID3D12GraphicsCommandList* list, ID3D12Resource* resource,
                                   D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after);
 
-    // Create FRAME_COUNT allocators and one command list, all closed and
-    // ready to Reset(). Prints a diagnostic and returns false on any failure.
     bool CreatePerFrameAllocators(ComPtr<ID3D12CommandAllocator> outAllocators[FRAME_COUNT],
                                   ComPtr<ID3D12GraphicsCommandList>& outList, const char* debugName);
 };

@@ -35,6 +35,11 @@ bool D3D12Renderer::Init(void* windowHandle, const uint32_t width, const uint32_
         return false;
     }
 
+    if (!CreateTimestampQueryHeap()) {
+        // Non-fatal — GPU timing just won't be available
+        printf("Renderer: timestamp queries unavailable\n");
+    }
+
     printf("Init: offscreen target=%p width=%u height=%u\n", m_offscreenTarget.Get(), m_offscreenWidth,
            m_offscreenHeight);
 
@@ -42,6 +47,19 @@ bool D3D12Renderer::Init(void* windowHandle, const uint32_t width, const uint32_
 }
 
 void D3D12Renderer::BeginFrame() {
+    // ── Read back GPU timestamps from the previous frame ───────────────────
+    // By the time we reach BeginFrame the fence for m_frameIndex has already
+    // been waited on (at the end of the previous EndFrame for this buffer slot),
+    // so the GPU has finished writing the resolve results and they are safe to read.
+    if (m_timestampsReady && m_timestampData && m_gpuTimestampFreq > 0) {
+        const uint32_t base = m_frameIndex * TIMESTAMPS_PER_FRAME;
+        const uint64_t begin = m_timestampData[base + 0];
+        const uint64_t end = m_timestampData[base + 1];
+        if (end > begin) {
+            m_lastGPUFrameTimeMs = static_cast<float>(end - begin) / static_cast<float>(m_gpuTimestampFreq) * 1000.f;
+        }
+    }
+
     m_commandAllocators[m_frameIndex]->Reset();
     m_commandList->Reset(m_commandAllocators[m_frameIndex].Get(), nullptr);
 
@@ -104,11 +122,36 @@ void D3D12Renderer::EndFrame() {
 
     TransitionBarrier(m_transitionList.Get(), m_renderTargets[m_frameIndex].Get(), D3D12_RESOURCE_STATE_RENDER_TARGET,
                       D3D12_RESOURCE_STATE_PRESENT);
-    m_transitionList->Close();
 
+    // ── Timestamp begin ────────────────────────────────────────────────────
+    const uint32_t ts_base = m_frameIndex * TIMESTAMPS_PER_FRAME;
+    if (m_timestampHeap) { m_transitionList->EndQuery(m_timestampHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, ts_base + 0); }
+
+    m_transitionList->Close();
     m_pendingLists.push_back(m_transitionList.Get());
 
     m_commandQueue->ExecuteCommandLists(static_cast<UINT>(m_pendingLists.size()), m_pendingLists.data());
+
+    // ── Timestamp end + resolve ────────────────────────────────────────────
+    // WriteTimestamp/ResolveQueryData must happen on the queue after Execute,
+    // not inside a command list that's part of the submission — the end stamp
+    // needs to be after all submitted work completes on the GPU timeline.
+    if (m_timestampHeap && m_timestampReadback) {
+        m_resolveAllocators[m_frameIndex]->Reset();
+        m_resolveList->Reset(m_resolveAllocators[m_frameIndex].Get(), nullptr);
+
+        m_resolveList->EndQuery(m_timestampHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, ts_base + 1);
+
+        m_resolveList->ResolveQueryData(m_timestampHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, ts_base,
+                                        TIMESTAMPS_PER_FRAME, m_timestampReadback.Get(), ts_base * sizeof(uint64_t));
+
+        m_resolveList->Close();
+
+        ID3D12CommandList* resolve_list[] = {m_resolveList.Get()};
+        m_commandQueue->ExecuteCommandLists(1, resolve_list);
+
+        m_timestampsReady = true;
+    }
 
     HRESULT device_hr = m_device->GetDeviceRemovedReason();
     if (FAILED(device_hr)) printf("DEVICE REMOVED after ExecuteCommandLists: 0x%08lX\n", device_hr);
@@ -201,6 +244,12 @@ void D3D12Renderer::Shutdown() {
     if (!m_commandQueue) return;
 
     WaitForGPU();
+
+    // Unmap the persistently mapped readback buffer before releasing it
+    if (m_timestampReadback && m_timestampData) {
+        m_timestampReadback->Unmap(0, nullptr);
+        m_timestampData = nullptr;
+    }
 
     if (m_fenceEvent) {
         CloseHandle(m_fenceEvent);
@@ -407,6 +456,60 @@ bool D3D12Renderer::CreatePerFrameAllocators(ComPtr<ID3D12CommandAllocator> outA
     }
 
     outList->Close();
+    return true;
+}
+
+bool D3D12Renderer::CreateTimestampQueryHeap() {
+    // ── Query heap ─────────────────────────────────────────────────────────
+    D3D12_QUERY_HEAP_DESC heap_desc = {};
+    heap_desc.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
+    heap_desc.Count = TIMESTAMPS_PER_FRAME * FRAME_COUNT;
+
+    if (FAILED(m_device->CreateQueryHeap(&heap_desc, IID_PPV_ARGS(&m_timestampHeap)))) {
+        printf("Renderer: CreateQueryHeap failed\n");
+        return false;
+    }
+
+    // ── Readback buffer ────────────────────────────────────────────────────
+    // One uint64_t per timestamp slot, persistently mapped.
+    const uint64_t buffer_size = sizeof(uint64_t) * TIMESTAMPS_PER_FRAME * FRAME_COUNT;
+
+    D3D12_HEAP_PROPERTIES heap_props = {};
+    heap_props.Type = D3D12_HEAP_TYPE_READBACK;
+
+    D3D12_RESOURCE_DESC res_desc = {};
+    res_desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+    res_desc.Width = buffer_size;
+    res_desc.Height = 1;
+    res_desc.DepthOrArraySize = 1;
+    res_desc.MipLevels = 1;
+    res_desc.SampleDesc = {1, 0};
+    res_desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+
+    if (FAILED(m_device->CreateCommittedResource(
+        &heap_props, D3D12_HEAP_FLAG_NONE, &res_desc, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&
+            m_timestampReadback)))) {
+        printf("Renderer: timestamp readback buffer creation failed\n");
+        return false;
+    }
+
+    // Persistent map — READBACK heaps are always CPU-readable, no range needed
+    D3D12_RANGE read_range = {0, buffer_size};
+    if (FAILED(m_timestampReadback->Map(0, &read_range, reinterpret_cast<void**>(&m_timestampData)))) {
+        printf("Renderer: timestamp readback map failed\n");
+        return false;
+    }
+
+    // ── GPU timestamp frequency ────────────────────────────────────────────
+    if (FAILED(m_commandQueue->GetTimestampFrequency(&m_gpuTimestampFreq))) {
+        printf("Renderer: GetTimestampFrequency failed\n");
+        return false;
+    }
+
+    // ── Dedicated resolve allocators and list ──────────────────────────────
+    if (!CreatePerFrameAllocators(m_resolveAllocators, m_resolveList, "timestamp_resolve")) { return false; }
+
+    printf("Renderer: GPU timestamp frequency = %llu Hz\n", m_gpuTimestampFreq);
     return true;
 }
 

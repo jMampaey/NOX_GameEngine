@@ -193,7 +193,7 @@ struct EditorApp {
             scripting->Tick();
 
             // ── Feed frame time to performance panel ───────────────────────
-            ui.performance.PushFrameTime(dt);
+            ui.performance.PushFrameTime(dt, renderer->GetLastGPUFrameTimeMs());
 
             // ── Update gameplay (physics step happens inside game->Update) ──
             if (IGameModule* game = scripting->GetGame()) game->Update(dt);

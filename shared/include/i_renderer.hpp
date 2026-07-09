@@ -31,4 +31,8 @@ struct IRenderer : IModule {
     virtual void GetCurrentRTV(void* outCpuHandle) const = 0;
     virtual void GetOffscreenSRV(void* outCpuHandle, void* outGpuHandle) const = 0;
     virtual void CopyOffscreenSRVTo(void* outCpuHandle) const = 0;
+
+    // Returns the GPU frame time in milliseconds measured last frame.
+    // Returns 0.0 if timestamp queries are not yet available (first frame).
+    [[nodiscard]] virtual float GetLastGPUFrameTimeMs() const = 0;
 };
