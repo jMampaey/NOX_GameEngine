@@ -1,15 +1,17 @@
-add_executable(editor
-        src/editor_ui.cpp
-        src/editor_ui.hpp
-        src/main.cpp)
+add_executable(editor)
 
 target_sources(editor PRIVATE
         src/main.cpp
         src/editor_ui.cpp
+        src/panels/scene_tree_panel.cpp
+        src/panels/inspector_panel.cpp
+        src/panels/viewport_panel.cpp
+        src/panels/performance_panel.cpp
 )
 
 target_include_directories(editor PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/src"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/panels"
 )
 
 target_link_libraries(editor PRIVATE

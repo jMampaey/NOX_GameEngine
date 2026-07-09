@@ -4,47 +4,58 @@
 #include <imgui_impl_win32.h>
 #include <imgui_impl_dx12.h>
 #include <d3d12.h>
+#include <vector>
 
+#include "i_panel.hpp"
+#include "scene_tree_panel.hpp"
+#include "inspector_panel.hpp"
+#include "viewport_panel.hpp"
+#include "performance_panel.hpp"
 #include "i_scene.hpp"
 #include "i_renderer.hpp"
-#include "types.hpp"
+
+// ── EditorUI ───────────────────────────────────────────────────────────────
+// Owns ImGui lifetime and the dockspace. Panels are registered via
+// AddPanel() and drawn in order each frame.
+// EditorUI itself holds concrete instances of the built-in panels so
+// main.cpp can reach their setters directly.
 
 struct EditorUI {
-    // Call once after the renderer is initialized
-    bool Init(void* hwnd, ID3D12Device* device, int frame_count, DXGI_FORMAT rtv_format,
-              ID3D12DescriptorHeap* srv_heap,
-              D3D12_CPU_DESCRIPTOR_HANDLE srv_cpu,
-              D3D12_GPU_DESCRIPTOR_HANDLE srv_gpu);
+    // ── Built-in panels ───────────────────────────────────────────────────
+    SceneTreePanel sceneTree;
+    InspectorPanel inspector;
+    ViewportPanel viewport;
+    PerformancePanel performance;
+
+    // ── Lifecycle ─────────────────────────────────────────────────────────
+    bool Init(void* hwnd, ID3D12Device* device, int frame_count, DXGI_FORMAT rtv_format, ID3D12DescriptorHeap* srv_heap,
+              D3D12_CPU_DESCRIPTOR_HANDLE srv_cpu, D3D12_GPU_DESCRIPTOR_HANDLE srv_gpu);
 
     void Shutdown();
 
-    void SetScene(IScene* scene)         { m_scene    = scene;    }
-    void SetRenderer(IRenderer* renderer){ m_renderer  = renderer; }
-    void SetOffscreenHandles(D3D12_CPU_DESCRIPTOR_HANDLE cpu, D3D12_GPU_DESCRIPTOR_HANDLE gpu);
-
-    // Returns the viewport panel size measured last frame.
-    // main.cpp calls this before BeginOffscreen() to resize the offscreen target
-    // at a safe point — before any command lists have recorded against it.
-    ImVec2 GetViewportSize() const { return m_lastViewportSize; }
-
+    // ── Per-frame ─────────────────────────────────────────────────────────
     void BeginFrame();
     void EndFrame(ID3D12GraphicsCommandList* commandList);
 
+    // ── Convenience forwarding setters ────────────────────────────────────
+    void SetScene(IScene* scene) {
+        sceneTree.SetScene(scene);
+        inspector.SetScene(scene);
+    }
+
+    void SetRenderer(IRenderer* renderer) { (void) renderer; }
+
+    void SetOffscreenHandles(D3D12_CPU_DESCRIPTOR_HANDLE cpu, D3D12_GPU_DESCRIPTOR_HANDLE gpu) {
+        viewport.SetOffscreenHandles(cpu, gpu);
+    }
+
+    // Returns the viewport panel size from last frame.
+    // main.cpp uses this to drive ResizeOffscreen() before BeginOffscreen().
+    ImVec2 GetViewportSize() const { return viewport.GetSize(); }
+
 private:
+    void SetupDockspace();
     void DrawMainMenuBar();
-    void DrawViewport();
-    void DrawSceneTree();
-    void DrawInspector();
-    void DrawEntityNode(EntityID id);
 
-    IScene*    m_scene    = nullptr;
-    IRenderer* m_renderer = nullptr;
-    EntityID   m_selected = INVALID_ENTITY;
-
-    D3D12_GPU_DESCRIPTOR_HANDLE m_offscreenSrv = {};
-    D3D12_CPU_DESCRIPTOR_HANDLE m_offscreenCpu = {};
-
-    // Cached panel size from the previous frame, used by main.cpp to drive
-    // ResizeOffscreen() before BeginOffscreen() records any commands.
-    ImVec2 m_lastViewportSize = {0.f, 0.f};
+    std::vector<IPanel*> m_panels;
 };

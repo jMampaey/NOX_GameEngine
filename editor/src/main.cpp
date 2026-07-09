@@ -192,6 +192,9 @@ struct EditorApp {
             // ── Hot reload check ───────────────────────────────────────────
             scripting->Tick();
 
+            // ── Feed frame time to performance panel ───────────────────────
+            ui.performance.PushFrameTime(dt);
+
             // ── Update gameplay (physics step happens inside game->Update) ──
             if (IGameModule* game = scripting->GetGame()) game->Update(dt);
 
