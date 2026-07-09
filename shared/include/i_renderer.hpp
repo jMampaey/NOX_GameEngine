@@ -32,7 +32,21 @@ struct IRenderer : IModule {
     virtual void GetOffscreenSRV(void* outCpuHandle, void* outGpuHandle) const = 0;
     virtual void CopyOffscreenSRVTo(void* outCpuHandle) const = 0;
 
-    // Returns the GPU frame time in milliseconds measured last frame.
-    // Returns 0.0 if timestamp queries are not yet available (first frame).
+    // GPU frame time measured last frame (milliseconds). Returns 0 on first frame.
     [[nodiscard]] virtual float GetLastGPUFrameTimeMs() const = 0;
+
+    // ── Mesh API ───────────────────────────────────────────────────────────
+    // Upload vertex + index data to GPU memory. Returns INVALID_MESH on failure.
+    // vertices and indices must remain valid until the call returns — the renderer
+    // copies them into GPU buffers immediately via an upload heap.
+    virtual MeshHandle UploadMesh(const Vertex* vertices, uint32_t vertexCount, const uint32_t* indices,
+                                  uint32_t indexCount) = 0;
+
+    // Free GPU buffers associated with a mesh. Safe to call with INVALID_MESH.
+    virtual void DestroyMesh(MeshHandle mesh) = 0;
+
+    // Submit a draw call for mesh inside BeginOffscreen/EndOffscreen.
+    // worldMatrix is a row-major mat4 (D3D convention).
+    // Must only be called between BeginOffscreen and EndOffscreen.
+    virtual void DrawMesh(MeshHandle mesh, const mat4& worldMatrix) = 0;
 };

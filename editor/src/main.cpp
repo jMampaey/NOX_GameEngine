@@ -117,6 +117,7 @@ struct EditorApp {
         ctx.scene = scene;
         ctx.physics = physics;
         ctx.audio = audio;
+        ctx.renderer = renderer;
 
         if (!scripting->LoadGame("game.dll", ctx)) printf("Warning: game.dll not loaded — hot reload unavailable\n");
 
@@ -195,9 +196,6 @@ struct EditorApp {
             // ── Feed frame time to performance panel ───────────────────────
             ui.performance.PushFrameTime(dt, renderer->GetLastGPUFrameTimeMs());
 
-            // ── Update gameplay (physics step happens inside game->Update) ──
-            if (IGameModule* game = scripting->GetGame()) game->Update(dt);
-
             // ── Update audio ───────────────────────────────────────────────
             audio->Update();
 
@@ -225,6 +223,11 @@ struct EditorApp {
             renderer->BeginFrame();
             renderer->Clear(0.1f, 0.1f, 0.15f);
             renderer->BeginOffscreen();
+
+            // Update gameplay and draw meshes while the offscreen list is open.
+            // DrawMesh records into the offscreen command list directly.
+            if (IGameModule* game = scripting->GetGame()) game->Update(dt);
+
             renderer->EndOffscreen();
 
             // ── ImGui ──────────────────────────────────────────────────────

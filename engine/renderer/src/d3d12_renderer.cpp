@@ -1,19 +1,35 @@
 #include "d3d12_renderer.hpp"
 
-#include <cstdio>
-
 
 bool D3D12Renderer::Init(void* windowHandle, const uint32_t width, const uint32_t height) {
-    m_hwnd   = static_cast<HWND>(windowHandle);
-    m_width  = width;
+    m_hwnd = static_cast<HWND>(windowHandle);
+    m_width = width;
     m_height = height;
 
-    if (!CreateDevice())                  { printf("Renderer: CreateDevice failed\n");                  return false; }
-    if (!CreateCommandQueue())            { printf("Renderer: CreateCommandQueue failed\n");            return false; }
-    if (!CreateSwapChain())               { printf("Renderer: CreateSwapChain failed\n");               return false; }
-    if (!CreateRTVHeap())                 { printf("Renderer: CreateRTVHeap failed\n");                 return false; }
-    if (!CreateCommandAllocatorAndList()) { printf("Renderer: CreateCommandAllocatorAndList failed\n"); return false; }
-    if (!CreateFence())                   { printf("Renderer: CreateFence failed\n");                   return false; }
+    if (!CreateDevice()) {
+        printf("Renderer: CreateDevice failed\n");
+        return false;
+    }
+    if (!CreateCommandQueue()) {
+        printf("Renderer: CreateCommandQueue failed\n");
+        return false;
+    }
+    if (!CreateSwapChain()) {
+        printf("Renderer: CreateSwapChain failed\n");
+        return false;
+    }
+    if (!CreateRTVHeap()) {
+        printf("Renderer: CreateRTVHeap failed\n");
+        return false;
+    }
+    if (!CreateCommandAllocatorAndList()) {
+        printf("Renderer: CreateCommandAllocatorAndList failed\n");
+        return false;
+    }
+    if (!CreateFence()) {
+        printf("Renderer: CreateFence failed\n");
+        return false;
+    }
     if (!CreateOffscreenTarget(width, height)) {
         printf("Renderer: CreateOffscreenTarget failed\n");
         return false;
@@ -24,8 +40,13 @@ bool D3D12Renderer::Init(void* windowHandle, const uint32_t width, const uint32_
         printf("Renderer: timestamp queries unavailable\n");
     }
 
-    printf("Init: offscreen target=%p width=%u height=%u\n",
-           m_offscreenTarget.Get(), m_offscreenWidth, m_offscreenHeight);
+    if (!CreateMeshPipeline()) {
+        printf("Renderer: CreateMeshPipeline failed\n");
+        return false;
+    }
+
+    printf("Init: offscreen target=%p width=%u height=%u\n", m_offscreenTarget.Get(), m_offscreenWidth,
+           m_offscreenHeight);
 
     return true;
 }
@@ -36,29 +57,26 @@ void D3D12Renderer::BeginFrame() {
     // been waited on (at the end of the previous EndFrame for this buffer slot),
     // so the GPU has finished writing the resolve results and they are safe to read.
     if (m_timestampsReady && m_timestampData && m_gpuTimestampFreq > 0) {
-        const uint32_t base  = m_frameIndex * TIMESTAMPS_PER_FRAME;
+        const uint32_t base = m_frameIndex * TIMESTAMPS_PER_FRAME;
         const uint64_t begin = m_timestampData[base + 0];
-        const uint64_t end   = m_timestampData[base + 1];
+        const uint64_t end = m_timestampData[base + 1];
         if (end > begin) {
-            m_lastGPUFrameTimeMs =
-                static_cast<float>(end - begin) /
-                static_cast<float>(m_gpuTimestampFreq) * 1000.f;
+            m_lastGPUFrameTimeMs = static_cast<float>(end - begin) / static_cast<float>(m_gpuTimestampFreq) * 1000.f;
         }
     }
 
     // Reset per-frame scratch — all temporary allocations from last frame
     // are reclaimed in one go, with no individual frees needed.
     m_scratchAllocator.Reset();
-    m_pendingListData  = static_cast<ID3D12CommandList**>(
-        m_scratchAllocator.Allocate(sizeof(ID3D12CommandList*) * MAX_PENDING_LISTS,
-                                    alignof(ID3D12CommandList*)));
+    m_pendingListData = static_cast<ID3D12CommandList**>(m_scratchAllocator.Allocate(
+        sizeof(ID3D12CommandList*) * MAX_PENDING_LISTS, alignof(ID3D12CommandList*)));
     m_pendingListCount = 0;
 
     m_commandAllocators[m_frameIndex]->Reset();
     m_commandList->Reset(m_commandAllocators[m_frameIndex].Get(), nullptr);
 
-    TransitionBarrier(m_commandList.Get(), m_renderTargets[m_frameIndex].Get(),
-                      D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    TransitionBarrier(m_commandList.Get(), m_renderTargets[m_frameIndex].Get(), D3D12_RESOURCE_STATE_PRESENT,
+                      D3D12_RESOURCE_STATE_RENDER_TARGET);
 
     D3D12_CPU_DESCRIPTOR_HANDLE rtv = CurrentRTV();
     m_commandList->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
@@ -80,16 +98,16 @@ void D3D12Renderer::BeginOffscreen() {
     m_offscreenAllocators[m_frameIndex]->Reset();
     m_offscreenList->Reset(m_offscreenAllocators[m_frameIndex].Get(), nullptr);
 
-    TransitionBarrier(m_offscreenList.Get(), m_offscreenTarget.Get(),
-                      D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    TransitionBarrier(m_offscreenList.Get(), m_offscreenTarget.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+                      D3D12_RESOURCE_STATE_RENDER_TARGET);
 
-    D3D12_CPU_DESCRIPTOR_HANDLE rtv       = m_offscreenRtvHeap->GetCPUDescriptorHandleForHeapStart();
-    const float                 clear_color[4] = {0.1f, 0.1f, 0.15f, 1.0f};
+    D3D12_CPU_DESCRIPTOR_HANDLE rtv = m_offscreenRtvHeap->GetCPUDescriptorHandleForHeapStart();
+    const float clear_color[4] = {0.1f, 0.1f, 0.15f, 1.0f};
     m_offscreenList->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
     m_offscreenList->ClearRenderTargetView(rtv, clear_color, 0, nullptr);
 
-    D3D12_VIEWPORT vp      = {0, 0, (float)m_offscreenWidth, (float)m_offscreenHeight, 0, 1};
-    D3D12_RECT     scissor = {0, 0, (LONG)m_offscreenWidth,  (LONG)m_offscreenHeight};
+    D3D12_VIEWPORT vp = {0, 0, (float) m_offscreenWidth, (float) m_offscreenHeight, 0, 1};
+    D3D12_RECT scissor = {0, 0, (LONG) m_offscreenWidth, (LONG) m_offscreenHeight};
     m_offscreenList->RSSetViewports(1, &vp);
     m_offscreenList->RSSetScissorRects(1, &scissor);
 }
@@ -97,8 +115,8 @@ void D3D12Renderer::BeginOffscreen() {
 void D3D12Renderer::EndOffscreen() {
     if (!m_offscreenTarget) return;
 
-    TransitionBarrier(m_offscreenList.Get(), m_offscreenTarget.Get(),
-                      D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    TransitionBarrier(m_offscreenList.Get(), m_offscreenTarget.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET,
+                      D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     m_offscreenList->Close();
 
     // Inserted after the back buffer clear list, before ImGui
@@ -106,23 +124,20 @@ void D3D12Renderer::EndOffscreen() {
 }
 
 void D3D12Renderer::SubmitCommandList(void* commandList) {
-    if (commandList && m_pendingListCount < MAX_PENDING_LISTS)
-        m_pendingListData[m_pendingListCount++] = static_cast<ID3D12CommandList*>(commandList);
+    if (commandList && m_pendingListCount <
+        MAX_PENDING_LISTS) m_pendingListData[m_pendingListCount++] = static_cast<ID3D12CommandList*>(commandList);
 }
 
 void D3D12Renderer::EndFrame() {
     m_transitionAllocators[m_frameIndex]->Reset();
     m_transitionList->Reset(m_transitionAllocators[m_frameIndex].Get(), nullptr);
 
-    TransitionBarrier(m_transitionList.Get(), m_renderTargets[m_frameIndex].Get(),
-                      D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PRESENT);
+    TransitionBarrier(m_transitionList.Get(), m_renderTargets[m_frameIndex].Get(), D3D12_RESOURCE_STATE_RENDER_TARGET,
+                      D3D12_RESOURCE_STATE_PRESENT);
 
     // ── Timestamp begin ────────────────────────────────────────────────────
     const uint32_t ts_base = m_frameIndex * TIMESTAMPS_PER_FRAME;
-    if (m_timestampHeap) {
-        m_transitionList->EndQuery(m_timestampHeap.Get(),
-                                   D3D12_QUERY_TYPE_TIMESTAMP, ts_base + 0);
-    }
+    if (m_timestampHeap) { m_transitionList->EndQuery(m_timestampHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, ts_base + 0); }
 
     m_transitionList->Close();
     m_pendingListData[m_pendingListCount++] = m_transitionList.Get();
@@ -137,19 +152,14 @@ void D3D12Renderer::EndFrame() {
         m_resolveAllocators[m_frameIndex]->Reset();
         m_resolveList->Reset(m_resolveAllocators[m_frameIndex].Get(), nullptr);
 
-        m_resolveList->EndQuery(m_timestampHeap.Get(),
-                                D3D12_QUERY_TYPE_TIMESTAMP, ts_base + 1);
+        m_resolveList->EndQuery(m_timestampHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, ts_base + 1);
 
-        m_resolveList->ResolveQueryData(
-            m_timestampHeap.Get(),
-            D3D12_QUERY_TYPE_TIMESTAMP,
-            ts_base, TIMESTAMPS_PER_FRAME,
-            m_timestampReadback.Get(),
-            ts_base * sizeof(uint64_t));
+        m_resolveList->ResolveQueryData(m_timestampHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, ts_base,
+                                        TIMESTAMPS_PER_FRAME, m_timestampReadback.Get(), ts_base * sizeof(uint64_t));
 
         m_resolveList->Close();
 
-        ID3D12CommandList* resolve_list[] = { m_resolveList.Get() };
+        ID3D12CommandList* resolve_list[] = {m_resolveList.Get()};
         m_commandQueue->ExecuteCommandLists(1, resolve_list);
 
         m_timestampsReady = true;
@@ -191,7 +201,7 @@ void D3D12Renderer::Resize(const uint32_t width, const uint32_t height) {
         return;
     }
 
-    m_width  = width;
+    m_width = width;
     m_height = height;
 
     D3D12_CPU_DESCRIPTOR_HANDLE handle = m_rtvHeap->GetCPUDescriptorHandleForHeapStart();
@@ -278,7 +288,7 @@ bool D3D12Renderer::CreateDevice() {
 
 bool D3D12Renderer::CreateCommandQueue() {
     D3D12_COMMAND_QUEUE_DESC desc = {};
-    desc.Type  = D3D12_COMMAND_LIST_TYPE_DIRECT;
+    desc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
     desc.Flags = D3D12_COMMAND_QUEUE_FLAG_NONE;
 
     return SUCCEEDED(m_device->CreateCommandQueue(&desc, IID_PPV_ARGS(&m_commandQueue)));
@@ -289,13 +299,13 @@ bool D3D12Renderer::CreateSwapChain() {
     if (FAILED(CreateDXGIFactory2(0, IID_PPV_ARGS(&factory)))) return false;
 
     DXGI_SWAP_CHAIN_DESC1 desc = {};
-    desc.BufferCount  = FRAME_COUNT;
-    desc.Width        = m_width;
-    desc.Height       = m_height;
-    desc.Format       = DXGI_FORMAT_R8G8B8A8_UNORM;
-    desc.BufferUsage  = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-    desc.SwapEffect   = DXGI_SWAP_EFFECT_FLIP_DISCARD;
-    desc.SampleDesc   = {1, 0};
+    desc.BufferCount = FRAME_COUNT;
+    desc.Width = m_width;
+    desc.Height = m_height;
+    desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+    desc.SampleDesc = {1, 0};
 
     ComPtr<IDXGISwapChain1> swap_chain;
     if (FAILED(factory->CreateSwapChainForHwnd(
@@ -309,9 +319,9 @@ bool D3D12Renderer::CreateSwapChain() {
 
 bool D3D12Renderer::CreateRTVHeap() {
     D3D12_DESCRIPTOR_HEAP_DESC desc = {};
-    desc.Type           = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
+    desc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
     desc.NumDescriptors = FRAME_COUNT;
-    desc.Flags          = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
+    desc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
 
     if (FAILED(m_device->CreateDescriptorHeap(&desc, IID_PPV_ARGS(&m_rtvHeap)))) return false;
 
@@ -328,9 +338,9 @@ bool D3D12Renderer::CreateRTVHeap() {
 }
 
 bool D3D12Renderer::CreateCommandAllocatorAndList() {
-    if (!CreatePerFrameAllocators(m_commandAllocators,    m_commandList,    "main"))       return false;
+    if (!CreatePerFrameAllocators(m_commandAllocators, m_commandList, "main")) return false;
     if (!CreatePerFrameAllocators(m_transitionAllocators, m_transitionList, "transition")) return false;
-    if (!CreatePerFrameAllocators(m_offscreenAllocators,  m_offscreenList,  "offscreen"))  return false;
+    if (!CreatePerFrameAllocators(m_offscreenAllocators, m_offscreenList, "offscreen")) return false;
     return true;
 }
 
@@ -347,17 +357,17 @@ bool D3D12Renderer::CreateFence() {
 bool D3D12Renderer::CreateOffscreenTarget(uint32_t width, uint32_t height) {
     // ── Texture ────────────────────────────────────────────────────────────
     D3D12_RESOURCE_DESC desc = {};
-    desc.Dimension          = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-    desc.Width              = width;
-    desc.Height             = height;
-    desc.DepthOrArraySize   = 1;
-    desc.MipLevels          = 1;
-    desc.Format             = DXGI_FORMAT_R8G8B8A8_UNORM;
-    desc.SampleDesc         = {1, 0};
-    desc.Flags              = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+    desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    desc.Width = width;
+    desc.Height = height;
+    desc.DepthOrArraySize = 1;
+    desc.MipLevels = 1;
+    desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    desc.SampleDesc = {1, 0};
+    desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
 
     D3D12_CLEAR_VALUE clear_value = {};
-    clear_value.Format   = DXGI_FORMAT_R8G8B8A8_UNORM;
+    clear_value.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
     clear_value.Color[0] = 0.1f;
     clear_value.Color[1] = 0.1f;
     clear_value.Color[2] = 0.15f;
@@ -366,28 +376,27 @@ bool D3D12Renderer::CreateOffscreenTarget(uint32_t width, uint32_t height) {
     D3D12_HEAP_PROPERTIES heap_props = {};
     heap_props.Type = D3D12_HEAP_TYPE_DEFAULT;
 
-    HRESULT hr = m_device->CreateCommittedResource(
-        &heap_props, D3D12_HEAP_FLAG_NONE, &desc,
-        D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &clear_value,
-        IID_PPV_ARGS(&m_offscreenTarget));
+    HRESULT hr = m_device->CreateCommittedResource(&heap_props, D3D12_HEAP_FLAG_NONE, &desc,
+                                                   D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &clear_value,
+                                                   IID_PPV_ARGS(&m_offscreenTarget));
 
     if (FAILED(hr)) {
         printf("CreateOffscreenTarget: CreateCommittedResource failed 0x%08lX for %ux%u\n", hr, width, height);
         // Reset dimensions so ResizeOffscreen's early-out doesn't block a future retry
-        m_offscreenWidth  = 0;
+        m_offscreenWidth = 0;
         m_offscreenHeight = 0;
         return false;
     }
 
     // Only record the dimensions after the resource is confirmed alive
-    m_offscreenWidth  = width;
+    m_offscreenWidth = width;
     m_offscreenHeight = height;
 
     // ── RTV heap — for rendering into the texture ──────────────────────────
     D3D12_DESCRIPTOR_HEAP_DESC rtv_desc = {};
-    rtv_desc.Type           = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
+    rtv_desc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
     rtv_desc.NumDescriptors = 1;
-    rtv_desc.Flags          = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
+    rtv_desc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
     if (FAILED(m_device->CreateDescriptorHeap(&rtv_desc, IID_PPV_ARGS(&m_offscreenRtvHeap)))) return false;
 
     m_device->CreateRenderTargetView(m_offscreenTarget.Get(), nullptr,
@@ -398,9 +407,9 @@ bool D3D12Renderer::CreateOffscreenTarget(uint32_t width, uint32_t height) {
     //    making them invalid as a copy source (error #654).
     //    The actual shader-visible descriptor lives in the shared srv_heap in main.cpp.
     D3D12_DESCRIPTOR_HEAP_DESC srv_desc = {};
-    srv_desc.Type           = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+    srv_desc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
     srv_desc.NumDescriptors = 1;
-    srv_desc.Flags          = D3D12_DESCRIPTOR_HEAP_FLAG_NONE; // NOT shader-visible
+    srv_desc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_NONE; // NOT shader-visible
     if (FAILED(m_device->CreateDescriptorHeap(&srv_desc, IID_PPV_ARGS(&m_offscreenSrvHeap)))) return false;
 
     m_device->CreateShaderResourceView(m_offscreenTarget.Get(), nullptr,
@@ -431,26 +440,19 @@ D3D12_CPU_DESCRIPTOR_HANDLE D3D12Renderer::CurrentRTV() const {
 
 // ── New helpers ────────────────────────────────────────────────────────────
 
-void D3D12Renderer::TransitionBarrier(
-    ID3D12GraphicsCommandList* list,
-    ID3D12Resource*            resource,
-    D3D12_RESOURCE_STATES      before,
-    D3D12_RESOURCE_STATES      after)
-{
+void D3D12Renderer::TransitionBarrier(ID3D12GraphicsCommandList* list, ID3D12Resource* resource,
+                                      D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after) {
     D3D12_RESOURCE_BARRIER barrier = {};
-    barrier.Type                   = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-    barrier.Transition.pResource   = resource;
+    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    barrier.Transition.pResource = resource;
     barrier.Transition.StateBefore = before;
-    barrier.Transition.StateAfter  = after;
+    barrier.Transition.StateAfter = after;
     barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
     list->ResourceBarrier(1, &barrier);
 }
 
-bool D3D12Renderer::CreatePerFrameAllocators(
-    ComPtr<ID3D12CommandAllocator>     outAllocators[FRAME_COUNT],
-    ComPtr<ID3D12GraphicsCommandList>& outList,
-    const char*                        debugName)
-{
+bool D3D12Renderer::CreatePerFrameAllocators(ComPtr<ID3D12CommandAllocator> outAllocators[FRAME_COUNT],
+                                             ComPtr<ID3D12GraphicsCommandList>& outList, const char* debugName) {
     for (uint32_t i = 0; i < FRAME_COUNT; ++i) {
         if (FAILED(m_device->CreateCommandAllocator(
             D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&outAllocators[i])))) {
@@ -460,9 +462,7 @@ bool D3D12Renderer::CreatePerFrameAllocators(
     }
 
     if (FAILED(m_device->CreateCommandList(
-        0, D3D12_COMMAND_LIST_TYPE_DIRECT,
-        outAllocators[0].Get(), nullptr,
-        IID_PPV_ARGS(&outList)))) {
+        0, D3D12_COMMAND_LIST_TYPE_DIRECT, outAllocators[0].Get(), nullptr, IID_PPV_ARGS(&outList)))) {
         printf("Renderer: failed to create %s command list\n", debugName);
         return false;
     }
@@ -474,7 +474,7 @@ bool D3D12Renderer::CreatePerFrameAllocators(
 bool D3D12Renderer::CreateTimestampQueryHeap() {
     // ── Query heap ─────────────────────────────────────────────────────────
     D3D12_QUERY_HEAP_DESC heap_desc = {};
-    heap_desc.Type  = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
+    heap_desc.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
     heap_desc.Count = TIMESTAMPS_PER_FRAME * FRAME_COUNT;
 
     if (FAILED(m_device->CreateQueryHeap(&heap_desc, IID_PPV_ARGS(&m_timestampHeap)))) {
@@ -490,26 +490,24 @@ bool D3D12Renderer::CreateTimestampQueryHeap() {
     heap_props.Type = D3D12_HEAP_TYPE_READBACK;
 
     D3D12_RESOURCE_DESC res_desc = {};
-    res_desc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
-    res_desc.Width            = buffer_size;
-    res_desc.Height           = 1;
+    res_desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+    res_desc.Width = buffer_size;
+    res_desc.Height = 1;
     res_desc.DepthOrArraySize = 1;
-    res_desc.MipLevels        = 1;
-    res_desc.SampleDesc       = {1, 0};
-    res_desc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    res_desc.MipLevels = 1;
+    res_desc.SampleDesc = {1, 0};
+    res_desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
 
     if (FAILED(m_device->CreateCommittedResource(
-        &heap_props, D3D12_HEAP_FLAG_NONE, &res_desc,
-        D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
-        IID_PPV_ARGS(&m_timestampReadback)))) {
+        &heap_props, D3D12_HEAP_FLAG_NONE, &res_desc, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&
+            m_timestampReadback)))) {
         printf("Renderer: timestamp readback buffer creation failed\n");
         return false;
     }
 
     // Persistent map — READBACK heaps are always CPU-readable, no range needed
     D3D12_RANGE read_range = {0, buffer_size};
-    if (FAILED(m_timestampReadback->Map(0, &read_range,
-                                        reinterpret_cast<void**>(&m_timestampData)))) {
+    if (FAILED(m_timestampReadback->Map(0, &read_range, reinterpret_cast<void**>(&m_timestampData)))) {
         printf("Renderer: timestamp readback map failed\n");
         return false;
     }
@@ -521,13 +519,286 @@ bool D3D12Renderer::CreateTimestampQueryHeap() {
     }
 
     // ── Dedicated resolve allocators and list ──────────────────────────────
-    if (!CreatePerFrameAllocators(m_resolveAllocators, m_resolveList, "timestamp_resolve")) {
-        return false;
-    }
+    if (!CreatePerFrameAllocators(m_resolveAllocators, m_resolveList, "timestamp_resolve")) { return false; }
 
     printf("Renderer: GPU timestamp frequency = %llu Hz\n", m_gpuTimestampFreq);
     return true;
 }
+
+bool D3D12Renderer::CreateMeshPipeline() {
+    // ── Inline HLSL shaders ────────────────────────────────────────────────
+    // A minimal shader pair: VS transforms by a per-draw world matrix passed
+    // via a root constant (16 floats = one mat4), PS outputs vertex colour.
+    // The camera is a fixed view+proj baked into the VS for now — Phase 10
+    // will expose a proper camera constant buffer.
+    static const char* kShaderSource = R"(
+cbuffer PerDraw : register(b0) {
+    float4x4 gWorld;
+};
+
+// Fixed camera: positioned further back and higher, looking at origin.
+// Gives a clear view of the box falling from Y=5 to Y=-0.5.
+static const float4x4 kView = {
+     1,  0,       0,      0,
+     0,  0.940f, -0.342f, 0,
+     0,  0.342f,  0.940f, 0,
+     0, -2,      -25,     1
+};
+static const float4x4 kProj = {
+    1.3f, 0,     0,      0,
+    0,    1.7f,  0,      0,
+    0,    0,     1.001f, 1,
+    0,    0,    -0.1f,   0
+};
+
+struct VSIn {
+    float3 pos    : POSITION;
+    float3 normal : NORMAL;
+    uint   colour : COLOR;
+};
+
+struct VSOut {
+    float4 pos   : SV_POSITION;
+    float4 col   : COLOR;
+};
+
+VSOut VSMain(VSIn v) {
+    float4 world = mul(float4(v.pos, 1.0f), gWorld);
+    float4 view  = mul(world, kView);
+    float4 clip  = mul(view,  kProj);
+
+    // Unpack RGBA8 colour
+    float r = ((v.colour      ) & 0xFF) / 255.0f;
+    float g = ((v.colour >>  8) & 0xFF) / 255.0f;
+    float b = ((v.colour >> 16) & 0xFF) / 255.0f;
+    float a = ((v.colour >> 24) & 0xFF) / 255.0f;
+
+    // Simple diffuse lighting with a fixed light direction
+    float3 lightDir = normalize(float3(0.5f, 1.0f, -0.5f));
+    float3 n = normalize(mul(float4(v.normal, 0.0f), gWorld).xyz);
+    float  ndotl = saturate(dot(n, lightDir));
+    float  light = 0.2f + 0.8f * ndotl;  // ambient + diffuse
+
+    VSOut o;
+    o.pos = clip;
+    o.col = float4(r * light, g * light, b * light, a);
+    return o;
+}
+
+float4 PSMain(VSOut v) : SV_TARGET {
+    return v.col;
+}
+)";
+
+    // ── Root signature: one root CBV at b0, 16 float constants (one mat4) ─
+    D3D12_ROOT_PARAMETER root_param = {};
+    root_param.ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+    root_param.Constants.ShaderRegister = 0;
+    root_param.Constants.RegisterSpace = 0;
+    root_param.Constants.Num32BitValues = 16; // sizeof(mat4) / sizeof(float)
+    root_param.ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
+
+    D3D12_ROOT_SIGNATURE_DESC rs_desc = {};
+    rs_desc.NumParameters = 1;
+    rs_desc.pParameters = &root_param;
+    rs_desc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
+
+    ComPtr<ID3DBlob> rs_blob, rs_error;
+    if (FAILED(D3D12SerializeRootSignature(&rs_desc, D3D_ROOT_SIGNATURE_VERSION_1, &rs_blob, &rs_error))) {
+        if (rs_error)
+            printf("Renderer: RS serialise error: %s\n", static_cast<char*>(rs_error->GetBufferPointer()));
+        return false;
+    }
+
+    if (FAILED(m_device->CreateRootSignature(0, rs_blob->GetBufferPointer(),
+        rs_blob->GetBufferSize(), IID_PPV_ARGS(&m_rootSignature)))) {
+        printf("Renderer: CreateRootSignature failed\n");
+        return false;
+    }
+
+    // ── Compile shaders at runtime via D3DCompile ──────────────────────────
+    ComPtr<ID3DBlob> vs_blob, ps_blob, err_blob;
+    UINT compile_flags = D3DCOMPILE_DEBUG | D3DCOMPILE_SKIP_OPTIMIZATION;
+
+    if (FAILED(D3DCompile(kShaderSource, strlen(kShaderSource), "mesh_shader",
+        nullptr, nullptr, "VSMain", "vs_5_0", compile_flags, 0, &vs_blob, &err_blob))) {
+        if (err_blob)
+            printf("Renderer: VS compile error: %s\n", static_cast<char*>(err_blob->GetBufferPointer()));
+        return false;
+    }
+    if (FAILED(D3DCompile(kShaderSource, strlen(kShaderSource), "mesh_shader",
+        nullptr, nullptr, "PSMain", "ps_5_0", compile_flags, 0, &ps_blob, &err_blob))) {
+        if (err_blob)
+            printf("Renderer: PS compile error: %s\n", static_cast<char*>(err_blob->GetBufferPointer()));
+        return false;
+    }
+
+    // ── Input layout matching Vertex struct ────────────────────────────────
+    D3D12_INPUT_ELEMENT_DESC input_layout[] = {
+        {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+        {"NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 12, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+        {"COLOR", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 0, 24, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+    };
+
+    // ── Pipeline state object ──────────────────────────────────────────────
+    D3D12_GRAPHICS_PIPELINE_STATE_DESC pso_desc = {};
+    pso_desc.pRootSignature = m_rootSignature.Get();
+    pso_desc.VS = {vs_blob->GetBufferPointer(), vs_blob->GetBufferSize()};
+    pso_desc.PS = {ps_blob->GetBufferPointer(), ps_blob->GetBufferSize()};
+    pso_desc.InputLayout = {input_layout, _countof(input_layout)};
+    pso_desc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+    pso_desc.NumRenderTargets = 1;
+    pso_desc.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
+    pso_desc.SampleMask = UINT_MAX;
+    pso_desc.SampleDesc = {1, 0};
+
+    // Default rasterizer
+    pso_desc.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
+    pso_desc.RasterizerState.CullMode = D3D12_CULL_MODE_BACK;
+    pso_desc.RasterizerState.FrontCounterClockwise = FALSE;
+    pso_desc.RasterizerState.DepthClipEnable = TRUE;
+
+    // Default blend — opaque
+    pso_desc.BlendState.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+
+    if (FAILED(m_device->CreateGraphicsPipelineState(&pso_desc, IID_PPV_ARGS(&m_meshPSO)))) {
+        printf("Renderer: CreateGraphicsPipelineState failed\n");
+        return false;
+    }
+
+    printf("Renderer: mesh pipeline ready\n");
+    return true;
+}
+
+ComPtr<ID3D12Resource> D3D12Renderer::UploadToGPU(const void* data, uint64_t byteSize,
+                                                  D3D12_RESOURCE_STATES finalState) {
+    // ── Create destination resource (DEFAULT heap) ─────────────────────────
+    D3D12_HEAP_PROPERTIES default_heap = {};
+    default_heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+
+    D3D12_RESOURCE_DESC buf_desc = {};
+    buf_desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+    buf_desc.Width = byteSize;
+    buf_desc.Height = 1;
+    buf_desc.DepthOrArraySize = 1;
+    buf_desc.MipLevels = 1;
+    buf_desc.SampleDesc = {1, 0};
+    buf_desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+
+    ComPtr<ID3D12Resource> dest;
+    if (FAILED(m_device->CreateCommittedResource(
+        &default_heap, D3D12_HEAP_FLAG_NONE, &buf_desc, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&dest)
+    ))) { return nullptr; }
+
+    // ── Create upload resource (UPLOAD heap) ───────────────────────────────
+    D3D12_HEAP_PROPERTIES upload_heap = {};
+    upload_heap.Type = D3D12_HEAP_TYPE_UPLOAD;
+
+    ComPtr<ID3D12Resource> upload;
+    if (FAILED(m_device->CreateCommittedResource(
+        &upload_heap, D3D12_HEAP_FLAG_NONE, &buf_desc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&upload)
+    ))) { return nullptr; }
+
+    // ── Copy CPU data into upload heap ─────────────────────────────────────
+    void* mapped = nullptr;
+    D3D12_RANGE read_range = {0, 0};
+    upload->Map(0, &read_range, &mapped);
+    memcpy(mapped, data, byteSize);
+    upload->Unmap(0, nullptr);
+
+    // ── Record copy command and flush synchronously ────────────────────────
+    // Using the main allocator for frame 0 — safe since we WaitForGPU after.
+    m_commandAllocators[0]->Reset();
+    m_commandList->Reset(m_commandAllocators[0].Get(), nullptr);
+
+    m_commandList->CopyResource(dest.Get(), upload.Get());
+
+    TransitionBarrier(m_commandList.Get(), dest.Get(), D3D12_RESOURCE_STATE_COPY_DEST, finalState);
+
+    m_commandList->Close();
+
+    ID3D12CommandList* lists[] = {m_commandList.Get()};
+    m_commandQueue->ExecuteCommandLists(1, lists);
+    WaitForGPU();
+
+    // upload goes out of scope and is released — dest stays alive (returned)
+    return dest;
+}
+
+MeshHandle D3D12Renderer::UploadMesh(const Vertex* vertices, uint32_t vertexCount, const uint32_t* indices,
+                                     uint32_t indexCount) {
+    if (!vertices || vertexCount == 0 || !indices || indexCount == 0) return INVALID_MESH;
+
+    // Find a free slot
+    uint32_t slot = INVALID_MESH;
+    for (uint32_t i = 0; i < MAX_MESHES; ++i) {
+        if (!m_meshes[i].alive) {
+            slot = i;
+            break;
+        }
+    }
+    if (slot == INVALID_MESH) {
+        printf("Renderer: UploadMesh — mesh pool full (%u slots)\n", MAX_MESHES);
+        return INVALID_MESH;
+    }
+
+    GPUMesh& mesh = m_meshes[slot];
+
+    // ── Upload vertex buffer ───────────────────────────────────────────────
+    const uint64_t vb_size = sizeof(Vertex) * vertexCount;
+    mesh.vertexBuffer = UploadToGPU(vertices, vb_size, D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER);
+    if (!mesh.vertexBuffer) {
+        printf("Renderer: VB upload failed\n");
+        return INVALID_MESH;
+    }
+
+    mesh.vbv.BufferLocation = mesh.vertexBuffer->GetGPUVirtualAddress();
+    mesh.vbv.SizeInBytes = static_cast<UINT>(vb_size);
+    mesh.vbv.StrideInBytes = sizeof(Vertex);
+
+    // ── Upload index buffer ────────────────────────────────────────────────
+    const uint64_t ib_size = sizeof(uint32_t) * indexCount;
+    mesh.indexBuffer = UploadToGPU(indices, ib_size, D3D12_RESOURCE_STATE_INDEX_BUFFER);
+    if (!mesh.indexBuffer) {
+        printf("Renderer: IB upload failed\n");
+        return INVALID_MESH;
+    }
+
+    mesh.ibv.BufferLocation = mesh.indexBuffer->GetGPUVirtualAddress();
+    mesh.ibv.SizeInBytes = static_cast<UINT>(ib_size);
+    mesh.ibv.Format = DXGI_FORMAT_R32_UINT;
+
+    mesh.indexCount = indexCount;
+    mesh.alive = true;
+
+    printf("Renderer: UploadMesh slot=%u verts=%u indices=%u\n", slot, vertexCount, indexCount);
+    return slot;
+}
+
+void D3D12Renderer::DestroyMesh(MeshHandle mesh) {
+    if (mesh == INVALID_MESH || mesh >= MAX_MESHES) return;
+    WaitForGPU();
+    m_meshes[mesh] = {}; // releases ComPtrs and resets alive=false
+}
+
+void D3D12Renderer::DrawMesh(MeshHandle mesh, const mat4& worldMatrix) {
+    if (mesh == INVALID_MESH || mesh >= MAX_MESHES || !m_meshes[mesh].alive) return;
+    if (!m_rootSignature || !m_meshPSO) return;
+
+    const GPUMesh& gm = m_meshes[mesh];
+
+    m_offscreenList->SetPipelineState(m_meshPSO.Get());
+    m_offscreenList->SetGraphicsRootSignature(m_rootSignature.Get());
+    m_offscreenList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    m_offscreenList->IASetVertexBuffers(0, 1, &gm.vbv);
+    m_offscreenList->IASetIndexBuffer(&gm.ibv);
+
+    // Upload world matrix as 16 root constants
+    m_offscreenList->SetGraphicsRoot32BitConstants(0, 16, &worldMatrix.m[0][0], 0);
+
+    m_offscreenList->DrawIndexedInstanced(gm.indexCount, 1, 0, 0, 0);
+}
+
 
 extern "C" __declspec(dllexport) IRenderer* CreateRenderer() { return new D3D12Renderer(); }
 extern "C" __declspec(dllexport) void DestroyRenderer(const IRenderer* renderer) { delete renderer; }
