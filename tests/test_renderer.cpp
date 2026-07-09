@@ -68,3 +68,17 @@ TEST_SUITE("Renderer - DLL boundary") {
         f.Destroy(renderer);
     }
 }
+
+TEST_SUITE("Renderer - scratch allocator integration") {
+    TEST_CASE("Renderer create and destroy does not crash") {
+        // Verifies the renderer survives construction and destruction without
+        // a real window. Init is not called — partial-init crash on headless
+        // runners is tested implicitly by the Init boundary tests above.
+        ScopedModule<IRenderer> f;
+        REQUIRE(f.Load("engine.renderer.dll", "CreateRenderer", "DestroyRenderer"));
+
+        IRenderer* renderer = f.Create();
+        CHECK(renderer != nullptr);
+        f.Destroy(renderer);
+    }
+}
