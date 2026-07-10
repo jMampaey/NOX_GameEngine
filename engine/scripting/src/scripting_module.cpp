@@ -3,11 +3,11 @@
 #include <cstdio>
 
 // ── FILETIME <-> uint64_t packing helpers ──────────────────────────────────
-static uint64_t PackFileTime(FILETIME ft) {
+static uint64_t PackFileTime(const FILETIME ft) {
     return (static_cast<uint64_t>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
 }
 
-static FILETIME UnpackFileTime(uint64_t v) {
+static FILETIME UnpackFileTime(const uint64_t v) {
     FILETIME ft;
     ft.dwHighDateTime = static_cast<DWORD>(v >> 32);
     ft.dwLowDateTime = static_cast<DWORD>(v & 0xFFFFFFFF);
@@ -130,7 +130,7 @@ void ScriptingModule::ReloadGame() {
 
 IGameModule* ScriptingModule::GetGame() { return m_gameModule; }
 
-void ScriptingModule::SetReloadCallback(ReloadCallback callback, void* userData) {
+void ScriptingModule::SetReloadCallback(const ReloadCallback callback, void* userData) {
     m_reloadCallback = callback;
     m_reloadUserData = userData;
 }
@@ -195,7 +195,7 @@ void ScriptingModule::UnloadDLL() {
     }
 }
 
-void ScriptingModule::MakeTempPath(char* outBuf, uint32_t bufSize) const {
+void ScriptingModule::MakeTempPath(char* outBuf, const uint32_t bufSize) const {
     char dir[MAX_PATH] = {};
     strncpy_s(dir, sizeof(dir), m_sourcePath, _TRUNCATE);
 

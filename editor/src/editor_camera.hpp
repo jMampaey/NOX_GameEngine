@@ -28,12 +28,12 @@ public:
 
     // Call once per frame when the viewport is hovered and right-click is held.
     // active = viewport is hovered AND right mouse button is down.
-    void Update(IPlatform* platform, float dt, bool active);
+    void Update(IPlatform* platform, float deltaTime, bool active);
 
     // Returns view and projection matrices ready to pass to IRenderer::SetCamera.
     [[nodiscard]] mat4 GetViewMatrix() const;
-    [[nodiscard]] mat4 GetProjMatrix(float aspectRatio, float fovYDeg = 60.f, float nearPlane = 0.1f,
-                                     float farPlane = 1000.f) const;
+    [[nodiscard]] static mat4 GetProjMatrix(float aspectRatio, float fovYDeg = 60.f, float nearPlane = 0.1f,
+                                            float farPlane = 1000.f);
 
 private:
     // Previous mouse position — used to compute delta each frame

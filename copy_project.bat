@@ -45,6 +45,7 @@ call :CopyExt "%SOURCE_DIR%" "*.cmake"
 call :CopyExt "%SOURCE_DIR%" "*.md"
 call :CopyExt "%SOURCE_DIR%" "*.txt"
 call :CopyExt "%SOURCE_DIR%" "*.json"
+call :CopyExt "%SOURCE_DIR%" "*.hlsl"
 
 :: -- Walk each subdirectory in root --
 for /D %%D in ("%SOURCE_DIR%*") do (
@@ -67,6 +68,7 @@ for /D %%D in ("%SOURCE_DIR%*") do (
         call :CopyExtR "%%D" "*.md"
         call :CopyExtR "%%D" "*.txt"
         call :CopyExtR "%%D" "*.json"
+        call :CopyExtR "%%D" "*.hlsl"
     )
 )
 

@@ -1,8 +1,6 @@
 ﻿#pragma once
 
 #include "i_game_module.hpp"
-#include <cstdio>
-#include <cstring>
 
 struct GameState {
     float playerX = 0.0f;
@@ -14,7 +12,7 @@ struct GameState {
 
 class GameModule : public IGameModule {
 public:
-    bool Init(const GameContext& ctx) override;
+    bool Init(const GameContext& context) override;
     void Shutdown() override;
     void Update(float deltaTime) override;
     void SaveState(StateBlob& blob) override;

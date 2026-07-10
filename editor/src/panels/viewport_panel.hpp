@@ -13,9 +13,7 @@
 
 class ViewportPanel : public IPanel {
 public:
-    void SetOffscreenHandles(D3D12_CPU_DESCRIPTOR_HANDLE cpu,
-                             D3D12_GPU_DESCRIPTOR_HANDLE gpu)
-    {
+    void SetOffscreenHandles(const D3D12_CPU_DESCRIPTOR_HANDLE cpu, const D3D12_GPU_DESCRIPTOR_HANDLE gpu) {
         m_offscreenCpu = cpu;
         m_offscreenSrv = gpu;
     }
@@ -35,8 +33,8 @@ public:
 private:
     D3D12_CPU_DESCRIPTOR_HANDLE m_offscreenCpu = {};
     D3D12_GPU_DESCRIPTOR_HANDLE m_offscreenSrv = {};
-    ImVec2                      m_lastSize     = {1.f, 1.f};
-    IRenderer*                  m_renderer     = nullptr;
-    IPlatform*                  m_platform     = nullptr;
-    bool                        m_hovered      = false;
+    ImVec2 m_lastSize = {1.f, 1.f};
+    IRenderer* m_renderer = nullptr;
+    IPlatform* m_platform = nullptr;
+    bool m_hovered = false;
 };

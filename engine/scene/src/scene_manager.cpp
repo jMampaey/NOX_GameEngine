@@ -10,7 +10,7 @@ EntityID SceneManager::CreateEntity(const char* entityName) {
     auto& [name, parent, order] = m_registry.AddComponent<SceneNodeComponent>(entity);
     strncpy_s(name, sizeof(name), entityName ? entityName : "Entity", _TRUNCATE);
     parent = INVALID_ENTITY;
-    order  = 0; // Set explicitly via SetSiblingOrder; default to 0
+    order = 0; // Set explicitly via SetSiblingOrder; default to 0
 
     m_registry.AddComponent<TransformComponent>(entity);
 
@@ -91,24 +91,12 @@ mat4 SceneManager::LocalTransform(const EntityID entity) {
 
 uint32_t SceneManager::GetSiblingCount(const EntityID parent) {
     uint32_t count = 0;
-    for (const auto view = m_registry.Raw().view<SceneNodeComponent>(); const auto e: view) if (
-        view.get<SceneNodeComponent>(e).parent == parent) ++count;
+    for (const auto view = m_registry.Raw().view<SceneNodeComponent>(); const auto e: view)
+        if (view.get<SceneNodeComponent>(e).parent == parent) ++count;
     return count;
 }
 
 // Transforms
-
-void SceneManager::SetLocalPosition(const EntityID entity, const vec3& position) {
-    if (auto* transform = m_registry.GetComponent<TransformComponent>(entity)) transform->position = position;
-}
-
-void SceneManager::SetLocalRotation(const EntityID entity, const vec3& rotation) {
-    if (auto* transform = m_registry.GetComponent<TransformComponent>(entity)) transform->rotation = rotation;
-}
-
-void SceneManager::SetLocalScale(const EntityID entity, const vec3& scale) {
-    if (auto* transform = m_registry.GetComponent<TransformComponent>(entity)) transform->scale = scale;
-}
 
 void SceneManager::GetWorldTransform(const EntityID entity, mat4* outTransform) {
     if (!outTransform) return;
@@ -130,6 +118,18 @@ void SceneManager::GetWorldTransform(const EntityID entity, mat4* outTransform) 
     }
 
     *outTransform = result;
+}
+
+void SceneManager::SetLocalPosition(const EntityID entity, const vec3& position) {
+    if (auto* transform = m_registry.GetComponent<TransformComponent>(entity)) transform->position = position;
+}
+
+void SceneManager::SetLocalRotation(const EntityID entity, const vec3& rotation) {
+    if (auto* transform = m_registry.GetComponent<TransformComponent>(entity)) transform->rotation = rotation;
+}
+
+void SceneManager::SetLocalScale(const EntityID entity, const vec3& scale) {
+    if (auto* transform = m_registry.GetComponent<TransformComponent>(entity)) transform->scale = scale;
 }
 
 void SceneManager::GetEntityName(const EntityID entity, char* outBuffer, const uint32_t bufferSize) {

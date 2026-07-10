@@ -1,15 +1,17 @@
 ﻿#include "game_module.hpp"
 #include "math.hpp"
+#include <cstdio>
+#include <cstring>
 
 // ── Cube geometry ──────────────────────────────────────────────────────────
 // 24 vertices (4 per face × 6 faces) so each face has its own normal.
-// Colours are per-face for easy visual debugging.
+// Colors are per-face for easy visual debugging.
 
 static const Vertex kCubeVertices[] = {
     // +Y top (white)
     {{-0.5f, 0.5f, -0.5f}, {0, 1, 0}, 0xFFFFFFFF}, {{0.5f, 0.5f, -0.5f}, {0, 1, 0}, 0xFFFFFFFF},
     {{0.5f, 0.5f, 0.5f}, {0, 1, 0}, 0xFFFFFFFF}, {{-0.5f, 0.5f, 0.5f}, {0, 1, 0}, 0xFFFFFFFF},
-    // -Y bottom (grey)
+    // -Y bottom (gray)
     {{-0.5f, -0.5f, 0.5f}, {0, -1, 0}, 0xFF808080}, {{0.5f, -0.5f, 0.5f}, {0, -1, 0}, 0xFF808080},
     {{0.5f, -0.5f, -0.5f}, {0, -1, 0}, 0xFF808080}, {{-0.5f, -0.5f, -0.5f}, {0, -1, 0}, 0xFF808080},
     // +Z front (red)
@@ -40,8 +42,8 @@ static constexpr uint32_t kCubeIndexCount = sizeof(kCubeIndices) / sizeof(kCubeI
 
 // ── GameModule ─────────────────────────────────────────────────────────────
 
-bool GameModule::Init(const GameContext& ctx) {
-    m_ctx = ctx;
+bool GameModule::Init(const GameContext& context) {
+    m_ctx = context;
 
     // ── Create scene entities ──────────────────────────────────────────────
     if (m_ctx.scene) {
@@ -99,7 +101,7 @@ void GameModule::Shutdown() {
     printf("Game: Shutdown\n");
 }
 
-void GameModule::Update(float deltaTime) {
+void GameModule::Update(const float deltaTime) {
     m_state.score += 1;
 
     // Step physics
@@ -152,4 +154,4 @@ void GameModule::LoadState(const StateBlob& blob) {
 // ── Factory ────────────────────────────────────────────────────────────────
 
 extern "C" __declspec(dllexport) IGameModule* CreateGame() { return new GameModule(); }
-extern "C" __declspec(dllexport) void DestroyGame(IGameModule* game) { delete game; }
+extern "C" __declspec(dllexport) void DestroyGame(const IGameModule* game) { delete game; }

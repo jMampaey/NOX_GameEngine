@@ -2,7 +2,7 @@
 #include <imgui.h>
 #include <cstdio>
 
-void PerformancePanel::PushFrameTime(float cpu_dt, float gpu_ms) {
+void PerformancePanel::PushFrameTime(const float cpu_dt, const float gpu_ms) {
     m_cpuSamples[m_offset] = cpu_dt * 1000.f;
     m_gpuSamples[m_offset] = gpu_ms;
     m_offset = (m_offset + 1) % HISTORY;

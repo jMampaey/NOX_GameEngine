@@ -3,16 +3,33 @@
 #include "miniaudio_config.hpp"
 
 #include "audio_module.hpp"
-#include <cstdio>
-#include <cstring>
+
+#include <ranges>
+
 
 // ── IModule ────────────────────────────────────────────────────────────────
 
-bool AudioModule::Init(float masterVolume) {
+void AudioModule::Shutdown() {
+    if (!m_initialised) return;
+
+    // Stop and destroy all live instances
+    for (const auto& instance: m_instances | std::views::values) {
+        ma_sound_stop(&instance->sound);
+        ma_sound_uninit(&instance->sound);
+        delete instance;
+    }
+    m_instances.clear();
+    m_assets.clear();
+
+    ma_engine_uninit(&m_engine);
+    m_initialised = false;
+}
+
+bool AudioModule::Init(const float masterVolume) {
     ma_engine_config config = ma_engine_config_init();
     config.listenerCount = 1;
 
-    ma_result result = ma_engine_init(&config, &m_engine);
+    const ma_result result = ma_engine_init(&config, &m_engine);
     if (result != MA_SUCCESS) {
         printf("Audio: failed to initialise engine (error %d)\n", result);
         return false;
@@ -23,22 +40,6 @@ bool AudioModule::Init(float masterVolume) {
 
     printf("Audio: initialised (master volume %.2f)\n", masterVolume);
     return true;
-}
-
-void AudioModule::Shutdown() {
-    if (!m_initialised) return;
-
-    // Stop and destroy all live instances
-    for (auto& [id, instance]: m_instances) {
-        ma_sound_stop(&instance->sound);
-        ma_sound_uninit(&instance->sound);
-        delete instance;
-    }
-    m_instances.clear();
-    m_assets.clear();
-
-    ma_engine_uninit(&m_engine);
-    m_initialised = false;
 }
 
 void AudioModule::Update() {
@@ -56,8 +57,9 @@ SoundAssetID AudioModule::LoadAsset(const char* path) {
     // We do this by briefly init-ing a sound in decode mode and immediately
     // uninit-ing it — miniaudio will fail fast if the file doesn't exist
     ma_sound probe = {};
-    ma_result result = ma_sound_init_from_file(&m_engine, path, MA_SOUND_FLAG_DECODE | MA_SOUND_FLAG_NO_SPATIALIZATION,
-                                               nullptr, nullptr, &probe);
+    const ma_result result = ma_sound_init_from_file(&m_engine, path,
+                                                     MA_SOUND_FLAG_DECODE | MA_SOUND_FLAG_NO_SPATIALIZATION, nullptr,
+                                                     nullptr, &probe);
 
     if (result != MA_SUCCESS) {
         printf("Audio: LoadAsset failed for '%s' (error %d)\n", path, result);
@@ -75,12 +77,12 @@ SoundAssetID AudioModule::LoadAsset(const char* path) {
     return id;
 }
 
-void AudioModule::UnloadAsset(SoundAssetID id) {
-    auto it = m_assets.find(id);
+void AudioModule::UnloadAsset(const SoundAssetID id) {
+    const auto it = m_assets.find(id);
     if (it == m_assets.end()) return;
 
     // Stop any instances using this asset
-    for (auto& [soundID, instance]: m_instances) {
+    for (const auto& instance: m_instances | std::views::values) {
         if (instance->assetID == id) {
             ma_sound_stop(&instance->sound);
             ma_sound_uninit(&instance->sound);
@@ -92,10 +94,10 @@ void AudioModule::UnloadAsset(SoundAssetID id) {
     m_assets.erase(it);
 }
 
-SoundID AudioModule::PlaySound(SoundAssetID assetID, const vec3& position, float volume, bool loop) {
+SoundID AudioModule::PlaySound(const SoundAssetID assetID, const vec3& position, const float volume, const bool loop) {
     if (!m_initialised) return INVALID_SOUND;
 
-    auto it = m_assets.find(assetID);
+    const auto it = m_assets.find(assetID);
     if (it == m_assets.end()) {
         printf("Audio: PlaySound called with invalid asset %u\n", assetID);
         return INVALID_SOUND;
@@ -106,8 +108,8 @@ SoundID AudioModule::PlaySound(SoundAssetID assetID, const vec3& position, float
 
     // MA_SOUND_FLAG_DECODE streams from disk decoded into memory — good for
     // short SFX. For long music tracks you'd use MA_SOUND_FLAG_STREAM instead.
-    ma_result result = ma_sound_init_from_file(&m_engine, it->second.path, MA_SOUND_FLAG_DECODE, nullptr, nullptr,
-                                               &instance->sound);
+    const ma_result result = ma_sound_init_from_file(&m_engine, it->second.path, MA_SOUND_FLAG_DECODE, nullptr, nullptr,
+                                                     &instance->sound);
 
     if (result != MA_SUCCESS) {
         printf("Audio: PlaySound failed to init sound from '%s' (error %d)\n", it->second.path, result);
@@ -125,10 +127,10 @@ SoundID AudioModule::PlaySound(SoundAssetID assetID, const vec3& position, float
     return id;
 }
 
-void AudioModule::StopSound(SoundID id) {
+void AudioModule::StopSound(const SoundID id) {
     if (id == INVALID_SOUND) return;
 
-    auto it = m_instances.find(id);
+    const auto it = m_instances.find(id);
     if (it == m_instances.end()) return;
 
     ma_sound_stop(&it->second->sound);
@@ -137,8 +139,8 @@ void AudioModule::StopSound(SoundID id) {
     m_instances.erase(it);
 }
 
-void AudioModule::SetSoundPosition(SoundID id, const vec3& position) {
-    auto it = m_instances.find(id);
+void AudioModule::SetSoundPosition(const SoundID id, const vec3& position) {
+    const auto it = m_instances.find(id);
     if (it == m_instances.end()) return;
     if (it->second->finished) return;
 
@@ -153,7 +155,7 @@ void AudioModule::SetListenerTransform(const vec3& position, const vec3& forward
     ma_engine_listener_set_world_up(&m_engine, 0, up.x, up.y, up.z);
 }
 
-void AudioModule::SetMasterVolume(float volume) {
+void AudioModule::SetMasterVolume(const float volume) {
     if (!m_initialised) return;
     ma_engine_set_volume(&m_engine, volume);
 }
@@ -178,4 +180,4 @@ void AudioModule::PurgeFinishedInstances() {
 
 extern "C" __declspec(dllexport) IAudio* CreateAudio() { return new AudioModule(); }
 
-extern "C" __declspec(dllexport) void DestroyAudio(IAudio* a) { delete a; }
+extern "C" __declspec(dllexport) void DestroyAudio(const IAudio* a) { delete a; }

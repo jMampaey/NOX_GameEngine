@@ -4,14 +4,14 @@
 
 static constexpr float kDegToRad = 3.14159265f / 180.f;
 
-void EditorCamera::Update(IPlatform* platform, float dt, bool active) {
+void EditorCamera::Update(IPlatform* platform, const float deltaTime, const bool active) {
     if (!platform) return;
 
-    MousePosition mouse = platform->GetMousePosition();
+    const auto [mouseX, mouseY] = platform->GetMousePosition();
 
     if (!active) {
-        m_lastMouseX = mouse.x;
-        m_lastMouseY = mouse.y;
+        m_lastMouseX = mouseX;
+        m_lastMouseY = mouseY;
         m_firstFrame = true;
 
         // Debug print on space — edge triggered so it fires once per press
@@ -22,7 +22,7 @@ void EditorCamera::Update(IPlatform* platform, float dt, bool active) {
             printf("  Yaw      : %.2f deg\n", yaw);
             printf("  Pitch    : %.2f deg\n", pitch);
             printf("  Speed    : %.2f (fast: %.2f)\n", moveSpeed, fastSpeed);
-            printf("  Mouse    : (%d, %d)\n", mouse.x, mouse.y);
+            printf("  Mouse    : (%d, %d)\n", mouseX, mouseY);
             printf("====================\n");
         }
         m_spaceWasDown = spaceDown;
@@ -31,8 +31,8 @@ void EditorCamera::Update(IPlatform* platform, float dt, bool active) {
 
     // ── Mouse look ─────────────────────────────────────────────────────────
     if (!m_firstFrame) {
-        const float dx = static_cast<float>(mouse.x - m_lastMouseX);
-        const float dy = static_cast<float>(mouse.y - m_lastMouseY);
+        const auto dx = static_cast<float>(mouseX - m_lastMouseX);
+        const auto dy = static_cast<float>(mouseY - m_lastMouseY);
 
         yaw += dx * mouseSensitivity;
         pitch += dy * mouseSensitivity; // mouse down = look down
@@ -42,8 +42,8 @@ void EditorCamera::Update(IPlatform* platform, float dt, bool active) {
         if (pitch < -89.f) pitch = -89.f;
     }
     m_firstFrame = false;
-    m_lastMouseX = mouse.x;
-    m_lastMouseY = mouse.y;
+    m_lastMouseX = mouseX;
+    m_lastMouseY = mouseY;
 
     // ── Build forward/right/up vectors from yaw+pitch ──────────────────────
     const float yawRad = yaw * kDegToRad;
@@ -66,7 +66,7 @@ void EditorCamera::Update(IPlatform* platform, float dt, bool active) {
 
     // ── Keyboard movement ──────────────────────────────────────────────────
     const float speed = platform->IsKeyDown(KeyCode::Shift) ? fastSpeed : moveSpeed;
-    const float step = speed * dt;
+    const float step = speed * deltaTime;
 
     if (platform->IsKeyDown(KeyCode::W)) position = position + forward * step;
     if (platform->IsKeyDown(KeyCode::S)) position = position - forward * step;
@@ -86,7 +86,7 @@ mat4 EditorCamera::GetViewMatrix() const {
     const float sinYaw = sinf(yawRad);
 
     // Forward = direction the camera looks (looking down -Z by default)
-    vec3 f = {
+    const vec3 f = {
         sinYaw * cosPitch, // X
         -sinPitch, // Y
         -cosYaw * cosPitch // Z  (negated: camera looks down -Z)
@@ -98,7 +98,7 @@ mat4 EditorCamera::GetViewMatrix() const {
     // Right = forward × worldUp (gives +X when yaw=0, looking down -Z, Y-up)
     vec3 r = {f.y * worldUp.z - f.z * worldUp.y, f.z * worldUp.x - f.x * worldUp.z, f.x * worldUp.y - f.y * worldUp.x};
     // Normalize right
-    float rLen = sqrtf(r.x * r.x + r.y * r.y + r.z * r.z);
+    const float rLen = sqrtf(r.x * r.x + r.y * r.y + r.z * r.z);
     if (rLen > 1e-6f) {
         r.x /= rLen;
         r.y /= rLen;
@@ -106,7 +106,7 @@ mat4 EditorCamera::GetViewMatrix() const {
     }
 
     // True up = right × forward
-    vec3 u = {r.y * f.z - r.z * f.y, r.z * f.x - r.x * f.z, r.x * f.y - r.y * f.x};
+    const vec3 u = {r.y * f.z - r.z * f.y, r.z * f.x - r.x * f.z, r.x * f.y - r.y * f.x};
 
     // Row-major view matrix for D3D (vec * mat convention):
     //   columns 0-2 are the basis vectors (r, u, f) in world space
@@ -132,7 +132,8 @@ mat4 EditorCamera::GetViewMatrix() const {
     return view;
 }
 
-mat4 EditorCamera::GetProjMatrix(float aspectRatio, float fovYDeg, float nearPlane, float farPlane) const {
+mat4 EditorCamera::GetProjMatrix(const float aspectRatio, const float fovYDeg, const float nearPlane,
+                                 const float farPlane) {
     // Row-major perspective matrix for D3D12 (depth range [0,1]).
     // In HLSL we do mul(vec, mat) so the matrix is row-major in memory.
     // This is the transpose of the standard column-major D3D projection.

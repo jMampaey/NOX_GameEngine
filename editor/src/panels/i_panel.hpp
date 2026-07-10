@@ -5,7 +5,7 @@
 // Base interface for all editor panels. Each panel is responsible for
 // opening and closing its own ImGui window inside Draw()
 //
-// EditorUI holds a flat list if IPanel* and calls Draw() on each overy frame
+// EditorUI holds a flat list if IPanel* and calls Draw() on each every frame
 // after the dockspace is set up. Panels never call ImGui::NewFrame/Render
 
 struct IPanel {

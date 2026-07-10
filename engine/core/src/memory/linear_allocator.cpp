@@ -5,7 +5,7 @@
 #include <cassert>
 
 
-LinearAllocator::LinearAllocator(size_t sizeInBytes) : m_size(sizeInBytes), m_offset(0) {
+LinearAllocator::LinearAllocator(const size_t sizeInBytes) : m_size(sizeInBytes) {
     // Reserve and commit a block of memory from the OS directly.
     // VirtualAlloc bypasses the CRT heap - useful for large, long-lived blocks
     m_memory = VirtualAlloc(nullptr, sizeInBytes, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
@@ -14,13 +14,13 @@ LinearAllocator::LinearAllocator(size_t sizeInBytes) : m_size(sizeInBytes), m_of
 }
 
 LinearAllocator::~LinearAllocator() {
-    if (! m_memory) return;
+    if (!m_memory) return;
 
     VirtualFree(m_memory, 0, MEM_RELEASE);
     m_memory = nullptr;
 }
 
-void* LinearAllocator::Allocate(size_t size, size_t alignment) {
+void* LinearAllocator::Allocate(const size_t size, const size_t alignment) {
     // Calculate how many bytes we need to add to satisfy alignment.
     const size_t current = reinterpret_cast<size_t>(m_memory) + m_offset;
     const size_t aligned = (current + alignment - 1) & ~(alignment - 1);

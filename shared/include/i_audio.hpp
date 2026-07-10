@@ -7,7 +7,7 @@
 // Identifies a loaded audio file. Shared across multiple simultaneous plays.
 // Load once, play many times.
 using SoundAssetID = uint32_t;
-constexpr SoundAssetID INVALID_SOUND_ASSET = UINT32_MAX;
+constexpr auto INVALID_SOUND_ASSET = UINT32_MAX;
 
 // ── SoundID ────────────────────────────────────────────────────────────────
 // Identifies a single playing instance of a sound asset.
@@ -15,11 +15,11 @@ constexpr SoundAssetID INVALID_SOUND_ASSET = UINT32_MAX;
 // The engine owns the instance lifetime; it is cleaned up when the sound
 // finishes or when StopSound is called.
 using SoundID = uint32_t;
-constexpr SoundID INVALID_SOUND = UINT32_MAX;
+constexpr auto INVALID_SOUND = UINT32_MAX;
 
 // ── IAudio ─────────────────────────────────────────────────────────────────
 struct IAudio : IModule {
-    // Initialise the audio engine and open the default output device
+    // Initialize the audio engine and open the default output device
     virtual bool Init(float masterVolume) = 0;
 
     // Call once per frame to pump miniaudio internals and clean up finished sound instances

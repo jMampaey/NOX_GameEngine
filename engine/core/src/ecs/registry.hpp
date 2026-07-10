@@ -9,7 +9,7 @@ public:
 
     void DestroyEntity(EntityID entity);
 
-    bool IsValid(EntityID entity) const;
+    [[nodiscard]] bool IsValid(EntityID entity) const;
 
     // Component access - stays inside the DLL, never crosses the boundary
     template<typename T, typename... Args>

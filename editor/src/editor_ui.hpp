@@ -32,11 +32,11 @@ struct EditorUI {
     bool Init(void* hwnd, ID3D12Device* device, int frame_count, DXGI_FORMAT rtv_format, ID3D12DescriptorHeap* srv_heap,
               D3D12_CPU_DESCRIPTOR_HANDLE srv_cpu, D3D12_GPU_DESCRIPTOR_HANDLE srv_gpu);
 
-    void Shutdown();
+    static void Shutdown();
 
     // ── Per-frame ─────────────────────────────────────────────────────────
-    void BeginFrame();
-    void EndFrame(ID3D12GraphicsCommandList* commandList);
+    void BeginFrame() const;
+    static void EndFrame(ID3D12GraphicsCommandList* commandList);
 
     // ── Convenience forwarding setters ────────────────────────────────────
     void SetScene(IScene* scene) {
@@ -59,8 +59,8 @@ struct EditorUI {
     [[nodiscard]] ImVec2 GetViewportSize() const { return viewport.GetSize(); }
 
 private:
-    void SetupDockspace();
-    void DrawMainMenuBar();
+    static void SetupDockspace();
+    static void DrawMainMenuBar();
 
     std::vector<IPanel*> m_panels;
 };

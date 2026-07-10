@@ -1,9 +1,9 @@
 ﻿#include "editor_ui.hpp"
 #include <imgui_internal.h>
 
-bool EditorUI::Init(void* hwnd, ID3D12Device* device, int frame_count, DXGI_FORMAT rtv_format,
-                    ID3D12DescriptorHeap* srv_heap, D3D12_CPU_DESCRIPTOR_HANDLE srv_cpu,
-                    D3D12_GPU_DESCRIPTOR_HANDLE srv_gpu) {
+bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, const DXGI_FORMAT rtv_format,
+                    ID3D12DescriptorHeap* srv_heap, const D3D12_CPU_DESCRIPTOR_HANDLE srv_cpu,
+                    const D3D12_GPU_DESCRIPTOR_HANDLE srv_gpu) {
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
 
@@ -34,7 +34,7 @@ void EditorUI::Shutdown() {
     ImGui::DestroyContext();
 }
 
-void EditorUI::BeginFrame() {
+void EditorUI::BeginFrame() const {
     ImGui_ImplDX12_NewFrame();
     ImGui_ImplWin32_NewFrame();
     ImGui::NewFrame();
@@ -50,13 +50,14 @@ void EditorUI::EndFrame(ID3D12GraphicsCommandList* commandList) {
 }
 
 void EditorUI::SetupDockspace() {
-    ImGuiViewport* vp = ImGui::GetMainViewport();
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(vp->Pos);
     ImGui::SetNextWindowSize(vp->Size);
     ImGui::SetNextWindowViewport(vp->ID);
 
-    ImGuiWindowFlags host_flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize
-                                  | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_MenuBar;
+    constexpr ImGuiWindowFlags host_flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse |
+                                            ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
+                                            ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_MenuBar;
 
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
@@ -65,7 +66,7 @@ void EditorUI::SetupDockspace() {
 
     ImGui::DockSpace(ImGui::GetID("MainDockspace"), ImVec2(0, 0), ImGuiDockNodeFlags_PassthruCentralNode);
 
-    static bool first_time = true;
+    static auto first_time = true;
     if (first_time) {
         first_time = false;
 
@@ -74,13 +75,15 @@ void EditorUI::SetupDockspace() {
         ImGui::DockBuilderAddNode(dockspace_id, ImGuiDockNodeFlags_PassthruCentralNode);
         ImGui::DockBuilderSetNodeSize(dockspace_id, vp->Size);
 
-        ImGuiID dock_left = ImGui::DockBuilderSplitNode(dockspace_id, ImGuiDir_Left, 0.2f, nullptr, &dockspace_id);
-        ImGuiID dock_right = ImGui::DockBuilderSplitNode(dockspace_id, ImGuiDir_Right, 0.25f, nullptr, &dockspace_id);
+        const ImGuiID dock_left =
+                ImGui::DockBuilderSplitNode(dockspace_id, ImGuiDir_Left, 0.2f, nullptr, &dockspace_id);
+        const ImGuiID dock_right = ImGui::DockBuilderSplitNode(dockspace_id, ImGuiDir_Right, 0.25f, nullptr,
+                                                               &dockspace_id);
 
         // Split the right column: Performance on top, Inspector below
         ImGuiID dock_right_bottom;
-        ImGuiID dock_right_top =
-                ImGui::DockBuilderSplitNode(dock_right, ImGuiDir_Up, 0.3f, nullptr, &dock_right_bottom);
+        const ImGuiID dock_right_top = ImGui::DockBuilderSplitNode(dock_right, ImGuiDir_Up, 0.3f, nullptr,
+                                                                   &dock_right_bottom);
 
         ImGui::DockBuilderDockWindow("Scene Tree", dock_left);
         ImGui::DockBuilderDockWindow("Performance", dock_right_top);

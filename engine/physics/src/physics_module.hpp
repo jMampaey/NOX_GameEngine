@@ -26,9 +26,9 @@ namespace BPLayers {
 
 class BPLayerInterface final : public JPH::BroadPhaseLayerInterface {
 public:
-    JPH::uint GetNumBroadPhaseLayers() const override { return BPLayers::COUNT; }
+    [[nodiscard]] JPH::uint GetNumBroadPhaseLayers() const override { return BPLayers::COUNT; }
 
-    JPH::BroadPhaseLayer GetBroadPhaseLayer(JPH::ObjectLayer layer) const override {
+    [[nodiscard]] JPH::BroadPhaseLayer GetBroadPhaseLayer(JPH::ObjectLayer layer) const override {
         return layer == Layers::STATIC ? BPLayers::STATIC : BPLayers::DYNAMIC;
     }
 
@@ -41,7 +41,7 @@ public:
 
 class ObjectVsBPLayerFilter final : public JPH::ObjectVsBroadPhaseLayerFilter {
 public:
-    bool ShouldCollide(JPH::ObjectLayer layer, JPH::BroadPhaseLayer bp) const override {
+    [[nodiscard]] bool ShouldCollide(JPH::ObjectLayer layer, JPH::BroadPhaseLayer bp) const override {
         if (layer == Layers::STATIC) return bp == BPLayers::DYNAMIC;
         if (layer == Layers::DYNAMIC) return true;
         return false;
@@ -50,7 +50,7 @@ public:
 
 class ObjectLayerPairFilter final : public JPH::ObjectLayerPairFilter {
 public:
-    bool ShouldCollide(JPH::ObjectLayer a, JPH::ObjectLayer b) const override {
+    [[nodiscard]] bool ShouldCollide(JPH::ObjectLayer a, JPH::ObjectLayer b) const override {
         if (a == Layers::STATIC) return b == Layers::DYNAMIC;
         if (a == Layers::DYNAMIC) return true;
         return false;
@@ -74,10 +74,10 @@ public:
     void SetGravity(const vec3& gravity) override;
 
 private:
-    // ── Jolt globals (initialised once per process) ────────────────────────
+    // ── Jolt globals (initialized once per process) ────────────────────────
     // Jolt requires RegisterDefaultAllocator / Factory::CreateInstance to be
     // called exactly once — we guard with a flag so tests can construct
-    // multiple PhysicsModules without double-initialising.
+    // multiple PhysicsModules without double-initializing.
     static bool s_joltInitialised;
 
     // ── Per-instance Jolt objects ──────────────────────────────────────────

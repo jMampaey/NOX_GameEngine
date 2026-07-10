@@ -6,10 +6,7 @@ EntityID Registry::CreateEntity() {
 }
 
 void Registry::DestroyEntity(EntityID entity) {
-    if (const entt::entity handle = static_cast<entt::entity>(entity); m_registry.valid(handle))
-        m_registry.destroy(handle);
+    if (const auto handle = static_cast<entt::entity>(entity); m_registry.valid(handle)) m_registry.destroy(handle);
 }
 
-bool Registry::IsValid(EntityID entity) const {
-    return m_registry.valid(static_cast<entt::entity>(entity));
-}
+bool Registry::IsValid(EntityID entity) const { return m_registry.valid(static_cast<entt::entity>(entity)); }

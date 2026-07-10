@@ -18,7 +18,7 @@ public:
     SoundAssetID LoadAsset(const char* path) override;
     void UnloadAsset(SoundAssetID id) override;
 
-    SoundID PlaySound(SoundAssetID assetID, const vec3& position, float volume, bool loop) override;
+    SoundID PlaySound(SoundAssetID assetID, const vec3& position, float volume = 1.0f, bool loop = false) override;
     void StopSound(SoundID id) override;
     void SetSoundPosition(SoundID id, const vec3& position) override;
 
@@ -31,7 +31,7 @@ private:
     bool      m_initialised = false;
 
     // ── Asset tracking ─────────────────────────────────────────────────────
-    // We store the file path per asset so instances can be initialised
+    // We store the file path per asset so instances can be initialized
     // from the path (miniaudio copies the file data per ma_sound instance).
     struct Asset
     {

@@ -537,7 +537,7 @@ void D3D12Renderer::TransitionBarrier(ID3D12GraphicsCommandList* list, ID3D12Res
 }
 
 bool D3D12Renderer::CreatePerFrameAllocators(ComPtr<ID3D12CommandAllocator> outAllocators[FRAME_COUNT],
-                                             ComPtr<ID3D12GraphicsCommandList>& outList, const char* debugName) {
+                                             ComPtr<ID3D12GraphicsCommandList>& outList, const char* debugName) const {
     for (uint32_t i = 0; i < FRAME_COUNT; ++i) {
         if (FAILED(m_device->CreateCommandAllocator(
             D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&outAllocators[i])))) {
@@ -626,8 +626,7 @@ bool D3D12Renderer::CreateMeshPipeline() {
 
     ComPtr<ID3DBlob> rs_blob, rs_error;
     if (FAILED(D3D12SerializeRootSignature(&rs_desc, D3D_ROOT_SIGNATURE_VERSION_1, &rs_blob, &rs_error))) {
-        if (rs_error)
-            printf("Renderer: RS serialise error: %s\n", static_cast<char*>(rs_error->GetBufferPointer()));
+        if (rs_error) printf("Renderer: RS serialise error: %s\n", static_cast<char*>(rs_error->GetBufferPointer()));
         return false;
     }
 
@@ -645,15 +644,13 @@ bool D3D12Renderer::CreateMeshPipeline() {
 
     if (FAILED(D3DCompileFromFile(L"mesh_shader.hlsl", nullptr, nullptr,
         "VSMain", "vs_5_0", compile_flags, 0, &vs_blob, &err_blob))) {
-        if (err_blob)
-            printf("Renderer: VS compile error: %s\n", static_cast<char*>(err_blob->GetBufferPointer()));
+        if (err_blob) printf("Renderer: VS compile error: %s\n", static_cast<char*>(err_blob->GetBufferPointer()));
         else printf("Renderer: mesh_shader.hlsl not found\n");
         return false;
     }
     if (FAILED(D3DCompileFromFile(L"mesh_shader.hlsl", nullptr, nullptr,
         "PSMain", "ps_5_0", compile_flags, 0, &ps_blob, &err_blob))) {
-        if (err_blob)
-            printf("Renderer: PS compile error: %s\n", static_cast<char*>(err_blob->GetBufferPointer()));
+        if (err_blob) printf("Renderer: PS compile error: %s\n", static_cast<char*>(err_blob->GetBufferPointer()));
         return false;
     }
 

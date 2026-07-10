@@ -11,7 +11,7 @@ void SceneTreePanel::Draw() {
     }
 
     static EntityID roots[256];
-    uint32_t root_count = m_scene->GetRootEntities(roots, 256);
+    const uint32_t root_count = m_scene->GetRootEntities(roots, 256);
 
     for (uint32_t i = 0; i < root_count; ++i) DrawEntityNode(roots[i]);
 
@@ -20,23 +20,23 @@ void SceneTreePanel::Draw() {
     ImGui::End();
 }
 
-void SceneTreePanel::DrawEntityNode(EntityID id) {
+void SceneTreePanel::DrawEntityNode(const EntityID entity) {
     char name[64];
-    m_scene->GetEntityName(id, name, sizeof(name));
+    m_scene->GetEntityName(entity, name, sizeof(name));
 
     static EntityID children[256];
     uint32_t child_count = 0;
-    m_scene->GetChildren(id, children, &child_count);
+    m_scene->GetChildren(entity, children, &child_count);
 
     ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_OpenOnDoubleClick |
                                ImGuiTreeNodeFlags_SpanAvailWidth;
 
     if (child_count == 0) flags |= ImGuiTreeNodeFlags_Leaf;
-    if (m_selected == id) flags |= ImGuiTreeNodeFlags_Selected;
+    if (m_selected == entity) flags |= ImGuiTreeNodeFlags_Selected;
 
-    bool open = ImGui::TreeNodeEx(reinterpret_cast<void*>(static_cast<uintptr_t>(id)), flags, "%s", name);
+    const bool open = ImGui::TreeNodeEx(reinterpret_cast<void*>(static_cast<uintptr_t>(entity)), flags, "%s", name);
 
-    if (ImGui::IsItemClicked()) m_selected = id;
+    if (ImGui::IsItemClicked()) m_selected = entity;
 
     if (open) {
         for (uint32_t i = 0; i < child_count; ++i) DrawEntityNode(children[i]);

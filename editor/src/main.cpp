@@ -23,7 +23,7 @@ extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hwnd, UINT msg
 static HWND g_hwnd = nullptr;
 static WNDPROC g_original_wndproc = nullptr;
 
-static LRESULT CALLBACK EditorWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+static LRESULT CALLBACK EditorWndProc(const HWND hwnd, const UINT msg, const WPARAM wp, const LPARAM lp) {
     if (ImGui_ImplWin32_WndProcHandler(hwnd, msg, wp, lp)) return true;
     return CallWindowProcW(g_original_wndproc, hwnd, msg, wp, lp);
 }
@@ -137,8 +137,8 @@ struct EditorApp {
         const uint32_t srv_descriptor_size = device->GetDescriptorHandleIncrementSize(
             D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
 
-        D3D12_CPU_DESCRIPTOR_HANDLE font_cpu = srv_heap->GetCPUDescriptorHandleForHeapStart();
-        D3D12_GPU_DESCRIPTOR_HANDLE font_gpu = srv_heap->GetGPUDescriptorHandleForHeapStart();
+        const D3D12_CPU_DESCRIPTOR_HANDLE font_cpu = srv_heap->GetCPUDescriptorHandleForHeapStart();
+        const D3D12_GPU_DESCRIPTOR_HANDLE font_gpu = srv_heap->GetGPUDescriptorHandleForHeapStart();
         offscreen_cpu = {font_cpu.ptr + srv_descriptor_size};
         offscreen_gpu = {font_gpu.ptr + srv_descriptor_size};
 
@@ -185,7 +185,7 @@ struct EditorApp {
             QueryPerformanceCounter(&perf_now);
             float dt = static_cast<float>(perf_now.QuadPart - perf_prev.QuadPart) / static_cast<float>(perf_freq.
                            QuadPart);
-            dt = (dt > 0.1f) ? 0.1f : dt;
+            dt = dt > 0.1f ? 0.1f : dt;
             perf_prev = perf_now;
 
             platform->PollEvents();
@@ -213,8 +213,7 @@ struct EditorApp {
             }
 
             // ── Offscreen resize ───────────────────────────────────────────
-            ImVec2 vp_size = ui.GetViewportSize();
-            if (vp_size.x >= 1.f && vp_size.y >= 1.f) {
+            if (const ImVec2 vp_size = ui.GetViewportSize(); vp_size.x >= 1.f && vp_size.y >= 1.f) {
                 if (renderer->ResizeOffscreen(static_cast<uint32_t>(vp_size.x), static_cast<uint32_t>(vp_size.y))) {
                     renderer->CopyOffscreenSRVTo(&offscreen_cpu);
                 }
@@ -252,7 +251,7 @@ struct EditorApp {
             imgui_cmd_list->SetDescriptorHeaps(1, heaps);
 
             ui.BeginFrame();
-            ui.EndFrame(imgui_cmd_list.Get());
+            EditorUI::EndFrame(imgui_cmd_list.Get());
 
             imgui_cmd_list->Close();
             renderer->SubmitCommandList(imgui_cmd_list.Get());
@@ -260,7 +259,7 @@ struct EditorApp {
         }
     }
 
-    void Shutdown() {
+    void Shutdown() const {
         // Scripting must shut down first — GameModule::Shutdown calls DestroyMesh
         // which calls WaitForGPU. The renderer must still be alive at that point.
         scripting->Shutdown();

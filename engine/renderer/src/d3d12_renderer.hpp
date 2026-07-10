@@ -142,5 +142,5 @@ private:
                                   D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after);
 
     bool CreatePerFrameAllocators(ComPtr<ID3D12CommandAllocator> outAllocators[FRAME_COUNT],
-                                  ComPtr<ID3D12GraphicsCommandList>& outList, const char* debugName);
+                                  ComPtr<ID3D12GraphicsCommandList>& outList, const char* debugName) const;
 };

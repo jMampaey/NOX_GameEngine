@@ -5,7 +5,7 @@
 
 // ── BodyID ─────────────────────────────────────────────────────────────────
 using BodyID = uint32_t;
-constexpr BodyID INVALID_BODY = UINT32_MAX;
+constexpr auto INVALID_BODY = UINT32_MAX;
 
 // ── ShapeType ──────────────────────────────────────────────────────────────
 enum class ShapeType : uint32_t {
@@ -33,7 +33,7 @@ struct BodyDesc {
 
 // ── IPhysics ───────────────────────────────────────────────────────────────
 struct IPhysics : IModule {
-    // Initialise the physics world with a gravity vector
+    // Initialize the physics world with a gravity vector
     // Must be called before any other method
     virtual bool Init(const vec3& gravity) = 0;
 

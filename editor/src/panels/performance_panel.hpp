@@ -8,7 +8,7 @@
 
 class PerformancePanel : public IPanel {
 public:
-    static constexpr int HISTORY = 120;
+    static constexpr auto HISTORY = 120;
 
     // Feed the current CPU frame delta (seconds) and GPU frame time (ms).
     // gpu_ms comes from IRenderer::GetLastGPUFrameTimeMs().
@@ -19,7 +19,7 @@ public:
 private:
     float m_cpuSamples[HISTORY] = {};
     float m_gpuSamples[HISTORY] = {};
-    int   m_offset              = 0;
-    float m_cpuWorst            = 0.f;
-    float m_gpuWorst            = 0.f;
+    int m_offset = 0;
+    float m_cpuWorst = 0.f;
+    float m_gpuWorst = 0.f;
 };
