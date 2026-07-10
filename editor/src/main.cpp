@@ -216,7 +216,6 @@ struct EditorApp {
             ImVec2 vp_size = ui.GetViewportSize();
             if (vp_size.x >= 1.f && vp_size.y >= 1.f) {
                 if (renderer->ResizeOffscreen(static_cast<uint32_t>(vp_size.x), static_cast<uint32_t>(vp_size.y))) {
-                    printf("Resize offscreen to %.0f x %.0f\n", vp_size.x, vp_size.y);
                     renderer->CopyOffscreenSRVTo(&offscreen_cpu);
                 }
             }
@@ -262,14 +261,16 @@ struct EditorApp {
     }
 
     void Shutdown() {
+        // Scripting must shut down first — GameModule::Shutdown calls DestroyMesh
+        // which calls WaitForGPU. The renderer must still be alive at that point.
+        scripting->Shutdown();
+        scriptingMod.Destroy(scripting);
+
         // Flush the GPU before releasing any resources ImGui or the renderer own
         renderer->Shutdown();
 
         // Now it's safe to tear down ImGui — GPU is drained
         ui.Shutdown();
-
-        scripting->Shutdown();
-        scriptingMod.Destroy(scripting);
 
         audio->Shutdown();
         audioMod.Destroy(audio);

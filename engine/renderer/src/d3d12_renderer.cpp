@@ -274,10 +274,47 @@ void D3D12Renderer::Shutdown() {
         m_timestampData = nullptr;
     }
 
+    // Release all mesh GPU resources
+    for (auto& mesh: m_meshes) mesh = {};
+
+    // Release pipeline objects
+    m_meshPSO.Reset();
+    m_rootSignature.Reset();
+
+    // Release timestamp query resources
+    m_resolveList.Reset();
+    for (auto& a: m_resolveAllocators) a.Reset();
+    m_timestampReadback.Reset();
+    m_timestampHeap.Reset();
+
+    // Release offscreen resources
+    m_offscreenList.Reset();
+    for (auto& a: m_offscreenAllocators) a.Reset();
+    m_offscreenDsvHeap.Reset();
+    m_offscreenDepth.Reset();
+    m_offscreenSrvHeap.Reset();
+    m_offscreenRtvHeap.Reset();
+    m_offscreenTarget.Reset();
+
+    // Release frame resources
+    m_transitionList.Reset();
+    for (auto& a: m_transitionAllocators) a.Reset();
+    m_commandList.Reset();
+    for (auto& a: m_commandAllocators) a.Reset();
+    for (auto& rt: m_renderTargets) rt.Reset();
+
+    // Release core objects last
+    m_rtvHeap.Reset();
+    m_fence.Reset();
+
     if (m_fenceEvent) {
         CloseHandle(m_fenceEvent);
         m_fenceEvent = nullptr;
     }
+
+    m_swapChain.Reset();
+    m_commandQueue.Reset();
+    m_device.Reset();
 }
 
 bool D3D12Renderer::CreateDevice() {
@@ -574,51 +611,6 @@ bool D3D12Renderer::CreateTimestampQueryHeap() {
 }
 
 bool D3D12Renderer::CreateMeshPipeline() {
-    // ── Inline HLSL shaders ────────────────────────────────────────────────
-    // A minimal shader pair: VS transforms by a per-draw world matrix passed
-    // via a root constant (16 floats = one mat4), PS outputs vertex colour.
-    // The camera is a fixed view+proj baked into the VS for now — Phase 10
-    // will expose a proper camera constant buffer.
-    static const char* kShaderSource = R"(
-cbuffer PerDraw : register(b0) {
-    row_major float4x4 gWorld;
-    row_major float4x4 gView;
-    row_major float4x4 gProj;
-};
-
-struct VSIn {
-    float3 pos    : POSITION;
-    float3 normal : NORMAL;
-    float4 colour : COLOR;      // R8G8B8A8_UNORM unpacked to float4 by D3D
-};
-
-struct VSOut {
-    float4 pos : SV_POSITION;
-    float4 col : COLOR;
-};
-
-VSOut VSMain(VSIn v) {
-    float4 world = mul(float4(v.pos, 1.0f), gWorld);
-    float4 view  = mul(world,  gView);
-    float4 clip  = mul(view,   gProj);
-
-    // Simple diffuse lighting with a fixed light direction
-    float3 lightDir = normalize(float3(0.5f, 1.0f, -0.5f));
-    float3 n = normalize(mul(float4(v.normal, 0.0f), gWorld).xyz);
-    float  ndotl = saturate(dot(n, lightDir));
-    float  light = 0.2f + 0.8f * ndotl;
-
-    VSOut o;
-    o.pos = clip;
-    o.col = float4(v.colour.rgb * light, v.colour.a);
-    return o;
-}
-
-float4 PSMain(VSOut v) : SV_TARGET {
-    return v.col;
-}
-)";
-
     // ── Root signature: one root CBV at b0, 16 float constants (one mat4) ─
     D3D12_ROOT_PARAMETER root_param = {};
     root_param.ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
@@ -645,18 +637,21 @@ float4 PSMain(VSOut v) : SV_TARGET {
         return false;
     }
 
-    // ── Compile shaders at runtime via D3DCompile ──────────────────────────
+    // ── Compile shaders from file ──────────────────────────────────────────
+    // mesh_shader.hlsl lives next to the renderer DLL in the bin directory.
+    // D3DCompileFromFile allows editing the shader without recompiling the DLL.
     ComPtr<ID3DBlob> vs_blob, ps_blob, err_blob;
     UINT compile_flags = D3DCOMPILE_DEBUG | D3DCOMPILE_SKIP_OPTIMIZATION;
 
-    if (FAILED(D3DCompile(kShaderSource, strlen(kShaderSource), "mesh_shader",
-        nullptr, nullptr, "VSMain", "vs_5_0", compile_flags, 0, &vs_blob, &err_blob))) {
+    if (FAILED(D3DCompileFromFile(L"mesh_shader.hlsl", nullptr, nullptr,
+        "VSMain", "vs_5_0", compile_flags, 0, &vs_blob, &err_blob))) {
         if (err_blob)
             printf("Renderer: VS compile error: %s\n", static_cast<char*>(err_blob->GetBufferPointer()));
+        else printf("Renderer: mesh_shader.hlsl not found\n");
         return false;
     }
-    if (FAILED(D3DCompile(kShaderSource, strlen(kShaderSource), "mesh_shader",
-        nullptr, nullptr, "PSMain", "ps_5_0", compile_flags, 0, &ps_blob, &err_blob))) {
+    if (FAILED(D3DCompileFromFile(L"mesh_shader.hlsl", nullptr, nullptr,
+        "PSMain", "ps_5_0", compile_flags, 0, &ps_blob, &err_blob))) {
         if (err_blob)
             printf("Renderer: PS compile error: %s\n", static_cast<char*>(err_blob->GetBufferPointer()));
         return false;
