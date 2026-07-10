@@ -103,7 +103,7 @@ void GameModule::Update(float deltaTime) {
     m_state.score += 1;
 
     // Step physics
-    if (m_ctx.physics) m_ctx.physics->Step(deltaTime * 0.0f);
+    if (m_ctx.physics) m_ctx.physics->Step(deltaTime);
 
     // Sync physics transform into scene
     if (m_ctx.physics && m_ctx.scene && m_boxBody != INVALID_BODY && m_boxEntity != INVALID_ENTITY) {

@@ -13,6 +13,7 @@
 #include "performance_panel.hpp"
 #include "i_scene.hpp"
 #include "i_renderer.hpp"
+#include "i_platform.hpp"
 
 // ── EditorUI ───────────────────────────────────────────────────────────────
 // Owns ImGui lifetime and the dockspace. Panels are registered via
@@ -43,15 +44,19 @@ struct EditorUI {
         inspector.SetScene(scene);
     }
 
-    void SetRenderer(IRenderer* renderer) { (void) renderer; }
+    void SetRenderer(IRenderer* renderer) { viewport.SetRenderer(renderer); }
+
+    void SetPlatform(IPlatform* platform) { viewport.SetPlatform(platform); }
 
     void SetOffscreenHandles(D3D12_CPU_DESCRIPTOR_HANDLE cpu, D3D12_GPU_DESCRIPTOR_HANDLE gpu) {
         viewport.SetOffscreenHandles(cpu, gpu);
     }
 
+    // Call once per frame before BeginFrame to update camera and push matrices.
+    void Update(float dt) { viewport.Update(dt); }
+
     // Returns the viewport panel size from last frame.
-    // main.cpp uses this to drive ResizeOffscreen() before BeginOffscreen().
-    ImVec2 GetViewportSize() const { return viewport.GetSize(); }
+    [[nodiscard]] ImVec2 GetViewportSize() const { return viewport.GetSize(); }
 
 private:
     void SetupDockspace();

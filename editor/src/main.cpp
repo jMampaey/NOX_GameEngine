@@ -163,6 +163,7 @@ struct EditorApp {
 
         ui.SetScene(scene);
         ui.SetRenderer(renderer);
+        ui.SetPlatform(platform);
         ui.SetOffscreenHandles(offscreen_cpu, offscreen_gpu);
 
         return true;
@@ -215,9 +216,13 @@ struct EditorApp {
             ImVec2 vp_size = ui.GetViewportSize();
             if (vp_size.x >= 1.f && vp_size.y >= 1.f) {
                 if (renderer->ResizeOffscreen(static_cast<uint32_t>(vp_size.x), static_cast<uint32_t>(vp_size.y))) {
+                    printf("Resize offscreen to %.0f x %.0f\n", vp_size.x, vp_size.y);
                     renderer->CopyOffscreenSRVTo(&offscreen_cpu);
                 }
             }
+
+            // ── Update camera and push matrices to renderer ─────────────────
+            ui.Update(dt);
 
             // ── Render ─────────────────────────────────────────────────────
             renderer->BeginFrame();

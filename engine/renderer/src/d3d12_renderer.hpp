@@ -47,6 +47,8 @@ public:
     [[nodiscard]] uint32_t GetFrameIndex() const override { return m_frameIndex; }
     [[nodiscard]] float GetLastGPUFrameTimeMs() const override { return m_lastGPUFrameTimeMs; }
 
+    void SetCamera(const mat4& view, const mat4& proj) override;
+
     void GetCurrentRTV(void* outCpuHandle) const override;
     void GetOffscreenSRV(void* outCpuHandle, void* outGpuHandle) const override;
     void CopyOffscreenSRVTo(void* outCpuHandle) const override;
@@ -79,6 +81,8 @@ private:
     ComPtr<ID3D12Resource> m_offscreenTarget;
     ComPtr<ID3D12DescriptorHeap> m_offscreenRtvHeap;
     ComPtr<ID3D12DescriptorHeap> m_offscreenSrvHeap;
+    ComPtr<ID3D12Resource> m_offscreenDepth;
+    ComPtr<ID3D12DescriptorHeap> m_offscreenDsvHeap;
     ComPtr<ID3D12CommandAllocator> m_offscreenAllocators[FRAME_COUNT];
     ComPtr<ID3D12GraphicsCommandList> m_offscreenList;
     uint32_t m_offscreenWidth = 0;
@@ -104,6 +108,10 @@ private:
     ComPtr<ID3D12RootSignature> m_rootSignature;
     ComPtr<ID3D12PipelineState> m_meshPSO;
     GPUMesh m_meshes[MAX_MESHES];
+
+    // Camera matrices set via SetCamera() — used by DrawMesh
+    mat4 m_viewMatrix = {};
+    mat4 m_projMatrix = {};
 
     // ── State ──────────────────────────────────────────────────────────────
     uint32_t m_rtvDescriptorSize = 0;

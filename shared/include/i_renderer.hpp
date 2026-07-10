@@ -35,6 +35,10 @@ struct IRenderer : IModule {
     // GPU frame time measured last frame (milliseconds). Returns 0 on first frame.
     [[nodiscard]] virtual float GetLastGPUFrameTimeMs() const = 0;
 
+    // Set the view and projection matrices used for all DrawMesh calls this frame.
+    // Must be called before any DrawMesh calls. Both matrices are row-major.
+    virtual void SetCamera(const mat4& view, const mat4& proj) = 0;
+
     // ── Mesh API ───────────────────────────────────────────────────────────
     // Upload vertex + index data to GPU memory. Returns INVALID_MESH on failure.
     // vertices and indices must remain valid until the call returns — the renderer

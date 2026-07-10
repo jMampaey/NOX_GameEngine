@@ -1,5 +1,7 @@
 #include "d3d12_renderer.hpp"
 
+#include "math.hpp"
+
 
 bool D3D12Renderer::Init(void* windowHandle, const uint32_t width, const uint32_t height) {
     m_hwnd = static_cast<HWND>(windowHandle);
@@ -44,6 +46,10 @@ bool D3D12Renderer::Init(void* windowHandle, const uint32_t width, const uint32_
         printf("Renderer: CreateMeshPipeline failed\n");
         return false;
     }
+
+    // Default camera: identity view, identity proj — replaced by SetCamera each frame
+    m_viewMatrix = Math::Identity();
+    m_projMatrix = Math::Identity();
 
     printf("Init: offscreen target=%p width=%u height=%u\n", m_offscreenTarget.Get(), m_offscreenWidth,
            m_offscreenHeight);
@@ -102,9 +108,12 @@ void D3D12Renderer::BeginOffscreen() {
                       D3D12_RESOURCE_STATE_RENDER_TARGET);
 
     D3D12_CPU_DESCRIPTOR_HANDLE rtv = m_offscreenRtvHeap->GetCPUDescriptorHandleForHeapStart();
+    D3D12_CPU_DESCRIPTOR_HANDLE dsv = m_offscreenDsvHeap->GetCPUDescriptorHandleForHeapStart();
+
     const float clear_color[4] = {0.1f, 0.1f, 0.15f, 1.0f};
-    m_offscreenList->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
+    m_offscreenList->OMSetRenderTargets(1, &rtv, FALSE, &dsv);
     m_offscreenList->ClearRenderTargetView(rtv, clear_color, 0, nullptr);
+    m_offscreenList->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
 
     D3D12_VIEWPORT vp = {0, 0, (float) m_offscreenWidth, (float) m_offscreenHeight, 0, 1};
     D3D12_RECT scissor = {0, 0, (LONG) m_offscreenWidth, (LONG) m_offscreenHeight};
@@ -228,6 +237,8 @@ bool D3D12Renderer::ResizeOffscreen(uint32_t width, uint32_t height) {
     m_offscreenTarget.Reset();
     m_offscreenRtvHeap.Reset();
     m_offscreenSrvHeap.Reset();
+    m_offscreenDepth.Reset();
+    m_offscreenDsvHeap.Reset();
     return CreateOffscreenTarget(width, height);
 }
 
@@ -415,6 +426,43 @@ bool D3D12Renderer::CreateOffscreenTarget(uint32_t width, uint32_t height) {
     m_device->CreateShaderResourceView(m_offscreenTarget.Get(), nullptr,
                                        m_offscreenSrvHeap->GetCPUDescriptorHandleForHeapStart());
 
+    // ── Depth buffer ───────────────────────────────────────────────────────
+    D3D12_RESOURCE_DESC depth_desc = {};
+    depth_desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    depth_desc.Width = width;
+    depth_desc.Height = height;
+    depth_desc.DepthOrArraySize = 1;
+    depth_desc.MipLevels = 1;
+    depth_desc.Format = DXGI_FORMAT_D32_FLOAT;
+    depth_desc.SampleDesc = {1, 0};
+    depth_desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
+
+    D3D12_CLEAR_VALUE depth_clear = {};
+    depth_clear.Format = DXGI_FORMAT_D32_FLOAT;
+    depth_clear.DepthStencil.Depth = 1.0f;
+
+    hr = m_device->CreateCommittedResource(&heap_props, D3D12_HEAP_FLAG_NONE, &depth_desc,
+                                           D3D12_RESOURCE_STATE_DEPTH_WRITE, &depth_clear,
+                                           IID_PPV_ARGS(&m_offscreenDepth));
+
+    if (FAILED(hr)) {
+        printf("CreateOffscreenTarget: depth buffer creation failed 0x%08lX\n", hr);
+        return false;
+    }
+
+    // DSV heap
+    D3D12_DESCRIPTOR_HEAP_DESC dsv_desc = {};
+    dsv_desc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
+    dsv_desc.NumDescriptors = 1;
+    dsv_desc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
+    if (FAILED(m_device->CreateDescriptorHeap(&dsv_desc, IID_PPV_ARGS(&m_offscreenDsvHeap)))) return false;
+
+    D3D12_DEPTH_STENCIL_VIEW_DESC dsv_view = {};
+    dsv_view.Format = DXGI_FORMAT_D32_FLOAT;
+    dsv_view.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
+    m_device->CreateDepthStencilView(m_offscreenDepth.Get(), &dsv_view,
+                                     m_offscreenDsvHeap->GetCPUDescriptorHandleForHeapStart());
+
     return true;
 }
 
@@ -533,55 +581,36 @@ bool D3D12Renderer::CreateMeshPipeline() {
     // will expose a proper camera constant buffer.
     static const char* kShaderSource = R"(
 cbuffer PerDraw : register(b0) {
-    float4x4 gWorld;
-};
-
-// Fixed camera: positioned further back and higher, looking at origin.
-// Gives a clear view of the box falling from Y=5 to Y=-0.5.
-static const float4x4 kView = {
-     1,  0,       0,      0,
-     0,  0.940f, -0.342f, 0,
-     0,  0.342f,  0.940f, 0,
-     0, -2,      -25,     1
-};
-static const float4x4 kProj = {
-    1.3f, 0,     0,      0,
-    0,    1.7f,  0,      0,
-    0,    0,     1.001f, 1,
-    0,    0,    -0.1f,   0
+    row_major float4x4 gWorld;
+    row_major float4x4 gView;
+    row_major float4x4 gProj;
 };
 
 struct VSIn {
     float3 pos    : POSITION;
     float3 normal : NORMAL;
-    uint   colour : COLOR;
+    float4 colour : COLOR;      // R8G8B8A8_UNORM unpacked to float4 by D3D
 };
 
 struct VSOut {
-    float4 pos   : SV_POSITION;
-    float4 col   : COLOR;
+    float4 pos : SV_POSITION;
+    float4 col : COLOR;
 };
 
 VSOut VSMain(VSIn v) {
     float4 world = mul(float4(v.pos, 1.0f), gWorld);
-    float4 view  = mul(world, kView);
-    float4 clip  = mul(view,  kProj);
-
-    // Unpack RGBA8 colour
-    float r = ((v.colour      ) & 0xFF) / 255.0f;
-    float g = ((v.colour >>  8) & 0xFF) / 255.0f;
-    float b = ((v.colour >> 16) & 0xFF) / 255.0f;
-    float a = ((v.colour >> 24) & 0xFF) / 255.0f;
+    float4 view  = mul(world,  gView);
+    float4 clip  = mul(view,   gProj);
 
     // Simple diffuse lighting with a fixed light direction
     float3 lightDir = normalize(float3(0.5f, 1.0f, -0.5f));
     float3 n = normalize(mul(float4(v.normal, 0.0f), gWorld).xyz);
     float  ndotl = saturate(dot(n, lightDir));
-    float  light = 0.2f + 0.8f * ndotl;  // ambient + diffuse
+    float  light = 0.2f + 0.8f * ndotl;
 
     VSOut o;
     o.pos = clip;
-    o.col = float4(r * light, g * light, b * light, a);
+    o.col = float4(v.colour.rgb * light, v.colour.a);
     return o;
 }
 
@@ -595,7 +624,7 @@ float4 PSMain(VSOut v) : SV_TARGET {
     root_param.ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
     root_param.Constants.ShaderRegister = 0;
     root_param.Constants.RegisterSpace = 0;
-    root_param.Constants.Num32BitValues = 16; // sizeof(mat4) / sizeof(float)
+    root_param.Constants.Num32BitValues = 48; // world(16) + view(16) + proj(16)
     root_param.ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
 
     D3D12_ROOT_SIGNATURE_DESC rs_desc = {};
@@ -649,17 +678,23 @@ float4 PSMain(VSOut v) : SV_TARGET {
     pso_desc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
     pso_desc.NumRenderTargets = 1;
     pso_desc.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
+    pso_desc.DSVFormat = DXGI_FORMAT_D32_FLOAT;
     pso_desc.SampleMask = UINT_MAX;
     pso_desc.SampleDesc = {1, 0};
 
     // Default rasterizer
     pso_desc.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
     pso_desc.RasterizerState.CullMode = D3D12_CULL_MODE_BACK;
-    pso_desc.RasterizerState.FrontCounterClockwise = FALSE;
+    pso_desc.RasterizerState.FrontCounterClockwise = TRUE;
     pso_desc.RasterizerState.DepthClipEnable = TRUE;
 
     // Default blend — opaque
     pso_desc.BlendState.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+
+    // Depth test — standard less-equal, write enabled
+    pso_desc.DepthStencilState.DepthEnable = TRUE;
+    pso_desc.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ALL;
+    pso_desc.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_LESS_EQUAL;
 
     if (FAILED(m_device->CreateGraphicsPipelineState(&pso_desc, IID_PPV_ARGS(&m_meshPSO)))) {
         printf("Renderer: CreateGraphicsPipelineState failed\n");
@@ -781,6 +816,11 @@ void D3D12Renderer::DestroyMesh(MeshHandle mesh) {
     m_meshes[mesh] = {}; // releases ComPtrs and resets alive=false
 }
 
+void D3D12Renderer::SetCamera(const mat4& view, const mat4& proj) {
+    m_viewMatrix = view;
+    m_projMatrix = proj;
+}
+
 void D3D12Renderer::DrawMesh(MeshHandle mesh, const mat4& worldMatrix) {
     if (mesh == INVALID_MESH || mesh >= MAX_MESHES || !m_meshes[mesh].alive) return;
     if (!m_rootSignature || !m_meshPSO) return;
@@ -793,8 +833,11 @@ void D3D12Renderer::DrawMesh(MeshHandle mesh, const mat4& worldMatrix) {
     m_offscreenList->IASetVertexBuffers(0, 1, &gm.vbv);
     m_offscreenList->IASetIndexBuffer(&gm.ibv);
 
-    // Upload world matrix as 16 root constants
+    // Pack world + view + proj into the 48 root constants
+    // Offsets: world=0, view=16, proj=32
     m_offscreenList->SetGraphicsRoot32BitConstants(0, 16, &worldMatrix.m[0][0], 0);
+    m_offscreenList->SetGraphicsRoot32BitConstants(0, 16, &m_viewMatrix.m[0][0], 16);
+    m_offscreenList->SetGraphicsRoot32BitConstants(0, 16, &m_projMatrix.m[0][0], 32);
 
     m_offscreenList->DrawIndexedInstanced(gm.indexCount, 1, 0, 0, 0);
 }

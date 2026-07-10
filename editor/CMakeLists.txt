@@ -7,6 +7,7 @@ target_sources(editor PRIVATE
         src/panels/inspector_panel.cpp
         src/panels/viewport_panel.cpp
         src/panels/performance_panel.cpp
+        src/editor_camera.cpp
 )
 
 target_include_directories(editor PRIVATE
