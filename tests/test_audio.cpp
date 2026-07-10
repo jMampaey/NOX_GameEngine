@@ -23,7 +23,7 @@ struct AudioFixture {
     bool Valid() const { return mod.Valid(); }
 
     // Returns a fully initialised module, or nullptr if no device is available
-    IAudio* Make() {
+    IAudio* Make() const {
         if (!mod.Valid() || !deviceAvailable) return nullptr;
         IAudio* a = mod.Create();
         if (a) a->Init(1.f);
@@ -72,11 +72,11 @@ TEST_SUITE("Audio - DLL boundary") {
 
 TEST_SUITE("Audio - asset management") {
     TEST_CASE("LoadAsset with null path returns INVALID_SOUND_ASSET") {
-        AudioFixture f;
+        const AudioFixture f;
         IAudio* a = f.Make();
         if (!a) { return; }
 
-        SoundAssetID id = a->LoadAsset(nullptr);
+        const SoundAssetID id = a->LoadAsset(nullptr);
         CHECK(id == INVALID_SOUND_ASSET);
 
         a->Shutdown();
@@ -84,11 +84,11 @@ TEST_SUITE("Audio - asset management") {
     }
 
     TEST_CASE("LoadAsset with non-existent file returns INVALID_SOUND_ASSET") {
-        AudioFixture f;
+        const AudioFixture f;
         IAudio* a = f.Make();
         if (!a) { return; }
 
-        SoundAssetID id = a->LoadAsset("does_not_exist.wav");
+        const SoundAssetID id = a->LoadAsset("does_not_exist.wav");
         CHECK(id == INVALID_SOUND_ASSET);
 
         a->Shutdown();
@@ -96,7 +96,7 @@ TEST_SUITE("Audio - asset management") {
     }
 
     TEST_CASE("UnloadAsset with INVALID_SOUND_ASSET does not crash") {
-        AudioFixture f;
+        const AudioFixture f;
         IAudio* a = f.Make();
         if (!a) { return; }
 
@@ -107,7 +107,7 @@ TEST_SUITE("Audio - asset management") {
     }
 
     TEST_CASE("UnloadAsset on already-unloaded ID does not crash") {
-        AudioFixture f;
+        const AudioFixture f;
         IAudio* a = f.Make();
         if (!a) { return; }
 
@@ -123,11 +123,11 @@ TEST_SUITE("Audio - asset management") {
 
 TEST_SUITE("Audio - sound instances") {
     TEST_CASE("PlaySound with INVALID_SOUND_ASSET returns INVALID_SOUND") {
-        AudioFixture f;
+        const AudioFixture f;
         IAudio* a = f.Make();
         if (!a) { return; }
 
-        SoundID id = a->PlaySound(INVALID_SOUND_ASSET, {0.f, 0.f, 0.f});
+        const SoundID id = a->PlaySound(INVALID_SOUND_ASSET, {0.f, 0.f, 0.f});
         CHECK(id == INVALID_SOUND);
 
         a->Shutdown();
@@ -135,7 +135,7 @@ TEST_SUITE("Audio - sound instances") {
     }
 
     TEST_CASE("StopSound with INVALID_SOUND does not crash") {
-        AudioFixture f;
+        const AudioFixture f;
         IAudio* a = f.Make();
         if (!a) { return; }
 
@@ -146,7 +146,7 @@ TEST_SUITE("Audio - sound instances") {
     }
 
     TEST_CASE("StopSound on already-stopped ID does not crash") {
-        AudioFixture f;
+        const AudioFixture f;
         IAudio* a = f.Make();
         if (!a) { return; }
 
@@ -158,7 +158,7 @@ TEST_SUITE("Audio - sound instances") {
     }
 
     TEST_CASE("SetSoundPosition with INVALID_SOUND does not crash") {
-        AudioFixture f;
+        const AudioFixture f;
         IAudio* a = f.Make();
         if (!a) { return; }
 
@@ -173,7 +173,7 @@ TEST_SUITE("Audio - sound instances") {
 
 TEST_SUITE("Audio - listener") {
     TEST_CASE("SetListenerTransform does not crash") {
-        AudioFixture f;
+        const AudioFixture f;
         IAudio* a = f.Make();
         if (!a) { return; }
 
@@ -184,11 +184,11 @@ TEST_SUITE("Audio - listener") {
     }
 
     TEST_CASE("SetListenerTransform can be called multiple times") {
-        AudioFixture f;
+        const AudioFixture f;
         IAudio* a = f.Make();
         if (!a) { return; }
 
-        for (int i = 0; i < 10; ++i) a->SetListenerTransform({(float) i, 0.f, 0.f}, {0.f, 0.f, -1.f}, {0.f, 1.f, 0.f});
+        for (auto i = 0; i < 10; ++i) a->SetListenerTransform({(float) i, 0.f, 0.f}, {0.f, 0.f, -1.f}, {0.f, 1.f, 0.f});
 
         a->Shutdown();
         f.mod.Destroy(a);
@@ -199,7 +199,7 @@ TEST_SUITE("Audio - listener") {
 
 TEST_SUITE("Audio - volume") {
     TEST_CASE("SetMasterVolume with valid values does not crash") {
-        AudioFixture f;
+        const AudioFixture f;
         IAudio* a = f.Make();
         if (!a) { return; }
 
@@ -240,11 +240,11 @@ TEST_SUITE("Audio - Update") {
     }
 
     TEST_CASE("Update with no sounds playing does not crash") {
-        AudioFixture f;
+        const AudioFixture f;
         IAudio* a = f.Make();
         if (!a) { return; }
 
-        for (int i = 0; i < 10; ++i) a->Update();
+        for (auto i = 0; i < 10; ++i) a->Update();
 
         a->Shutdown();
         f.mod.Destroy(a);

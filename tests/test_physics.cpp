@@ -6,9 +6,9 @@
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
-static constexpr float EPSILON = 1e-3f; // coarser than math tests - physics is approximate
+static constexpr auto EPSILON = 1e-3f; // coarser than math tests - physics is approximate
 
-static bool Near(float a, float b) { return fabsf(a - b) < EPSILON; }
+static bool Near(const float a, const float b) { return fabsf(a - b) < EPSILON; }
 
 // ── Fixture ────────────────────────────────────────────────────────────────
 
@@ -17,10 +17,8 @@ struct PhysicsFixture {
 
     PhysicsFixture() { mod.Load("engine.physics.dll", "CreatePhysics", "DestroyPhysics"); }
 
-    bool Valid() const { return mod.Valid(); }
-
     // Convenience: create and init a physics module with standard gravity
-    IPhysics* Make() {
+    [[nodiscard]] IPhysics* Make() const {
         if (!mod.Valid()) return nullptr;
         IPhysics* p = mod.Create();
         if (p) p->Init({0.f, -9.81f, 0.f});
@@ -132,7 +130,7 @@ TEST_SUITE("Physics - body creation") {
         REQUIRE(floor != INVALID_BODY);
 
         // Step many times - static body should not move
-        for (int i = 0; i < 60; ++i) p->Step(1.f / 60.f);
+        for (auto i = 0; i < 60; ++i) p->Step(1.f / 60.f);
 
         vec3 pos = {};
         p->GetTransform(floor, &pos, nullptr);
@@ -145,7 +143,7 @@ TEST_SUITE("Physics - body creation") {
     }
 
     TEST_CASE("DestroyBody with INVALID_BODY does not crash") {
-        PhysicsFixture f;
+        const PhysicsFixture f;
         IPhysics* p = f.Make();
         REQUIRE(p != nullptr);
 
@@ -195,7 +193,7 @@ TEST_SUITE("Physics - simulation") {
         BodyID id = p->CreateBody(desc);
         REQUIRE(id != INVALID_BODY);
 
-        for (int i = 0; i < 60; ++i) p->Step(1.f / 60.f);
+        for (auto i = 0; i < 60; ++i) p->Step(1.f / 60.f);
 
         vec3 pos = {};
         p->GetTransform(id, &pos, nullptr);
@@ -222,7 +220,7 @@ TEST_SUITE("Physics - simulation") {
 
         p->SetVelocity(id, {10.f, 0.f, 0.f});
 
-        for (int i = 0; i < 60; ++i) p->Step(1.f / 60.f);
+        for (auto i = 0; i < 60; ++i) p->Step(1.f / 60.f);
 
         vec3 pos = {};
         p->GetTransform(id, &pos, nullptr);
@@ -251,7 +249,7 @@ TEST_SUITE("Physics - simulation") {
         BodyID sphere = p->CreateBody(sphere_desc);
         REQUIRE(sphere != INVALID_BODY);
 
-        for (int i = 0; i < 180; ++i) p->Step(1.f / 60.f);
+        for (auto i = 0; i < 180; ++i) p->Step(1.f / 60.f);
 
         vec3 pos = {};
         p->GetTransform(sphere, &pos, nullptr);
@@ -276,14 +274,14 @@ TEST_SUITE("Physics - simulation") {
         BodyID id = p->CreateBody(desc);
         REQUIRE(id != INVALID_BODY);
 
-        for (int i = 0; i < 10; ++i) p->Step(1.f / 60.f);
+        for (auto i = 0; i < 10; ++i) p->Step(1.f / 60.f);
 
         vec3 pos_before = {};
         p->GetTransform(id, &pos_before, nullptr);
         CHECK(pos_before.y > 9.f);
 
         p->SetGravity({0.f, -9.81f, 0.f});
-        for (int i = 0; i < 60; ++i) p->Step(1.f / 60.f);
+        for (auto i = 0; i < 60; ++i) p->Step(1.f / 60.f);
 
         vec3 pos_after = {};
         p->GetTransform(id, &pos_after, nullptr);

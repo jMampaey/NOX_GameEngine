@@ -2,7 +2,6 @@
 #include "events/event_bus.hpp"
 
 struct CollisionEvent { uint32_t entity_a; uint32_t entity_b; };
-struct DamageEvent    { uint32_t target; float amount; };
 
 TEST_SUITE("EventBus")
 {
@@ -10,7 +9,7 @@ TEST_SUITE("EventBus")
     {
         EventBus bus;
 
-        bool called = false;
+        auto called = false;
         bus.Subscribe(EVENT_ID(0), [](const void*, void* user_data)
         {
             *static_cast<bool*>(user_data) = true;
@@ -32,7 +31,7 @@ TEST_SUITE("EventBus")
             *out = *evt;
         }, &received);
 
-        CollisionEvent sent{ 42, 99 };
+        const CollisionEvent sent{ 42, 99 };
         bus.Publish(EVENT_ID(0), &sent);
 
         CHECK(received.entity_a == 42);
@@ -43,10 +42,10 @@ TEST_SUITE("EventBus")
     {
         EventBus bus;
 
-        int count = 0;
+        auto count = 0;
         auto cb = [](const void*, void* user_data)
         {
-            ++(*static_cast<int*>(user_data));
+            ++*static_cast<int*>(user_data);
         };
 
         bus.Subscribe(EVENT_ID(0), cb, &count);
@@ -61,7 +60,7 @@ TEST_SUITE("EventBus")
     {
         EventBus bus;
 
-        bool called = false;
+        auto called = false;
         auto cb = [](const void*, void* user_data)
         {
             *static_cast<bool*>(user_data) = true;
@@ -78,8 +77,8 @@ TEST_SUITE("EventBus")
     {
         EventBus bus;
 
-        bool a_called = false;
-        bool b_called = false;
+        auto a_called = false;
+        auto b_called = false;
 
         bus.Subscribe(EVENT_ID(0), [](const void*, void* ud) { *static_cast<bool*>(ud) = true; }, &a_called);
         bus.Subscribe(EVENT_ID(1), [](const void*, void* ud) { *static_cast<bool*>(ud) = true; }, &b_called);
@@ -94,7 +93,7 @@ TEST_SUITE("EventBus")
     {
         EventBus bus;
 
-        bool called = false;
+        auto called = false;
         bus.Subscribe(EVENT_ID(0), [](const void*, void* ud) { *static_cast<bool*>(ud) = true; }, &called);
 
         bus.Clear();
