@@ -705,12 +705,12 @@ The inspector reads world transform data but labels and edits it as if it were l
 #### F6. Fix audio double-uninit *(audio)*
 `AudioModule::Shutdown` calls `ma_engine_uninit` twice under certain error paths, which is a real crash.
 
-- [ ] Guard with a flag or restructure the init/shutdown paths so uninit is called exactly once
+- [x] Guard with a flag or restructure the init/shutdown paths so uninit is called exactly once
 
 #### F7. Fix uninitialized `char name[64]` in scene tree *(editor / scene)*
 `SceneTreePanel` passes an uninitialized buffer to `GetEntityName`; `GetEntityName` leaves it untouched for unknown entities. The panel then displays garbage.
 
-- [ ] Write an empty string (`buf[0] = '\0'`) on the early-out in `GetEntityName`
+- [x] Write an empty string (`buf[0] = '\0'`) on the early-out in `GetEntityName`
 
 ---
 

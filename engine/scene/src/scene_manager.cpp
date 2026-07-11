@@ -155,7 +155,11 @@ void SceneManager::SetLocalScale(const EntityID entity, const vec3& scale) {
 
 void SceneManager::GetEntityName(const EntityID entity, char* outBuffer, const uint32_t bufferSize) {
     const auto* node = m_registry.GetComponent<SceneNodeComponent>(entity);
-    if (!node || !outBuffer) return;
+    if (!outBuffer) return;
+    if (!node || bufferSize == 0) {
+        outBuffer[0] = '\0';
+        return;
+    }
     strncpy_s(outBuffer, bufferSize, node->name, bufferSize - 1);
 }
 
@@ -164,4 +168,3 @@ void SceneManager::GetEntityName(const EntityID entity, char* outBuffer, const u
 extern "C" __declspec(dllexport) IScene* CreateScene() { return new SceneManager(); }
 
 extern "C" __declspec(dllexport) void DestroyScene(const IScene* scene) { delete scene; }
-
