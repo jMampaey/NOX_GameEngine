@@ -81,6 +81,13 @@ void D3D12Renderer::BeginFrame() {
     m_commandAllocators[m_frameIndex]->Reset();
     m_commandList->Reset(m_commandAllocators[m_frameIndex].Get(), nullptr);
 
+    // ── Timestamp begin ────────────────────────────────────────────────────
+    // Recorded at the very start of the main command list so it brackets all
+    // GPU work for this frame. The matching end stamp is in the transition list
+    // at the tail of EndFrame(), after all other lists have been submitted.
+    const uint32_t ts_base = m_frameIndex * TIMESTAMPS_PER_FRAME;
+    if (m_timestampHeap) { m_commandList->EndQuery(m_timestampHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, ts_base + 0); }
+
     TransitionBarrier(m_commandList.Get(), m_renderTargets[m_frameIndex].Get(), D3D12_RESOURCE_STATE_PRESENT,
                       D3D12_RESOURCE_STATE_RENDER_TARGET);
 
@@ -144,35 +151,24 @@ void D3D12Renderer::EndFrame() {
     TransitionBarrier(m_transitionList.Get(), m_renderTargets[m_frameIndex].Get(), D3D12_RESOURCE_STATE_RENDER_TARGET,
                       D3D12_RESOURCE_STATE_PRESENT);
 
-    // ── Timestamp begin ────────────────────────────────────────────────────
+    // ── Timestamp end + resolve ────────────────────────────────────────────
+    // The begin stamp was recorded at the start of BeginFrame(). The end stamp
+    // goes here — at the tail of the transition list, after the RT→PRESENT
+    // barrier, so it brackets everything submitted this frame. Resolve lives
+    // in the same list so we need only one ExecuteCommandLists call and can
+    // remove the old dedicated resolve list entirely.
     const uint32_t ts_base = m_frameIndex * TIMESTAMPS_PER_FRAME;
-    if (m_timestampHeap) { m_transitionList->EndQuery(m_timestampHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, ts_base + 0); }
+    if (m_timestampHeap && m_timestampReadback) {
+        m_transitionList->EndQuery(m_timestampHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, ts_base + 1);
+        m_transitionList->ResolveQueryData(m_timestampHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, ts_base,
+                                           TIMESTAMPS_PER_FRAME, m_timestampReadback.Get(), ts_base * sizeof(uint64_t));
+        m_timestampsReady = true;
+    }
 
     m_transitionList->Close();
     m_pendingListData[m_pendingListCount++] = m_transitionList.Get();
 
     m_commandQueue->ExecuteCommandLists(m_pendingListCount, m_pendingListData);
-
-    // ── Timestamp end + resolve ────────────────────────────────────────────
-    // WriteTimestamp/ResolveQueryData must happen on the queue after Execute,
-    // not inside a command list that's part of the submission — the end stamp
-    // needs to be after all submitted work completes on the GPU timeline.
-    if (m_timestampHeap && m_timestampReadback) {
-        m_resolveAllocators[m_frameIndex]->Reset();
-        m_resolveList->Reset(m_resolveAllocators[m_frameIndex].Get(), nullptr);
-
-        m_resolveList->EndQuery(m_timestampHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, ts_base + 1);
-
-        m_resolveList->ResolveQueryData(m_timestampHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, ts_base,
-                                        TIMESTAMPS_PER_FRAME, m_timestampReadback.Get(), ts_base * sizeof(uint64_t));
-
-        m_resolveList->Close();
-
-        ID3D12CommandList* resolve_list[] = {m_resolveList.Get()};
-        m_commandQueue->ExecuteCommandLists(1, resolve_list);
-
-        m_timestampsReady = true;
-    }
 
     HRESULT device_hr = m_device->GetDeviceRemovedReason();
     if (FAILED(device_hr)) printf("DEVICE REMOVED after ExecuteCommandLists: 0x%08lX\n", device_hr);
@@ -282,8 +278,6 @@ void D3D12Renderer::Shutdown() {
     m_rootSignature.Reset();
 
     // Release timestamp query resources
-    m_resolveList.Reset();
-    for (auto& a: m_resolveAllocators) a.Reset();
     m_timestampReadback.Reset();
     m_timestampHeap.Reset();
 
@@ -602,9 +596,6 @@ bool D3D12Renderer::CreateTimestampQueryHeap() {
         printf("Renderer: GetTimestampFrequency failed\n");
         return false;
     }
-
-    // ── Dedicated resolve allocators and list ──────────────────────────────
-    if (!CreatePerFrameAllocators(m_resolveAllocators, m_resolveList, "timestamp_resolve")) { return false; }
 
     printf("Renderer: GPU timestamp frequency = %llu Hz\n", m_gpuTimestampFreq);
     return true;

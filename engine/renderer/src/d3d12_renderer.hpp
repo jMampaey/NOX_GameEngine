@@ -101,8 +101,6 @@ private:
     uint64_t m_gpuTimestampFreq = 0;
     float m_lastGPUFrameTimeMs = 0.f;
     bool m_timestampsReady = false;
-    ComPtr<ID3D12CommandAllocator> m_resolveAllocators[FRAME_COUNT];
-    ComPtr<ID3D12GraphicsCommandList> m_resolveList;
 
     // ── Mesh pipeline ──────────────────────────────────────────────────────
     ComPtr<ID3D12RootSignature> m_rootSignature;
