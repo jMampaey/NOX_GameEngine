@@ -208,8 +208,8 @@ TEST_SUITE("Scene - hierarchy") {
         // True child count is 5 even though the buffer only holds 3
         CHECK(count == 5);
         // Each written slot must be a valid entity (not INVALID_ENTITY)
-        for (unsigned int i: buf)
-            CHECK(i != INVALID_ENTITY);
+        for (auto i = 0; i < 3; ++i)
+            CHECK(buf[i] != INVALID_ENTITY);
     }
 
     TEST_CASE("GetRootEntities respects maxCount limit") {
@@ -221,6 +221,41 @@ TEST_SUITE("Scene - hierarchy") {
         EntityID roots[4];
         const uint32_t count = scene.GetRootEntities(roots, 4);
         CHECK(count == 4);
+    }
+
+    TEST_CASE("SetParent rejects a direct cycle (child parented to itself)") {
+        SceneManager scene;
+        scene.Init();
+
+        EntityID a = scene.CreateEntity("A");
+        scene.SetParent(a, a); // would make A its own parent
+
+        // A must still be a root — the call should have been silently rejected
+        EntityID roots[8];
+        const uint32_t count = scene.GetRootEntities(roots, 8);
+        REQUIRE(count == 1);
+        CHECK(roots[0] == a);
+    }
+
+    TEST_CASE("SetParent rejects an indirect cycle (descendant reparented to ancestor)") {
+        SceneManager scene;
+        scene.Init();
+
+        EntityID grandparent = scene.CreateEntity("Grandparent");
+        EntityID parent = scene.CreateEntity("Parent");
+        EntityID child = scene.CreateEntity("Child");
+
+        scene.SetParent(parent, grandparent);
+        scene.SetParent(child, parent);
+
+        // Attempting to make grandparent a child of child would create a cycle
+        scene.SetParent(grandparent, child);
+
+        // Grandparent must still be a root
+        EntityID roots[8];
+        const uint32_t count = scene.GetRootEntities(roots, 8);
+        REQUIRE(count == 1);
+        CHECK(roots[0] == grandparent);
     }
 
     TEST_CASE("SetParent to INVALID_ENTITY promotes entity back to root") {

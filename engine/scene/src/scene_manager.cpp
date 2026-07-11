@@ -35,8 +35,18 @@ void SceneManager::DestroyEntity(const EntityID entity) {
 
 // Hierarchy
 
-void SceneManager::SetParent(const EntityID child, const EntityID parent) {
-    if (auto* node = m_registry.GetComponent<SceneNodeComponent>(child)) node->parent = parent;
+void SceneManager::SetParent(const EntityID child, const EntityID newParent) {
+    // Guard against cycles: walk up from newParent and reject if child is found.
+    // e.g. SetParent(A, B) where B is already a descendant of A would create an
+    // infinite loop in any hierarchy traversal.
+    EntityID ancestor = newParent;
+    while (ancestor != INVALID_ENTITY && m_registry.IsValid(ancestor)) {
+        if (ancestor == child) return; // would create a cycle — silently reject
+        const auto* node = m_registry.GetComponent<SceneNodeComponent>(ancestor);
+        ancestor = node ? node->parent : INVALID_ENTITY;
+    }
+
+    if (auto* node = m_registry.GetComponent<SceneNodeComponent>(child)) node->parent = newParent;
 }
 
 void SceneManager::GetChildren(const EntityID entity, EntityID* outBuffer, const uint32_t capacity,
@@ -154,3 +164,4 @@ void SceneManager::GetEntityName(const EntityID entity, char* outBuffer, const u
 extern "C" __declspec(dllexport) IScene* CreateScene() { return new SceneManager(); }
 
 extern "C" __declspec(dllexport) void DestroyScene(const IScene* scene) { delete scene; }
+
