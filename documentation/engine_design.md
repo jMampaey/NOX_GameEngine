@@ -679,23 +679,23 @@ These are latent correctness bugs that are invisible with the current two-entity
 #### F1. Fix GPU timestamp placement *(renderer)*
 Both timestamps (`BeginQuery` for start and end) are recorded after all frame work completes, so the GPU time shown in the performance panel measures nothing meaningful. Every renderer decision from Phase 10 onward will be judged against this number — fix it first.
 
-- [ ] Move the begin timestamp `EndQuery` call into `BeginFrame` (before any work is submitted)
-- [ ] As part of this fix, fold the resolve command list away — the end timestamp + resolve can live at the tail of the transition list, removing one submission per frame and ~30 lines of allocator pairs (see §5.4 of the analysis)
+- [x] Move the begin timestamp `EndQuery` call into `BeginFrame` (before any work is submitted)
+- [x] As part of this fix, fold the resolve command list away — the end timestamp + resolve can live at the tail of the transition list, removing one submission per frame and ~30 lines of allocator pairs (see §5.4 of the analysis)
 
 #### F2. Fix scene-tree recursion bug *(editor / scene)*
 `SceneTreePanel::DrawNode` uses a `static` visited-set or depth counter that persists across calls. Any hierarchy two levels deep silently stops rendering its subtree.
 
-- [ ] Remove the static and pass depth/state as a parameter or local
+- [x] Remove the static and pass depth/state as a parameter or local
 
 #### F3. Fix `GetChildren` capacity parameter *(scene)*
 `IScene::GetChildren` accepts a capacity but writes past it for large child counts — an unbounded buffer write waiting for a scene with more than the buffer size allows.
 
-- [ ] Respect the capacity parameter; clamp writes to `min(actualCount, capacity)`
+- [x] Respect the capacity parameter; clamp writes to `min(actualCount, capacity)`
 
 #### F4. Fix inspector local/world mix-up *(editor)*
 The inspector reads world transform data but labels and edits it as if it were local. For a flat scene this is invisible; for any parented entity the values will be wrong.
 
-- [ ] Use local transform for display and edit; only use world transform for read-only display if desired
+- [x] Use local transform for display and edit; only use world transform for read-only display if desired
 
 #### F5. Add `SetParent` cycle guard *(scene)*
 `SetParent(child, parent)` does not check whether `parent` is already a descendant of `child`, which would create an infinite loop in any traversal.

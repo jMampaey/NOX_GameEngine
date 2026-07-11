@@ -15,6 +15,7 @@ struct IScene : IModule {
     virtual void SetSiblingOrder(EntityID id, uint32_t order) = 0;
 
     // Transforms
+    virtual void GetLocalTransform(EntityID id, vec3* outPosition, vec3* outRotation, vec3* outScale) = 0;
     virtual void GetWorldTransform(EntityID id, mat4* outTransform) = 0;
     virtual void SetLocalPosition(EntityID id, const vec3& position) = 0;
     virtual void SetLocalRotation(EntityID id, const vec3& eulerDegrees) = 0;

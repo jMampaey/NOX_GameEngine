@@ -39,7 +39,8 @@ void SceneManager::SetParent(const EntityID child, const EntityID parent) {
     if (auto* node = m_registry.GetComponent<SceneNodeComponent>(child)) node->parent = parent;
 }
 
-void SceneManager::GetChildren(const EntityID entity, EntityID* outBuffer, const uint32_t capacity, uint32_t* outCount) {
+void SceneManager::GetChildren(const EntityID entity, EntityID* outBuffer, const uint32_t capacity,
+                               uint32_t* outCount) {
     uint32_t count = 0;
 
     for (const auto view = m_registry.Raw().view<SceneNodeComponent>(); auto e: view) {
@@ -49,13 +50,13 @@ void SceneManager::GetChildren(const EntityID entity, EntityID* outBuffer, const
         }
     }
 
-    if (outBuffer)
-        std::sort(outBuffer, outBuffer + (capacity > 0 ? (count < capacity ? count : capacity) : 0),
-                  [&](EntityID a, EntityID b) {
-                      const auto* na = m_registry.GetComponent<SceneNodeComponent>(a);
-                      const auto* nb = m_registry.GetComponent<SceneNodeComponent>(b);
-                      return na->order < nb->order;
-                  });
+    const uint32_t written = count < capacity ? count : capacity;
+    if (outBuffer && written > 0)
+        std::sort(outBuffer, outBuffer + written, [&](EntityID a, EntityID b) {
+            const auto* na = m_registry.GetComponent<SceneNodeComponent>(a);
+            const auto* nb = m_registry.GetComponent<SceneNodeComponent>(b);
+            return na->order < nb->order;
+        });
 
     if (outCount) *outCount = count;
 }
@@ -93,12 +94,20 @@ mat4 SceneManager::LocalTransform(const EntityID entity) {
 
 uint32_t SceneManager::GetSiblingCount(const EntityID parent) {
     uint32_t count = 0;
-    for (const auto view = m_registry.Raw().view<SceneNodeComponent>(); const auto e: view)
-        if (view.get<SceneNodeComponent>(e).parent == parent) ++count;
+    for (const auto view = m_registry.Raw().view<SceneNodeComponent>(); const auto e: view) if (
+        view.get<SceneNodeComponent>(e).parent == parent) ++count;
     return count;
 }
 
 // Transforms
+
+void SceneManager::GetLocalTransform(const EntityID entity, vec3* outPosition, vec3* outRotation, vec3* outScale) {
+    const auto* transform = m_registry.GetComponent<TransformComponent>(entity);
+    if (!transform) return;
+    if (outPosition) *outPosition = transform->position;
+    if (outRotation) *outRotation = transform->rotation;
+    if (outScale) *outScale = transform->scale;
+}
 
 void SceneManager::GetWorldTransform(const EntityID entity, mat4* outTransform) {
     if (!outTransform) return;
