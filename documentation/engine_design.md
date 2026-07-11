@@ -887,10 +887,10 @@ The engine can upload and draw one hardcoded cube. This phase builds the full as
 - [x] Add a test that writes a hand-crafted `.noxmesh` to a temp file, loads it via `MeshLoader::Load`, and checks the returned handle is valid and vertex/index counts match
 
 **Step 2 — Cooker tool**
-- [ ] Add `tools/cooker/CMakeLists.txt` — `engine.cooker.exe` target, links against `engine.interfaces` and `engine.core.objects`
-- [ ] Implement `obj_parser.cpp` — minimal OBJ parser (positions, normals, indices only; no MTL), produces `Vertex[]` + `uint32_t[]` consumable by `UploadMesh`
-- [ ] Implement `main.cpp` — reads `argv[1]` (`.obj`), writes `argv[2]` (`.noxmesh`) via `NoxMeshHeader` + raw `fwrite`
-- [ ] Add a round-trip test: cook a known `.obj` with the parser, load the resulting `.noxmesh` with `MeshLoader`, verify vertex count and a sample position value
+- [x] Add `tools/cooker/CMakeLists.txt` — `engine.cooker.exe` target, links against `engine.interfaces` and `engine.core.objects`
+- [x] Implement `obj_parser.cpp` — minimal OBJ parser (positions, normals, indices only; no MTL), produces `Vertex[]` + `uint32_t[]` consumable by `UploadMesh`
+- [x] Implement `main.cpp` — reads `argv[1]` (`.obj`), writes `argv[2]` (`.noxmesh`) via `NoxMeshHeader` + raw `fwrite`
+- [x] Add a round-trip test: cook a known `.obj` with the parser, load the resulting `.noxmesh` with `MeshLoader`, verify vertex count and a sample position value
 
 **Step 3 — Editor asset watcher**
 - [ ] Add `editor/src/asset_watcher.cpp/.hpp` — background thread polling `assets/` every 500 ms using `FILETIME` (same pattern as scripting watcher); calls `cook_obj_to_noxmesh()` on new/modified `.obj` files

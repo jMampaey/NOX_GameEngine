@@ -20,7 +20,10 @@ add_library(engine.interfaces INTERFACE
         shared/include/game_context.hpp
         editor/src/panels/i_panel.hpp
         shared/include/nox_mesh.hpp
-        shared/include/mesh_loader.hpp)
+        shared/include/mesh_loader.hpp
+        tools/cooker/src/obj_parser.cpp
+        tools/cooker/src/obj_parser.hpp
+        tools/cooker/src/main.cpp)
 target_include_directories(engine.interfaces INTERFACE
         "${CMAKE_SOURCE_DIR}/shared/include"
 )
@@ -48,6 +51,7 @@ add_subdirectory(engine/scripting)
 add_subdirectory(editor)
 add_subdirectory(sandbox)
 add_subdirectory(tests)
+add_subdirectory(tools/cooker)
 
 # ── Game (hot-reloadable DLL) ──────────────────────────────────────────────
 add_subdirectory(game)

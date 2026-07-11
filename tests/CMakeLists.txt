@@ -14,11 +14,14 @@ target_sources(engine.tests PRIVATE
         test_audio.cpp
         test_physics_baseline.cpp
         test_mesh_loader.cpp
+        test_cooker.cpp
+        "${CMAKE_SOURCE_DIR}/tools/cooker/src/obj_parser.cpp"
 )
 
 target_include_directories(engine.tests PRIVATE
         "${CMAKE_SOURCE_DIR}/engine/core/src"
         "${CMAKE_SOURCE_DIR}/engine/scene/src"
+        "${CMAKE_SOURCE_DIR}/tools/cooker/src"
 )
 
 target_link_libraries(engine.tests PRIVATE
