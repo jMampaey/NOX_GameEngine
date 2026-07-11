@@ -10,8 +10,7 @@ static constexpr auto EPSILON = 1e-4f;
 static bool Near(const float a, const float b) { return fabsf(a - b) < EPSILON; }
 
 static bool Near(const mat4& a, const mat4& b) {
-    for (auto r = 0; r < 4; ++r)
-        for (auto c = 0; c < 4; ++c) if (!Near(a.m[r][c], b.m[r][c])) return false;
+    for (auto r = 0; r < 4; ++r) for (auto c = 0; c < 4; ++c) if (!Near(a.m[r][c], b.m[r][c])) return false;
     return true;
 }
 
@@ -76,7 +75,7 @@ TEST_SUITE("Scene - entity lifecycle") {
         // Child should now report 'root' as its parent via GetChildren
         EntityID children[8];
         uint32_t count = 0;
-        scene.GetChildren(root, children, &count);
+        scene.GetChildren(root, children, 8, &count);
 
         REQUIRE(count == 1);
         CHECK(children[0] == child);
@@ -97,7 +96,7 @@ TEST_SUITE("Scene - entity lifecycle") {
 
         EntityID children[8];
         uint32_t count = 0;
-        scene.GetChildren(root, children, &count);
+        scene.GetChildren(root, children, 8, &count);
 
         REQUIRE(count == 1);
         CHECK(children[0] == leaf2);
@@ -150,12 +149,12 @@ TEST_SUITE("Scene - hierarchy") {
 
         EntityID children[8];
         uint32_t count = 0;
-        scene.GetChildren(parent, children, &count);
+        scene.GetChildren(parent, children, 8, &count);
         CHECK(count == 2);
 
         // Leaf has no children
         uint32_t leaf_count = 0;
-        scene.GetChildren(c1, nullptr, &leaf_count);
+        scene.GetChildren(c1, nullptr, 0, &leaf_count);
         CHECK(leaf_count == 0);
     }
 
@@ -181,12 +180,36 @@ TEST_SUITE("Scene - hierarchy") {
 
         EntityID children[8];
         uint32_t count = 0;
-        scene.GetChildren(parent, children, &count);
+        scene.GetChildren(parent, children, 8, &count);
 
         REQUIRE(count == 3);
         CHECK(children[0] == third);
         CHECK(children[1] == first);
         CHECK(children[2] == second);
+    }
+
+    TEST_CASE("GetChildren respects capacity and still returns true count") {
+        // Create more children than the buffer can hold and verify:
+        //   - only 'capacity' entries are written (no buffer overrun)
+        //   - outCount reflects the real total, not the clamped write count
+        SceneManager scene;
+        scene.Init();
+
+        EntityID parent = scene.CreateEntity("Parent");
+        for (auto i = 0; i < 5; ++i) {
+            EntityID child = scene.CreateEntity("Child");
+            scene.SetParent(child, parent);
+        }
+
+        EntityID buf[3];
+        uint32_t count = 0;
+        scene.GetChildren(parent, buf, 3, &count);
+
+        // True child count is 5 even though the buffer only holds 3
+        CHECK(count == 5);
+        // Each written slot must be a valid entity (not INVALID_ENTITY)
+        for (unsigned int i: buf)
+            CHECK(i != INVALID_ENTITY);
     }
 
     TEST_CASE("GetRootEntities respects maxCount limit") {
@@ -246,14 +269,14 @@ TEST_SUITE("Scene - hierarchy") {
         // Parent is child of grandparent
         EntityID gp_children[8];
         uint32_t gp_child_count = 0;
-        scene.GetChildren(grandparent, gp_children, &gp_child_count);
+        scene.GetChildren(grandparent, gp_children, 8, &gp_child_count);
         REQUIRE(gp_child_count == 1);
         CHECK(gp_children[0] == parent);
 
         // Child is child of parent
         EntityID p_children[8];
         uint32_t p_child_count = 0;
-        scene.GetChildren(parent, p_children, &p_child_count);
+        scene.GetChildren(parent, p_children, 8, &p_child_count);
         REQUIRE(p_child_count == 1);
         CHECK(p_children[0] == child);
     }

@@ -10,7 +10,7 @@ void SceneTreePanel::Draw() {
         return;
     }
 
-    EntityID roots[256];
+    static EntityID roots[256];
     const uint32_t root_count = m_scene->GetRootEntities(roots, 256);
 
     for (uint32_t i = 0; i < root_count; ++i) DrawEntityNode(roots[i]);
@@ -24,9 +24,9 @@ void SceneTreePanel::DrawEntityNode(const EntityID entity) {
     char name[64];
     m_scene->GetEntityName(entity, name, sizeof(name));
 
-    EntityID children[256];
+    static EntityID children[256];
     uint32_t child_count = 0;
-    m_scene->GetChildren(entity, children, &child_count);
+    m_scene->GetChildren(entity, children, 256, &child_count);
 
     ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_OpenOnDoubleClick |
                                ImGuiTreeNodeFlags_SpanAvailWidth;

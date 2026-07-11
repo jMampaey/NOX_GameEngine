@@ -11,7 +11,7 @@ struct IScene : IModule {
 
     // Hierarchy
     virtual void SetParent(EntityID child, EntityID parent) = 0;
-    virtual void GetChildren(EntityID id, EntityID* outBuffer, uint32_t* outCount) = 0;
+    virtual void GetChildren(EntityID id, EntityID* outBuffer, uint32_t capacity, uint32_t* outCount) = 0;
     virtual void SetSiblingOrder(EntityID id, uint32_t order) = 0;
 
     // Transforms

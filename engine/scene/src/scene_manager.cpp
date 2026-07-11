@@ -39,21 +39,23 @@ void SceneManager::SetParent(const EntityID child, const EntityID parent) {
     if (auto* node = m_registry.GetComponent<SceneNodeComponent>(child)) node->parent = parent;
 }
 
-void SceneManager::GetChildren(const EntityID entity, EntityID* outBuffer, uint32_t* outCount) {
+void SceneManager::GetChildren(const EntityID entity, EntityID* outBuffer, const uint32_t capacity, uint32_t* outCount) {
     uint32_t count = 0;
 
     for (const auto view = m_registry.Raw().view<SceneNodeComponent>(); auto e: view) {
         if (const auto& [name, parent, order] = view.get<SceneNodeComponent>(e); parent == entity) {
-            if (outBuffer) outBuffer[count++] = static_cast<EntityID>(e);
+            if (outBuffer && count < capacity) outBuffer[count] = static_cast<EntityID>(e);
+            ++count;
         }
     }
 
     if (outBuffer)
-        std::sort(outBuffer, outBuffer + count, [&](EntityID a, EntityID b) {
-            const auto* na = m_registry.GetComponent<SceneNodeComponent>(a);
-            const auto* nb = m_registry.GetComponent<SceneNodeComponent>(b);
-            return na->order < nb->order;
-        });
+        std::sort(outBuffer, outBuffer + (capacity > 0 ? (count < capacity ? count : capacity) : 0),
+                  [&](EntityID a, EntityID b) {
+                      const auto* na = m_registry.GetComponent<SceneNodeComponent>(a);
+                      const auto* nb = m_registry.GetComponent<SceneNodeComponent>(b);
+                      return na->order < nb->order;
+                  });
 
     if (outCount) *outCount = count;
 }
