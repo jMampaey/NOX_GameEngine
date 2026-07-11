@@ -10,7 +10,7 @@ void SceneTreePanel::Draw() {
         return;
     }
 
-    static EntityID roots[256];
+    EntityID roots[256];
     const uint32_t root_count = m_scene->GetRootEntities(roots, 256);
 
     for (uint32_t i = 0; i < root_count; ++i) DrawEntityNode(roots[i]);
@@ -24,7 +24,7 @@ void SceneTreePanel::DrawEntityNode(const EntityID entity) {
     char name[64];
     m_scene->GetEntityName(entity, name, sizeof(name));
 
-    static EntityID children[256];
+    EntityID children[256];
     uint32_t child_count = 0;
     m_scene->GetChildren(entity, children, &child_count);
 
