@@ -173,3 +173,30 @@ TEST_SUITE("Renderer - mesh API boundary") {
         f.Destroy(renderer);
     }
 }
+
+TEST_SUITE("Renderer - camera") {
+    TEST_CASE("SetCamera with identity matrices does not crash") {
+        ScopedModule<IRenderer> f;
+        REQUIRE(f.Load("engine.renderer.dll", "CreateRenderer", "DestroyRenderer"));
+        IRenderer* renderer = f.Create();
+        REQUIRE(renderer != nullptr);
+
+        // SetCamera should be safe to call even without Init
+        mat4 identity = {};
+        identity.m[0][0] = identity.m[1][1] = identity.m[2][2] = identity.m[3][3] = 1.f;
+        renderer->SetCamera(identity, identity);
+
+        f.Destroy(renderer);
+    }
+
+    TEST_CASE("GetLastGPUFrameTimeMs returns 0 before Init") {
+        ScopedModule<IRenderer> f;
+        REQUIRE(f.Load("engine.renderer.dll", "CreateRenderer", "DestroyRenderer"));
+        IRenderer* renderer = f.Create();
+        REQUIRE(renderer != nullptr);
+
+        CHECK(renderer->GetLastGPUFrameTimeMs() == 0.f);
+
+        f.Destroy(renderer);
+    }
+}

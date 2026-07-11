@@ -211,3 +211,39 @@ TEST_SUITE("Math::mat4") {
         CHECK(Near(m[2][0], 0.f));
     }
 }
+
+// ── mat4 transform correctness ─────────────────────────────────────────────
+// These tests verify the row-major mul(vec, mat) convention used throughout
+// the renderer. A silent transpose bug here causes invisible geometry.
+TEST_SUITE("Math::mat4 transform") {
+    TEST_CASE("TRS translation is stored in last row") {
+        const auto [m] = Math::TRS({3.f, 5.f, 7.f}, {0.f, 0.f, 0.f}, {1.f, 1.f, 1.f});
+        CHECK(Near(m[3][0], 3.f));
+        CHECK(Near(m[3][1], 5.f));
+        CHECK(Near(m[3][2], 7.f));
+        CHECK(Near(m[3][3], 1.f));
+    }
+
+    TEST_CASE("TRS scale and translation are independent") {
+        const auto [m] = Math::TRS({1.f, 2.f, 3.f}, {0.f, 0.f, 0.f}, {2.f, 3.f, 4.f});
+        CHECK(Near(m[0][0], 2.f));
+        CHECK(Near(m[1][1], 3.f));
+        CHECK(Near(m[2][2], 4.f));
+        CHECK(Near(m[3][0], 1.f));
+        CHECK(Near(m[3][1], 2.f));
+        CHECK(Near(m[3][2], 3.f));
+    }
+
+    TEST_CASE("Identity has correct layout for row-major vec * mat") {
+        const auto [m] = Math::Identity();
+        for (auto r = 0; r < 4; ++r)
+            for (auto c = 0; c < 4; ++c)
+                CHECK(Near(m[r][c], r == c ? 1.f : 0.f));
+    }
+
+    TEST_CASE("MatMul T then S is not equal to S then T") {
+        const mat4 T = Math::Translate({1.f, 0.f, 0.f});
+        const mat4 S = Math::Scale({2.f, 2.f, 2.f});
+        CHECK_FALSE(Near(Math::MatMul(T, S), Math::MatMul(S, T)));
+    }
+}
