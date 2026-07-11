@@ -13,6 +13,7 @@ target_sources(engine.tests PRIVATE
         test_physics.cpp
         test_audio.cpp
         test_physics_baseline.cpp
+        test_mesh_loader.cpp
 )
 
 target_include_directories(engine.tests PRIVATE

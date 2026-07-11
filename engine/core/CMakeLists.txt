@@ -5,6 +5,7 @@ target_sources(engine.core.objects PRIVATE
         src/memory/pool_allocator.cpp
         src/ecs/registry.cpp
         src/events/event_bus.cpp
+        src/resources/mesh_loader.cpp
 )
 
 target_include_directories(engine.core.objects PUBLIC
