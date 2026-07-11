@@ -20,10 +20,10 @@ struct AudioFixture {
         }
     }
 
-    bool Valid() const { return mod.Valid(); }
+    [[nodiscard]] bool Valid() const { return mod.Valid(); }
 
-    // Returns a fully initialised module, or nullptr if no device is available
-    IAudio* Make() const {
+    // Returns a fully initialized module, or nullptr if no device is available
+    [[nodiscard]] IAudio* Make() const {
         if (!mod.Valid() || !deviceAvailable) return nullptr;
         IAudio* a = mod.Create();
         if (a) a->Init(1.f);
@@ -65,6 +65,18 @@ TEST_SUITE("Audio - DLL boundary") {
         REQUIRE(a != nullptr);
         a->Shutdown();
         f.Destroy(a);
+    }
+
+    TEST_CASE("Shutdown called twice does not crash") {
+        AudioFixture f;
+        REQUIRE(f.Valid());
+        if (!f.deviceAvailable) { return; }
+        IAudio* a = f.mod.Create();
+        REQUIRE(a != nullptr);
+        REQUIRE(a->Init(1.f));
+        a->Shutdown();
+        a->Shutdown(); // second call must be a safe no-op — m_initialised guards it
+        f.mod.Destroy(a);
     }
 }
 
@@ -188,7 +200,8 @@ TEST_SUITE("Audio - listener") {
         IAudio* a = f.Make();
         if (!a) { return; }
 
-        for (auto i = 0; i < 10; ++i) a->SetListenerTransform({(float) i, 0.f, 0.f}, {0.f, 0.f, -1.f}, {0.f, 1.f, 0.f});
+        for (auto i = 0; i < 10; ++i) a->SetListenerTransform({static_cast<float>(i), 0.f, 0.f}, {0.f, 0.f, -1.f},
+                                                              {0.f, 1.f, 0.f});
 
         a->Shutdown();
         f.mod.Destroy(a);

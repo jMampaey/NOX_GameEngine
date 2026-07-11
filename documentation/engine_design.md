@@ -700,7 +700,7 @@ The inspector reads world transform data but labels and edits it as if it were l
 #### F5. Add `SetParent` cycle guard *(scene)*
 `SetParent(child, parent)` does not check whether `parent` is already a descendant of `child`, which would create an infinite loop in any traversal.
 
-- [ ] Before reparenting, walk up from `parent` and reject if `child` is found
+- [x] Before reparenting, walk up from `parent` and reject if `child` is found
 
 #### F6. Fix audio double-uninit *(audio)*
 `AudioModule::Shutdown` calls `ma_engine_uninit` twice under certain error paths, which is a real crash.

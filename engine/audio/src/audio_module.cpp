@@ -14,8 +14,11 @@ void AudioModule::Shutdown() {
 
     // Stop and destroy all live instances
     for (const auto& instance: m_instances | std::views::values) {
-        ma_sound_stop(&instance->sound);
-        ma_sound_uninit(&instance->sound);
+        if (instance->soundInitialised) {
+            ma_sound_stop(&instance->sound);
+            ma_sound_uninit(&instance->sound);
+            instance->soundInitialised = false;
+        }
         delete instance;
     }
     m_instances.clear();
@@ -85,7 +88,10 @@ void AudioModule::UnloadAsset(const SoundAssetID id) {
     for (const auto& instance: m_instances | std::views::values) {
         if (instance->assetID == id) {
             ma_sound_stop(&instance->sound);
-            ma_sound_uninit(&instance->sound);
+            if (instance->soundInitialised) {
+                ma_sound_uninit(&instance->sound);
+                instance->soundInitialised = false;
+            }
             instance->finished = true;
         }
     }
@@ -117,6 +123,8 @@ SoundID AudioModule::PlaySound(const SoundAssetID assetID, const vec3& position,
         return INVALID_SOUND;
     }
 
+    instance->soundInitialised = true;
+
     ma_sound_set_position(&instance->sound, position.x, position.y, position.z);
     ma_sound_set_volume(&instance->sound, volume);
     ma_sound_set_looping(&instance->sound, loop ? MA_TRUE : MA_FALSE);
@@ -134,7 +142,10 @@ void AudioModule::StopSound(const SoundID id) {
     if (it == m_instances.end()) return;
 
     ma_sound_stop(&it->second->sound);
-    ma_sound_uninit(&it->second->sound);
+    if (it->second->soundInitialised) {
+        ma_sound_uninit(&it->second->sound);
+        it->second->soundInitialised = false;
+    }
     delete it->second;
     m_instances.erase(it);
 }
@@ -168,7 +179,10 @@ void AudioModule::PurgeFinishedInstances() {
 
         // ma_sound_at_end returns true once a non-looping sound finishes
         if (instance->finished || (!ma_sound_is_looping(&instance->sound) && ma_sound_at_end(&instance->sound))) {
-            ma_sound_uninit(&instance->sound);
+            if (instance->soundInitialised) {
+                ma_sound_uninit(&instance->sound);
+                instance->soundInitialised = false;
+            }
             delete instance;
             it = m_instances.erase(it);
         }

@@ -28,33 +28,31 @@ public:
 private:
     // ── Miniaudio state ────────────────────────────────────────────────────
     ma_engine m_engine = {};
-    bool      m_initialised = false;
+    bool m_initialised = false;
 
     // ── Asset tracking ─────────────────────────────────────────────────────
     // We store the file path per asset so instances can be initialized
     // from the path (miniaudio copies the file data per ma_sound instance).
-    struct Asset
-    {
+    struct Asset {
         char path[512] = {};
     };
 
-    uint32_t                              m_nextAssetID = 0;
+    uint32_t m_nextAssetID = 0;
     std::unordered_map<SoundAssetID, Asset> m_assets;
 
     // ── Instance tracking ──────────────────────────────────────────────────
-    struct Instance
-    {
-        ma_sound     sound    = {};
-        SoundAssetID assetID  = INVALID_SOUND_ASSET;
-        bool         finished = false;
+    struct Instance {
+        ma_sound sound = {};
+        SoundAssetID assetID = INVALID_SOUND_ASSET;
+        bool finished = false; // true once playback ends or asset is unloaded
+        bool soundInitialised = false; // true while ma_sound is live — guards uninit
     };
 
-    uint32_t                                 m_nextSoundID = 0;
-    std::unordered_map<SoundID, Instance*>   m_instances;
+    uint32_t m_nextSoundID = 0;
+    std::unordered_map<SoundID, Instance*> m_instances;
 
     // ── Helpers ────────────────────────────────────────────────────────────
     void PurgeFinishedInstances();
 
-    static ma_vec3f ToMA(const vec3& v) { return { v.x, v.y, v.z }; }
-
+    static ma_vec3f ToMA(const vec3& v) { return {v.x, v.y, v.z}; }
 };
