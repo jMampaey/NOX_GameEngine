@@ -16,7 +16,8 @@
 8. [Testing](#testing)
 9. [Completed Phases](#completed-phases)
 10. [Fixes & Next Steps](#fixes--next-steps)
-11. [Phase 9 — Real Geometry in the Viewport](#phase-9--real-geometry-in-the-viewport)
+11. [Phase 10 — Asset Pipeline & Multiple Meshes](#phase-10--asset-pipeline--multiple-meshes)
+12. [Phase 11 — Textures & Materials](#phase-11--textures--materials)
 
 ---
 
@@ -113,8 +114,10 @@ extern "C" __declspec(dllexport) void       DestroyRenderer(IRenderer*);
 │       ├── i_audio.hpp
 │       ├── i_game_module.hpp
 │       ├── i_scripting.hpp
+│       ├── game_context.hpp    # POD of interface pointers passed to IGameModule::Init
+│       ├── module_loader.hpp   # ScopedModule<T> RAII DLL loader
 │       ├── math.hpp
-│       └── types.hpp
+│       └── types.hpp           # EntityId, Vec3, Mat4, Vertex, MeshHandle, …
 │
 ├── engine/
 │   ├── core/
@@ -135,6 +138,15 @@ extern "C" __declspec(dllexport) void       DestroyRenderer(IRenderer*);
 ├── editor/
 │   ├── CMakeLists.txt
 │   └── src/
+│       ├── editor_app.cpp/.hpp     # Owns module lifetime, main loop
+│       ├── editor_camera.cpp/.hpp  # Free-fly WASD+mouse camera
+│       ├── editor_ui.cpp/.hpp      # Dockspace + panel draw loop
+│       └── panels/
+│           ├── i_panel.hpp
+│           ├── scene_tree_panel.cpp/.hpp
+│           ├── inspector_panel.cpp/.hpp
+│           ├── viewport_panel.cpp/.hpp
+│           └── performance_panel.cpp/.hpp
 │
 ├── game/
 │   ├── CMakeLists.txt
@@ -453,7 +465,7 @@ Run soak and ASan tests via their dedicated CMake Application run configurations
 
 ## Completed Phases
 
-Phases 0–8 are complete. All milestones met and verified by the test suite.
+Phases 0–9 are complete. All milestones met and verified by the test suite.
 
 ---
 
@@ -631,9 +643,74 @@ Phases 0–8 are complete. All milestones met and verified by the test suite.
 
 ---
 
+### Phase 9 — Real Geometry in the Viewport ✅
+
+- [x] Define `Vertex` struct (position + normal + packed RGBA) and `MeshHandle` in `shared/include/types.hpp`
+- [x] Add `IRenderer::UploadMesh`, `IRenderer::DrawMesh`, `IRenderer::DestroyMesh` to `i_renderer.hpp`
+- [x] Implement in `d3d12_renderer.cpp` — vertex/index buffer upload via upload heap, root signature with 48 root constants (world/view/proj matrices), PSO, depth buffer on offscreen render target
+- [x] HLSL shader in `engine/renderer/src/mesh_shader.hlsl` with `row_major` cbuffer qualifiers
+- [x] Free-flying `EditorCamera` (`editor/src/editor_camera.hpp/.cpp`) — right-click + WASD + Q/E
+- [x] Editor UI refactored into a panel system (`IPanel` → `SceneTreePanel`, `InspectorPanel`, `ViewportPanel`, `PerformancePanel`) under `editor/src/panels/`
+- [x] Performance panel — 120-sample ring buffer for CPU frame time, GPU timestamp plumbing (D3D12 timestamp queries with one-frame readback delay)
+- [x] `ScopedModule<T>` RAII DLL loader in `shared/include/module_loader.hpp`
+- [x] `GameContext` POD struct wired through `IGameModule::Init` for hot-reload
+- [x] `game.dll` creates physics box + floor, syncs physics transform to scene, uploads and draws a cube mesh each frame
+- [x] Shutdown order documented and correct: scripting (→ `DestroyMesh`) before renderer
+
+**Key lessons:**
+- HLSL cbuffers require `row_major` qualifiers for matrix data
+- Camera basis: `forward × worldUp` → right, `right × forward` → up; negate forward Z for −Z convention
+- Shutdown crash: modules holding GPU resources must be destroyed before `renderer->Shutdown()`
+
+**Milestone:** A physics-driven cube falls onto a floor, rendered in the viewport with a controllable editor camera. Scene tree and inspector reflect the scene entities. 166 unit tests passing in `engine.tests`, 174 total. ✅
+
+---
+
 ## Fixes & Next Steps
 
-Second code analysis run on 2026-07-08 at commit `b256a06`. All 16 of the previous 17 tracked items are resolved — only CI remains open. This round's findings are a different category: complexity reduction, gap-closing, and instrumentation rather than bug fixes.
+Third code analysis run on 2026-07-10 at commit `9b36927`. Phase 9 is complete. Items below are drawn directly from that review.
+
+---
+
+### Immediate fixes (do before any Phase 10 work)
+
+These are latent correctness bugs that are invisible with the current two-entity flat scene but will corrupt behaviour the moment real content arrives.
+
+#### F1. Fix GPU timestamp placement *(renderer)*
+Both timestamps (`BeginQuery` for start and end) are recorded after all frame work completes, so the GPU time shown in the performance panel measures nothing meaningful. Every renderer decision from Phase 10 onward will be judged against this number — fix it first.
+
+- [ ] Move the begin timestamp `EndQuery` call into `BeginFrame` (before any work is submitted)
+- [ ] As part of this fix, fold the resolve command list away — the end timestamp + resolve can live at the tail of the transition list, removing one submission per frame and ~30 lines of allocator pairs (see §5.4 of the analysis)
+
+#### F2. Fix scene-tree recursion bug *(editor / scene)*
+`SceneTreePanel::DrawNode` uses a `static` visited-set or depth counter that persists across calls. Any hierarchy two levels deep silently stops rendering its subtree.
+
+- [ ] Remove the static and pass depth/state as a parameter or local
+
+#### F3. Fix `GetChildren` capacity parameter *(scene)*
+`IScene::GetChildren` accepts a capacity but writes past it for large child counts — an unbounded buffer write waiting for a scene with more than the buffer size allows.
+
+- [ ] Respect the capacity parameter; clamp writes to `min(actualCount, capacity)`
+
+#### F4. Fix inspector local/world mix-up *(editor)*
+The inspector reads world transform data but labels and edits it as if it were local. For a flat scene this is invisible; for any parented entity the values will be wrong.
+
+- [ ] Use local transform for display and edit; only use world transform for read-only display if desired
+
+#### F5. Add `SetParent` cycle guard *(scene)*
+`SetParent(child, parent)` does not check whether `parent` is already a descendant of `child`, which would create an infinite loop in any traversal.
+
+- [ ] Before reparenting, walk up from `parent` and reject if `child` is found
+
+#### F6. Fix audio double-uninit *(audio)*
+`AudioModule::Shutdown` calls `ma_engine_uninit` twice under certain error paths, which is a real crash.
+
+- [ ] Guard with a flag or restructure the init/shutdown paths so uninit is called exactly once
+
+#### F7. Fix uninitialized `char name[64]` in scene tree *(editor / scene)*
+`SceneTreePanel` passes an uninitialized buffer to `GetEntityName`; `GetEntityName` leaves it untouched for unknown entities. The panel then displays garbage.
+
+- [ ] Write an empty string (`buf[0] = '\0'`) on the early-out in `GetEntityName`
 
 ---
 
@@ -643,43 +720,77 @@ Second code analysis run on 2026-07-08 at commit `b256a06`. All 16 of the previo
 The current baseline checks position after exactly 60 steps. A single-frame snapshot can miss slow numerical drift from solver-iteration or step-count changes.
 
 - [ ] Capture positions at steps 60, 120, 300, and 600 (1s, 2s, 5s, 10s) in `test_physics_baseline.cpp`
-- [ ] Check each checkpoint stays within tolerance
+- [ ] Check each checkpoint stays within tolerance (~20 lines of additions)
 
 #### 4b. Add an integrated editor soak test
-The existing soak tests each DLL in isolation. An integrated test that drives the full module-loading sequence with N thousand simulated frames would catch interaction bugs the isolated tests structurally can't.
+The existing soak tests each DLL in isolation. An integrated test driving the full module-loading sequence with thousands of fixed-dt frames catches interaction bugs the isolated tests structurally cannot. This is also the "second host" that forces the `IRenderer` call-sequence contract to be written down (see §5.3 of the analysis).
 
 - [ ] Add `test_integrated_soak.cpp` to `engine.soak` — load all modules, run 10,000 frames with fixed dt, tick physics/audio/scripting together, resize the offscreen target mid-run
+- [ ] Add a comment block on `IRenderer` stating the required call sequence (`BeginFrame → Clear → BeginOffscreen → … → EndFrame`) and debug asserts on state transitions before writing this test
+- [ ] Note: requires a real window/GPU — probe and skip on headless runners the same way audio tests do
 
 #### 4c. Tighten the hot-reload race regression test
-The scripting soak tests `LoadGame`/`Tick`/`UnloadGame` sequentially, not concurrently. It covers handle leaks but not the race that bug 2b lived in. The fix for 2b is correct on inspection, but the regression test for it is indirect.
+The scripting soak tests `LoadGame`/`Tick`/`UnloadGame` sequentially. It covers handle leaks but not the actual watcher-vs-reload race.
 
 - [ ] Add a concurrent hot-reload stress test: watcher thread live, main thread calling `ReloadGame()` in a loop, second thread calling `SetFileTime` to simulate file changes
 
 #### 4d. Add a crash handler to the editor
-`SetUnhandledExceptionFilter` + `MiniDumpWriteDump` writing a `.dmp` on crash. Currently a crash in the editor gives nothing to diagnose after the fact. Cheap to add; important before real content starts flowing through the asset pipeline.
+`SetUnhandledExceptionFilter` + `MiniDumpWriteDump` writing a `.dmp` on crash. More important now that the editor executes GPU work driven by hot-reloaded game code.
 
 - [ ] Add `editor/src/crash_handler.cpp` — install the filter in `main()` before any DLL loads
 - [ ] Write `.dmp` to `%TEMP%/nox_crash_<timestamp>.dmp`
+
+#### 4e. Wire `engine.asan` + `engine.soak` into CI
+Both exist and both are invisible to automation: the CI build step doesn't build them and ctest excludes soak with no compensating job.
+
+- [ ] Add a nightly (or `development`-branch-only) CI job that builds and runs both `engine.asan` and `engine.soak`
+
+---
+
+### Housekeeping (any idle moment)
+
+- [ ] Migrate `sandbox/src/main.cpp` to `ScopedModule` — still the only file using the old raw `LoadLibraryA`/`GetProcAddress` pattern (~30 lines → ~6)
+- [ ] Remove the debug `printf` block in `EditorCamera::Update` (Space key path) — it spams the console during normal editing
+- [ ] `#ifdef` the shader debug flags (`/Od /Zi`) and the DLL-relative shader path behind `_DEBUG` / a CMake option
+- [ ] Remove `editor/src/panels/i_panel.hpp` from `engine.interfaces` sources — it's an editor-private header that blurs the layering the target exists to enforce
+- [ ] Delete the empty `target_compile_definitions` stub in `tests/CMakeLists.txt` (has a "remove after capturing" comment; the capture was done)
+- [ ] Fix `UploadMesh` partial-failure leak — if the index-buffer upload fails after the vertex buffer succeeded, add `mesh = {}` on the failure path
 
 ---
 
 ### Priority 5 — Long term
 
-- **`PhysicsModule::Shutdown` global state** — the Jolt `Factory::sInstance` is not ref-counted, so `Init`→`Shutdown`→`Init` in the same process is not clean. Acceptable now, but revisit if a "restart simulation" editor feature is ever added.
-- **Static analysis in CI** — once CI is running, add `clang-tidy` or MSVC `/analyze` as a non-blocking job to surface lifetime and narrowing-conversion bugs before they need a debugger.
+- **Static analysis in CI** — add `clang-tidy` or MSVC `/analyze` as a non-blocking job; the recursion and double-free class of bugs found in this review are exactly what `/analyze` flags
+- **`PhysicsModule::Shutdown` global state** — `Factory::sInstance` is not ref-counted; `Init`→`Shutdown`→`Init` in the same process is not clean. Fine now; revisit if a "restart simulation" feature is ever added.
+- **`UploadMesh` frame-safety contract** — document and assert whether `UploadMesh` is safe mid-frame before streaming uploads or a second renderer host are attempted
 
 ---
 
-## Phase 9 — Real Geometry in the Viewport
+## Phase 10 — Asset Pipeline & Multiple Meshes
 
-Every phase so far has only ever cleared the screen to a solid colour. The natural next milestone is submitting actual draw calls — a mesh visible in the viewport panel. Work through the Priority 1–3 fixes above before starting this phase; the `EditorApp` refactor in particular will make the renderer additions much cleaner to integrate.
+The engine can upload and draw one hardcoded cube. The next milestone is supporting real mesh data loaded from disk, so the game module can work with authored assets rather than generated geometry.
 
 **Goals:**
-- Define a `Mesh` type in `shared/include/types.hpp` — vertex buffer, index buffer, vertex count
-- Add `IRenderer::UploadMesh` and `IRenderer::DrawMesh` to `i_renderer.hpp`
-- Implement in `d3d12_renderer.cpp` — vertex/index buffer upload via upload heap, root signature, pipeline state object, draw call inside `BeginOffscreen`/`EndOffscreen`
-- Load a hardcoded triangle or cube from `main.cpp` on startup and submit it each frame
-- Confirm it renders into the viewport panel via the offscreen render target
-- Use the frame-time panel (Priority 3b) to confirm frame pacing is not regressed
+- Define a minimal mesh file format (positions, normals, UVs, indices) — OBJ is fine as a first target; no need to write a custom binary format yet
+- Add `IRenderer::UploadMesh` frame-safety contract (document + assert) before adding streaming
+- Implement an OBJ loader (standalone, no external library) that produces `Vertex*` + index arrays consumable by the existing `UploadMesh` path
+- Load at least two distinct meshes at startup (e.g. the floor plane and the falling box) from files rather than generated in code
+- Verify RenderDoc shows correct geometry for both meshes; confirm no descriptor heap misuse
+- Add a test that round-trips a known OBJ through the loader and checks vertex/index counts and a sample position value
 
-**Milestone:** A static mesh is visible in the editor viewport. The scene tree shows its entity, the inspector shows its transform, and the physics box from Phase 8 visibly falls and lands on the floor.
+**Milestone:** Two or more meshes loaded from `.obj` files are visible in the viewport, each with correct geometry. The game module references them by path, not by generated vertex data.
+
+---
+
+## Phase 11 — Textures & Materials
+
+**Goals:**
+- Add `TextureHandle` to `shared/include/types.hpp` (same `uint32_t` handle pattern as `MeshHandle`)
+- Add `IRenderer::UploadTexture(const uint8_t* rgba, uint32_t w, uint32_t h)` → `TextureHandle` and `IRenderer::DestroyTexture`
+- Implement in `d3d12_renderer.cpp` — 2D texture via upload heap → default heap copy, SRV in the CBV/SRV/UAV descriptor heap
+- Extend the root signature to bind the texture SRV; extend the HLSL shader to sample it
+- Add a simple material concept: a struct holding `TextureHandle` + tint colour, passed as root constants alongside the transform
+- Load a 1×1 white fallback texture so untextured meshes still render cleanly
+- Add a test that uploads a 4×4 RGBA checkerboard and verifies the handle is non-zero
+
+**Milestone:** The cube in the viewport displays a texture. The inspector shows the entity's material slot. Untextured entities fall back to white.
