@@ -1,5 +1,5 @@
 ﻿#include <doctest/doctest.h>
-#include "events/event_bus.hpp"
+#include "../shared/include/event_bus.hpp"
 
 struct CollisionEvent { uint32_t entity_a; uint32_t entity_b; };
 

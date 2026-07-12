@@ -1,0 +1,67 @@
+﻿#pragma once
+
+#include "event_bus.hpp"
+#include "obj_parser.hpp"
+#include "nox_mesh.hpp"
+
+#define WIN32_LEAN_AND_MEAN
+#include <Windows.h>
+#include <atomic>
+#include <cstdint>
+
+// ── AssetWatcher ───────────────────────────────────────────────────────────
+//
+// Background thread that polls a source asset directory for new or modified
+// .obj files, cooks them to .noxmesh, and publishes an AssetUpdatedEvent on
+// the EventBus so the game module can reload the mesh.
+//
+// Mirrors the ScriptingModule file watcher pattern: FILETIME polling on a
+// dedicated thread, atomic flags for cross-thread communication.
+//
+// Usage:
+//   AssetWatcher watcher;
+//   watcher.Init("assets/", &eventBus);
+//   // ... editor runs ...
+//   watcher.Shutdown();
+
+class AssetWatcher {
+public:
+    AssetWatcher() = default;
+    ~AssetWatcher() { Shutdown(); }
+
+    // Non-copyable
+    AssetWatcher(const AssetWatcher&) = delete;
+    AssetWatcher& operator=(const AssetWatcher&) = delete;
+
+    // Start watching sourceDir for .obj files.
+    // sourceDir   — path to the directory containing source .obj files
+    // eventBus    — bus to publish AssetUpdatedEvent on (must outlive AssetWatcher)
+    // pollMs      — how often to poll, in milliseconds (default 500)
+    bool Init(const char* sourceDir, EventBus* eventBus, uint32_t pollMs = 500);
+
+    // Stop the watcher thread and join it. Safe to call multiple times.
+    void Shutdown();
+
+    // Manually trigger a cook of all .obj files in the watched directory.
+    // Safe to call from the main thread at any time after Init.
+    void RecookAll();
+
+private:
+    // Cooks a single .obj file to a .noxmesh alongside it.
+    // Returns the output path on success, empty string on failure.
+    static bool CookObj(const char* objPath, char* outNoxPath, uint32_t _outBufferSize);
+
+    // Scan sourceDirectory, cook any .obj whose .noxmesh is missing or older
+    void ScanAndCook();
+
+    static DWORD WINAPI WatcherThreadProc(void* param);
+
+    // ── State ──────────────────────────────────────────────────────────────
+    char m_sourceDir[MAX_PATH] = {};
+    EventBus* m_eventBus = nullptr;
+    uint32_t m_pollMs = 500;
+
+    HANDLE m_thread = nullptr;
+    std::atomic<bool> m_stop = false;
+    std::atomic<bool> m_recookAll = false;
+};

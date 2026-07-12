@@ -8,11 +8,16 @@ target_sources(editor PRIVATE
         src/panels/viewport_panel.cpp
         src/panels/performance_panel.cpp
         src/editor_camera.cpp
+        src/asset_watcher.cpp
+        src/panels/assets_panel.cpp
+        "${CMAKE_SOURCE_DIR}/tools/cooker/src/obj_parser.cpp"
+        "${CMAKE_SOURCE_DIR}/engine/core/src/events/event_bus.cpp"
 )
 
 target_include_directories(editor PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/src"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/panels"
+        "${CMAKE_SOURCE_DIR}/tools/cooker/src"
 )
 
 target_link_libraries(editor PRIVATE

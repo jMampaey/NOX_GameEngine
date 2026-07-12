@@ -893,10 +893,10 @@ The engine can upload and draw one hardcoded cube. This phase builds the full as
 - [x] Add a round-trip test: cook a known `.obj` with the parser, load the resulting `.noxmesh` with `MeshLoader`, verify vertex count and a sample position value
 
 **Step 3 — Editor asset watcher**
-- [ ] Add `editor/src/asset_watcher.cpp/.hpp` — background thread polling `assets/` every 500 ms using `FILETIME` (same pattern as scripting watcher); calls `cook_obj_to_noxmesh()` on new/modified `.obj` files
-- [ ] Emit `AssetUpdatedEvent{ char path[256] }` on the `EventBus` after a successful cook
-- [ ] Add `editor/src/panels/assets_panel.cpp/.hpp` — lists cooked assets in `assets/`, shows last-cooked timestamp, provides a "Recook All" button
-- [ ] Wire `AssetWatcher` into `EditorApp` startup/shutdown alongside the existing module lifecycle
+- [x] Add `editor/src/asset_watcher.cpp/.hpp` — background thread polling `assets/` every 500 ms using `FILETIME` (same pattern as scripting watcher); calls `cook_obj_to_noxmesh()` on new/modified `.obj` files
+- [x] Emit `AssetUpdatedEvent{ char path[256] }` on the `EventBus` after a successful cook
+- [x] Add `editor/src/panels/assets_panel.cpp/.hpp` — lists cooked assets in `assets/`, shows last-cooked timestamp, provides a "Recook All" button
+- [x] Wire `AssetWatcher` into `EditorApp` startup/shutdown alongside the existing module lifecycle
 
 **Step 4 — Replace hardcoded geometry**
 - [ ] Add `assets/cube.obj` and `assets/floor.obj` source files

@@ -3,7 +3,8 @@
 
 bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, const DXGI_FORMAT rtv_format,
                     ID3D12DescriptorHeap* srv_heap, const D3D12_CPU_DESCRIPTOR_HANDLE srv_cpu,
-                    const D3D12_GPU_DESCRIPTOR_HANDLE srv_gpu) {
+                    const D3D12_GPU_DESCRIPTOR_HANDLE srv_gpu,
+                    EventBus* eventBus, const char* assetDir) {
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
 
@@ -22,13 +23,22 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
     // Wire the inspector to read selection from the scene tree
     inspector.SetSceneTree(&sceneTree);
 
+    // ── Asset watcher ──────────────────────────────────────────────────────
+    if (assetDir && eventBus) {
+        m_assetWatcher.Init(assetDir, eventBus);
+        assets.SetWatcher(&m_assetWatcher);
+        assets.SetAssetDir(assetDir);
+    }
+
     // Register panels in draw order
-    m_panels = {&sceneTree, &inspector, &viewport, &performance};
+    m_panels = {&sceneTree, &inspector, &viewport, &performance, &assets};
 
     return true;
 }
 
 void EditorUI::Shutdown() {
+    m_assetWatcher.Shutdown();
+
     ImGui_ImplDX12_Shutdown();
     ImGui_ImplWin32_Shutdown();
     ImGui::DestroyContext();
@@ -85,10 +95,16 @@ void EditorUI::SetupDockspace() {
         const ImGuiID dock_right_top = ImGui::DockBuilderSplitNode(dock_right, ImGuiDir_Up, 0.3f, nullptr,
                                                                    &dock_right_bottom);
 
-        ImGui::DockBuilderDockWindow("Scene Tree", dock_left);
+        // Split the left column: Scene Tree on top, Assets below
+        ImGuiID dock_left_bottom;
+        const ImGuiID dock_left_top = ImGui::DockBuilderSplitNode(dock_left, ImGuiDir_Up, 0.6f, nullptr,
+                                                                  &dock_left_bottom);
+
+        ImGui::DockBuilderDockWindow("Scene Tree",  dock_left_top);
+        ImGui::DockBuilderDockWindow("Assets",      dock_left_bottom);
         ImGui::DockBuilderDockWindow("Performance", dock_right_top);
-        ImGui::DockBuilderDockWindow("Inspector", dock_right_bottom);
-        ImGui::DockBuilderDockWindow("Viewport", dockspace_id);
+        ImGui::DockBuilderDockWindow("Inspector",   dock_right_bottom);
+        ImGui::DockBuilderDockWindow("Viewport",    dockspace_id);
         ImGui::DockBuilderFinish(dockspace_id);
     }
 
@@ -116,6 +132,7 @@ void EditorUI::DrawMainMenuBar() {
             ImGui::MenuItem("Inspector");
             ImGui::MenuItem("Viewport");
             ImGui::MenuItem("Performance");
+            ImGui::MenuItem("Assets");
             ImGui::EndMenu();
         }
         ImGui::EndMenuBar();
