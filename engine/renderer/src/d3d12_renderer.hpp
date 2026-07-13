@@ -28,6 +28,16 @@ struct GPUMesh {
     bool alive = false;
 };
 
+// ── GPU texture storage ───────────────────────────────────────────────────
+static constexpr uint32_t MAX_TEXTURES = 256;
+
+struct GPUTexture {
+    ComPtr<ID3D12Resource>      resource;
+    D3D12_CPU_DESCRIPTOR_HANDLE cpuHandle = {};
+    D3D12_GPU_DESCRIPTOR_HANDLE gpuHandle = {};
+    bool                        alive     = false;
+};
+
 class D3D12Renderer : public IRenderer {
 public:
     bool Init(void* windowHandle, uint32_t width, uint32_t height) override;
@@ -56,7 +66,11 @@ public:
     MeshHandle UploadMesh(const Vertex* vertices, uint32_t vertexCount, const uint32_t* indices,
                           uint32_t indexCount) override;
     void DestroyMesh(MeshHandle mesh) override;
-    void DrawMesh(MeshHandle mesh, const mat4& worldMatrix) override;
+    void DrawMesh(MeshHandle mesh, const mat4& worldMatrix,
+                  const Material& material = {}) override;
+
+    TextureHandle UploadTexture(const uint8_t* rgba, uint32_t width, uint32_t height) override;
+    void DestroyTexture(TextureHandle texture) override;
 
 private:
     // ── Core D3D12 objects ─────────────────────────────────────────────────
@@ -88,10 +102,6 @@ private:
     uint32_t m_offscreenWidth = 0;
     uint32_t m_offscreenHeight = 0;
 
-    // ── Upload resources (dedicated — never shared with frame rendering) ────
-    ComPtr<ID3D12CommandAllocator>    m_uploadAllocator;
-    ComPtr<ID3D12GraphicsCommandList> m_uploadList;
-
     // ── Synchronization ────────────────────────────────────────────────────
     ComPtr<ID3D12Fence> m_fence;
     HANDLE m_fenceEvent = nullptr;
@@ -110,6 +120,17 @@ private:
     ComPtr<ID3D12RootSignature> m_rootSignature;
     ComPtr<ID3D12PipelineState> m_meshPSO;
     GPUMesh m_meshes[MAX_MESHES];
+
+    // ── Upload resources (dedicated — never shared with frame rendering) ────
+    ComPtr<ID3D12CommandAllocator>    m_uploadAllocator;
+    ComPtr<ID3D12GraphicsCommandList> m_uploadList;
+
+    // ── Texture pool ────────────────────────────────────────────────────────
+    // Descriptor heap for all texture SRVs. Slot 0 is always the white fallback.
+    ComPtr<ID3D12DescriptorHeap> m_srvHeap;
+    uint32_t                     m_srvDescriptorSize = 0;
+    GPUTexture                   m_textures[MAX_TEXTURES];
+    TextureHandle                m_whiteTexture = INVALID_TEXTURE;
 
     // Camera matrices set via SetCamera() — used by DrawMesh
     mat4 m_viewMatrix = {};
@@ -132,6 +153,8 @@ private:
     bool CreateOffscreenTarget(uint32_t width, uint32_t height);
     bool CreateTimestampQueryHeap();
     bool CreateMeshPipeline();
+    bool CreateTextureHeap();
+    bool CreateWhiteTexture();
     void WaitForGPU();
 
     // Upload data to a committed DEFAULT heap resource via a temporary UPLOAD heap.

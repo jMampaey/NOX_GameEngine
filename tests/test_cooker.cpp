@@ -24,52 +24,34 @@ static bool WriteNoxMesh(const char* path, const ObjParser& parser) {
     if (fopen_s(&f, path, "wb") != 0 || !f) return false;
 
     NoxMeshHeader header{};
-    header.magic       = NOX_MESH_MAGIC;
-    header.version     = NOX_MESH_VERSION;
+    header.magic = NOX_MESH_MAGIC;
+    header.version = NOX_MESH_VERSION;
     header.vertexCount = parser.vertexCount;
-    header.indexCount  = parser.indexCount;
+    header.indexCount = parser.indexCount;
 
     auto ok = true;
-    ok = ok && (fwrite(&header,         sizeof(header),   1,                  f) == 1);
-    ok = ok && (fwrite(parser.vertices, sizeof(Vertex),   parser.vertexCount, f) == parser.vertexCount);
-    ok = ok && (fwrite(parser.indices,  sizeof(uint32_t), parser.indexCount,  f) == parser.indexCount);
+    ok = ok && (fwrite(&header, sizeof(header), 1, f) == 1);
+    ok = ok && (fwrite(parser.vertices, sizeof(Vertex), parser.vertexCount, f) == parser.vertexCount);
+    ok = ok && (fwrite(parser.indices, sizeof(uint32_t), parser.indexCount, f) == parser.indexCount);
     fclose(f);
     return ok;
 }
 
 // Minimal single-triangle OBJ — one face, 3 unique (pos, norm) pairs
-static constexpr const char* k_triangleObj =
-    "v  1.0  0.0  0.0\n"
-    "v  0.0  1.0  0.0\n"
-    "v  0.0  0.0  1.0\n"
-    "vn 0.0  0.0  1.0\n"
-    "f  1//1 2//1 3//1\n";
+static constexpr const char* k_triangleObj = "v  1.0  0.0  0.0\n" "v  0.0  1.0  0.0\n" "v  0.0  0.0  1.0\n"
+        "vn 0.0  0.0  1.0\n" "f  1//1 2//1 3//1\n";
 
 // Two-triangle quad (4 positions, shared diagonal edge)
-static constexpr const char* k_quadObj =
-    "v  0.0  0.0  0.0\n"
-    "v  1.0  0.0  0.0\n"
-    "v  1.0  1.0  0.0\n"
-    "v  0.0  1.0  0.0\n"
-    "vn 0.0  0.0  1.0\n"
-    "f  1//1 2//1 3//1\n"
-    "f  1//1 3//1 4//1\n";
+static constexpr const char* k_quadObj = "v  0.0  0.0  0.0\n" "v  1.0  0.0  0.0\n" "v  1.0  1.0  0.0\n"
+        "v  0.0  1.0  0.0\n" "vn 0.0  0.0  1.0\n" "f  1//1 2//1 3//1\n" "f  1//1 3//1 4//1\n";
 
 // OBJ with pos/uv/norm syntax (uv indices present but ignored)
-static constexpr const char* k_uvObj =
-    "v  1.0  0.0  0.0\n"
-    "v  0.0  1.0  0.0\n"
-    "v  0.0  0.0  1.0\n"
-    "vt 0.0  0.0\n"
-    "vt 1.0  0.0\n"
-    "vt 0.0  1.0\n"
-    "vn 0.0  0.0  1.0\n"
-    "f  1/1/1 2/2/1 3/3/1\n";
+static constexpr const char* k_uvObj = "v  1.0  0.0  0.0\n" "v  0.0  1.0  0.0\n" "v  0.0  0.0  1.0\n" "vt 0.0  0.0\n"
+        "vt 1.0  0.0\n" "vt 0.0  1.0\n" "vn 0.0  0.0  1.0\n" "f  1/1/1 2/2/1 3/3/1\n";
 
 // ── ObjParser tests ────────────────────────────────────────────────────────
 
 TEST_SUITE("ObjParser") {
-
     TEST_CASE("Parse returns false for null path") {
         ObjParser p;
         CHECK_FALSE(p.Parse(nullptr));
@@ -89,7 +71,7 @@ TEST_SUITE("ObjParser") {
 
         // 1 triangle = 3 unique vertices, 3 indices
         CHECK(p.vertexCount == 3);
-        CHECK(p.indexCount  == 3);
+        CHECK(p.indexCount == 3);
 
         remove(path);
     }
@@ -149,7 +131,7 @@ TEST_SUITE("ObjParser") {
         // 2 triangles sharing the same normal → 4 unique (pos, norm) pairs
         // Index buffer has 6 entries (2 triangles × 3)
         CHECK(p.vertexCount == 4);
-        CHECK(p.indexCount  == 6);
+        CHECK(p.indexCount == 6);
 
         remove(path);
     }
@@ -162,7 +144,7 @@ TEST_SUITE("ObjParser") {
         REQUIRE(p.Parse(path));
 
         CHECK(p.vertexCount == 3);
-        CHECK(p.indexCount  == 3);
+        CHECK(p.indexCount == 3);
 
         remove(path);
     }
@@ -179,20 +161,14 @@ TEST_SUITE("ObjParser") {
 
     TEST_CASE("Parse ignores comment lines") {
         const char* path = "comments.obj";
-        const char* obj =
-            "# This is a comment\n"
-            "v  1.0  0.0  0.0\n"
-            "# Another comment\n"
-            "v  0.0  1.0  0.0\n"
-            "v  0.0  0.0  1.0\n"
-            "vn 0.0  0.0  1.0\n"
-            "f  1//1 2//1 3//1\n";
+        const char* obj = "# This is a comment\n" "v  1.0  0.0  0.0\n" "# Another comment\n" "v  0.0  1.0  0.0\n"
+                "v  0.0  0.0  1.0\n" "vn 0.0  0.0  1.0\n" "f  1//1 2//1 3//1\n";
         REQUIRE(WriteTempFile(path, obj));
 
         ObjParser p;
         REQUIRE(p.Parse(path));
         CHECK(p.vertexCount == 3);
-        CHECK(p.indexCount  == 3);
+        CHECK(p.indexCount == 3);
 
         remove(path);
     }
@@ -205,46 +181,46 @@ TEST_SUITE("ObjParser") {
 // to keep tests self-contained.
 struct CookerStubRenderer : IRenderer {
     uint32_t lastVertexCount = 0;
-    uint32_t lastIndexCount  = 0;
-    float    firstVertexX    = 0.f;
-    bool     uploadCalled    = false;
+    uint32_t lastIndexCount = 0;
+    float firstVertexX = 0.f;
+    bool uploadCalled = false;
 
-    MeshHandle UploadMesh(const Vertex* vertices, const uint32_t vertexCount,
-                          const uint32_t* indices, const uint32_t indexCount) override {
-        if (!vertices || !indices || vertexCount == 0 || indexCount == 0)
-            return INVALID_MESH;
-        uploadCalled    = true;
+    MeshHandle UploadMesh(const Vertex* vertices, const uint32_t vertexCount, const uint32_t* indices,
+                          const uint32_t indexCount) override {
+        if (!vertices || !indices || vertexCount == 0 || indexCount == 0) return INVALID_MESH;
+        uploadCalled = true;
         lastVertexCount = vertexCount;
-        lastIndexCount  = indexCount;
-        firstVertexX    = vertices[0].position[0];
+        lastIndexCount = indexCount;
+        firstVertexX = vertices[0].position[0];
         return 0;
     }
 
-    bool Init(void*, uint32_t, uint32_t) override   { return false; }
-    void Shutdown() override                          {}
-    void BeginFrame() override                        {}
-    void Clear(float, float, float) override          {}
-    void BeginOffscreen() override                    {}
-    void EndOffscreen() override                      {}
+    bool Init(void*, uint32_t, uint32_t) override { return false; }
+    void Shutdown() override {}
+    void BeginFrame() override {}
+    void Clear(float, float, float) override {}
+    void BeginOffscreen() override {}
+    void EndOffscreen() override {}
     bool ResizeOffscreen(uint32_t, uint32_t) override { return false; }
-    void SubmitCommandList(void*) override             {}
-    void EndFrame() override                           {}
-    void Resize(uint32_t, uint32_t) override           {}
-    [[nodiscard]] void* GetDevice() const override                   { return nullptr; }
-    [[nodiscard]] uint32_t GetFrameIndex() const override            { return 0; }
-    void GetCurrentRTV(void*) const override           {}
-    void GetOffscreenSRV(void*, void*) const override  {}
-    void CopyOffscreenSRVTo(void*) const override      {}
-    [[nodiscard]] float GetLastGPUFrameTimeMs() const override       { return 0.f; }
-    void SetCamera(const mat4&, const mat4&) override  {}
-    void DestroyMesh(MeshHandle) override              {}
-    void DrawMesh(MeshHandle, const mat4&) override    {}
+    void SubmitCommandList(void*) override {}
+    void EndFrame() override {}
+    void Resize(uint32_t, uint32_t) override {}
+    [[nodiscard]] void* GetDevice() const override { return nullptr; }
+    [[nodiscard]] uint32_t GetFrameIndex() const override { return 0; }
+    void GetCurrentRTV(void*) const override {}
+    void GetOffscreenSRV(void*, void*) const override {}
+    void CopyOffscreenSRVTo(void*) const override {}
+    [[nodiscard]] float GetLastGPUFrameTimeMs() const override { return 0.f; }
+    void SetCamera(const mat4&, const mat4&) override {}
+    void DestroyMesh(MeshHandle) override {}
+    void DrawMesh(MeshHandle, const mat4&, const Material&) override {}
+    TextureHandle UploadTexture(const uint8_t*, uint32_t, uint32_t) override { return INVALID_TEXTURE; }
+    void DestroyTexture(TextureHandle) override {}
 };
 
 TEST_SUITE("Cooker round-trip") {
-
     TEST_CASE("Triangle OBJ round-trips to correct vertex and index counts") {
-        const char* objPath  = "rt_tri.obj";
+        const char* objPath = "rt_tri.obj";
         const char* meshPath = "rt_tri.noxmesh";
         REQUIRE(WriteTempFile(objPath, k_triangleObj));
 
@@ -258,14 +234,14 @@ TEST_SUITE("Cooker round-trip") {
         CHECK(h != INVALID_MESH);
         CHECK(r.uploadCalled);
         CHECK(r.lastVertexCount == 3);
-        CHECK(r.lastIndexCount  == 3);
+        CHECK(r.lastIndexCount == 3);
 
         remove(objPath);
         remove(meshPath);
     }
 
     TEST_CASE("Quad OBJ round-trips with welded vertex count") {
-        const char* objPath  = "rt_quad.obj";
+        const char* objPath = "rt_quad.obj";
         const char* meshPath = "rt_quad.noxmesh";
         REQUIRE(WriteTempFile(objPath, k_quadObj));
 
@@ -278,14 +254,14 @@ TEST_SUITE("Cooker round-trip") {
 
         CHECK(h != INVALID_MESH);
         CHECK(r.lastVertexCount == 4);
-        CHECK(r.lastIndexCount  == 6);
+        CHECK(r.lastIndexCount == 6);
 
         remove(objPath);
         remove(meshPath);
     }
 
     TEST_CASE("Round-trip preserves first vertex position") {
-        const char* objPath  = "rt_pos.obj";
+        const char* objPath = "rt_pos.obj";
         const char* meshPath = "rt_pos.noxmesh";
         REQUIRE(WriteTempFile(objPath, k_triangleObj));
 

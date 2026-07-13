@@ -22,12 +22,32 @@ enum class ErrorCode : uint32_t {
 using MeshHandle = uint32_t;
 constexpr auto INVALID_MESH = UINT32_MAX;
 
-// Vertex layout: position + normal + packed RGBA color.
+// ── Texture types ──────────────────────────────────────────────────────────
+// Opaque handle returned by IRenderer::UploadTexture.
+// UINT32_MAX means invalid/unloaded.
+
+using TextureHandle = uint32_t;
+constexpr auto INVALID_TEXTURE = UINT32_MAX;
+
+// Vertex layout: position + normal + UV + packed RGBA colour.
 // Matches the input layout declared in the D3D12 PSO.
+// NOTE: bumping this layout requires incrementing NOX_MESH_VERSION in nox_mesh.hpp.
 struct Vertex {
-    float position[3]; // object-space XYZ
-    float normal[3]; // object-space normal
-    uint32_t colour; // RGBA8 packed — use PackRGBA() from math.hpp
+    float    position[3]; // object-space XYZ
+    float    normal[3];   // object-space normal
+    float    uv[2];       // texture coordinates (U, V)
+    uint32_t colour;      // RGBA8 packed — use PackRGBA() from math.hpp
+};
+
+// ── Material ───────────────────────────────────────────────────────────────
+// Passed to IRenderer::DrawMesh to control surface appearance.
+// texture — handle returned by IRenderer::UploadTexture, or INVALID_TEXTURE
+//           to use the white 1x1 fallback (mesh renders with tint colour only).
+// tint    — RGBA8 packed multiplier applied to the texture sample in the PS.
+//           0xFFFFFFFF (white) = no tint; use PackRGBA() from math.hpp.
+struct Material {
+    TextureHandle texture = INVALID_TEXTURE;
+    uint32_t      tint    = 0xFFFFFFFF;
 };
 
 // ── Math types ─────────────────────────────────────────────────────────────

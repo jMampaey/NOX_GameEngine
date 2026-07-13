@@ -46,6 +46,14 @@ bool D3D12Renderer::Init(void* windowHandle, const uint32_t width, const uint32_
         printf("Renderer: CreateMeshPipeline failed\n");
         return false;
     }
+    if (!CreateTextureHeap()) {
+        printf("Renderer: CreateTextureHeap failed\n");
+        return false;
+    }
+    if (!CreateWhiteTexture()) {
+        printf("Renderer: CreateWhiteTexture failed\n");
+        return false;
+    }
 
     // Default camera: identity view, identity proj — replaced by SetCamera each frame
     m_viewMatrix = Math::Identity();
@@ -385,16 +393,12 @@ bool D3D12Renderer::CreateCommandAllocatorAndList() {
     if (!CreatePerFrameAllocators(m_offscreenAllocators, m_offscreenList, "offscreen")) return false;
 
     // ── Dedicated upload allocator ─────────────────────────────────────────
-    // Separate from per-frame allocators so UploadMesh can be called safely
-    // between frames without disturbing in-flight command lists.
     if (FAILED(m_device->CreateCommandAllocator(
         D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&m_uploadAllocator)))) return false;
-
     if (FAILED(m_device->CreateCommandList(
         0, D3D12_COMMAND_LIST_TYPE_DIRECT, m_uploadAllocator.Get(), nullptr,
         IID_PPV_ARGS(&m_uploadList)))) return false;
-
-    m_uploadList->Close(); // start closed — Reset() before each use
+    m_uploadList->Close();
 
     return true;
 }
@@ -615,18 +619,57 @@ bool D3D12Renderer::CreateTimestampQueryHeap() {
 }
 
 bool D3D12Renderer::CreateMeshPipeline() {
-    // ── Root signature: one root CBV at b0, 16 float constants (one mat4) ─
-    D3D12_ROOT_PARAMETER root_param = {};
-    root_param.ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-    root_param.Constants.ShaderRegister = 0;
-    root_param.Constants.RegisterSpace = 0;
-    root_param.Constants.Num32BitValues = 48; // world(16) + view(16) + proj(16)
-    root_param.ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
+    // ── Root signature ─────────────────────────────────────────────────────
+    // Slot 0: 48 root constants — world(16) + view(16) + proj(16), vertex-only
+    // Slot 1: descriptor table — 1 SRV (t0, texture), pixel-only
+    // Slot 2:  1 root constant — packed RGBA8 tint (b1), pixel-only
+    D3D12_ROOT_PARAMETER root_params[3] = {};
+
+    root_params[0].ParameterType                  = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+    root_params[0].Constants.ShaderRegister        = 0; // b0
+    root_params[0].Constants.RegisterSpace         = 0;
+    root_params[0].Constants.Num32BitValues        = 48; // world(16) + view(16) + proj(16)
+    root_params[0].ShaderVisibility                = D3D12_SHADER_VISIBILITY_VERTEX;
+
+    D3D12_DESCRIPTOR_RANGE srv_range = {};
+    srv_range.RangeType                         = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+    srv_range.NumDescriptors                    = 1;
+    srv_range.BaseShaderRegister                = 0; // t0
+    srv_range.RegisterSpace                     = 0;
+    srv_range.OffsetInDescriptorsFromTableStart = 0;
+
+    root_params[1].ParameterType                       = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+    root_params[1].DescriptorTable.NumDescriptorRanges = 1;
+    root_params[1].DescriptorTable.pDescriptorRanges   = &srv_range;
+    root_params[1].ShaderVisibility                    = D3D12_SHADER_VISIBILITY_PIXEL;
+
+    root_params[2].ParameterType                  = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+    root_params[2].Constants.ShaderRegister        = 1; // b1
+    root_params[2].Constants.RegisterSpace         = 0;
+    root_params[2].Constants.Num32BitValues        = 1; // packed RGBA8 tint
+    root_params[2].ShaderVisibility                = D3D12_SHADER_VISIBILITY_PIXEL;
+
+    // Static sampler — linear wrap at s0
+    D3D12_STATIC_SAMPLER_DESC sampler = {};
+    sampler.Filter           = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
+    sampler.AddressU         = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+    sampler.AddressV         = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+    sampler.AddressW         = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+    sampler.MipLODBias       = 0.f;
+    sampler.MaxAnisotropy    = 1;
+    sampler.ComparisonFunc   = D3D12_COMPARISON_FUNC_ALWAYS;
+    sampler.MinLOD           = 0.f;
+    sampler.MaxLOD           = D3D12_FLOAT32_MAX;
+    sampler.ShaderRegister   = 0; // s0
+    sampler.RegisterSpace    = 0;
+    sampler.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
 
     D3D12_ROOT_SIGNATURE_DESC rs_desc = {};
-    rs_desc.NumParameters = 1;
-    rs_desc.pParameters = &root_param;
-    rs_desc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
+    rs_desc.NumParameters     = 3;
+    rs_desc.pParameters       = root_params;
+    rs_desc.NumStaticSamplers = 1;
+    rs_desc.pStaticSamplers   = &sampler;
+    rs_desc.Flags             = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
 
     ComPtr<ID3DBlob> rs_blob, rs_error;
     if (FAILED(D3D12SerializeRootSignature(&rs_desc, D3D_ROOT_SIGNATURE_VERSION_1, &rs_blob, &rs_error))) {
@@ -659,10 +702,12 @@ bool D3D12Renderer::CreateMeshPipeline() {
     }
 
     // ── Input layout matching Vertex struct ────────────────────────────────
+    // position(12) + normal(12) + uv(8) + colour(4) = 36 bytes
     D3D12_INPUT_ELEMENT_DESC input_layout[] = {
-        {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
-        {"NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 12, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
-        {"COLOR", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 0, 24, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+        {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0,  0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+        {"NORMAL",   0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 12, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+        {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT,    0, 24, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+        {"COLOR",    0, DXGI_FORMAT_R8G8B8A8_UNORM,  0, 32, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
     };
 
     // ── Pipeline state object ──────────────────────────────────────────────
@@ -738,9 +783,7 @@ ComPtr<ID3D12Resource> D3D12Renderer::UploadToGPU(const void* data, uint64_t byt
     upload->Unmap(0, nullptr);
 
     // ── Record copy command and flush synchronously ────────────────────────
-    // Use the dedicated upload allocator — never touches per-frame allocators
-    // so UploadMesh is safe to call between frames without disturbing any
-    // in-flight command lists.
+    // Use the dedicated upload allocator — never touches per-frame allocators.
     m_uploadAllocator->Reset();
     m_uploadList->Reset(m_uploadAllocator.Get(), nullptr);
 
@@ -819,20 +862,35 @@ void D3D12Renderer::SetCamera(const mat4& view, const mat4& proj) {
     m_projMatrix = proj;
 }
 
-void D3D12Renderer::DrawMesh(MeshHandle mesh, const mat4& worldMatrix) {
+void D3D12Renderer::DrawMesh(MeshHandle mesh, const mat4& worldMatrix, const Material& material) {
     if (mesh == INVALID_MESH || mesh >= MAX_MESHES || !m_meshes[mesh].alive) return;
     if (!m_rootSignature || !m_meshPSO) return;
 
     const GPUMesh& gm = m_meshes[mesh];
 
+    // Resolve texture — fall back to white if invalid or not alive
+    TextureHandle texSlot = m_whiteTexture;
+    if (material.texture != INVALID_TEXTURE && material.texture < MAX_TEXTURES
+        && m_textures[material.texture].alive)
+        texSlot = material.texture;
+
     m_offscreenList->SetPipelineState(m_meshPSO.Get());
     m_offscreenList->SetGraphicsRootSignature(m_rootSignature.Get());
+
+    // Slot 1: bind texture SRV descriptor table
+    ID3D12DescriptorHeap* heaps[] = {m_srvHeap.Get()};
+    m_offscreenList->SetDescriptorHeaps(1, heaps);
+    if (texSlot != INVALID_TEXTURE && texSlot < MAX_TEXTURES)
+        m_offscreenList->SetGraphicsRootDescriptorTable(1, m_textures[texSlot].gpuHandle);
+
+    // Slot 2: bind packed RGBA tint as a single root constant
+    m_offscreenList->SetGraphicsRoot32BitConstants(2, 1, &material.tint, 0);
+
     m_offscreenList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     m_offscreenList->IASetVertexBuffers(0, 1, &gm.vbv);
     m_offscreenList->IASetIndexBuffer(&gm.ibv);
 
-    // Pack world + view + proj into the 48 root constants
-    // Offsets: world=0, view=16, proj=32
+    // Slot 0: pack world + view + proj into the 48 root constants
     m_offscreenList->SetGraphicsRoot32BitConstants(0, 16, &worldMatrix.m[0][0], 0);
     m_offscreenList->SetGraphicsRoot32BitConstants(0, 16, &m_viewMatrix.m[0][0], 16);
     m_offscreenList->SetGraphicsRoot32BitConstants(0, 16, &m_projMatrix.m[0][0], 32);
@@ -840,6 +898,144 @@ void D3D12Renderer::DrawMesh(MeshHandle mesh, const mat4& worldMatrix) {
     m_offscreenList->DrawIndexedInstanced(gm.indexCount, 1, 0, 0, 0);
 }
 
+
+// ── Texture heap ───────────────────────────────────────────────────────────
+
+bool D3D12Renderer::CreateTextureHeap() {
+    D3D12_DESCRIPTOR_HEAP_DESC desc = {};
+    desc.Type           = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+    desc.NumDescriptors = MAX_TEXTURES;
+    desc.Flags          = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+    if (FAILED(m_device->CreateDescriptorHeap(&desc, IID_PPV_ARGS(&m_srvHeap)))) return false;
+    m_srvDescriptorSize = m_device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+    return true;
+}
+
+bool D3D12Renderer::CreateWhiteTexture() {
+    const uint8_t white[4] = {255, 255, 255, 255};
+    m_whiteTexture = UploadTexture(white, 1, 1);
+    return m_whiteTexture != INVALID_TEXTURE;
+}
+
+// ── Texture upload ──────────────────────────────────────────────────────────
+
+TextureHandle D3D12Renderer::UploadTexture(const uint8_t* rgba, uint32_t width, uint32_t height) {
+    if (!rgba || width == 0 || height == 0) return INVALID_TEXTURE;
+
+    uint32_t slot = INVALID_TEXTURE;
+    for (uint32_t i = 0; i < MAX_TEXTURES; ++i) {
+        if (!m_textures[i].alive) { slot = i; break; }
+    }
+    if (slot == INVALID_TEXTURE) {
+        printf("Renderer: UploadTexture — texture pool full\n");
+        return INVALID_TEXTURE;
+    }
+
+    D3D12_HEAP_PROPERTIES defaultHeap = {};
+    defaultHeap.Type = D3D12_HEAP_TYPE_DEFAULT;
+
+    D3D12_RESOURCE_DESC texDesc = {};
+    texDesc.Dimension        = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    texDesc.Width            = width;
+    texDesc.Height           = height;
+    texDesc.DepthOrArraySize = 1;
+    texDesc.MipLevels        = 1;
+    texDesc.Format           = DXGI_FORMAT_R8G8B8A8_UNORM;
+    texDesc.SampleDesc       = {1, 0};
+    texDesc.Layout           = D3D12_TEXTURE_LAYOUT_UNKNOWN;
+
+    ComPtr<ID3D12Resource> texResource;
+    if (FAILED(m_device->CreateCommittedResource(
+        &defaultHeap, D3D12_HEAP_FLAG_NONE, &texDesc,
+        D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&texResource)))) {
+        printf("Renderer: UploadTexture — CreateCommittedResource failed\n");
+        return INVALID_TEXTURE;
+    }
+
+    const uint64_t rowPitch   = static_cast<uint64_t>(width) * 4;
+    const uint64_t uploadSize = rowPitch * height;
+
+    D3D12_HEAP_PROPERTIES uploadHeap = {};
+    uploadHeap.Type = D3D12_HEAP_TYPE_UPLOAD;
+
+    D3D12_RESOURCE_DESC bufDesc = {};
+    bufDesc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
+    bufDesc.Width            = uploadSize;
+    bufDesc.Height           = 1;
+    bufDesc.DepthOrArraySize = 1;
+    bufDesc.MipLevels        = 1;
+    bufDesc.SampleDesc       = {1, 0};
+    bufDesc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+
+    ComPtr<ID3D12Resource> uploadBuf;
+    if (FAILED(m_device->CreateCommittedResource(
+        &uploadHeap, D3D12_HEAP_FLAG_NONE, &bufDesc,
+        D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&uploadBuf)))) {
+        return INVALID_TEXTURE;
+    }
+
+    void* mapped = nullptr;
+    const D3D12_RANGE readRange = {0, 0};
+    uploadBuf->Map(0, &readRange, &mapped);
+    memcpy(mapped, rgba, uploadSize);
+    uploadBuf->Unmap(0, nullptr);
+
+    m_uploadAllocator->Reset();
+    m_uploadList->Reset(m_uploadAllocator.Get(), nullptr);
+
+    D3D12_TEXTURE_COPY_LOCATION dst = {};
+    dst.pResource        = texResource.Get();
+    dst.Type             = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+    dst.SubresourceIndex = 0;
+
+    D3D12_TEXTURE_COPY_LOCATION src = {};
+    src.pResource                          = uploadBuf.Get();
+    src.Type                               = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+    src.PlacedFootprint.Offset             = 0;
+    src.PlacedFootprint.Footprint.Format   = DXGI_FORMAT_R8G8B8A8_UNORM;
+    src.PlacedFootprint.Footprint.Width    = width;
+    src.PlacedFootprint.Footprint.Height   = height;
+    src.PlacedFootprint.Footprint.Depth    = 1;
+    src.PlacedFootprint.Footprint.RowPitch = static_cast<UINT>(rowPitch);
+
+    m_uploadList->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+    TransitionBarrier(m_uploadList.Get(), texResource.Get(),
+                      D3D12_RESOURCE_STATE_COPY_DEST,
+                      D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    m_uploadList->Close();
+
+    ID3D12CommandList* lists[] = {m_uploadList.Get()};
+    m_commandQueue->ExecuteCommandLists(1, lists);
+    WaitForGPU();
+
+    D3D12_CPU_DESCRIPTOR_HANDLE cpuHandle = m_srvHeap->GetCPUDescriptorHandleForHeapStart();
+    D3D12_GPU_DESCRIPTOR_HANDLE gpuHandle = m_srvHeap->GetGPUDescriptorHandleForHeapStart();
+    cpuHandle.ptr += static_cast<uint64_t>(slot) * m_srvDescriptorSize;
+    gpuHandle.ptr += static_cast<uint64_t>(slot) * m_srvDescriptorSize;
+
+    D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc = {};
+    srvDesc.Format                    = DXGI_FORMAT_R8G8B8A8_UNORM;
+    srvDesc.ViewDimension             = D3D12_SRV_DIMENSION_TEXTURE2D;
+    srvDesc.Shader4ComponentMapping   = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+    srvDesc.Texture2D.MipLevels       = 1;
+    m_device->CreateShaderResourceView(texResource.Get(), &srvDesc, cpuHandle);
+
+    GPUTexture& t = m_textures[slot];
+    t.resource  = std::move(texResource);
+    t.cpuHandle = cpuHandle;
+    t.gpuHandle = gpuHandle;
+    t.alive     = true;
+
+    printf("Renderer: UploadTexture slot=%u %ux%u\n", slot, width, height);
+    return slot;
+}
+
+void D3D12Renderer::DestroyTexture(TextureHandle texture) {
+    if (texture == INVALID_TEXTURE || texture >= MAX_TEXTURES) return;
+    if (!m_textures[texture].alive) return;
+    WaitForGPU();
+    m_textures[texture] = {};
+}
 
 extern "C" __declspec(dllexport) IRenderer* CreateRenderer() { return new D3D12Renderer(); }
 extern "C" __declspec(dllexport) void DestroyRenderer(const IRenderer* renderer) { delete renderer; }

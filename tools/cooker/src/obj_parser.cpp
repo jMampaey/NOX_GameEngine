@@ -36,10 +36,17 @@ struct Vec3Raw {
     float x, y, z;
 };
 
-// A single (pos_idx, norm_idx) pair — the key for index welding.
+// POD wrapper for a 2-float UV pair — arrays are not assignable so GrowArray
+// cannot be instantiated with float[2] directly.
+struct Vec2Raw {
+    float u, v;
+};
+
+// A (pos_idx, norm_idx, uv_idx) tuple — the key for index welding.
 struct WeldKey {
     int32_t posIdx;
     int32_t normIdx;
+    int32_t uvIdx;
 };
 
 // Flat hash map for welding: maps WeldKey → unified vertex index.
@@ -73,7 +80,7 @@ struct WeldMap {
         // Grow at 75% load
         if (count * 4 >= cap * 3) { if (!Grow()) return false; }
 
-        const auto hash = key.posIdx * 2654435761u ^ key.normIdx * 2246822519u;
+        const auto hash = static_cast<uint32_t>(key.posIdx * 2654435761u ^ key.normIdx * 2246822519u ^ key.uvIdx * 2166136261u);
         uint32_t idx = hash & (cap - 1);
 
         for (uint32_t i = 0; i < cap; ++i) {
@@ -105,7 +112,7 @@ private:
 
         for (uint32_t i = 0; i < cap; ++i) {
             if (!slots[i].filled) continue;
-            const auto hash = slots[i].key.posIdx * 2654435761u ^ slots[i].key.normIdx * 2246822519u;
+            const auto hash = static_cast<uint32_t>(slots[i].key.posIdx * 2654435761u ^ slots[i].key.normIdx * 2246822519u ^ slots[i].key.uvIdx * 2166136261u);
             uint32_t idx = hash & (newCap - 1);
             while (newSlots[idx].filled) idx = (idx + 1) & (newCap - 1);
             newSlots[idx] = slots[i];
@@ -194,9 +201,10 @@ bool ObjParser::Parse(const char* path) {
     FILE* f = nullptr;
     if (fopen_s(&f, path, "r") != 0 || !f) return false;
 
-    // ── First pass: collect positions and normals ──────────────────────────
+    // ── First pass: collect positions, normals and UVs ───────────────────────
     GrowArray<Vec3Raw> positions;
     GrowArray<Vec3Raw> normals;
+    GrowArray<Vec2Raw> uvs;
 
     // Count faces for weld map initial capacity estimate
     uint32_t faceCount = 0;
@@ -207,6 +215,14 @@ bool ObjParser::Parse(const char* path) {
             float vals[3] = {};
             ParseFloats(p + 2, vals, 3);
             if (!positions.Push({vals[0], vals[1], vals[2]})) {
+                fclose(f);
+                return false;
+            }
+        }
+        else if (p[0] == 'v' && p[1] == 't' && p[2] == ' ') {
+            float vals[2] = {};
+            ParseFloats(p + 3, vals, 2);
+            if (!uvs.Push({vals[0], vals[1]})) {
                 fclose(f);
                 return false;
             }
@@ -246,8 +262,9 @@ bool ObjParser::Parse(const char* path) {
         p += 2;
 
         // Parse exactly 3 face vertices (triangles only)
-        int32_t facePos[3] = {-1, -1, -1};
+        int32_t facePos[3]  = {-1, -1, -1};
         int32_t faceNorm[3] = {-1, -1, -1};
+        int32_t faceUV[3]   = {-1, -1, -1};
         auto tokenCount = 0;
 
         while (tokenCount < 3) {
@@ -267,9 +284,23 @@ bool ObjParser::Parse(const char* path) {
             }
             memcpy(token, tokenStart, len);
 
+            // ParseFaceVertex already parses the UV index internally — re-parse
+            // here to extract it from the token directly
             if (!ParseFaceVertex(token, facePos[tokenCount], faceNorm[tokenCount])) {
                 fclose(f);
                 return false;
+            }
+            // Extract UV index from token (pos/uv/norm or pos//norm format)
+            {
+                char* end;
+                strtol(token, &end, 10); // skip pos
+                if (*end == '/') {
+                    ++end;
+                    if (*end != '/') {
+                        long uv = strtol(end, &end, 10);
+                        if (uv != 0) faceUV[tokenCount] = static_cast<int32_t>(uv) - 1;
+                    }
+                }
             }
             ++tokenCount;
         }
@@ -284,6 +315,7 @@ bool ObjParser::Parse(const char* path) {
         for (auto i = 0; i < 3; ++i) {
             const int32_t pi = facePos[i];
             const int32_t ni = faceNorm[i];
+            const int32_t ti = faceUV[i];
 
             // Validate position index
             if (pi < 0 || static_cast<uint32_t>(pi) >= positions.count) {
@@ -291,7 +323,7 @@ bool ObjParser::Parse(const char* path) {
                 return false;
             }
 
-            const WeldKey key = {pi, ni};
+            const WeldKey key = {pi, ni, ti};
             auto isNew = false;
 
             if (!weld.GetOrInsert(key, outVerts.count, triIdx[i], isNew)) {
@@ -311,7 +343,13 @@ bool ObjParser::Parse(const char* path) {
                     v.normal[1] = normals.data[ni].y;
                     v.normal[2] = normals.data[ni].z;
                 }
-                // else: normal stays zero — mesh has no normals
+                // else: normal stays zero
+
+                if (ti >= 0 && static_cast<uint32_t>(ti) < uvs.count) {
+                    v.uv[0] = uvs.data[ti].u;
+                    v.uv[1] = 1.f - uvs.data[ti].v; // flip V — OBJ is bottom-left, D3D is top-left
+                }
+                // else: uv stays zero
 
                 v.colour = white;
 

@@ -4,63 +4,72 @@
 #include <cstdio>
 #include <cstring>
 
-// ── GameModule ─────────────────────────────────────────────────────────────
-
 bool GameModule::Init(const GameContext& context) {
     m_ctx = context;
 
-    // ── Create scene entities ──────────────────────────────────────────────
+    // Create scene entities
     if (m_ctx.scene) {
         m_floorEntity = m_ctx.scene->CreateEntity("Floor");
-        m_boxEntity = m_ctx.scene->CreateEntity("Box");
+        m_boxEntity   = m_ctx.scene->CreateEntity("Box");
         m_ctx.scene->SetLocalPosition(m_floorEntity, {0.f, -1.f, 0.f});
-        m_ctx.scene->SetLocalPosition(m_boxEntity, {m_state.playerX, m_state.playerY, m_state.playerZ});
+        m_ctx.scene->SetLocalPosition(m_boxEntity,   {m_state.playerX, m_state.playerY, m_state.playerZ});
     }
 
-    // ── Create physics bodies ──────────────────────────────────────────────
+    // Create physics bodies
     if (m_ctx.physics) {
         m_floorBody = m_ctx.physics->CreateBody({
-            .shape = ShapeType::Box, .position = {0.f, -1.f, 0.f}, .half_extents = {10.f, 0.5f, 10.f}, .is_static = true
+            .shape        = ShapeType::Box,
+            .position     = {0.f, -1.f, 0.f},
+            .half_extents = {10.f, 0.5f, 10.f},
+            .is_static    = true
         });
         m_boxBody = m_ctx.physics->CreateBody({
-            .shape = ShapeType::Box, .position = {m_state.playerX, m_state.playerY, m_state.playerZ},
-            .half_extents = {0.5f, 0.5f, 0.5f}, .mass = 1.f, .is_static = false
+            .shape        = ShapeType::Box,
+            .position     = {m_state.playerX, m_state.playerY, m_state.playerZ},
+            .half_extents = {0.5f, 0.5f, 0.5f},
+            .mass         = 1.f,
+            .is_static    = false
         });
     }
 
-    // ── Load meshes via registry ───────────────────────────────────────────
+    // Load meshes and textures via registries
     if (m_ctx.meshRegistry && m_ctx.renderer) {
-        m_ctx.meshRegistry->Load(k_cubeMeshPath, m_ctx.renderer);
+        m_ctx.meshRegistry->Load(k_cubeMeshPath,  m_ctx.renderer);
         m_ctx.meshRegistry->Load(k_floorMeshPath, m_ctx.renderer);
     }
+    if (m_ctx.textureRegistry && m_ctx.renderer)
+        m_ctx.textureRegistry->Load(k_checkerTexturePath, m_ctx.renderer);
 
-    // ── Subscribe to asset hot-reload events ───────────────────────────────
-    if (m_ctx.eventBus) m_ctx.eventBus->Subscribe(EVENT_ASSET_UPDATED, AssetUpdatedCallback, this);
+    // Subscribe to asset hot-reload events
+    if (m_ctx.eventBus)
+        m_ctx.eventBus->Subscribe(EVENT_ASSET_UPDATED, AssetUpdatedCallback, this);
 
     printf("Game: Init (level %d, score %d)\n", m_state.levelIndex, m_state.score);
     return true;
 }
 
 void GameModule::Shutdown() {
-    if (m_ctx.eventBus) m_ctx.eventBus->Unsubscribe(EVENT_ASSET_UPDATED, AssetUpdatedCallback);
+    if (m_ctx.eventBus)
+        m_ctx.eventBus->Unsubscribe(EVENT_ASSET_UPDATED, AssetUpdatedCallback);
 
-    // Registry owns all mesh handles — Shutdown() destroys them all
-    if (m_ctx.meshRegistry && m_ctx.renderer) m_ctx.meshRegistry->Shutdown(m_ctx.renderer);
+    // Registries own all GPU handles — Shutdown() destroys them all
+    if (m_ctx.meshRegistry    && m_ctx.renderer) m_ctx.meshRegistry->Shutdown(m_ctx.renderer);
+    if (m_ctx.textureRegistry && m_ctx.renderer) m_ctx.textureRegistry->Shutdown(m_ctx.renderer);
 
     if (m_ctx.physics) {
-        if (m_boxBody != INVALID_BODY) m_ctx.physics->DestroyBody(m_boxBody);
+        if (m_boxBody   != INVALID_BODY) m_ctx.physics->DestroyBody(m_boxBody);
         if (m_floorBody != INVALID_BODY) m_ctx.physics->DestroyBody(m_floorBody);
     }
 
     if (m_ctx.scene) {
-        if (m_boxEntity != INVALID_ENTITY) m_ctx.scene->DestroyEntity(m_boxEntity);
+        if (m_boxEntity   != INVALID_ENTITY) m_ctx.scene->DestroyEntity(m_boxEntity);
         if (m_floorEntity != INVALID_ENTITY) m_ctx.scene->DestroyEntity(m_floorEntity);
     }
 
-    m_floorBody = INVALID_BODY;
-    m_boxBody = INVALID_BODY;
+    m_floorBody   = INVALID_BODY;
+    m_boxBody     = INVALID_BODY;
     m_floorEntity = INVALID_ENTITY;
-    m_boxEntity = INVALID_ENTITY;
+    m_boxEntity   = INVALID_ENTITY;
 
     printf("Game: Shutdown\n");
 }
@@ -68,42 +77,45 @@ void GameModule::Shutdown() {
 void GameModule::Update(const float deltaTime) {
     m_state.score += 1;
 
-    // ── Step physics ───────────────────────────────────────────────────────
-    // Note: mesh hot-reloads (FlushPending) are handled by EditorApp before
+    // Note: FlushPending for both registries is handled by EditorApp before
     // BeginOffscreen to guarantee the GPU is idle before destroying handles.
+
+    // Step physics
     if (m_ctx.physics) m_ctx.physics->Step(deltaTime);
 
-    // ── Sync physics transform into scene ──────────────────────────────────
+    // Sync physics transform into scene
     if (m_ctx.physics && m_ctx.scene && m_boxBody != INVALID_BODY && m_boxEntity != INVALID_ENTITY) {
         vec3 pos = {}, rot = {};
         m_ctx.physics->GetTransform(m_boxBody, &pos, &rot);
         m_ctx.scene->SetLocalPosition(m_boxEntity, pos);
         m_ctx.scene->SetLocalRotation(m_boxEntity, rot);
-
         m_state.playerX = pos.x;
         m_state.playerY = pos.y;
         m_state.playerZ = pos.z;
     }
 
-    // ── Draw meshes ────────────────────────────────────────────────────────
+    // Draw meshes
     if (m_ctx.renderer && m_ctx.meshRegistry) {
-        const MeshHandle cubeMesh = m_ctx.meshRegistry->Get(k_cubeMeshPath);
+        const MeshHandle cubeMesh  = m_ctx.meshRegistry->Get(k_cubeMeshPath);
         const MeshHandle floorMesh = m_ctx.meshRegistry->Get(k_floorMeshPath);
+        const TextureHandle checker = m_ctx.textureRegistry
+            ? m_ctx.textureRegistry->Get(k_checkerTexturePath) : INVALID_TEXTURE;
 
         if (cubeMesh != INVALID_MESH) {
-            mat4 world = Math::TRS({m_state.playerX, m_state.playerY, m_state.playerZ}, {0.f, 0.f, 0.f},
-                                   {1.f, 1.f, 1.f});
-            m_ctx.renderer->DrawMesh(cubeMesh, world);
+            mat4 world = Math::TRS(
+                {m_state.playerX, m_state.playerY, m_state.playerZ},
+                {0.f, 0.f, 0.f}, {1.f, 1.f, 1.f});
+            m_ctx.renderer->DrawMesh(cubeMesh, world, Material{checker});
         }
 
         if (floorMesh != INVALID_MESH) {
             mat4 floor_world = Math::TRS({0.f, -1.f, 0.f}, {0.f, 0.f, 0.f}, {1.f, 1.f, 1.f});
-            m_ctx.renderer->DrawMesh(floorMesh, floor_world);
+            m_ctx.renderer->DrawMesh(floorMesh, floor_world, Material{checker});
         }
     }
 }
 
-// ── Asset hot-reload ───────────────────────────────────────────────────────
+// Asset hot-reload
 
 void GameModule::AssetUpdatedCallback(const void* data, void* userPtr) {
     static_cast<GameModule*>(userPtr)->OnAssetUpdated(data);
@@ -111,29 +123,32 @@ void GameModule::AssetUpdatedCallback(const void* data, void* userPtr) {
 
 void GameModule::OnAssetUpdated(const void* eventData) {
     const auto* evt = static_cast<const AssetUpdatedEvent*>(eventData);
-    if (m_ctx.meshRegistry) m_ctx.meshRegistry->MarkStale(evt->path);
+    if (m_ctx.meshRegistry)    m_ctx.meshRegistry->MarkStale(evt->path);
+    if (m_ctx.textureRegistry) m_ctx.textureRegistry->MarkStale(evt->path);
 }
 
-// ── State ──────────────────────────────────────────────────────────────────
+// State
 
 void GameModule::SaveState(StateBlob& blob) {
     static_assert(sizeof(GameState) <= StateBlob::MAX_SIZE, "GameState exceeds StateBlob capacity");
     memcpy(blob.data, &m_state, sizeof(GameState));
     blob.size = sizeof(GameState);
-    printf("Game: SaveState (%u bytes) — score=%d pos=(%.2f, %.2f, %.2f)\n", blob.size, m_state.score, m_state.playerX,
-           m_state.playerY, m_state.playerZ);
+    printf("Game: SaveState (%u bytes) score=%d pos=(%.2f, %.2f, %.2f)\n",
+           blob.size, m_state.score, m_state.playerX, m_state.playerY, m_state.playerZ);
 }
 
 void GameModule::LoadState(const StateBlob& blob) {
     if (blob.size == sizeof(GameState)) {
         memcpy(&m_state, blob.data, sizeof(GameState));
-        printf("Game: LoadState — score=%d pos=(%.2f, %.2f, %.2f)\n", m_state.score, m_state.playerX, m_state.playerY,
-               m_state.playerZ);
+        printf("Game: LoadState score=%d pos=(%.2f, %.2f, %.2f)\n",
+               m_state.score, m_state.playerX, m_state.playerY, m_state.playerZ);
+    } else {
+        printf("Game: LoadState size mismatch (%u vs %zu), starting fresh\n",
+               blob.size, sizeof(GameState));
     }
-    else { printf("Game: LoadState — size mismatch (%u vs %zu), starting fresh\n", blob.size, sizeof(GameState)); }
 }
 
-// ── Factory ────────────────────────────────────────────────────────────────
+// Factory
 
-extern "C" __declspec(dllexport) IGameModule* CreateGame() { return new GameModule(); }
-extern "C" __declspec(dllexport) void DestroyGame(const IGameModule* game) { delete game; }
+extern "C" __declspec(dllexport) IGameModule* CreateGame()                         { return new GameModule(); }
+extern "C" __declspec(dllexport) void         DestroyGame(const IGameModule* game) { delete game; }

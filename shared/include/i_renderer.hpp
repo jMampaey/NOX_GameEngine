@@ -50,7 +50,18 @@ struct IRenderer : IModule {
     virtual void DestroyMesh(MeshHandle mesh) = 0;
 
     // Submit a draw call for mesh inside BeginOffscreen/EndOffscreen.
-    // worldMatrix is a row-major mat4 (D3D convention).
+    // worldMatrix is row-major (D3D convention).
+    // material   — surface appearance; defaults to white fallback texture, no tint.
     // Must only be called between BeginOffscreen and EndOffscreen.
-    virtual void DrawMesh(MeshHandle mesh, const mat4& worldMatrix) = 0;
+    virtual void DrawMesh(MeshHandle mesh, const mat4& worldMatrix,
+                          const Material& material = {}) = 0;
+
+    // ── Texture API ────────────────────────────────────────────────────────
+    // Upload an RGBA8 image to GPU memory. Returns INVALID_TEXTURE on failure.
+    // rgba must point to width * height * 4 bytes of RGBA8 data.
+    // Data must remain valid until the call returns.
+    virtual TextureHandle UploadTexture(const uint8_t* rgba, uint32_t width, uint32_t height) = 0;
+
+    // Free GPU resources associated with a texture. Safe to call with INVALID_TEXTURE.
+    virtual void DestroyTexture(TextureHandle texture) = 0;
 };

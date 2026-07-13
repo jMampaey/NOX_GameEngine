@@ -32,6 +32,7 @@ private:
     EntityID m_boxEntity   = INVALID_ENTITY;
 
     // Asset paths — registry owns the handles
-    static constexpr const char* k_cubeMeshPath  = "assets/cube.noxmesh";
-    static constexpr const char* k_floorMeshPath = "assets/floor.noxmesh";
+    static constexpr const char* k_cubeMeshPath       = "assets/cube.noxmesh";
+    static constexpr const char* k_floorMeshPath      = "assets/floor.noxmesh";
+    static constexpr const char* k_checkerTexturePath = "assets/checkerboard.noxtex";
 };

@@ -25,7 +25,10 @@ add_library(engine.interfaces INTERFACE
         tools/cooker/src/obj_parser.hpp
         tools/cooker/src/main.cpp
         shared/include/asset_events.hpp
-        shared/include/mesh_registry.hpp)
+        shared/include/mesh_registry.hpp
+        shared/include/nox_tex.hpp
+        shared/include/texture_loader.hpp
+        shared/include/texture_registry.hpp)
 target_include_directories(engine.interfaces INTERFACE
         "${CMAKE_SOURCE_DIR}/shared/include"
 )

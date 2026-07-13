@@ -7,6 +7,8 @@ target_sources(engine.core.objects PRIVATE
         src/events/event_bus.cpp
         src/resources/mesh_loader.cpp
         src/resources/mesh_registry.cpp
+        src/resources/texture_loader.cpp
+        src/resources/texture_registry.cpp
 )
 
 target_include_directories(engine.core.objects PUBLIC

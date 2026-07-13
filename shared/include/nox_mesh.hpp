@@ -17,7 +17,7 @@
 // re-run the cooker. MeshLoader rejects files with a mismatched version
 
 constexpr uint32_t NOX_MESH_MAGIC = 0x584F4E4D; // 'MNOX' in little-endian
-constexpr uint32_t NOX_MESH_VERSION = 1;
+constexpr uint32_t NOX_MESH_VERSION = 2; // v2: Vertex gained uv[2] between colour and end
 
 struct NoxMeshHeader {
     uint32_t magic; // must be equal to NOX_MESH_MAGIC

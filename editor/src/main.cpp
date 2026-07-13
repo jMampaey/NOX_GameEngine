@@ -16,6 +16,7 @@
 #include "game_context.hpp"
 #include "event_bus.hpp"
 #include "mesh_registry.hpp"
+#include "texture_registry.hpp"
 
 using Microsoft::WRL::ComPtr;
 
@@ -59,9 +60,10 @@ struct EditorApp {
     D3D12_GPU_DESCRIPTOR_HANDLE offscreen_gpu = {};
 
     // ── Engine systems ────────────────────────────────────────────────────
-    EventBus     eventBus;
-    MeshRegistry meshRegistry;
-    EditorUI     ui;
+    EventBus        eventBus;
+    MeshRegistry    meshRegistry;
+    TextureRegistry textureRegistry;
+    EditorUI        ui;
 
     // ── Window state ──────────────────────────────────────────────────────
     uint32_t win_width  = 1280;
@@ -124,7 +126,8 @@ struct EditorApp {
         ctx.audio        = audio;
         ctx.renderer     = renderer;
         ctx.eventBus     = &eventBus;
-        ctx.meshRegistry = &meshRegistry;
+        ctx.meshRegistry    = &meshRegistry;
+        ctx.textureRegistry = &textureRegistry;
 
         if (!scripting->LoadGame("game.dll", ctx)) printf("Warning: game.dll not loaded — hot reload unavailable\n");
 
@@ -234,6 +237,7 @@ struct EditorApp {
             // Must happen before BeginOffscreen — destroying old mesh handles
             // while command recording is in progress causes DEVICE_HUNG.
             meshRegistry.FlushPending(renderer);
+            textureRegistry.FlushPending(renderer);
 
             // ── Render ─────────────────────────────────────────────────────
             renderer->BeginFrame();

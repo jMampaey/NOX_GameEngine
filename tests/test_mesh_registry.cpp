@@ -12,38 +12,37 @@
 // behaviour without a real GPU.
 
 struct RegistryStubRenderer : IRenderer {
-    uint32_t uploadCount  = 0;
+    uint32_t uploadCount = 0;
     uint32_t destroyCount = 0;
     MeshHandle nextHandle = 0; // increments each UploadMesh call
 
-    MeshHandle UploadMesh(const Vertex*, uint32_t vertexCount,
-                          const uint32_t*, uint32_t indexCount) override {
+    MeshHandle UploadMesh(const Vertex*, uint32_t vertexCount, const uint32_t*, uint32_t indexCount) override {
         if (vertexCount == 0 || indexCount == 0) return INVALID_MESH;
         return nextHandle++;
     }
 
-    void DestroyMesh(MeshHandle handle) override {
-        if (handle != INVALID_MESH) ++destroyCount;
-    }
+    void DestroyMesh(MeshHandle handle) override { if (handle != INVALID_MESH) ++destroyCount; }
 
-    bool Init(void*, uint32_t, uint32_t) override   { return false; }
-    void Shutdown() override                          {}
-    void BeginFrame() override                        {}
-    void Clear(float, float, float) override          {}
-    void BeginOffscreen() override                    {}
-    void EndOffscreen() override                      {}
+    bool Init(void*, uint32_t, uint32_t) override { return false; }
+    void Shutdown() override {}
+    void BeginFrame() override {}
+    void Clear(float, float, float) override {}
+    void BeginOffscreen() override {}
+    void EndOffscreen() override {}
     bool ResizeOffscreen(uint32_t, uint32_t) override { return false; }
-    void SubmitCommandList(void*) override             {}
-    void EndFrame() override                           {}
-    void Resize(uint32_t, uint32_t) override           {}
-    [[nodiscard]] void* GetDevice() const override     { return nullptr; }
+    void SubmitCommandList(void*) override {}
+    void EndFrame() override {}
+    void Resize(uint32_t, uint32_t) override {}
+    [[nodiscard]] void* GetDevice() const override { return nullptr; }
     [[nodiscard]] uint32_t GetFrameIndex() const override { return 0; }
-    void GetCurrentRTV(void*) const override           {}
-    void GetOffscreenSRV(void*, void*) const override  {}
-    void CopyOffscreenSRVTo(void*) const override      {}
+    void GetCurrentRTV(void*) const override {}
+    void GetOffscreenSRV(void*, void*) const override {}
+    void CopyOffscreenSRVTo(void*) const override {}
     [[nodiscard]] float GetLastGPUFrameTimeMs() const override { return 0.f; }
-    void SetCamera(const mat4&, const mat4&) override  {}
-    void DrawMesh(MeshHandle, const mat4&) override    {}
+    void SetCamera(const mat4&, const mat4&) override {}
+    void DrawMesh(MeshHandle, const mat4&, const Material&) override {}
+    TextureHandle UploadTexture(const uint8_t*, uint32_t, uint32_t) override { return INVALID_TEXTURE; }
+    void DestroyTexture(TextureHandle) override {}
 };
 
 // ── Helpers ────────────────────────────────────────────────────────────────
@@ -60,21 +59,20 @@ static void WriteTempNoxMesh(const char* path) {
     REQUIRE(f != nullptr);
 
     NoxMeshHeader header{};
-    header.magic       = NOX_MESH_MAGIC;
-    header.version     = NOX_MESH_VERSION;
+    header.magic = NOX_MESH_MAGIC;
+    header.version = NOX_MESH_VERSION;
     header.vertexCount = 3;
-    header.indexCount  = 3;
+    header.indexCount = 3;
 
     fwrite(&header, sizeof(header), 1, f);
-    fwrite(verts,   sizeof(Vertex),   3, f);
-    fwrite(idx,     sizeof(uint32_t), 3, f);
+    fwrite(verts, sizeof(Vertex), 3, f);
+    fwrite(idx, sizeof(uint32_t), 3, f);
     fclose(f);
 }
 
 // ── Tests ──────────────────────────────────────────────────────────────────
 
 TEST_SUITE("MeshRegistry") {
-
     TEST_CASE("Load returns INVALID_MESH for null path") {
         MeshRegistry reg;
         RegistryStubRenderer r;
@@ -157,7 +155,7 @@ TEST_SUITE("MeshRegistry") {
         MeshRegistry reg;
         RegistryStubRenderer r;
         MeshHandle loaded = reg.Load(path, &r);
-        MeshHandle got    = reg.Get(path);
+        MeshHandle got = reg.Get(path);
 
         CHECK(got != INVALID_MESH);
         CHECK(got == loaded);
@@ -186,8 +184,8 @@ TEST_SUITE("MeshRegistry") {
 
         MeshHandle reloaded = reg.Get(path);
         CHECK(reloaded != INVALID_MESH);
-        CHECK(reloaded != original);   // new handle issued
-        CHECK(r.destroyCount == 1);    // old handle destroyed
+        CHECK(reloaded != original); // new handle issued
+        CHECK(r.destroyCount == 1); // old handle destroyed
 
         remove(path);
     }
