@@ -899,10 +899,10 @@ The engine can upload and draw one hardcoded cube. This phase builds the full as
 - [x] Wire `AssetWatcher` into `EditorApp` startup/shutdown alongside the existing module lifecycle
 
 **Step 4 — Replace hardcoded geometry**
-- [ ] Add `assets/cube.obj` and `assets/floor.obj` source files
-- [ ] Pre-cook both to `assets/cube.noxmesh` and `assets/floor.noxmesh` (run cooker once manually or via a CMake custom command)
-- [ ] Update `game.dll` to load meshes via `MeshLoader::Load` at `Init` time rather than generating vertex data in code
-- [ ] Verify in RenderDoc that both meshes show correct geometry; confirm no descriptor heap misuse
+- [x] Add `assets/cube.obj` and `assets/floor.obj` source files
+- [x] Pre-cook both to `assets/cube.noxmesh` and `assets/floor.noxmesh` (run cooker once manually or via a CMake custom command)
+- [x] Update `game.dll` to load meshes via `MeshLoader::Load` at `Init` time rather than generating vertex data in code
+- [x] Verify in RenderDoc that both meshes show correct geometry; confirm no descriptor heap misuse
 
 **Milestone:** Two meshes loaded from `.noxmesh` files are visible in the viewport. Dropping a new `.obj` into `assets/` while the editor is running cooks and hot-reloads it automatically within one second. The game module references meshes by path, not by generated vertex data.
 
