@@ -30,14 +30,15 @@ public:
     ~AssetWatcher() { Shutdown(); }
 
     // Non-copyable
-    AssetWatcher(const AssetWatcher&) = delete;
+    AssetWatcher(const AssetWatcher&)            = delete;
     AssetWatcher& operator=(const AssetWatcher&) = delete;
 
-    // Start watching sourceDir for .obj files.
+    // Start watching sourceDir for .obj files, writing cooked .noxmesh to outputDir.
     // sourceDir   — path to the directory containing source .obj files
+    // outputDir   — path to the directory to write cooked .noxmesh files into
     // eventBus    — bus to publish AssetUpdatedEvent on (must outlive AssetWatcher)
     // pollMs      — how often to poll, in milliseconds (default 500)
-    bool Init(const char* sourceDir, EventBus* eventBus, uint32_t pollMs = 500);
+    bool Init(const char* sourceDir, const char* outputDir, EventBus* eventBus, uint32_t pollMs = 500);
 
     // Stop the watcher thread and join it. Safe to call multiple times.
     void Shutdown();
@@ -49,19 +50,20 @@ public:
 private:
     // Cooks a single .obj file to a .noxmesh alongside it.
     // Returns the output path on success, empty string on failure.
-    static bool CookObj(const char* objPath, char* outNoxPath, uint32_t _outBufferSize);
+    bool CookObj(const char* objPath, char* outNoxPath, uint32_t outBufSize);
 
-    // Scan sourceDirectory, cook any .obj whose .noxmesh is missing or older
+    // Scan sourceDir, cook any .obj whose .noxmesh is missing or older.
     void ScanAndCook();
 
     static DWORD WINAPI WatcherThreadProc(void* param);
 
     // ── State ──────────────────────────────────────────────────────────────
-    char m_sourceDir[MAX_PATH] = {};
-    EventBus* m_eventBus = nullptr;
-    uint32_t m_pollMs = 500;
+    char         m_sourceDir[MAX_PATH] = {};
+    char         m_outputDir[MAX_PATH] = {};
+    EventBus*    m_eventBus            = nullptr;
+    uint32_t     m_pollMs              = 500;
 
-    HANDLE m_thread = nullptr;
-    std::atomic<bool> m_stop = false;
-    std::atomic<bool> m_recookAll = false;
+    HANDLE               m_thread      = nullptr;
+    std::atomic<bool>    m_stop        = false;
+    std::atomic<bool>    m_recookAll   = false;
 };

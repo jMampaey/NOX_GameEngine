@@ -35,7 +35,7 @@ struct EditorUI {
     // ── Lifecycle ─────────────────────────────────────────────────────────
     bool Init(void* hwnd, ID3D12Device* device, int frame_count, DXGI_FORMAT rtv_format, ID3D12DescriptorHeap* srv_heap,
               D3D12_CPU_DESCRIPTOR_HANDLE srv_cpu, D3D12_GPU_DESCRIPTOR_HANDLE srv_gpu,
-              EventBus* eventBus, const char* assetDir);
+              EventBus* eventBus, const char* assetSourceDir, const char* assetOutputDir);
 
     void Shutdown();
 

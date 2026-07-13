@@ -18,6 +18,7 @@ target_include_directories(editor PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/src"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/panels"
         "${CMAKE_SOURCE_DIR}/tools/cooker/src"
+        "${CMAKE_SOURCE_DIR}/engine/core/src"
 )
 
 target_link_libraries(editor PRIVATE
@@ -30,3 +31,11 @@ target_link_libraries(editor PRIVATE
 
 # Keep the console window for debug output
 target_link_options(editor PRIVATE /SUBSYSTEM:CONSOLE)
+
+add_custom_command(TARGET editor POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_SOURCE_DIR}/editor/assets"
+        "$<TARGET_FILE_DIR:editor>/editor/assets"
+        COMMAND ${CMAKE_COMMAND} -E make_directory
+        "$<TARGET_FILE_DIR:editor>/assets"
+)

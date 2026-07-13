@@ -4,7 +4,7 @@
 bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, const DXGI_FORMAT rtv_format,
                     ID3D12DescriptorHeap* srv_heap, const D3D12_CPU_DESCRIPTOR_HANDLE srv_cpu,
                     const D3D12_GPU_DESCRIPTOR_HANDLE srv_gpu,
-                    EventBus* eventBus, const char* assetDir) {
+                    EventBus* eventBus, const char* assetSourceDir, const char* assetOutputDir) {
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
 
@@ -24,10 +24,10 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
     inspector.SetSceneTree(&sceneTree);
 
     // ── Asset watcher ──────────────────────────────────────────────────────
-    if (assetDir && eventBus) {
-        m_assetWatcher.Init(assetDir, eventBus);
+    if (assetSourceDir && assetOutputDir && eventBus) {
+        m_assetWatcher.Init(assetSourceDir, assetOutputDir, eventBus);
         assets.SetWatcher(&m_assetWatcher);
-        assets.SetAssetDir(assetDir);
+        assets.SetAssetDir(assetOutputDir); // panel lists cooked .noxmesh files
     }
 
     // Register panels in draw order

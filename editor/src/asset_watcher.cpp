@@ -18,21 +18,19 @@ static uint64_t GetFileWriteTime(const char* path) {
     return PackFiletime(data.ftLastWriteTime);
 }
 
-// Replace a file's extension in-place.
-// e.g. "assets/cube.obj" → "assets/cube.noxmesh"
-static void ReplaceExtension(const char* src, const char* newExt, char* out, uint32_t outSize) {
-    // Copy src into out
-    strncpy_s(out, outSize, src, outSize - 1);
+// Strips the directory and replaces the extension.
+// e.g. src="editor/src/assets/cube.obj", newExt=".noxmesh" -> out="cube.noxmesh"
+static void FileNameWithNewExt(const char* src, const char* newExt, char* out, uint32_t outSize) {
+    // Find the filename part (after last backslash or forward slash)
+    const char* name = src;
+    for (const char* p = src; *p; ++p) if (*p == '\\' || *p == '/') name = p + 1;
 
-    // Find the last dot
+    strncpy_s(out, outSize, name, outSize - 1);
+
+    // Replace extension
     char* dot = strrchr(out, '.');
-    if (dot) {
-        // Replace from dot onward
-        strncpy_s(dot, outSize - static_cast<uint32_t>(dot - out), newExt, outSize - 1);
-    } else {
-        // No extension — just append
-        strncat_s(out, outSize, newExt, outSize - 1);
-    }
+    if (dot) strncpy_s(dot, outSize - static_cast<uint32_t>(dot - out), newExt, outSize - 1);
+    else strncat_s(out, outSize, newExt, outSize - 1);
 }
 
 // Check whether a string ends with a given suffix (case-insensitive)
@@ -45,13 +43,14 @@ static bool EndsWithI(const char* str, const char* suffix) {
 
 // ── AssetWatcher ───────────────────────────────────────────────────────────
 
-bool AssetWatcher::Init(const char* sourceDir, EventBus* eventBus, const uint32_t pollMs) {
-    if (!sourceDir || !eventBus) return false;
+bool AssetWatcher::Init(const char* sourceDir, const char* outputDir, EventBus* eventBus, const uint32_t pollMs) {
+    if (!sourceDir || !outputDir || !eventBus) return false;
 
     strncpy_s(m_sourceDir, sizeof(m_sourceDir), sourceDir, sizeof(m_sourceDir) - 1);
+    strncpy_s(m_outputDir, sizeof(m_outputDir), outputDir, sizeof(m_outputDir) - 1);
     m_eventBus = eventBus;
-    m_pollMs   = pollMs;
-    m_stop     = false;
+    m_pollMs = pollMs;
+    m_stop = false;
     m_recookAll = false;
 
     // Initial cook pass on startup — cook anything stale
@@ -69,14 +68,16 @@ void AssetWatcher::Shutdown() {
     m_thread = nullptr;
 }
 
-void AssetWatcher::RecookAll() {
-    m_recookAll = true;
-}
+void AssetWatcher::RecookAll() { m_recookAll = true; }
 
 // ── Cook a single .obj ─────────────────────────────────────────────────────
 
 bool AssetWatcher::CookObj(const char* objPath, char* outNoxPath, const uint32_t outBufSize) {
-    ReplaceExtension(objPath, ".noxmesh", outNoxPath, outBufSize);
+    // Build output path: strip directory from objPath, swap extension, prepend m_outputDir.
+    // e.g. "editor/src/assets/cube.obj" -> "assets/cube.noxmesh"
+    char noxName[MAX_PATH];
+    FileNameWithNewExt(objPath, ".noxmesh", noxName, sizeof(noxName));
+    snprintf(outNoxPath, outBufSize, "%s\\%s", m_outputDir, noxName);
 
     ObjParser parser;
     if (!parser.Parse(objPath)) {
@@ -91,15 +92,15 @@ bool AssetWatcher::CookObj(const char* objPath, char* outNoxPath, const uint32_t
     }
 
     NoxMeshHeader header;
-    header.magic       = NOX_MESH_MAGIC;
-    header.version     = NOX_MESH_VERSION;
+    header.magic = NOX_MESH_MAGIC;
+    header.version = NOX_MESH_VERSION;
     header.vertexCount = parser.vertexCount;
-    header.indexCount  = parser.indexCount;
+    header.indexCount = parser.indexCount;
 
     bool ok = true;
-    ok = ok && (fwrite(&header,         sizeof(header),   1,                  f) == 1);
-    ok = ok && (fwrite(parser.vertices, sizeof(Vertex),   parser.vertexCount, f) == parser.vertexCount);
-    ok = ok && (fwrite(parser.indices,  sizeof(uint32_t), parser.indexCount,  f) == parser.indexCount);
+    ok = ok && (fwrite(&header, sizeof(header), 1, f) == 1);
+    ok = ok && (fwrite(parser.vertices, sizeof(Vertex), parser.vertexCount, f) == parser.vertexCount);
+    ok = ok && (fwrite(parser.indices, sizeof(uint32_t), parser.indexCount, f) == parser.indexCount);
     fclose(f);
 
     if (!ok) {
@@ -124,19 +125,20 @@ void AssetWatcher::ScanAndCook() {
     const bool forceAll = m_recookAll.exchange(false);
 
     do {
-        // Skip directories
         if (findData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
         if (!EndsWithI(findData.cFileName, ".obj")) continue;
 
-        // Build full path to .obj
+        // Full path to source .obj
         char objPath[MAX_PATH];
         snprintf(objPath, sizeof(objPath), "%s\\%s", m_sourceDir, findData.cFileName);
 
-        // Build expected .noxmesh path
+        // Expected output .noxmesh path (in m_outputDir)
+        char noxName[MAX_PATH];
+        FileNameWithNewExt(findData.cFileName, ".noxmesh", noxName, sizeof(noxName));
         char noxPath[MAX_PATH];
-        ReplaceExtension(objPath, ".noxmesh", noxPath, sizeof(noxPath));
+        snprintf(noxPath, sizeof(noxPath), "%s\\%s", m_outputDir, noxName);
 
-        // Cook if forced, noxmesh is missing, or obj is newer than noxmesh
+        // Cook if forced, noxmesh missing, or obj is newer than noxmesh
         const uint64_t objTime = PackFiletime(findData.ftLastWriteTime);
         const uint64_t noxTime = GetFileWriteTime(noxPath);
         const bool stale = forceAll || (noxTime == 0) || (objTime > noxTime);
@@ -150,8 +152,8 @@ void AssetWatcher::ScanAndCook() {
         AssetUpdatedEvent evt = {};
         strncpy_s(evt.path, sizeof(evt.path), outPath, sizeof(evt.path) - 1);
         m_eventBus->Publish(EVENT_ASSET_UPDATED, &evt);
-
-    } while (FindNextFileA(hFind, &findData));
+    }
+    while (FindNextFileA(hFind, &findData));
 
     FindClose(hFind);
 }

@@ -161,7 +161,9 @@ struct EditorApp {
         // ── EditorUI ──────────────────────────────────────────────────────
         if (!ui.Init(g_hwnd, device.Get(), 2, DXGI_FORMAT_R8G8B8A8_UNORM,
                      srv_heap.Get(), font_cpu, font_gpu,
-                     &eventBus, "assets")) {
+                     &eventBus,
+                     "editor\\assets",   // source .obj files (cook time only)
+                     "assets")) {              // cooked .noxmesh output (runtime)
             printf("Failed to init EditorUI\n");
             return false;
         }
