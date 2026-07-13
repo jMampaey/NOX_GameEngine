@@ -167,7 +167,8 @@ struct EditorApp {
 
         // ── EditorUI ──────────────────────────────────────────────────────
         if (!ui.Init(g_hwnd, device.Get(), 2, DXGI_FORMAT_R8G8B8A8_UNORM, srv_heap.Get(), font_cpu, font_gpu,
-                     &eventBus, NOX_ASSET_SOURCE_DIR, NOX_ASSET_OUTPUT_DIR)) {
+                     &eventBus, NOX_ASSET_SOURCE_DIR, NOX_ASSET_OUTPUT_DIR,
+                     &textureRegistry)) {
             printf("Failed to init EditorUI\n");
             return false;
         }

@@ -4,7 +4,8 @@
 bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, const DXGI_FORMAT rtv_format,
                     ID3D12DescriptorHeap* srv_heap, const D3D12_CPU_DESCRIPTOR_HANDLE srv_cpu,
                     const D3D12_GPU_DESCRIPTOR_HANDLE srv_gpu,
-                    EventBus* eventBus, const char* assetSourceDir, const char* assetOutputDir) {
+                    EventBus* eventBus, const char* assetSourceDir, const char* assetOutputDir,
+                    TextureRegistry* textureRegistry) {
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
 
@@ -22,6 +23,7 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
 
     // Wire the inspector to read selection from the scene tree
     inspector.SetSceneTree(&sceneTree);
+    if (textureRegistry) inspector.SetTextureRegistry(textureRegistry);
 
     // ── Asset watcher ──────────────────────────────────────────────────────
     if (assetSourceDir && assetOutputDir && eventBus) {

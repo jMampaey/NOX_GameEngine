@@ -56,6 +56,16 @@ public:
     // Destroy all texture handles and clear the registry.
     void Shutdown(IRenderer* renderer);
 
+    // Iterate all loaded entries. Callback receives (path, handle) for each.
+    // Safe to call from the main thread; do not call Load/MarkStale inside cb.
+    template<typename Fn>
+    void ForEach(Fn&& fn) const {
+        for (uint32_t i = 0; i < k_texture_registry_capacity; ++i) {
+            if (m_entries[i].occupied)
+                fn(m_entries[i].path, m_entries[i].handle);
+        }
+    }
+
 private:
     static void NormalizePath(char* path);
     uint32_t Find(const char* path) const;

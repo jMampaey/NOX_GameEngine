@@ -34,11 +34,13 @@ bool GameModule::Init(const GameContext& context) {
 
     // Load meshes and textures via registries
     if (m_ctx.meshRegistry && m_ctx.renderer) {
-        m_ctx.meshRegistry->Load(k_cubeMeshPath,  m_ctx.renderer);
-        m_ctx.meshRegistry->Load(k_floorMeshPath, m_ctx.renderer);
+        m_ctx.meshRegistry->Load(CUBE_MESH_PATH,  m_ctx.renderer);
+        m_ctx.meshRegistry->Load(FLOOR_MESH_PATH, m_ctx.renderer);
     }
     if (m_ctx.textureRegistry && m_ctx.renderer)
-        m_ctx.textureRegistry->Load(k_checkerTexturePath, m_ctx.renderer);
+        m_ctx.textureRegistry->Load(CHECKER_TEXTURE_PATH, m_ctx.renderer);
+    if (m_ctx.textureRegistry && m_ctx.renderer)
+        m_ctx.textureRegistry->Load(GRID_TEXTURE_PATH, m_ctx.renderer);
 
     // Subscribe to asset hot-reload events
     if (m_ctx.eventBus)
@@ -96,10 +98,12 @@ void GameModule::Update(const float deltaTime) {
 
     // Draw meshes
     if (m_ctx.renderer && m_ctx.meshRegistry) {
-        const MeshHandle cubeMesh  = m_ctx.meshRegistry->Get(k_cubeMeshPath);
-        const MeshHandle floorMesh = m_ctx.meshRegistry->Get(k_floorMeshPath);
+        const MeshHandle cubeMesh  = m_ctx.meshRegistry->Get(CUBE_MESH_PATH);
+        const MeshHandle floorMesh = m_ctx.meshRegistry->Get(FLOOR_MESH_PATH);
         const TextureHandle checker = m_ctx.textureRegistry
-            ? m_ctx.textureRegistry->Get(k_checkerTexturePath) : INVALID_TEXTURE;
+            ? m_ctx.textureRegistry->Get(CHECKER_TEXTURE_PATH) : INVALID_TEXTURE;
+        const TextureHandle gridTex = m_ctx.textureRegistry
+    ? m_ctx.textureRegistry->Get(GRID_TEXTURE_PATH) : INVALID_TEXTURE;
 
         if (cubeMesh != INVALID_MESH) {
             mat4 world = Math::TRS(
@@ -110,7 +114,7 @@ void GameModule::Update(const float deltaTime) {
 
         if (floorMesh != INVALID_MESH) {
             mat4 floor_world = Math::TRS({0.f, -1.f, 0.f}, {0.f, 0.f, 0.f}, {1.f, 1.f, 1.f});
-            m_ctx.renderer->DrawMesh(floorMesh, floor_world, Material{checker});
+            m_ctx.renderer->DrawMesh(floorMesh, floor_world, Material{gridTex});
         }
     }
 }
