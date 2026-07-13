@@ -15,6 +15,7 @@
 #include "module_loader.hpp"
 #include "game_context.hpp"
 #include "event_bus.hpp"
+#include "mesh_registry.hpp"
 
 using Microsoft::WRL::ComPtr;
 
@@ -58,8 +59,9 @@ struct EditorApp {
     D3D12_GPU_DESCRIPTOR_HANDLE offscreen_gpu = {};
 
     // ── Engine systems ────────────────────────────────────────────────────
-    EventBus eventBus;
-    EditorUI ui;
+    EventBus     eventBus;
+    MeshRegistry meshRegistry;
+    EditorUI     ui;
 
     // ── Window state ──────────────────────────────────────────────────────
     uint32_t win_width  = 1280;
@@ -117,10 +119,12 @@ struct EditorApp {
         scripting->Init();
 
         GameContext ctx;
-        ctx.scene   = scene;
-        ctx.physics = physics;
-        ctx.audio   = audio;
-        ctx.renderer = renderer;
+        ctx.scene        = scene;
+        ctx.physics      = physics;
+        ctx.audio        = audio;
+        ctx.renderer     = renderer;
+        ctx.eventBus     = &eventBus;
+        ctx.meshRegistry = &meshRegistry;
 
         if (!scripting->LoadGame("game.dll", ctx)) printf("Warning: game.dll not loaded — hot reload unavailable\n");
 
@@ -159,11 +163,8 @@ struct EditorApp {
             g_hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(EditorWndProc)));
 
         // ── EditorUI ──────────────────────────────────────────────────────
-        if (!ui.Init(g_hwnd, device.Get(), 2, DXGI_FORMAT_R8G8B8A8_UNORM,
-                     srv_heap.Get(), font_cpu, font_gpu,
-                     &eventBus,
-                     "editor\\assets",   // source .obj files (cook time only)
-                     "assets")) {              // cooked .noxmesh output (runtime)
+        if (!ui.Init(g_hwnd, device.Get(), 2, DXGI_FORMAT_R8G8B8A8_UNORM, srv_heap.Get(), font_cpu, font_gpu,
+                     &eventBus, NOX_ASSET_SOURCE_DIR, NOX_ASSET_OUTPUT_DIR)) {
             printf("Failed to init EditorUI\n");
             return false;
         }
@@ -229,13 +230,16 @@ struct EditorApp {
             // ── Update camera and push matrices to renderer ─────────────────
             ui.Update(dt);
 
+            // ── Flush pending mesh reloads ─────────────────────────────────────
+            // Must happen before BeginOffscreen — destroying old mesh handles
+            // while command recording is in progress causes DEVICE_HUNG.
+            meshRegistry.FlushPending(renderer);
+
             // ── Render ─────────────────────────────────────────────────────
             renderer->BeginFrame();
             renderer->Clear(0.1f, 0.1f, 0.15f);
             renderer->BeginOffscreen();
 
-            // Update gameplay and draw meshes while the offscreen list is open.
-            // DrawMesh records into the offscreen command list directly.
             if (IGameModule* game = scripting->GetGame()) game->Update(dt);
 
             renderer->EndOffscreen();
@@ -249,7 +253,7 @@ struct EditorApp {
             renderer->GetCurrentRTV(&rtv);
             imgui_cmd_list->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
 
-            D3D12_VIEWPORT vp   = {0.f, 0.f, (float)win_width, (float)win_height, 0.f, 1.f};
+            D3D12_VIEWPORT vp      = {0.f, 0.f, (float)win_width, (float)win_height, 0.f, 1.f};
             D3D12_RECT     scissor = {0, 0, (LONG)win_width, (LONG)win_height};
             imgui_cmd_list->RSSetViewports(1, &vp);
             imgui_cmd_list->RSSetScissorRects(1, &scissor);
@@ -267,16 +271,15 @@ struct EditorApp {
     }
 
     void Shutdown() {
-        // Scripting must shut down first — GameModule::Shutdown calls DestroyMesh
-        // which calls WaitForGPU. The renderer must still be alive at that point.
+        // Scripting must shut down first — GameModule::Shutdown calls registry
+        // Shutdown which destroys GPU handles. Renderer must still be alive.
         scripting->Shutdown();
         scriptingMod.Destroy(scripting);
 
-        // Stop the asset watcher before draining the GPU — the watcher thread
-        // must not be cooking while we tear down the renderer.
+        // Stop the asset watcher before draining the GPU
         ui.Shutdown();
 
-        // Flush the GPU before releasing any resources ImGui or the renderer own.
+        // Flush the GPU before releasing any resources
         renderer->Shutdown();
 
         audio->Shutdown();
@@ -292,8 +295,6 @@ struct EditorApp {
 
         platform->Shutdown();
         platformMod.Destroy(platform);
-
-        // ScopedModule destructors free all HMODULE handles automatically
     }
 };
 

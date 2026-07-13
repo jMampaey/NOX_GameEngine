@@ -88,6 +88,10 @@ private:
     uint32_t m_offscreenWidth = 0;
     uint32_t m_offscreenHeight = 0;
 
+    // ── Upload resources (dedicated — never shared with frame rendering) ────
+    ComPtr<ID3D12CommandAllocator>    m_uploadAllocator;
+    ComPtr<ID3D12GraphicsCommandList> m_uploadList;
+
     // ── Synchronization ────────────────────────────────────────────────────
     ComPtr<ID3D12Fence> m_fence;
     HANDLE m_fenceEvent = nullptr;

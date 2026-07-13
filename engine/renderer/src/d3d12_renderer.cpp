@@ -383,6 +383,19 @@ bool D3D12Renderer::CreateCommandAllocatorAndList() {
     if (!CreatePerFrameAllocators(m_commandAllocators, m_commandList, "main")) return false;
     if (!CreatePerFrameAllocators(m_transitionAllocators, m_transitionList, "transition")) return false;
     if (!CreatePerFrameAllocators(m_offscreenAllocators, m_offscreenList, "offscreen")) return false;
+
+    // ── Dedicated upload allocator ─────────────────────────────────────────
+    // Separate from per-frame allocators so UploadMesh can be called safely
+    // between frames without disturbing in-flight command lists.
+    if (FAILED(m_device->CreateCommandAllocator(
+        D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&m_uploadAllocator)))) return false;
+
+    if (FAILED(m_device->CreateCommandList(
+        0, D3D12_COMMAND_LIST_TYPE_DIRECT, m_uploadAllocator.Get(), nullptr,
+        IID_PPV_ARGS(&m_uploadList)))) return false;
+
+    m_uploadList->Close(); // start closed — Reset() before each use
+
     return true;
 }
 
@@ -725,17 +738,19 @@ ComPtr<ID3D12Resource> D3D12Renderer::UploadToGPU(const void* data, uint64_t byt
     upload->Unmap(0, nullptr);
 
     // ── Record copy command and flush synchronously ────────────────────────
-    // Using the main allocator for frame 0 — safe since we WaitForGPU after.
-    m_commandAllocators[0]->Reset();
-    m_commandList->Reset(m_commandAllocators[0].Get(), nullptr);
+    // Use the dedicated upload allocator — never touches per-frame allocators
+    // so UploadMesh is safe to call between frames without disturbing any
+    // in-flight command lists.
+    m_uploadAllocator->Reset();
+    m_uploadList->Reset(m_uploadAllocator.Get(), nullptr);
 
-    m_commandList->CopyResource(dest.Get(), upload.Get());
+    m_uploadList->CopyResource(dest.Get(), upload.Get());
 
-    TransitionBarrier(m_commandList.Get(), dest.Get(), D3D12_RESOURCE_STATE_COPY_DEST, finalState);
+    TransitionBarrier(m_uploadList.Get(), dest.Get(), D3D12_RESOURCE_STATE_COPY_DEST, finalState);
 
-    m_commandList->Close();
+    m_uploadList->Close();
 
-    ID3D12CommandList* lists[] = {m_commandList.Get()};
+    ID3D12CommandList* lists[] = {m_uploadList.Get()};
     m_commandQueue->ExecuteCommandLists(1, lists);
     WaitForGPU();
 

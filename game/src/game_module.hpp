@@ -1,13 +1,14 @@
 ﻿#pragma once
 
 #include "i_game_module.hpp"
+#include "asset_events.hpp"
 
 struct GameState {
-    float playerX = 0.0f;
-    float playerY = 5.0f;
-    float playerZ = 0.0f;
-    int score = 0;
-    int levelIndex = 0;
+    float playerX    = 0.0f;
+    float playerY    = 5.0f;
+    float playerZ    = 0.0f;
+    int   score      = 0;
+    int   levelIndex = 0;
 };
 
 class GameModule : public IGameModule {
@@ -19,12 +20,18 @@ public:
     void LoadState(const StateBlob& blob) override;
 
 private:
-    GameState m_state;
+    static void AssetUpdatedCallback(const void* data, void* userPtr);
+    void        OnAssetUpdated(const void* eventData);
+
+    GameState   m_state;
     GameContext m_ctx;
 
-    BodyID m_floorBody = INVALID_BODY;
-    BodyID m_boxBody = INVALID_BODY;
+    BodyID   m_floorBody   = INVALID_BODY;
+    BodyID   m_boxBody     = INVALID_BODY;
     EntityID m_floorEntity = INVALID_ENTITY;
-    EntityID m_boxEntity = INVALID_ENTITY;
-    MeshHandle m_cubeMesh = INVALID_MESH;
+    EntityID m_boxEntity   = INVALID_ENTITY;
+
+    // Asset paths — registry owns the handles
+    static constexpr const char* k_cubeMeshPath  = "assets/cube.noxmesh";
+    static constexpr const char* k_floorMeshPath = "assets/floor.noxmesh";
 };

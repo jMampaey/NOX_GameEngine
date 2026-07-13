@@ -47,7 +47,7 @@ struct WeldKey {
 struct WeldMap {
     struct Slot {
         WeldKey key = {-1, -1};
-        [[maybe_unused]] uint32_t value = 0;
+        uint32_t value = 0;
         bool filled = false;
     };
 
@@ -117,6 +117,18 @@ private:
         return true;
     }
 };
+
+// ── Math helpers ──────────────────────────────────────────────────────────
+
+// Cross product of two 3-float vectors, result into out
+static void Cross(const float a[3], const float b[3], float out[3]) {
+    out[0] = a[1] * b[2] - a[2] * b[1];
+    out[1] = a[2] * b[0] - a[0] * b[2];
+    out[2] = a[0] * b[1] - a[1] * b[0];
+}
+
+// Dot product of two 3-float vectors
+static float Dot(const float a[3], const float b[3]) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
 
 // ── OBJ line parsing helpers ───────────────────────────────────────────────
 
@@ -267,7 +279,8 @@ bool ObjParser::Parse(const char* path) {
             return false;
         }
 
-        // Emit indices for this triangle
+        // Weld all 3 vertices and collect unified indices
+        uint32_t triIdx[3] = {};
         for (auto i = 0; i < 3; ++i) {
             const int32_t pi = facePos[i];
             const int32_t ni = faceNorm[i];
@@ -279,10 +292,9 @@ bool ObjParser::Parse(const char* path) {
             }
 
             const WeldKey key = {pi, ni};
-            uint32_t unifiedIdx = 0;
             auto isNew = false;
 
-            if (!weld.GetOrInsert(key, outVerts.count, unifiedIdx, isNew)) {
+            if (!weld.GetOrInsert(key, outVerts.count, triIdx[i], isNew)) {
                 fclose(f);
                 return false;
             }
@@ -308,8 +320,58 @@ bool ObjParser::Parse(const char* path) {
                     return false;
                 }
             }
+        }
 
-            if (!outIdx.Push(unifiedIdx)) {
+        // ── Winding correction ────────────────────────────────────────────────
+        // Compute the geometric normal from the cross product of the triangle
+        // edges and compare it against the authored normal. If they point in
+        // opposite directions the face is CW and needs to be flipped to CCW
+        // (D3D12 default front face). If no authored normals are present,
+        // keep the winding as-is.
+        auto flipWinding = false;
+        {
+            const int32_t pi0 = facePos[0];
+            const int32_t pi1 = facePos[1];
+            const int32_t pi2 = facePos[2];
+            const int32_t ni0 = faceNorm[0];
+
+            // Only test if at least the first vertex has a normal
+            if (ni0 >= 0 && static_cast<uint32_t>(ni0) < normals.count) {
+                const float* p0 = &positions.data[pi0].x;
+                const float* p1 = &positions.data[pi1].x;
+                const float* p2 = &positions.data[pi2].x;
+
+                const float edge1[3] = {p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]};
+                const float edge2[3] = {p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]};
+                float geoNormal[3] = {};
+                Cross(edge1, edge2, geoNormal);
+
+                const float* authored = &normals.data[ni0].x;
+                if (Dot(geoNormal, authored) < 0.f) flipWinding = true;
+            }
+        }
+
+        // Emit indices — swap 1 and 2 if winding needs correction
+        if (!outIdx.Push(triIdx[0])) {
+            fclose(f);
+            return false;
+        }
+        if (flipWinding) {
+            if (!outIdx.Push(triIdx[2])) {
+                fclose(f);
+                return false;
+            }
+            if (!outIdx.Push(triIdx[1])) {
+                fclose(f);
+                return false;
+            }
+        }
+        else {
+            if (!outIdx.Push(triIdx[1])) {
+                fclose(f);
+                return false;
+            }
+            if (!outIdx.Push(triIdx[2])) {
                 fclose(f);
                 return false;
             }

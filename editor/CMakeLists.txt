@@ -12,6 +12,8 @@ target_sources(editor PRIVATE
         src/panels/assets_panel.cpp
         "${CMAKE_SOURCE_DIR}/tools/cooker/src/obj_parser.cpp"
         "${CMAKE_SOURCE_DIR}/engine/core/src/events/event_bus.cpp"
+        "${CMAKE_SOURCE_DIR}/engine/core/src/resources/mesh_registry.cpp"
+        "${CMAKE_SOURCE_DIR}/engine/core/src/resources/mesh_loader.cpp"
 )
 
 target_include_directories(editor PRIVATE
@@ -38,4 +40,9 @@ add_custom_command(TARGET editor POST_BUILD
         "$<TARGET_FILE_DIR:editor>/editor/assets"
         COMMAND ${CMAKE_COMMAND} -E make_directory
         "$<TARGET_FILE_DIR:editor>/assets"
+)
+
+target_compile_definitions(editor PRIVATE
+        NOX_ASSET_SOURCE_DIR="${CMAKE_SOURCE_DIR}/editor/assets"
+        NOX_ASSET_OUTPUT_DIR="assets"
 )

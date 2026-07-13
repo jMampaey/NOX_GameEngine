@@ -16,10 +16,14 @@
 #include "i_physics.hpp"
 #include "i_audio.hpp"
 #include "i_renderer.hpp"
+#include "event_bus.hpp"
+#include "mesh_registry.hpp"
 
 struct GameContext {
     IScene* scene = nullptr;
     IPhysics* physics = nullptr;
     IAudio* audio = nullptr;
     IRenderer* renderer = nullptr;
+    EventBus* eventBus = nullptr;
+    MeshRegistry* meshRegistry = nullptr;
 };

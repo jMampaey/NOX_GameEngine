@@ -151,6 +151,7 @@ void AssetWatcher::ScanAndCook() {
         // Notify listeners
         AssetUpdatedEvent evt = {};
         strncpy_s(evt.path, sizeof(evt.path), outPath, sizeof(evt.path) - 1);
+        fprintf(stdout, "[AssetWatcher] publishing on bus %p path='%s'\n", static_cast<void*>(m_eventBus), outPath);
         m_eventBus->Publish(EVENT_ASSET_UPDATED, &evt);
     }
     while (FindNextFileA(hFind, &findData));

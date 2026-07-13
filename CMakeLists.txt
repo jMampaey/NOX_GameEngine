@@ -24,7 +24,8 @@ add_library(engine.interfaces INTERFACE
         tools/cooker/src/obj_parser.cpp
         tools/cooker/src/obj_parser.hpp
         tools/cooker/src/main.cpp
-        shared/include/asset_events.hpp)
+        shared/include/asset_events.hpp
+        shared/include/mesh_registry.hpp)
 target_include_directories(engine.interfaces INTERFACE
         "${CMAKE_SOURCE_DIR}/shared/include"
 )
