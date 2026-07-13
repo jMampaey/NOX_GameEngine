@@ -17,6 +17,7 @@ target_sources(engine.tests PRIVATE
         test_cooker.cpp
         test_mesh_registry.cpp
         test_winding.cpp
+        test_texture.cpp
         "${CMAKE_SOURCE_DIR}/tools/cooker/src/obj_parser.cpp"
 )
 
