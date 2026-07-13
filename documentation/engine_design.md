@@ -876,35 +876,44 @@ game.dll reloads mesh via UploadMesh / DestroyMesh
 
 ---
 
-## Phase 10 — Asset Pipeline & Multiple Meshes
+## Phase 10 — Asset Pipeline & Multiple Meshes ✅
 
 The engine can upload and draw one hardcoded cube. This phase builds the full asset pipeline described above and replaces all hardcoded geometry with file-loaded meshes.
 
 **Step 1 — Format & runtime loader**
 - [x] Add `shared/include/nox_mesh.hpp` — `NoxMeshHeader`, `NOX_MESH_MAGIC`, `NOX_MESH_VERSION`
-- [x] Add `shared/include/mesh_loader.hpp` + `engine/core/src/mesh_loader.cpp` — `MeshLoader::Load(const char* path, IRenderer*)` → `MeshHandle`; validates magic + version, returns `INVALID_MESH` on any failure
+- [x] Add `shared/include/mesh_loader.hpp` + `engine/core/src/resources/mesh_loader.cpp` — `MeshLoader::Load(const char* path, IRenderer*)` → `MeshHandle`; validates magic + version, returns `INVALID_MESH` on any failure
 - [x] Document and assert the `IRenderer::UploadMesh` frame-safety contract (call only outside `BeginOffscreen`/`EndOffscreen`) before adding any streaming path
 - [x] Add a test that writes a hand-crafted `.noxmesh` to a temp file, loads it via `MeshLoader::Load`, and checks the returned handle is valid and vertex/index counts match
 
 **Step 2 — Cooker tool**
 - [x] Add `tools/cooker/CMakeLists.txt` — `engine.cooker.exe` target, links against `engine.interfaces` and `engine.core.objects`
-- [x] Implement `obj_parser.cpp` — minimal OBJ parser (positions, normals, indices only; no MTL), produces `Vertex[]` + `uint32_t[]` consumable by `UploadMesh`
+- [x] Implement `obj_parser.cpp` — minimal OBJ parser (positions, normals, indices only; no MTL), produces `Vertex[]` + `uint32_t[]` consumable by `UploadMesh`; per-triangle winding correction via geometric normal dot product
 - [x] Implement `main.cpp` — reads `argv[1]` (`.obj`), writes `argv[2]` (`.noxmesh`) via `NoxMeshHeader` + raw `fwrite`
 - [x] Add a round-trip test: cook a known `.obj` with the parser, load the resulting `.noxmesh` with `MeshLoader`, verify vertex count and a sample position value
 
 **Step 3 — Editor asset watcher**
-- [x] Add `editor/src/asset_watcher.cpp/.hpp` — background thread polling `assets/` every 500 ms using `FILETIME` (same pattern as scripting watcher); calls `cook_obj_to_noxmesh()` on new/modified `.obj` files
+- [x] Add `editor/src/asset_watcher.cpp/.hpp` — background thread polling `editor/assets/` every 500 ms using `FILETIME`; calls `CookObj()` on new/modified `.obj` files, writes `.noxmesh` to `assets/` output directory
 - [x] Emit `AssetUpdatedEvent{ char path[256] }` on the `EventBus` after a successful cook
 - [x] Add `editor/src/panels/assets_panel.cpp/.hpp` — lists cooked assets in `assets/`, shows last-cooked timestamp, provides a "Recook All" button
 - [x] Wire `AssetWatcher` into `EditorApp` startup/shutdown alongside the existing module lifecycle
 
 **Step 4 — Replace hardcoded geometry**
-- [x] Add `assets/cube.obj` and `assets/floor.obj` source files
-- [x] Pre-cook both to `assets/cube.noxmesh` and `assets/floor.noxmesh` (run cooker once manually or via a CMake custom command)
-- [x] Update `game.dll` to load meshes via `MeshLoader::Load` at `Init` time rather than generating vertex data in code
-- [x] Verify in RenderDoc that both meshes show correct geometry; confirm no descriptor heap misuse
+- [x] Add `editor/assets/cube.obj` and `editor/assets/floor.obj` — engine primitives, cooked automatically on first run
+- [x] Cooked to `assets/cube.noxmesh` and `assets/floor.noxmesh` by `AssetWatcher` on startup
+- [x] Updated `game.dll` to load meshes via `MeshRegistry` rather than generating vertex data in code
+- [x] Both meshes visible in viewport with correct geometry and normals
 
-**Milestone:** Two meshes loaded from `.noxmesh` files are visible in the viewport. Dropping a new `.obj` into `assets/` while the editor is running cooks and hot-reloads it automatically within one second. The game module references meshes by path, not by generated vertex data.
+**Unplanned additions discovered during implementation:**
+- [x] **`MeshRegistry`** (`shared/include/mesh_registry.hpp` + `engine/core/src/resources/mesh_registry.cpp`) — maps cooked `.noxmesh` paths to GPU handles; centralises mesh lifetime management, deduplicates loads, and provides `MarkStale`/`FlushPending` for GPU-safe hot-reload. Added to `GameContext` so `game.dll` accesses it without owning handles directly.
+- [x] **Winding correction in cooker** — `obj_parser.cpp` computes the geometric normal per triangle via cross product and compares against the authored vertex normal; flips index winding (swap indices 1 and 2) only when `dot(geoNormal, authoredNormal) < 0`. Handles mixed-winding OBJ files and files with no normals correctly.
+- [x] **Dedicated upload allocator in `D3D12Renderer`** — `UploadToGPU` previously reused `m_commandAllocators[0]`, causing `COMMAND_ALLOCATOR_RESET` GPU errors when `FlushPending` triggered a mesh reload between frames. Added `m_uploadAllocator` / `m_uploadList` exclusively for `UploadToGPU`, completely separate from per-frame rendering allocators.
+- [x] **`FlushPending` moved to `EditorApp::RunLoop`** — called once per frame before `BeginFrame`, not inside `GameModule::Update`, so the GPU is guaranteed to be between frames when old mesh handles are destroyed.
+- [x] **Source/output asset directory split** — source `.obj` files live in `editor/assets/` (never shipped); cooked `.noxmesh` files live in `assets/` at project root (read by both editor and standalone game). Paths baked at compile time via `NOX_ASSET_SOURCE_DIR` / `NOX_ASSET_OUTPUT_DIR` CMake defines.
+- [x] **`test_mesh_registry.cpp`** — 10 tests covering null guards, duplicate path caching, path normalisation, Get before/after Load, MarkStale+FlushPending reload cycle, Shutdown destroying all handles, and multiple distinct paths.
+- [x] **`test_winding.cpp`** — 6 tests verifying per-triangle winding correction; covers CCW kept, CW flipped, floor plane, mixed-winding mesh, and no-normal fallback.
+
+**Milestone:** ✅ Two meshes loaded from `.noxmesh` files are visible in the viewport. Dropping a modified `.obj` into `editor/assets/` while the editor is running cooks and hot-reloads it automatically within one second. The game module references meshes by path through `MeshRegistry`, not by generated vertex data.
 
 ---
 
