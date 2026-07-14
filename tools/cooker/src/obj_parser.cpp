@@ -53,7 +53,7 @@ struct WeldKey {
 // Open addressing with linear probing; capacity is always a power of two.
 struct WeldMap {
     struct Slot {
-        WeldKey key = {-1, -1};
+        WeldKey key = {-1, -1, -1};
         uint32_t value = 0;
         bool filled = false;
     };
@@ -94,7 +94,7 @@ struct WeldMap {
                 ++count;
                 return true;
             }
-            if (currentKey.posIdx == key.posIdx && currentKey.normIdx == key.normIdx) {
+            if (currentKey.posIdx == key.posIdx && currentKey.normIdx == key.normIdx && currentKey.uvIdx == key.uvIdx) {
                 outValue = value;
                 outIsNew = false;
                 return true;

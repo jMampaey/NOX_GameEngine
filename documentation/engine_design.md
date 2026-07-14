@@ -688,8 +688,8 @@ Both timestamps (`BeginQuery` for start and end) are recorded after all frame wo
 
 > ⚠️ **Phantom-fixed** — commit `dd05b16` only updated the `GetChildren` call signature. `scene_tree_panel.cpp:27` still declares `static EntityID children[256]` and recurses at `:42`. The checkbox below was incorrect; this bug is still live.
 
-- [ ] Replace the `static EntityID children[256]` in `DrawEntityNode` with a local array (or collect-then-recurse), so sibling state doesn't bleed across recursive calls
-- [ ] Add a two-level hierarchy test where a node with children has a later sibling — this is the case that exposes the bug and would have caught the phantom fix
+- [x] Replace the `static EntityID children[256]` in `DrawEntityNode` with a local array (or collect-then-recurse), so sibling state doesn't bleed across recursive calls
+- [x] Add a two-level hierarchy test where a node with children has a later sibling — this is the case that exposes the bug and would have caught the phantom fix
 
 #### F3. Fix `GetChildren` capacity parameter *(scene)*
 `IScene::GetChildren` accepts a capacity but writes past it for large child counts — an unbounded buffer write waiting for a scene with more than the buffer size allows.
@@ -719,9 +719,9 @@ The inspector reads world transform data but labels and edits it as if it were l
 #### F8. Fix vertex-welding UV equality bug *(cooker / obj_parser)*
 `WeldKey` comparison in `obj_parser.cpp` does not include `uvIdx`, so two vertices at the same position and normal but different UV coordinates are incorrectly collapsed into one. This corrupts UV coordinates at texture seams — visible as stretching or tearing on any mesh with hard edges.
 
-- [ ] Add `uvIdx` to the `WeldKey` equality check (one condition change)
-- [ ] Add a regression test: a mesh with a UV seam (same position/normal, different UV) must produce two distinct vertices after welding
-- [ ] While here, fix `ParseFaceVertex` to return the UV index alongside pos/norm — the caller currently re-parses the same token to recover it (see §5.1 of the analysis), which is ~15 lines of dead code
+- [x] Add `uvIdx` to the `WeldKey` equality check (one condition change)
+- [x] Add a regression test: a mesh with a UV seam (same position/normal, different UV) must produce two distinct vertices after welding
+- [x] While here, fix `ParseFaceVertex` to return the UV index alongside pos/norm — the caller currently re-parses the same token to recover it (see §5.1 of the analysis), which is ~15 lines of dead code
 
 #### F9. Fix D3D12 texture row-pitch alignment *(renderer)*
 `UploadTexture` copies pixel data row-by-row without honoring the 256-byte row-pitch alignment D3D12 requires for upload heaps. Any texture whose width is not a multiple of 64 pixels (i.e., 256 / 4 bytes per pixel) will display corrupted on GPU.
