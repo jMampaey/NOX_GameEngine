@@ -24,7 +24,7 @@ void SceneTreePanel::DrawEntityNode(const EntityID entity) {
     char name[64] = {};
     m_scene->GetEntityName(entity, name, sizeof(name));
 
-    static EntityID children[256];
+    EntityID children[256];
     uint32_t child_count = 0;
     m_scene->GetChildren(entity, children, 256, &child_count);
 

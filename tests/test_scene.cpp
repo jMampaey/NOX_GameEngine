@@ -317,6 +317,53 @@ TEST_SUITE("Scene - hierarchy") {
     }
 }
 
+    TEST_CASE("Node with children followed by a sibling: sibling returns its own children (F2 regression)") {
+        // This is the data-layer invariant that the F2 panel bug violates.
+        // SceneTreePanel::DrawEntityNode used a `static EntityID children[256]`
+        // buffer. When NodeA's children were fetched into it, recursing into
+        // child B would overwrite the buffer. On return, the loop continued
+        // iterating the now-corrupt buffer, drawing wrong entities for sibling C.
+        //
+        // The fix is trivial (remove `static`), but the bug survived a phantom-fix
+        // commit because there was no test for this shape of hierarchy.
+        //
+        // Layout:
+        //   root
+        //   ├── nodeA
+        //   │   ├── childA1
+        //   │   └── childA2
+        //   └── nodeB          ← sibling of nodeA
+        //       └── childB1    ← must be returned when querying nodeB, not childA*
+        SceneManager scene;
+        scene.Init();
+
+        const EntityID root   = scene.CreateEntity("Root");
+        const EntityID nodeA  = scene.CreateEntity("NodeA");
+        const EntityID childA1 = scene.CreateEntity("ChildA1");
+        const EntityID childA2 = scene.CreateEntity("ChildA2");
+        const EntityID nodeB  = scene.CreateEntity("NodeB");
+        const EntityID childB1 = scene.CreateEntity("ChildB1");
+
+        scene.SetParent(nodeA,   root);
+        scene.SetParent(childA1, nodeA);
+        scene.SetParent(childA2, nodeA);
+        scene.SetParent(nodeB,   root);
+        scene.SetParent(childB1, nodeB);
+
+        // Verify nodeA's children first (ensures the scene data is correct)
+        EntityID bufA[8];
+        uint32_t countA = 0;
+        scene.GetChildren(nodeA, bufA, 8, &countA);
+        REQUIRE(countA == 2);
+
+        // Now query nodeB — must return childB1, not anything from nodeA's subtree
+        EntityID bufB[8];
+        uint32_t countB = 0;
+        scene.GetChildren(nodeB, bufB, 8, &countB);
+        REQUIRE(countB == 1);
+        CHECK(bufB[0] == childB1);
+    }
+
 // ── Transform queries ──────────────────────────────────────────────────────
 
 TEST_SUITE("Scene - transforms") {
