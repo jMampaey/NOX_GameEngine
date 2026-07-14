@@ -732,15 +732,15 @@ The inspector reads world transform data but labels and edits it as if it were l
 #### F10. Fix EventBus thread safety *(engine.core)*
 The `AssetWatcher` background thread now calls `EventBus::Publish` while the main thread calls `Subscribe`/`Unsubscribe` during game reload. There is no synchronization. This is a live data race.
 
-- [ ] **Decide the threading contract** first: either (a) add an SRWLOCK inside `EventBus` so Publish/Subscribe/Unsubscribe are individually atomic, or (b) have the background thread enqueue events into a lock-free ring buffer and drain them on the main thread at the top of the frame
-- [ ] Document the chosen contract as a comment on `EventBus` (and in `event_bus.hpp`)
-- [ ] After deciding, write the concurrent hot-reload stress test (4c below) against the new contract
+- [x] **Decide the threading contract** first: either (a) add an SRWLOCK inside `EventBus` so Publish/Subscribe/Unsubscribe are individually atomic, or (b) have the background thread enqueue events into a lock-free ring buffer and drain them on the main thread at the top of the frame
+- [x] Document the chosen contract as a comment on `EventBus` (and in `event_bus.hpp`)
+- [x] After deciding, write the concurrent hot-reload stress test (4c below) against the new contract
 
 #### F11. Delete the stale `event_bus.hpp` duplicate *(engine.core)*
 A stale copy of `event_bus.hpp` lives in `engine/core/src/events/` while the canonical one is in `shared/include/`. Any file including via the long `../../../../` relative path silently diverges when either copy is edited.
 
-- [ ] Delete `engine/core/src/events/event_bus.hpp`
-- [ ] Normalize all `#include` paths to `"event_bus.hpp"` (resolved via `target_include_directories`)
+- [x] Delete `engine/core/src/events/event_bus.hpp`
+- [x] Normalize all `#include` paths to `"event_bus.hpp"` (resolved via `target_include_directories`)
 
 ---
 
