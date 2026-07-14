@@ -952,8 +952,14 @@ TextureHandle D3D12Renderer::UploadTexture(const uint8_t* rgba, uint32_t width, 
         return INVALID_TEXTURE;
     }
 
-    const uint64_t rowPitch   = static_cast<uint64_t>(width) * 4;
-    const uint64_t uploadSize = rowPitch * height;
+    // D3D12 requires each row in a PLACED_FOOTPRINT upload buffer to be aligned
+    // to D3D12_TEXTURE_DATA_PITCH_ALIGNMENT (256 bytes). A width that is not a
+    // multiple of 64 pixels (64 × 4 bytes = 256) would produce a misaligned
+    // rowPitch, causing the GPU to read garbage for every row after the first.
+    const uint64_t srcRowPitch  = static_cast<uint64_t>(width) * 4;
+    const uint64_t alignedPitch = (srcRowPitch + D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1)
+                                  & ~static_cast<uint64_t>(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1);
+    const uint64_t uploadSize   = alignedPitch * height;
 
     D3D12_HEAP_PROPERTIES uploadHeap = {};
     uploadHeap.Type = D3D12_HEAP_TYPE_UPLOAD;
@@ -974,10 +980,14 @@ TextureHandle D3D12Renderer::UploadTexture(const uint8_t* rgba, uint32_t width, 
         return INVALID_TEXTURE;
     }
 
+    // Copy row-by-row so each row in the upload buffer starts on a 256-byte
+    // boundary, matching the alignedPitch declared in the footprint below.
     void* mapped = nullptr;
     const D3D12_RANGE readRange = {0, 0};
     uploadBuf->Map(0, &readRange, &mapped);
-    memcpy(mapped, rgba, uploadSize);
+    auto* mappedRows = static_cast<uint8_t*>(mapped);
+    for (uint32_t row = 0; row < height; ++row)
+        memcpy(mappedRows + row * alignedPitch, rgba + row * srcRowPitch, srcRowPitch);
     uploadBuf->Unmap(0, nullptr);
 
     m_uploadAllocator->Reset();
@@ -996,7 +1006,7 @@ TextureHandle D3D12Renderer::UploadTexture(const uint8_t* rgba, uint32_t width, 
     src.PlacedFootprint.Footprint.Width    = width;
     src.PlacedFootprint.Footprint.Height   = height;
     src.PlacedFootprint.Footprint.Depth    = 1;
-    src.PlacedFootprint.Footprint.RowPitch = static_cast<UINT>(rowPitch);
+    src.PlacedFootprint.Footprint.RowPitch = static_cast<UINT>(alignedPitch);
 
     m_uploadList->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
     TransitionBarrier(m_uploadList.Get(), texResource.Get(),

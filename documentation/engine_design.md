@@ -726,8 +726,8 @@ The inspector reads world transform data but labels and edits it as if it were l
 #### F9. Fix D3D12 texture row-pitch alignment *(renderer)*
 `UploadTexture` copies pixel data row-by-row without honoring the 256-byte row-pitch alignment D3D12 requires for upload heaps. Any texture whose width is not a multiple of 64 pixels (i.e., 256 / 4 bytes per pixel) will display corrupted on GPU.
 
-- [ ] Replace the single `memcpy` with a per-row copy loop: `dst_row = uploadPtr + row * alignedPitch`, `src_row = pixels + row * width * 4`, where `alignedPitch = ALIGN(width * 4, D3D12_TEXTURE_DATA_PITCH_ALIGNMENT)`
-- [ ] Add a test (or RenderDoc verification) using a texture width that is *not* a multiple of 64 — e.g. 100×100 — and confirm it renders without corruption
+- [x] Replace the single `memcpy` with a per-row copy loop: `dst_row = uploadPtr + row * alignedPitch`, `src_row = pixels + row * width * 4`, where `alignedPitch = ALIGN(width * 4, D3D12_TEXTURE_DATA_PITCH_ALIGNMENT)`
+- [x] Add a test (or RenderDoc verification) using a texture width that is *not* a multiple of 64 — e.g. 100×100 — and confirm it renders without corruption
 
 #### F10. Fix EventBus thread safety *(engine.core)*
 The `AssetWatcher` background thread now calls `EventBus::Publish` while the main thread calls `Subscribe`/`Unsubscribe` during game reload. There is no synchronization. This is a live data race.
