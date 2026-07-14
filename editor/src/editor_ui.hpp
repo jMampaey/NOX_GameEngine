@@ -42,7 +42,9 @@ struct EditorUI {
     void Shutdown();
 
     // ── Per-frame ─────────────────────────────────────────────────────────
-    void BeginFrame() const;
+    // Drains the asset watcher event queue and dispatches to EventBus before
+    // beginning the ImGui frame. Must be called from the main thread.
+    void BeginFrame();
     static void EndFrame(ID3D12GraphicsCommandList* commandList);
 
     // ── Convenience forwarding setters ────────────────────────────────────
@@ -70,5 +72,6 @@ private:
     static void DrawMainMenuBar();
 
     AssetWatcher         m_assetWatcher;
+    EventBus*            m_eventBus = nullptr;
     std::vector<IPanel*> m_panels;
 };

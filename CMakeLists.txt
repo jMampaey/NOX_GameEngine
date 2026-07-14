@@ -28,7 +28,8 @@ add_library(engine.interfaces INTERFACE
         shared/include/mesh_registry.hpp
         shared/include/nox_tex.hpp
         shared/include/texture_loader.hpp
-        shared/include/texture_registry.hpp)
+        shared/include/texture_registry.hpp
+        shared/include/event_queue.hpp)
 target_include_directories(engine.interfaces INTERFACE
         "${CMAKE_SOURCE_DIR}/shared/include"
 )

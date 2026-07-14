@@ -27,6 +27,7 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
 
     // ── Asset watcher ──────────────────────────────────────────────────────
     if (assetSourceDir && assetOutputDir && eventBus) {
+        m_eventBus = eventBus;
         m_assetWatcher.Init(assetSourceDir, assetOutputDir, eventBus);
         assets.SetWatcher(&m_assetWatcher);
         assets.SetAssetDir(assetOutputDir); // panel lists cooked .noxmesh files
@@ -46,7 +47,11 @@ void EditorUI::Shutdown() {
     ImGui::DestroyContext();
 }
 
-void EditorUI::BeginFrame() const {
+void EditorUI::BeginFrame() {
+    // Drain any events queued by the asset watcher thread and dispatch them
+    // onto the EventBus now that we're on the main thread.
+    m_assetWatcher.FlushEvents(m_eventBus);
+
     ImGui_ImplDX12_NewFrame();
     ImGui_ImplWin32_NewFrame();
     ImGui::NewFrame();

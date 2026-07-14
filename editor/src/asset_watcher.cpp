@@ -35,12 +35,11 @@ static bool EndsWithI(const char* str, const char* suffix) {
 
 // ── AssetWatcher ───────────────────────────────────────────────────────────
 
-bool AssetWatcher::Init(const char* sourceDir, const char* outputDir, EventBus* eventBus, const uint32_t pollMs) {
-    if (!sourceDir || !outputDir || !eventBus) return false;
+bool AssetWatcher::Init(const char* sourceDir, const char* outputDir, EventBus* /*eventBus*/, const uint32_t pollMs) {
+    if (!sourceDir || !outputDir) return false;
 
     strncpy_s(m_sourceDir, sizeof(m_sourceDir), sourceDir, sizeof(m_sourceDir) - 1);
     strncpy_s(m_outputDir, sizeof(m_outputDir), outputDir, sizeof(m_outputDir) - 1);
-    m_eventBus  = eventBus;
     m_pollMs    = pollMs;
     m_stop      = false;
     m_recookAll = false;
@@ -178,9 +177,12 @@ void AssetWatcher::ScanPattern(const char* ext, const char* cookedExt, const boo
         char outPath[MAX_PATH] = {};
         if (!(this->*cookFn)(srcPath, outPath, sizeof(outPath))) continue;
 
+        // Do NOT call EventBus::Publish here — this runs on the watcher thread
+        // and EventBus is not thread-safe. Enqueue instead; the main thread
+        // drains and dispatches via FlushEvents() at the top of each frame.
         AssetUpdatedEvent evt = {};
         strncpy_s(evt.path, sizeof(evt.path), outPath, sizeof(evt.path) - 1);
-        m_eventBus->Publish(EVENT_ASSET_UPDATED, &evt);
+        m_queue.Enqueue(EVENT_ASSET_UPDATED, &evt, sizeof(evt));
 
     } while (FindNextFileA(hFind, &findData));
 
