@@ -640,7 +640,7 @@ Phases 0–9 are complete. All milestones met and verified by the test suite.
 - [x] 3D positional audio with listener transform
 - [x] Engine-managed sound instance lifetime via `SoundID`
 
-**Milestone:** Physics simulation running with Jolt, 3D audio via miniaudio, 158 tests passing in `engine.tests` (166 total including `engine.soak`). ✅
+**Milestone:** Physics simulation running with Jolt, 3D audio via miniaudio. ✅ *(Test count as of Phase 8: 158 in `engine.tests`, 166 total. Current count after Phases 10–11: 230 in `engine.tests` + 8 in `engine.soak` = 238 total.)*
 
 ---
 
@@ -669,7 +669,7 @@ Phases 0–9 are complete. All milestones met and verified by the test suite.
 
 ## Fixes & Next Steps
 
-Third code analysis run on 2026-07-10 at commit `9b36927`. Phase 9 is complete. Items below are drawn directly from that review.
+Fourth code analysis run on 2026-07-13 at commit `3ced07d`. Phases 10 and 11 are complete. Items below incorporate findings from that review. Items carried from the third review (2026-07-10, commit `9b36927`) are noted where still open.
 
 ---
 
@@ -686,7 +686,10 @@ Both timestamps (`BeginQuery` for start and end) are recorded after all frame wo
 #### F2. Fix scene-tree recursion bug *(editor / scene)*
 `SceneTreePanel::DrawNode` uses a `static` visited-set or depth counter that persists across calls. Any hierarchy two levels deep silently stops rendering its subtree.
 
-- [x] Remove the static and pass depth/state as a parameter or local
+> ⚠️ **Phantom-fixed** — commit `dd05b16` only updated the `GetChildren` call signature. `scene_tree_panel.cpp:27` still declares `static EntityID children[256]` and recurses at `:42`. The checkbox below was incorrect; this bug is still live.
+
+- [ ] Replace the `static EntityID children[256]` in `DrawEntityNode` with a local array (or collect-then-recurse), so sibling state doesn't bleed across recursive calls
+- [ ] Add a two-level hierarchy test where a node with children has a later sibling — this is the case that exposes the bug and would have caught the phantom fix
 
 #### F3. Fix `GetChildren` capacity parameter *(scene)*
 `IScene::GetChildren` accepts a capacity but writes past it for large child counts — an unbounded buffer write waiting for a scene with more than the buffer size allows.
@@ -713,6 +716,67 @@ The inspector reads world transform data but labels and edits it as if it were l
 
 - [x] Write an empty string (`buf[0] = '\0'`) on the early-out in `GetEntityName`
 
+#### F8. Fix vertex-welding UV equality bug *(cooker / obj_parser)*
+`WeldKey` comparison in `obj_parser.cpp` does not include `uvIdx`, so two vertices at the same position and normal but different UV coordinates are incorrectly collapsed into one. This corrupts UV coordinates at texture seams — visible as stretching or tearing on any mesh with hard edges.
+
+- [ ] Add `uvIdx` to the `WeldKey` equality check (one condition change)
+- [ ] Add a regression test: a mesh with a UV seam (same position/normal, different UV) must produce two distinct vertices after welding
+- [ ] While here, fix `ParseFaceVertex` to return the UV index alongside pos/norm — the caller currently re-parses the same token to recover it (see §5.1 of the analysis), which is ~15 lines of dead code
+
+#### F9. Fix D3D12 texture row-pitch alignment *(renderer)*
+`UploadTexture` copies pixel data row-by-row without honoring the 256-byte row-pitch alignment D3D12 requires for upload heaps. Any texture whose width is not a multiple of 64 pixels (i.e., 256 / 4 bytes per pixel) will display corrupted on GPU.
+
+- [ ] Replace the single `memcpy` with a per-row copy loop: `dst_row = uploadPtr + row * alignedPitch`, `src_row = pixels + row * width * 4`, where `alignedPitch = ALIGN(width * 4, D3D12_TEXTURE_DATA_PITCH_ALIGNMENT)`
+- [ ] Add a test (or RenderDoc verification) using a texture width that is *not* a multiple of 64 — e.g. 100×100 — and confirm it renders without corruption
+
+#### F10. Fix EventBus thread safety *(engine.core)*
+The `AssetWatcher` background thread now calls `EventBus::Publish` while the main thread calls `Subscribe`/`Unsubscribe` during game reload. There is no synchronization. This is a live data race.
+
+- [ ] **Decide the threading contract** first: either (a) add an SRWLOCK inside `EventBus` so Publish/Subscribe/Unsubscribe are individually atomic, or (b) have the background thread enqueue events into a lock-free ring buffer and drain them on the main thread at the top of the frame
+- [ ] Document the chosen contract as a comment on `EventBus` (and in `event_bus.hpp`)
+- [ ] After deciding, write the concurrent hot-reload stress test (4c below) against the new contract
+
+#### F11. Delete the stale `event_bus.hpp` duplicate *(engine.core)*
+A stale copy of `event_bus.hpp` lives in `engine/core/src/events/` while the canonical one is in `shared/include/`. Any file including via the long `../../../../` relative path silently diverges when either copy is edited.
+
+- [ ] Delete `engine/core/src/events/event_bus.hpp`
+- [ ] Normalize all `#include` paths to `"event_bus.hpp"` (resolved via `target_include_directories`)
+
+---
+
+### Priority 3 — Build & architecture cleanup
+
+#### 3a. Evict `i_panel.hpp` from `engine.interfaces`
+`editor/src/panels/i_panel.hpp` is listed as a source of `engine.interfaces`, an interface target that is linked by every module. An editor-private panel header has no business in a target that the renderer and physics DLLs link against.
+
+- [ ] Remove `i_panel.hpp` from `engine.interfaces` sources in `CMakeLists.txt`
+- [ ] Add it directly to the editor target's private sources
+
+#### 3b. Split `engine.core.resources` as a shared OBJECT library
+`mesh_loader.cpp`, `texture_loader.cpp`, `mesh_registry.cpp`, and `texture_registry.cpp` are currently compiled separately into both `editor.exe` and `game.dll`. This means ~120 lines of registry logic are duplicated across binaries and must be kept in sync manually.
+
+- [ ] Create an `engine.core.resources` OBJECT library containing the four resource TUs
+- [ ] Link it into both the editor and game targets instead of recompiling the sources
+
+#### 3c. Unify cooker cook functions — no duplication
+`AssetWatcher::CookObj` (in `asset_watcher.cpp`) and the cooker's `main.cpp` both implement OBJ → `.noxmesh` cooking with ~40 lines of near-identical code. The design doc's explicit promise was "same function used by `engine.cooker.exe` — no duplication."
+
+- [ ] Extract `cook_obj_to_noxmesh(const char* src, const char* dst)` into a shared source file in `tools/cooker/src/`
+- [ ] Have `AssetWatcher` call it; have the cooker `main.cpp` call it
+- [ ] While doing this, teach the cooker CLI to also accept image extensions (`.png`, `.jpg`, `.jpeg`, `.tga`) so texture cooking isn't editor-only — this is currently a gap that makes CI batch pre-cooking impossible for textures
+
+#### 3d. Fix registry teardown ownership
+`game.dll`'s `IGameModule::Shutdown` currently destroys mesh and texture handles that belong to the registries owned by `EditorApp`. The game module should release only the assets it explicitly loaded; the editor-owned registries handle their own teardown.
+
+- [ ] Audit `game_module.cpp::Shutdown` — remove any `DestroyMesh`/`DestroyTexture` calls on handles the game did not load outside the registries
+- [ ] Document the ownership rule in a comment on `GameContext`
+
+#### 3e. Document and assert `UploadMesh` frame-safety contract
+The mechanism is correct (dedicated `m_uploadAllocator`/`m_uploadList`) but `i_renderer.hpp` still has no documentation and no assert on when `UploadMesh` is safe to call.
+
+- [ ] Add a comment to `IRenderer::UploadMesh` stating the contract: safe to call outside `BeginOffscreen`/`EndOffscreen`, never mid-frame
+- [ ] Add a debug assert in `D3D12Renderer::UploadMesh` that fires if called while a frame is in-flight
+
 ---
 
 ### Priority 4 — Stability additions
@@ -720,8 +784,8 @@ The inspector reads world transform data but labels and edits it as if it were l
 #### 4a. Extend the physics regression baseline to a trajectory
 The current baseline checks position after exactly 60 steps. A single-frame snapshot can miss slow numerical drift from solver-iteration or step-count changes.
 
-- [ ] Capture positions at steps 60, 120, 300, and 600 (1s, 2s, 5s, 10s) in `test_physics_baseline.cpp`
-- [ ] Check each checkpoint stays within tolerance (~20 lines of additions)
+- [x] Capture positions at steps 60, 120, 300, and 600 (1s, 2s, 5s, 10s) in `test_physics_baseline.cpp`
+- [x] Check each checkpoint stays within tolerance (~20 lines of additions)
 
 #### 4b. Add an integrated editor soak test
 The existing soak tests each DLL in isolation. An integrated test driving the full module-loading sequence with thousands of fixed-dt frames catches interaction bugs the isolated tests structurally cannot. This is also the "second host" that forces the `IRenderer` call-sequence contract to be written down (see §5.3 of the analysis).
@@ -731,9 +795,10 @@ The existing soak tests each DLL in isolation. An integrated test driving the fu
 - [ ] Note: requires a real window/GPU — probe and skip on headless runners the same way audio tests do
 
 #### 4c. Tighten the hot-reload race regression test
-The scripting soak tests `LoadGame`/`Tick`/`UnloadGame` sequentially. It covers handle leaks but not the actual watcher-vs-reload race.
+The scripting soak tests `LoadGame`/`Tick`/`UnloadGame` sequentially. It covers handle leaks but not the actual watcher-vs-reload race. **Now urgent** — the engine has a real background producer (`AssetWatcher` → `EventBus` → registries) racing real main-thread consumers. Resolve F10 first, then write this test against the chosen threading contract.
 
-- [ ] Add a concurrent hot-reload stress test: watcher thread live, main thread calling `ReloadGame()` in a loop, second thread calling `SetFileTime` to simulate file changes
+- [ ] Add a concurrent hot-reload stress test: live `AssetWatcher`, main thread calling `ReloadGame()` in a loop, second thread calling `SetFileTime` to simulate file changes
+- [ ] Add a UV-seam regression test alongside it (see F8)
 
 #### 4d. Add a crash handler to the editor
 `SetUnhandledExceptionFilter` + `MiniDumpWriteDump` writing a `.dmp` on crash. More important now that the editor executes GPU work driven by hot-reloaded game code.
@@ -741,8 +806,8 @@ The scripting soak tests `LoadGame`/`Tick`/`UnloadGame` sequentially. It covers 
 - [ ] Add `editor/src/crash_handler.cpp` — install the filter in `main()` before any DLL loads
 - [ ] Write `.dmp` to `%TEMP%/nox_crash_<timestamp>.dmp`
 
-#### 4e. Wire `engine.asan` + `engine.soak` into CI
-Both exist and both are invisible to automation: the CI build step doesn't build them and ctest excludes soak with no compensating job.
+#### 4e. Wire `engine.asan` + `engine.soak` into CI *(carried three reviews)*
+Both exist and both are invisible to automation: the CI build step doesn't build them and ctest excludes soak with no compensating job. This is the cheapest remaining stability win — both targets already work, the CI yaml just doesn't reference them.
 
 - [ ] Add a nightly (or `development`-branch-only) CI job that builds and runs both `engine.asan` and `engine.soak`
 
@@ -750,18 +815,27 @@ Both exist and both are invisible to automation: the CI build step doesn't build
 
 ### Housekeeping (any idle moment)
 
+*Carried items (none of these have been started):*
 - [ ] Migrate `sandbox/src/main.cpp` to `ScopedModule` — still the only file using the old raw `LoadLibraryA`/`GetProcAddress` pattern (~30 lines → ~6)
 - [ ] Remove the debug `printf` block in `EditorCamera::Update` (Space key path) — it spams the console during normal editing
 - [ ] `#ifdef` the shader debug flags (`/Od /Zi`) and the DLL-relative shader path behind `_DEBUG` / a CMake option
-- [ ] Remove `editor/src/panels/i_panel.hpp` from `engine.interfaces` sources — it's an editor-private header that blurs the layering the target exists to enforce
 - [ ] Delete the empty `target_compile_definitions` stub in `tests/CMakeLists.txt` (has a "remove after capturing" comment; the capture was done)
 - [ ] Fix `UploadMesh` partial-failure leak — if the index-buffer upload fails after the vertex buffer succeeded, add `mesh = {}` on the failure path
+
+*New items from 2026-07-13 review:*
+- [ ] Fix the shader normal transform — `mesh_shader.hlsl:40` transforms normals with `gWorld`, which is wrong under non-uniform scale; it should use the inverse-transpose of the world matrix. Latent until an entity is non-uniformly scaled
+- [ ] Fix `AssetWatcher::Init` return value — `editor_ui.cpp:30` ignores the return value; a watcher failure is silent
+- [ ] Fix `AssetWatcher::Shutdown` thread handle leak — `asset_watcher.cpp:57-58` closes the thread handle even on `WaitForSingleObject` timeout, leaving the thread running against a destroyed object
+- [ ] Show cooked textures in the Assets panel — `assets_panel.cpp:34` lists only `.noxmesh` files; cooked `.noxtex` assets are invisible in the panel that exists to show cooked assets
+- [ ] Remove unused `stb_impl.cpp` from the cooker's `CMakeLists.txt` — the cooker compiles it but never calls any `stb_image` function
+- [ ] Document the three run-from-`bin/` requirements (`game.dll`, `mesh_shader.hlsl`, `assets/`) in a comment or README section; derive paths from the module location once the engine matures
+- [ ] Update the Phase 8 milestone test count in this document — it still says "158 (166 total)" but the suite is now at 230 (`engine.tests`) + 8 (`engine.soak`) = 238 total
 
 ---
 
 ### Priority 5 — Long term
 
-- **Static analysis in CI** — add `clang-tidy` or MSVC `/analyze` as a non-blocking job; the recursion and double-free class of bugs found in this review are exactly what `/analyze` flags
+- **Static analysis in CI** — add `clang-tidy` or MSVC `/analyze` as a non-blocking job. The case is stronger now: F2 (static-in-recursion) survived a "fix" commit and three reviews because it was never caught mechanically. `/analyze` flags exactly the `static` local-in-recursive-function pattern. A non-blocking analysis job would have caught this automatically
 - **`PhysicsModule::Shutdown` global state** — `Factory::sInstance` is not ref-counted; `Init`→`Shutdown`→`Init` in the same process is not clean. Fine now; revisit if a "restart simulation" feature is ever added.
 - **`UploadMesh` frame-safety contract** — document and assert whether `UploadMesh` is safe mid-frame before streaming uploads or a second renderer host are attempted
 
@@ -899,10 +973,10 @@ The engine can upload and draw one hardcoded cube. This phase builds the full as
 - [x] Wire `AssetWatcher` into `EditorApp` startup/shutdown alongside the existing module lifecycle
 
 **Step 4 — Replace hardcoded geometry**
-- [ ] Add `assets/cube.obj` and `assets/floor.obj` source files
-- [ ] Pre-cook both to `assets/cube.noxmesh` and `assets/floor.noxmesh` (run cooker once manually or via a CMake custom command)
-- [ ] Update `game.dll` to load meshes via `MeshLoader::Load` at `Init` time rather than generating vertex data in code
-- [ ] Verify in RenderDoc that both meshes show correct geometry; confirm no descriptor heap misuse
+- [x] Add `assets/cube.obj` and `assets/floor.obj` source files
+- [x] Pre-cook both to `assets/cube.noxmesh` and `assets/floor.noxmesh` (run cooker once manually or via a CMake custom command)
+- [x] Update `game.dll` to load meshes via `MeshLoader::Load` at `Init` time rather than generating vertex data in code
+- [x] Verify in RenderDoc that both meshes show correct geometry; confirm no descriptor heap misuse
 
 **Milestone:** Two meshes loaded from `.noxmesh` files are visible in the viewport. Dropping a new `.obj` into `assets/` while the editor is running cooks and hot-reloads it automatically within one second. The game module references meshes by path, not by generated vertex data.
 
