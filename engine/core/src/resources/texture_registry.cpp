@@ -106,6 +106,23 @@ void TextureRegistry::FlushPending(IRenderer* renderer) {
     }
 }
 
+void TextureRegistry::Unload(const char* path, IRenderer* renderer) {
+    if (!path || !renderer) return;
+
+    char normPath[256];
+    strncpy_s(normPath, sizeof(normPath), path, sizeof(normPath) - 1);
+    NormalizePath(normPath);
+
+    const uint32_t idx = Find(normPath);
+    if (idx >= k_texture_registry_capacity) return; // not registered — no-op
+
+    Entry& e = m_entries[idx];
+    if (e.handle != INVALID_TEXTURE) renderer->DestroyTexture(e.handle);
+    e = {};
+    --m_count;
+    printf("[TextureRegistry] unloaded '%s'\n", normPath);
+}
+
 void TextureRegistry::Shutdown(IRenderer* renderer) {
     if (!renderer) return;
 

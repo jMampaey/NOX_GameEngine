@@ -55,7 +55,14 @@ public:
     // before any DrawMesh calls, to ensure the GPU is not mid-frame.
     void FlushPending(IRenderer* renderer);
 
+    // Unload a single mesh by path and release its GPU handle.
+    // Use this when a subsystem (e.g. game.dll) wants to release only the
+    // assets it owns without tearing down the entire registry.
+    // No-op if path is not registered.
+    void Unload(const char* path, IRenderer* renderer);
+
     // Destroy all mesh handles and clear the registry.
+    // Call only from the owner of the registry (e.g. EditorApp teardown).
     void Shutdown(IRenderer* renderer);
 
 private:

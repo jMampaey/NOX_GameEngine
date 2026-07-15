@@ -53,7 +53,14 @@ public:
     // Reload all stale entries. Call once per frame before any DrawMesh calls.
     void FlushPending(IRenderer* renderer);
 
+    // Unload a single texture by path and release its GPU handle.
+    // Use this when a subsystem (e.g. game.dll) wants to release only the
+    // assets it owns without tearing down the entire registry.
+    // No-op if path is not registered.
+    void Unload(const char* path, IRenderer* renderer);
+
     // Destroy all texture handles and clear the registry.
+    // Call only from the owner of the registry (e.g. EditorApp teardown).
     void Shutdown(IRenderer* renderer);
 
     // Iterate all loaded entries. Callback receives (path, handle) for each.

@@ -54,9 +54,18 @@ void GameModule::Shutdown() {
     if (m_ctx.eventBus)
         m_ctx.eventBus->Unsubscribe(EVENT_ASSET_UPDATED, AssetUpdatedCallback);
 
-    // Registries own all GPU handles — Shutdown() destroys them all
-    if (m_ctx.meshRegistry    && m_ctx.renderer) m_ctx.meshRegistry->Shutdown(m_ctx.renderer);
-    if (m_ctx.textureRegistry && m_ctx.renderer) m_ctx.textureRegistry->Shutdown(m_ctx.renderer);
+    // Unload only the assets this module loaded — the registries are owned by
+    // the editor and must not be fully shut down here. Calling Shutdown() on a
+    // registry from game.dll would destroy assets the editor loaded independently
+    // and is not this module's responsibility.
+    if (m_ctx.meshRegistry && m_ctx.renderer) {
+        m_ctx.meshRegistry->Unload(CUBE_MESH_PATH,  m_ctx.renderer);
+        m_ctx.meshRegistry->Unload(FLOOR_MESH_PATH, m_ctx.renderer);
+    }
+    if (m_ctx.textureRegistry && m_ctx.renderer) {
+        m_ctx.textureRegistry->Unload(CHECKER_TEXTURE_PATH, m_ctx.renderer);
+        m_ctx.textureRegistry->Unload(GRID_TEXTURE_PATH,    m_ctx.renderer);
+    }
 
     if (m_ctx.physics) {
         if (m_boxBody   != INVALID_BODY) m_ctx.physics->DestroyBody(m_boxBody);
