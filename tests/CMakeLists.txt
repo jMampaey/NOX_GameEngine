@@ -44,6 +44,7 @@ target_sources(engine.soak PRIVATE
         main.cpp
         test_soak.cpp
         test_integrated_soak.cpp
+        test_hotreload_race.cpp
 )
 
 target_include_directories(engine.soak PRIVATE
