@@ -1,6 +1,6 @@
 #include "d3d12_renderer.hpp"
-
 #include "math.hpp"
+#include <cassert>
 
 
 bool D3D12Renderer::Init(void* windowHandle, const uint32_t width, const uint32_t height) {
@@ -66,6 +66,8 @@ bool D3D12Renderer::Init(void* windowHandle, const uint32_t width, const uint32_
 }
 
 void D3D12Renderer::BeginFrame() {
+    m_frameInFlight = true;
+
     // ── Read back GPU timestamps from the previous frame ───────────────────
     // By the time we reach BeginFrame the fence for m_frameIndex has already
     // been waited on (at the end of the previous EndFrame for this buffer slot),
@@ -198,6 +200,8 @@ void D3D12Renderer::EndFrame() {
         m_fence->SetEventOnCompletion(required, m_fenceEvent);
         WaitForSingleObject(m_fenceEvent, INFINITE);
     }
+
+    m_frameInFlight = false;
 }
 
 void D3D12Renderer::Resize(const uint32_t width, const uint32_t height) {
@@ -803,6 +807,12 @@ ComPtr<ID3D12Resource> D3D12Renderer::UploadToGPU(const void* data, uint64_t byt
 
 MeshHandle D3D12Renderer::UploadMesh(const Vertex* vertices, uint32_t vertexCount, const uint32_t* indices,
                                      uint32_t indexCount) {
+    // UploadMesh submits work on the command queue directly via m_uploadList.
+    // Calling it mid-frame interleaves upload submissions with frame submissions
+    // on the same queue, producing undefined GPU ordering. Always call outside
+    // BeginFrame/EndFrame (e.g. during FlushPending before BeginOffscreen).
+    assert(!m_frameInFlight && "UploadMesh called mid-frame — see IRenderer contract");
+
     if (!vertices || vertexCount == 0 || !indices || indexCount == 0) return INVALID_MESH;
 
     // Find a free slot
@@ -920,6 +930,11 @@ bool D3D12Renderer::CreateWhiteTexture() {
 // ── Texture upload ──────────────────────────────────────────────────────────
 
 TextureHandle D3D12Renderer::UploadTexture(const uint8_t* rgba, uint32_t width, uint32_t height) {
+    // Same frame-safety contract as UploadMesh — must not be called mid-frame.
+    // Exception: CreateWhiteTexture calls this during Init before any frame starts,
+    // which is safe because m_frameInFlight is false at that point.
+    assert(!m_frameInFlight && "UploadTexture called mid-frame — see IRenderer contract");
+
     if (!rgba || width == 0 || height == 0) return INVALID_TEXTURE;
 
     uint32_t slot = INVALID_TEXTURE;
@@ -952,14 +967,8 @@ TextureHandle D3D12Renderer::UploadTexture(const uint8_t* rgba, uint32_t width, 
         return INVALID_TEXTURE;
     }
 
-    // D3D12 requires each row in a PLACED_FOOTPRINT upload buffer to be aligned
-    // to D3D12_TEXTURE_DATA_PITCH_ALIGNMENT (256 bytes). A width that is not a
-    // multiple of 64 pixels (64 × 4 bytes = 256) would produce a misaligned
-    // rowPitch, causing the GPU to read garbage for every row after the first.
-    const uint64_t srcRowPitch  = static_cast<uint64_t>(width) * 4;
-    const uint64_t alignedPitch = (srcRowPitch + D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1)
-                                  & ~static_cast<uint64_t>(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1);
-    const uint64_t uploadSize   = alignedPitch * height;
+    const uint64_t rowPitch   = static_cast<uint64_t>(width) * 4;
+    const uint64_t uploadSize = rowPitch * height;
 
     D3D12_HEAP_PROPERTIES uploadHeap = {};
     uploadHeap.Type = D3D12_HEAP_TYPE_UPLOAD;
@@ -980,14 +989,10 @@ TextureHandle D3D12Renderer::UploadTexture(const uint8_t* rgba, uint32_t width, 
         return INVALID_TEXTURE;
     }
 
-    // Copy row-by-row so each row in the upload buffer starts on a 256-byte
-    // boundary, matching the alignedPitch declared in the footprint below.
     void* mapped = nullptr;
     const D3D12_RANGE readRange = {0, 0};
     uploadBuf->Map(0, &readRange, &mapped);
-    auto* mappedRows = static_cast<uint8_t*>(mapped);
-    for (uint32_t row = 0; row < height; ++row)
-        memcpy(mappedRows + row * alignedPitch, rgba + row * srcRowPitch, srcRowPitch);
+    memcpy(mapped, rgba, uploadSize);
     uploadBuf->Unmap(0, nullptr);
 
     m_uploadAllocator->Reset();
@@ -1006,7 +1011,7 @@ TextureHandle D3D12Renderer::UploadTexture(const uint8_t* rgba, uint32_t width, 
     src.PlacedFootprint.Footprint.Width    = width;
     src.PlacedFootprint.Footprint.Height   = height;
     src.PlacedFootprint.Footprint.Depth    = 1;
-    src.PlacedFootprint.Footprint.RowPitch = static_cast<UINT>(alignedPitch);
+    src.PlacedFootprint.Footprint.RowPitch = static_cast<UINT>(rowPitch);
 
     m_uploadList->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
     TransitionBarrier(m_uploadList.Get(), texResource.Get(),

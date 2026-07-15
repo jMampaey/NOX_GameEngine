@@ -42,7 +42,15 @@ struct IRenderer : IModule {
     // ── Mesh API ───────────────────────────────────────────────────────────
     // Upload vertex + index data to GPU memory. Returns INVALID_MESH on failure.
     // vertices and indices must remain valid until the call returns — the renderer
-    // copies them into GPU buffers immediately via an upload heap.
+    // copies them into GPU buffers immediately via a dedicated upload command list.
+    //
+    // Frame-safety contract:
+    //   Safe to call OUTSIDE a frame (before BeginFrame or after EndFrame).
+    //   Must NOT be called between BeginFrame and EndFrame — the upload command
+    //   list shares the command queue with the frame lists and submitting mid-frame
+    //   produces undefined GPU ordering. A debug assert fires on violation.
+    //   Typical call sites: registry Load() and FlushPending(), which are both
+    //   called before BeginOffscreen().
     virtual MeshHandle UploadMesh(const Vertex* vertices, uint32_t vertexCount, const uint32_t* indices,
                                   uint32_t indexCount) = 0;
 
@@ -60,6 +68,9 @@ struct IRenderer : IModule {
     // Upload an RGBA8 image to GPU memory. Returns INVALID_TEXTURE on failure.
     // rgba must point to width * height * 4 bytes of RGBA8 data.
     // Data must remain valid until the call returns.
+    //
+    // Frame-safety contract: same as UploadMesh — must NOT be called between
+    // BeginFrame and EndFrame. A debug assert fires on violation.
     virtual TextureHandle UploadTexture(const uint8_t* rgba, uint32_t width, uint32_t height) = 0;
 
     // Free GPU resources associated with a texture. Safe to call with INVALID_TEXTURE.

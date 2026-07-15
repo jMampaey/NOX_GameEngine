@@ -749,33 +749,33 @@ A stale copy of `event_bus.hpp` lives in `engine/core/src/events/` while the can
 #### 3a. Evict `i_panel.hpp` from `engine.interfaces`
 `editor/src/panels/i_panel.hpp` is listed as a source of `engine.interfaces`, an interface target that is linked by every module. An editor-private panel header has no business in a target that the renderer and physics DLLs link against.
 
-- [ ] Remove `i_panel.hpp` from `engine.interfaces` sources in `CMakeLists.txt`
-- [ ] Add it directly to the editor target's private sources
+- [x] Remove `i_panel.hpp` from `engine.interfaces` sources in `CMakeLists.txt`
+- [x] Add it directly to the editor target's private sources
 
 #### 3b. Split `engine.core.resources` as a shared OBJECT library
 `mesh_loader.cpp`, `texture_loader.cpp`, `mesh_registry.cpp`, and `texture_registry.cpp` are currently compiled separately into both `editor.exe` and `game.dll`. This means ~120 lines of registry logic are duplicated across binaries and must be kept in sync manually.
 
-- [ ] Create an `engine.core.resources` OBJECT library containing the four resource TUs
-- [ ] Link it into both the editor and game targets instead of recompiling the sources
+- [x] Create an `engine.core.resources` OBJECT library containing the four resource TUs
+- [x] Link it into both the editor and game targets instead of recompiling the sources
 
 #### 3c. Unify cooker cook functions — no duplication
 `AssetWatcher::CookObj` (in `asset_watcher.cpp`) and the cooker's `main.cpp` both implement OBJ → `.noxmesh` cooking with ~40 lines of near-identical code. The design doc's explicit promise was "same function used by `engine.cooker.exe` — no duplication."
 
-- [ ] Extract `cook_obj_to_noxmesh(const char* src, const char* dst)` into a shared source file in `tools/cooker/src/`
-- [ ] Have `AssetWatcher` call it; have the cooker `main.cpp` call it
-- [ ] While doing this, teach the cooker CLI to also accept image extensions (`.png`, `.jpg`, `.jpeg`, `.tga`) so texture cooking isn't editor-only — this is currently a gap that makes CI batch pre-cooking impossible for textures
+- [x] Extract `cook_obj_to_noxmesh(const char* src, const char* dst)` into a shared source file in `tools/cooker/src/`
+- [x] Have `AssetWatcher` call it; have the cooker `main.cpp` call it
+- [x] While doing this, teach the cooker CLI to also accept image extensions (`.png`, `.jpg`, `.jpeg`, `.tga`) so texture cooking isn't editor-only — this is currently a gap that makes CI batch pre-cooking impossible for textures
 
 #### 3d. Fix registry teardown ownership
 `game.dll`'s `IGameModule::Shutdown` currently destroys mesh and texture handles that belong to the registries owned by `EditorApp`. The game module should release only the assets it explicitly loaded; the editor-owned registries handle their own teardown.
 
-- [ ] Audit `game_module.cpp::Shutdown` — remove any `DestroyMesh`/`DestroyTexture` calls on handles the game did not load outside the registries
-- [ ] Document the ownership rule in a comment on `GameContext`
+- [x] Audit `game_module.cpp::Shutdown` — remove any `DestroyMesh`/`DestroyTexture` calls on handles the game did not load outside the registries
+- [x] Document the ownership rule in a comment on `GameContext`
 
 #### 3e. Document and assert `UploadMesh` frame-safety contract
 The mechanism is correct (dedicated `m_uploadAllocator`/`m_uploadList`) but `i_renderer.hpp` still has no documentation and no assert on when `UploadMesh` is safe to call.
 
-- [ ] Add a comment to `IRenderer::UploadMesh` stating the contract: safe to call outside `BeginOffscreen`/`EndOffscreen`, never mid-frame
-- [ ] Add a debug assert in `D3D12Renderer::UploadMesh` that fires if called while a frame is in-flight
+- [x] Add a comment to `IRenderer::UploadMesh` stating the contract: safe to call outside `BeginOffscreen`/`EndOffscreen`, never mid-frame
+- [x] Add a debug assert in `D3D12Renderer::UploadMesh` that fires if called while a frame is in-flight
 
 ---
 

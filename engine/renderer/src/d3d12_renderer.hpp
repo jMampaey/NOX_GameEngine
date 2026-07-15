@@ -143,6 +143,11 @@ private:
     uint32_t m_height = 0;
     HWND m_hwnd = nullptr;
 
+    // True between BeginFrame and EndFrame. Used to assert that UploadMesh /
+    // UploadTexture are not called mid-frame, which would produce undefined
+    // GPU ordering between the upload and frame command lists.
+    bool m_frameInFlight = false;
+
     // ── Private helpers ────────────────────────────────────────────────────
     bool CreateDevice();
     bool CreateCommandQueue();
