@@ -34,7 +34,7 @@ target_link_libraries(engine.tests PRIVATE
         psapi
 )
 
-# Temporarily defined to capture golden baseline values — remove after capturing
+# Empty — kept as a placeholder for future per-test compile definitions
 target_compile_definitions(engine.tests PRIVATE)
 
 # ── Soak tests (run separately — too slow for the test panel) ─────────────
@@ -43,6 +43,7 @@ add_executable(engine.soak)
 target_sources(engine.soak PRIVATE
         main.cpp
         test_soak.cpp
+        test_integrated_soak.cpp
 )
 
 target_include_directories(engine.soak PRIVATE

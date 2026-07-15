@@ -4,6 +4,29 @@
 #include "types.hpp"
 
 struct IRenderer : IModule {
+    // ── Call-sequence contract ─────────────────────────────────────────────
+    // Each frame must follow this exact order. Violations produce undefined
+    // GPU behaviour; debug asserts fire on state-transition errors.
+    //
+    //   BeginFrame()
+    //     Clear(r, g, b)
+    //     BeginOffscreen()
+    //       SetCamera(view, proj)        // before any DrawMesh
+    //       DrawMesh(...)                // zero or more
+    //     EndOffscreen()
+    //     SubmitCommandList(imguiList)   // optional, e.g. ImGui
+    //   EndFrame()
+    //
+    // UploadMesh / UploadTexture:
+    //   Must be called OUTSIDE BeginFrame/EndFrame (e.g. before BeginFrame).
+    //   The upload command list shares the command queue with frame lists;
+    //   submitting mid-frame produces undefined GPU ordering.
+    //
+    // Resize / ResizeOffscreen:
+    //   Must be called OUTSIDE BeginFrame/EndFrame.
+    //   Resize triggers a full GPU flush internally.
+    // ──────────────────────────────────────────────────────────────────────
+
     // Lifecycle
     virtual bool Init(void* windowHandle, uint32_t width, uint32_t height) = 0;
     void Shutdown() override = 0;
