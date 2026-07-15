@@ -13,11 +13,6 @@ target_sources(editor PRIVATE
         src/panels/i_panel.hpp
         src/stb_impl.cpp
         "${CMAKE_SOURCE_DIR}/tools/cooker/src/obj_parser.cpp"
-        "${CMAKE_SOURCE_DIR}/engine/core/src/events/event_bus.cpp"
-        "${CMAKE_SOURCE_DIR}/engine/core/src/resources/mesh_loader.cpp"
-        "${CMAKE_SOURCE_DIR}/engine/core/src/resources/mesh_registry.cpp"
-        "${CMAKE_SOURCE_DIR}/engine/core/src/resources/texture_loader.cpp"
-        "${CMAKE_SOURCE_DIR}/engine/core/src/resources/texture_registry.cpp"
 )
 
 find_path(STB_INCLUDE_DIRS "stb_image.h")
@@ -26,12 +21,12 @@ target_include_directories(editor PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/src"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/panels"
         "${CMAKE_SOURCE_DIR}/tools/cooker/src"
-        "${CMAKE_SOURCE_DIR}/engine/core/src"
         ${STB_INCLUDE_DIRS}
 )
 
 target_link_libraries(editor PRIVATE
         engine.interfaces
+        engine.core.objects
         imgui::imgui
         d3d12
         dxgi
