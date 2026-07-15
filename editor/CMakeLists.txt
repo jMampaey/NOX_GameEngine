@@ -13,6 +13,7 @@ target_sources(editor PRIVATE
         src/panels/i_panel.hpp
         src/stb_impl.cpp
         "${CMAKE_SOURCE_DIR}/tools/cooker/src/obj_parser.cpp"
+        "${CMAKE_SOURCE_DIR}/tools/cooker/src/cooker.cpp"
 )
 
 find_path(STB_INCLUDE_DIRS "stb_image.h")

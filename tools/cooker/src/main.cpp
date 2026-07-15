@@ -1,59 +1,53 @@
-﻿#include "obj_parser.hpp"
-#include "nox_mesh.hpp"
+﻿#include "cooker.hpp"
 
 #include <cstdio>
+#include <cstring>
 
 // ── engine.cooker.exe ─────────────────────────────────────────────────────
 //
 // Usage:
-//   engine.cooker.exe <input.obj> <output.noxmesh>
+//   engine.cooker.exe <input.obj>   <output.noxmesh>
+//   engine.cooker.exe <input.png>   <output.noxtex>
+//   engine.cooker.exe <input.jpg>   <output.noxtex>
+//   engine.cooker.exe <input.jpeg>  <output.noxtex>
+//   engine.cooker.exe <input.tga>   <output.noxtex>
 //
-// Reads an OBJ file, welds vertices, and writes a .noxmesh binary.
+// Dispatches to CookMesh or CookTexture based on the source file extension.
 // Exit code 0 on success, 1 on any failure.
+//
+// The actual cook logic lives in cooker.cpp and is shared with AssetWatcher
+// so both sites stay in sync automatically.
+
+static bool EndsWithI(const char* str, const char* suffix) {
+    const size_t slen = strlen(str);
+    const size_t xlen = strlen(suffix);
+    if (xlen > slen) return false;
+    return _stricmp(str + slen - xlen, suffix) == 0;
+}
 
 int main(const int argc, char* argv[]) {
     if (argc != 3) {
-        fprintf(stderr, "Usage: engine.cooker.exe <input.obj> <output.noxmesh>\n");
+        fprintf(stderr, "Usage: engine.cooker.exe <source> <output>\n");
+        fprintf(stderr, "  Mesh:    engine.cooker.exe mesh.obj    mesh.noxmesh\n");
+        fprintf(stderr, "  Texture: engine.cooker.exe texture.png texture.noxtex\n");
         return 1;
     }
 
-    const char* srcPath = argv[1];
-    const char* dstPath = argv[2];
+    const char* src = argv[1];
+    const char* dst = argv[2];
 
-    // ── Parse OBJ ─────────────────────────────────────────────────────────
-    ObjParser parser;
-    if (!parser.Parse(srcPath)) {
-        fprintf(stderr, "error: failed to parse '%s'\n", srcPath);
-        return 1;
+    if (EndsWithI(src, ".obj")) {
+        return CookMesh(src, dst) ? 0 : 1;
     }
 
-    fprintf(stdout, "parsed '%s': %u vertices, %u indices (%u triangles)\n", srcPath, parser.vertexCount,
-            parser.indexCount, parser.indexCount / 3);
+    if (EndsWithI(src, ".png")  ||
+        EndsWithI(src, ".jpg")  ||
+        EndsWithI(src, ".jpeg") ||
+        EndsWithI(src, ".tga")) {
+        return CookTexture(src, dst) ? 0 : 1;
+        }
 
-    // ── Write .noxmesh ────────────────────────────────────────────────────
-    FILE* f = nullptr;
-    if (fopen_s(&f, dstPath, "wb") != 0 || !f) {
-        fprintf(stderr, "error: cannot open '%s' for writing\n", dstPath);
-        return 1;
-    }
-
-    NoxMeshHeader header{};
-    header.magic = NOX_MESH_MAGIC;
-    header.version = NOX_MESH_VERSION;
-    header.vertexCount = parser.vertexCount;
-    header.indexCount = parser.indexCount;
-
-    auto ok = true;
-    ok = ok && (fwrite(&header, sizeof(header), 1, f) == 1);
-    ok = ok && (fwrite(parser.vertices, sizeof(Vertex), parser.vertexCount, f) == parser.vertexCount);
-    ok = ok && (fwrite(parser.indices, sizeof(uint32_t), parser.indexCount, f) == parser.indexCount);
-    fclose(f);
-
-    if (!ok) {
-        fprintf(stderr, "error: failed to write '%s'\n", dstPath);
-        return 1;
-    }
-
-    fprintf(stdout, "wrote '%s'\n", dstPath);
-    return 0;
+    fprintf(stderr, "error: unrecognised source extension for '%s'\n", src);
+    fprintf(stderr, "  supported: .obj  .png  .jpg  .jpeg  .tga\n");
+    return 1;
 }

@@ -2,6 +2,7 @@
 
 target_sources(engine.cooker PRIVATE
         src/main.cpp
+        src/cooker.cpp
         src/obj_parser.cpp
         src/stb_impl.cpp
 )

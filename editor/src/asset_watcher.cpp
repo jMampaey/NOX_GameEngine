@@ -1,9 +1,9 @@
 ﻿#include "asset_watcher.hpp"
 #include "asset_events.hpp"
+#include "cooker.hpp"
 
 #include <cstdio>
 #include <cstring>
-#include <stb_image.h>
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -60,89 +60,22 @@ void AssetWatcher::Shutdown() {
 
 void AssetWatcher::RecookAll() { m_recookAll = true; }
 
-// ── Cook a single .obj ─────────────────────────────────────────────────────
+// ── Cook wrappers ──────────────────────────────────────────────────────────
+// Thin wrappers around the shared functions in cooker.cpp.
+// They build the output path from m_outputDir and delegate all cook logic.
 
 bool AssetWatcher::CookObj(const char* objPath, char* outNoxPath, const uint32_t outBufSize) {
     char noxName[MAX_PATH];
     FileNameWithNewExt(objPath, ".noxmesh", noxName, sizeof(noxName));
     snprintf(outNoxPath, outBufSize, "%s\\%s", m_outputDir, noxName);
-
-    ObjParser parser;
-    if (!parser.Parse(objPath)) {
-        fprintf(stderr, "[AssetWatcher] failed to parse '%s'\n", objPath);
-        return false;
-    }
-
-    FILE* f = nullptr;
-    if (fopen_s(&f, outNoxPath, "wb") != 0 || !f) {
-        fprintf(stderr, "[AssetWatcher] cannot write '%s'\n", outNoxPath);
-        return false;
-    }
-
-    NoxMeshHeader header;
-    header.magic       = NOX_MESH_MAGIC;
-    header.version     = NOX_MESH_VERSION;
-    header.vertexCount = parser.vertexCount;
-    header.indexCount  = parser.indexCount;
-
-    bool ok = true;
-    ok = ok && (fwrite(&header,         sizeof(header),   1,                  f) == 1);
-    ok = ok && (fwrite(parser.vertices, sizeof(Vertex),   parser.vertexCount, f) == parser.vertexCount);
-    ok = ok && (fwrite(parser.indices,  sizeof(uint32_t), parser.indexCount,  f) == parser.indexCount);
-    fclose(f);
-
-    if (!ok) {
-        fprintf(stderr, "[AssetWatcher] failed to write '%s'\n", outNoxPath);
-        return false;
-    }
-
-    fprintf(stdout, "[AssetWatcher] cooked '%s' -> '%s'\n", objPath, outNoxPath);
-    return true;
+    return CookMesh(objPath, outNoxPath);
 }
-
-// ── Cook a single texture image ────────────────────────────────────────────
 
 bool AssetWatcher::CookTexture(const char* imgPath, char* outNoxPath, const uint32_t outBufSize) {
     char texName[MAX_PATH];
     FileNameWithNewExt(imgPath, ".noxtex", texName, sizeof(texName));
     snprintf(outNoxPath, outBufSize, "%s\\%s", m_outputDir, texName);
-
-    // Load image via stb_image — force RGBA8 output
-    int width = 0, height = 0, channels = 0;
-    uint8_t* pixels = stbi_load(imgPath, &width, &height, &channels, 4);
-    if (!pixels) {
-        fprintf(stderr, "[AssetWatcher] stbi_load failed for '%s': %s\n",
-                imgPath, stbi_failure_reason());
-        return false;
-    }
-
-    FILE* f = nullptr;
-    if (fopen_s(&f, outNoxPath, "wb") != 0 || !f) {
-        fprintf(stderr, "[AssetWatcher] cannot write '%s'\n", outNoxPath);
-        stbi_image_free(pixels);
-        return false;
-    }
-
-    NoxTexHeader header;
-    header.magic   = NOX_TEX_MAGIC;
-    header.version = NOX_TEX_VERSION;
-    header.width   = static_cast<uint32_t>(width);
-    header.height  = static_cast<uint32_t>(height);
-
-    const uint64_t pixelBytes = static_cast<uint64_t>(width) * height * 4;
-    bool ok = true;
-    ok = ok && (fwrite(&header, sizeof(header), 1,          f) == 1);
-    ok = ok && (fwrite(pixels,  1,              pixelBytes, f) == pixelBytes);
-    fclose(f);
-    stbi_image_free(pixels);
-
-    if (!ok) {
-        fprintf(stderr, "[AssetWatcher] failed to write '%s'\n", outNoxPath);
-        return false;
-    }
-
-    fprintf(stdout, "[AssetWatcher] cooked '%s' -> '%s'\n", imgPath, outNoxPath);
-    return true;
+    return ::CookTexture(imgPath, outNoxPath);
 }
 
 // ── Scan and cook stale assets ─────────────────────────────────────────────
