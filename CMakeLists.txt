@@ -10,6 +10,12 @@ set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 
 # ── Shared headers (interface-only, no DLL) ────────────────────────────────
+# engine.interfaces exposes headers that cross DLL boundaries — interfaces,
+# math types, shared resource types, and the event system.
+# Rules:
+#   - Only headers that are genuinely cross-module belong here
+#   - Editor-private headers (i_panel.hpp) go in the editor target only
+#   - Source files (.cpp) must never appear here; INTERFACE libraries don't compile them
 add_library(engine.interfaces INTERFACE
         shared/include/math.hpp
         shared/include/i_game_module.hpp
@@ -18,17 +24,14 @@ add_library(engine.interfaces INTERFACE
         shared/include/i_audio.hpp
         shared/include/module_loader.hpp
         shared/include/game_context.hpp
-        editor/src/panels/i_panel.hpp
         shared/include/nox_mesh.hpp
         shared/include/mesh_loader.hpp
-        tools/cooker/src/obj_parser.cpp
-        tools/cooker/src/obj_parser.hpp
-        tools/cooker/src/main.cpp
         shared/include/asset_events.hpp
         shared/include/mesh_registry.hpp
         shared/include/nox_tex.hpp
         shared/include/texture_loader.hpp
         shared/include/texture_registry.hpp
+        shared/include/event_bus.hpp
         shared/include/event_queue.hpp)
 target_include_directories(engine.interfaces INTERFACE
         "${CMAKE_SOURCE_DIR}/shared/include"

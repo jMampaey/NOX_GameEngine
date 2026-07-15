@@ -10,6 +10,7 @@ target_sources(editor PRIVATE
         src/editor_camera.cpp
         src/asset_watcher.cpp
         src/panels/assets_panel.cpp
+        src/panels/i_panel.hpp
         src/stb_impl.cpp
         "${CMAKE_SOURCE_DIR}/tools/cooker/src/obj_parser.cpp"
         "${CMAKE_SOURCE_DIR}/engine/core/src/events/event_bus.cpp"
@@ -17,7 +18,6 @@ target_sources(editor PRIVATE
         "${CMAKE_SOURCE_DIR}/engine/core/src/resources/mesh_registry.cpp"
         "${CMAKE_SOURCE_DIR}/engine/core/src/resources/texture_loader.cpp"
         "${CMAKE_SOURCE_DIR}/engine/core/src/resources/texture_registry.cpp"
-
 )
 
 find_path(STB_INCLUDE_DIRS "stb_image.h")
