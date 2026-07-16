@@ -5,8 +5,12 @@ on:
     branches: ["**"]
   pull_request:
     branches: ["**"]
+  schedule:
+    # Nightly at 02:00 UTC — runs soak + asan in addition to the normal suite
+    - cron: "0 2 * * *"
 
 jobs:
+  # ── Fast job — runs on every push and PR ──────────────────────────────────
   build-and-test:
     name: Build & Test (MSVC / Debug)
     runs-on: windows-latest
@@ -15,17 +19,17 @@ jobs:
       VCPKG_ROOT: C:\vcpkg
 
     steps:
-      # ── 1. Source ────────────────────────────────────────────────────────────
+      # ── 1. Source ──────────────────────────────────────────────────────────
       - name: Checkout
         uses: actions/checkout@v4
 
-      # ── 2. MSVC environment ──────────────────────────────────────────────────
+      # ── 2. MSVC environment ────────────────────────────────────────────────
       - name: Set up MSVC (x64)
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
 
-      # ── 3. vcpkg ────────────────────────────────────────────────────────────
+      # ── 3. vcpkg ──────────────────────────────────────────────────────────
       - name: Bootstrap vcpkg
         shell: pwsh
         run: |
@@ -39,25 +43,27 @@ jobs:
           key: vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
           restore-keys: vcpkg-${{ runner.os }}-
 
-      # ── 4. Ninja ─────────────────────────────────────────────────────────────
+      # ── 4. Ninja ───────────────────────────────────────────────────────────
       - name: Install Ninja
         uses: seanmiddleditch/gha-setup-ninja@v5
 
-      # ── 5. Configure ─────────────────────────────────────────────────────────
+      # ── 5. Configure ───────────────────────────────────────────────────────
       - name: Configure (Debug)
         shell: pwsh
         run: |
           cmake --preset debug `
             -DCMAKE_TOOLCHAIN_FILE="C:/vcpkg/scripts/buildsystems/vcpkg.cmake"
 
-      # ── 6. Build ─────────────────────────────────────────────────────────────
+      # ── 6. Build ───────────────────────────────────────────────────────────
       - name: Build
         id: build
         shell: pwsh
         run: |
-          cmake --build --preset debug --target engine.tests engine.renderer engine.physics engine.audio engine.scripting engine.scene game
+          cmake --build --preset debug --target `
+            engine.tests engine.soak engine.asan `
+            engine.renderer engine.physics engine.audio engine.scripting engine.scene game
 
-      # ── 7. Test ──────────────────────────────────────────────────────────────
+      # ── 7. Test ────────────────────────────────────────────────────────────
       - name: Run tests (CTest)
         id: ctest
         if: success()
@@ -72,11 +78,9 @@ jobs:
 
           [xml]$xml = Get-Content "${{ github.workspace }}\test_results.xml"
 
-          # Debug: show root element name and first few lines so we can see the structure
           Write-Host "Root element: $($xml.DocumentElement.Name)"
           Get-Content "${{ github.workspace }}\test_results.xml" | Select-Object -First 5
 
-          # Use XPath to find all <testsuite> elements regardless of root element name
           $total  = 0
           $failed = 0
           foreach ($suite in @($xml.DocumentElement.SelectNodes("//testsuite"))) {
@@ -97,7 +101,7 @@ jobs:
             echo "tests_ok=true" >> $env:GITHUB_OUTPUT
           }
 
-      # ── 8. Discord notification ───────────────────────────────────────────────
+      # ── 8. Discord notification ────────────────────────────────────────────
       - name: Notify Discord
         if: always()
         shell: pwsh
@@ -115,19 +119,18 @@ jobs:
           $actor   = "${{ github.actor }}"
           $runUrl  = "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
 
-          # Colour: green = all good, orange = tests failed, red = build failed
           if (-not $buildOk) {
-            $colour      = 15158332   # red
+            $colour      = 15158332
             $statusEmoji = ":x:"
             $statusText  = "Build failed"
             $description = "The build did not complete — no tests were run."
           } elseif (-not $testsOk) {
-            $colour      = 15105570   # orange
+            $colour      = 15105570
             $statusEmoji = ":warning:"
             $statusText  = "Tests failed"
             $description = "$passed / $total passed — $failed failure(s)."
           } else {
-            $colour      = 3066993    # green
+            $colour      = 3066993
             $statusEmoji = ":white_check_mark:"
             $statusText  = "All tests passed"
             $description = "$passed / $total passed."
@@ -145,6 +148,134 @@ jobs:
                 @{ name = "Run";     value = "[View logs]($runUrl)"; inline = $false }
               )
               footer    = @{ text = "Nox Engine CI" }
+              timestamp = (Get-Date -Format "yyyy-MM-ddTHH:mm:ssZ")
+            })
+          } | ConvertTo-Json -Depth 10
+
+          Invoke-RestMethod -Uri $env:DISCORD_WEBHOOK_URL `
+                            -Method Post `
+                            -ContentType "application/json" `
+                            -Body $payload
+
+  # ── Nightly job — soak + asan, only on schedule ───────────────────────────
+  nightly-soak:
+    name: Nightly Soak & ASan (MSVC / Debug)
+    runs-on: windows-latest
+    if: github.event_name == 'schedule'
+
+    env:
+      VCPKG_ROOT: C:\vcpkg
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up MSVC (x64)
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Bootstrap vcpkg
+        shell: pwsh
+        run: |
+          git -C C:\vcpkg fetch --depth=1
+          C:\vcpkg\bootstrap-vcpkg.bat -disableMetrics
+
+      - name: Cache vcpkg installed packages
+        uses: actions/cache@v4
+        with:
+          path: C:\vcpkg\installed
+          key: vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
+          restore-keys: vcpkg-${{ runner.os }}-
+
+      - name: Install Ninja
+        uses: seanmiddleditch/gha-setup-ninja@v5
+
+      - name: Configure (Debug)
+        shell: pwsh
+        run: |
+          cmake --preset debug `
+            -DCMAKE_TOOLCHAIN_FILE="C:/vcpkg/scripts/buildsystems/vcpkg.cmake"
+
+      - name: Build soak + asan targets
+        id: build
+        shell: pwsh
+        run: |
+          cmake --build --preset debug --target `
+            engine.soak engine.asan `
+            engine.renderer engine.physics engine.audio engine.scripting engine.scene game
+
+      - name: Run soak tests
+        id: soak
+        if: success()
+        shell: pwsh
+        working-directory: build/Debug/bin
+        run: |
+          .\engine.soak.exe --reporters=console --duration=true
+          $exit = $LASTEXITCODE
+          if ($exit -ne 0) {
+            echo "soak_ok=false" >> $env:GITHUB_OUTPUT
+          } else {
+            echo "soak_ok=true" >> $env:GITHUB_OUTPUT
+          }
+
+      - name: Run ASan allocator tests
+        id: asan
+        if: success()
+        shell: pwsh
+        working-directory: build/Debug/bin
+        run: |
+          .\engine.asan.exe --reporters=console --duration=true
+          $exit = $LASTEXITCODE
+          if ($exit -ne 0) {
+            echo "asan_ok=false" >> $env:GITHUB_OUTPUT
+          } else {
+            echo "asan_ok=true" >> $env:GITHUB_OUTPUT
+          }
+
+      - name: Notify Discord (nightly)
+        if: always()
+        shell: pwsh
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          $buildOk = "${{ steps.build.outcome }}" -eq "success"
+          $soakOk  = "${{ steps.soak.outputs.soak_ok }}"  -eq "true"
+          $asanOk  = "${{ steps.asan.outputs.asan_ok }}"  -eq "true"
+          $allOk   = $buildOk -and $soakOk -and $asanOk
+
+          $commit  = "${{ github.sha }}".Substring(0, 7)
+          $runUrl  = "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+          if (-not $buildOk) {
+            $colour      = 15158332
+            $statusEmoji = ":x:"
+            $statusText  = "Nightly build failed"
+            $description = "The nightly build did not complete."
+          } elseif (-not $allOk) {
+            $colour      = 15105570
+            $statusEmoji = ":warning:"
+            $statusText  = "Nightly soak/asan failure"
+            $soakStr     = if ($soakOk)  { ":white_check_mark: passed" } else { ":x: FAILED" }
+            $asanStr     = if ($asanOk)  { ":white_check_mark: passed" } else { ":x: FAILED" }
+            $description = "Soak: $soakStr`nASan: $asanStr"
+          } else {
+            $colour      = 3066993
+            $statusEmoji = ":white_check_mark:"
+            $statusText  = "Nightly soak + asan passed"
+            $description = "All soak and ASan tests passed."
+          }
+
+          $payload = @{
+            embeds = @(@{
+              title       = "$statusEmoji Nox Nightly — $statusText"
+              description = $description
+              color       = $colour
+              fields      = @(
+                @{ name = "Commit"; value = $commit;                inline = $true },
+                @{ name = "Run";    value = "[View logs]($runUrl)"; inline = $false }
+              )
+              footer    = @{ text = "Nox Engine CI — Nightly" }
               timestamp = (Get-Date -Format "yyyy-MM-ddTHH:mm:ssZ")
             })
           } | ConvertTo-Json -Depth 10
