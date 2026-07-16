@@ -431,7 +431,7 @@ target_link_libraries(engine.tests PRIVATE
         engine.core.objects engine.scene.objects doctest::doctest psapi)
 
 add_executable(engine.soak)
-target_sources(engine.soak PRIVATE main.cpp test_soak.cpp)
+target_sources(engine.soak PRIVATE main.cpp test_soak.cpp test_integrated_soak.cpp test_hotreload_race.cpp)
 target_link_libraries(engine.soak PRIVATE
         engine.core.objects engine.scene.objects doctest::doctest psapi)
 
@@ -640,7 +640,7 @@ Phases 0–9 are complete. All milestones met and verified by the test suite.
 - [x] 3D positional audio with listener transform
 - [x] Engine-managed sound instance lifetime via `SoundID`
 
-**Milestone:** Physics simulation running with Jolt, 3D audio via miniaudio. ✅ *(Test count as of Phase 8: 158 in `engine.tests`, 166 total. Current count after Phases 10–11: 230 in `engine.tests` + 8 in `engine.soak` = 238 total.)*
+**Milestone:** Physics simulation running with Jolt, 3D audio via miniaudio. ✅ *(Test count as of Phase 8: 158 in `engine.tests`, 166 total. Current count after Phases 10–11 + housekeeping: 230 in `engine.tests` + 13 in `engine.soak` = 243 total.)*
 
 ---
 
@@ -817,19 +817,19 @@ Both exist and both are invisible to automation: the CI build step doesn't build
 
 *Carried items (none of these have been started):*
 - [ ] Migrate `sandbox/src/main.cpp` to `ScopedModule` — still the only file using the old raw `LoadLibraryA`/`GetProcAddress` pattern (~30 lines → ~6)
-- [ ] Remove the debug `printf` block in `EditorCamera::Update` (Space key path) — it spams the console during normal editing
-- [ ] `#ifdef` the shader debug flags (`/Od /Zi`) and the DLL-relative shader path behind `_DEBUG` / a CMake option
-- [ ] Delete the empty `target_compile_definitions` stub in `tests/CMakeLists.txt` (has a "remove after capturing" comment; the capture was done)
-- [ ] Fix `UploadMesh` partial-failure leak — if the index-buffer upload fails after the vertex buffer succeeded, add `mesh = {}` on the failure path
+- [x] Remove the debug `printf` block in `EditorCamera::Update` (Space key path) — it spams the console during normal editing
+- [x] `#ifdef` the shader debug flags (`/Od /Zi`) and the DLL-relative shader path behind `_DEBUG` / a CMake option
+- [x] Delete the empty `target_compile_definitions` stub in `tests/CMakeLists.txt` (has a "remove after capturing" comment; the capture was done)
+- [x] Fix `UploadMesh` partial-failure leak — if the index-buffer upload fails after the vertex buffer succeeded, add `mesh = {}` on the failure path
 
 *New items from 2026-07-13 review:*
-- [ ] Fix the shader normal transform — `mesh_shader.hlsl:40` transforms normals with `gWorld`, which is wrong under non-uniform scale; it should use the inverse-transpose of the world matrix. Latent until an entity is non-uniformly scaled
-- [ ] Fix `AssetWatcher::Init` return value — `editor_ui.cpp:30` ignores the return value; a watcher failure is silent
-- [ ] Fix `AssetWatcher::Shutdown` thread handle leak — `asset_watcher.cpp:57-58` closes the thread handle even on `WaitForSingleObject` timeout, leaving the thread running against a destroyed object
-- [ ] Show cooked textures in the Assets panel — `assets_panel.cpp:34` lists only `.noxmesh` files; cooked `.noxtex` assets are invisible in the panel that exists to show cooked assets
-- [ ] Remove unused `stb_impl.cpp` from the cooker's `CMakeLists.txt` — the cooker compiles it but never calls any `stb_image` function
-- [ ] Document the three run-from-`bin/` requirements (`game.dll`, `mesh_shader.hlsl`, `assets/`) in a comment or README section; derive paths from the module location once the engine matures
-- [ ] Update the Phase 8 milestone test count in this document — it still says "158 (166 total)" but the suite is now at 230 (`engine.tests`) + 8 (`engine.soak`) = 238 total
+- [x] Fix the shader normal transform — `mesh_shader.hlsl:40` transforms normals with `gWorld`, which is wrong under non-uniform scale; it should use the inverse-transpose of the world matrix. Latent until an entity is non-uniformly scaled
+- [x] Fix `AssetWatcher::Init` return value — `editor_ui.cpp:30` ignores the return value; a watcher failure is silent
+- [x] Fix `AssetWatcher::Shutdown` thread handle leak — `asset_watcher.cpp:57-58` closes the thread handle even on `WaitForSingleObject` timeout, leaving the thread running against a destroyed object
+- [x] Show cooked textures in the Assets panel — `assets_panel.cpp:34` lists only `.noxmesh` files; cooked `.noxtex` assets are invisible in the panel that exists to show cooked assets
+- [x] Remove unused `stb_impl.cpp` from the cooker's `CMakeLists.txt` — the cooker compiles it but never calls any `stb_image` function
+- [x] Document the three run-from-`bin/` requirements (`game.dll`, `mesh_shader.hlsl`, `assets/`) in a comment or README section; derive paths from the module location once the engine matures
+- [x] Update the Phase 8 milestone test count in this document — it still says "158 (166 total)" but the suite is now at 230 (`engine.tests`) + 8 (`engine.soak`) = 238 total
 
 ---
 

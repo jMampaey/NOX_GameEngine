@@ -838,6 +838,7 @@ MeshHandle D3D12Renderer::UploadMesh(const Vertex* vertices, uint32_t vertexCoun
     mesh.indexBuffer = UploadToGPU(indices, ib_size, D3D12_RESOURCE_STATE_INDEX_BUFFER);
     if (!mesh.indexBuffer) {
         printf("Renderer: IB upload failed\n");
+        mesh = {}; // release the already-uploaded vertex buffer — prevents a GPU resource leak
         return INVALID_MESH;
     }
 

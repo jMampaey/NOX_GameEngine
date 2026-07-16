@@ -53,8 +53,16 @@ bool AssetWatcher::Init(const char* sourceDir, const char* outputDir, EventBus* 
 void AssetWatcher::Shutdown() {
     if (!m_thread) return;
     m_stop = true;
-    WaitForSingleObject(m_thread, 5000);
-    CloseHandle(m_thread);
+    const DWORD result = WaitForSingleObject(m_thread, 5000);
+    if (result == WAIT_OBJECT_0) {
+        CloseHandle(m_thread);
+    } else {
+        // Thread did not stop in time — do not close the handle.
+        // Closing a handle to a still-running thread does not stop it;
+        // it just makes the handle invalid while the thread continues
+        // executing against freed memory. Leave the handle open and warn.
+        printf("[AssetWatcher] Shutdown: watcher thread did not stop within 5s\n");
+    }
     m_thread = nullptr;
 }
 
