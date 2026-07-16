@@ -18,7 +18,8 @@
 10. [Fixes & Next Steps](#fixes--next-steps)
 11. [Phase 10 — Asset Pipeline & Multiple Meshes](#phase-10--asset-pipeline--multiple-meshes)
 12. [Phase 11 — Textures & Materials](#phase-11--textures--materials)
-13. [Asset Pipeline Architecture](#asset-pipeline-architecture)
+13. [Phase 12 — Material Registry & Per-Entity Assignment](#phase-12--material-registry--per-entity-assignment)
+14. [Asset Pipeline Architecture](#asset-pipeline-architecture)
 
 ---
 
@@ -1008,3 +1009,99 @@ The engine can upload and draw one hardcoded cube. This phase builds the full as
 - [x] `ScanPattern` helper in `AssetWatcher` — eliminates duplication between mesh and texture scan loops; adding a new asset type is one `ScanPattern` call
 
 **Milestone:** ✅ The cube and floor display separate textures. The Inspector lists all loaded textures. Untextured meshes fall back to white. Dropping a new image into `editor/assets/` cooks and hot-reloads it within one second.
+
+---
+
+## Phase 12 — Material Registry & Per-Entity Assignment
+
+### Design: Materials vs Material Instances
+
+The existing `Material` struct (`TextureHandle` + `uint32_t tint`) is a good low-level draw call descriptor, but it is not shareable or named. This phase introduces two higher-level concepts that mirror how Unreal Engine handles materials:
+
+- **`MaterialAsset`** — a named, reusable material definition stored in the `MaterialRegistry`. Think of this as Unreal's Material asset (the `.uasset` with the node graph). For Nox it is a `Material` (texture + tint) plus a stable `MaterialHandle`. Multiple entities can reference the same `MaterialAsset` by handle; changing the asset updates every entity that uses it.
+
+- **`MaterialInstance`** — an optional per-entity override stored as a `MaterialComponent`. It holds a `MaterialHandle` pointing to a parent `MaterialAsset` **plus** an optional tint override. This mirrors Unreal's Material Instance, which inherits from a parent material but can override scalar/vector parameters per object. An entity with no `MaterialComponent` falls back to the engine's white 1×1 default.
+
+```
+MaterialRegistry
+  └── MaterialHandle 0  →  MaterialAsset { "stone_wall", tex=3, tint=0xFFFFFFFF }
+  └── MaterialHandle 1  →  MaterialAsset { "wood_floor",  tex=7, tint=0xFFFFFFFF }
+
+Entity A  →  MaterialComponent { handle=0, tintOverride=0xFFFFFFFF }   ← stone wall, no tint
+Entity B  →  MaterialComponent { handle=0, tintOverride=0xFF4444FF }   ← same material, red tint
+Entity C  →  MaterialComponent { handle=1, tintOverride=0xFFFFFFFF }   ← wood floor
+Entity D  →  (no MaterialComponent)                                     ← white fallback
+```
+
+`DrawMesh` always receives a fully resolved `Material` (texture + final tint). The resolution happens in the render loop: look up the entity's `MaterialComponent`, find the parent `MaterialAsset` in the `MaterialRegistry`, apply the tint override, pass the result to `DrawMesh`. The renderer never sees handles — it stays unchanged.
+
+---
+
+### Goals
+
+- Named, reusable materials shared across any number of entities
+- Per-entity tint override without duplicating the full material
+- Inspector UI for assigning materials and editing the per-entity tint
+- Full transform editing (rotation + scale) in the inspector
+- All existing tests still pass; new tests cover every new code path
+
+---
+
+### Checklist
+
+#### Step 1 — `MaterialHandle` and `MaterialAsset` (`shared/include/types.hpp`)
+- [ ] Add `using MaterialHandle = uint32_t;` and `constexpr auto INVALID_MATERIAL = UINT32_MAX;` alongside the existing handle types
+- [ ] Add `struct MaterialAsset { char name[64]; Material mat; };` — POD, safe across DLL boundaries; `name` is the human-readable label shown in the inspector
+
+#### Step 2 — `MaterialRegistry` (`engine/core/src/`)
+- [ ] Add `material_registry.hpp` / `material_registry.cpp` to `engine.core.objects`
+- [ ] `MaterialHandle Create(const char* name, Material mat)` — registers a new named material, returns its handle; duplicate names are allowed (names are labels, not keys)
+- [ ] `void Destroy(MaterialHandle)` — removes the entry; entities still holding this handle fall back to the default material at resolve time
+- [ ] `Material Resolve(MaterialHandle) const` — returns the `Material` for a handle, or the white fallback if the handle is `INVALID_MATERIAL` or has been destroyed
+- [ ] `void SetMaterial(MaterialHandle, Material mat)` — mutates an existing entry; all entities using this handle see the change next frame automatically (no entity-side update needed)
+- [ ] `void Rename(MaterialHandle, const char* name)` — updates the display name
+- [ ] `void ForEach(void(*fn)(MaterialHandle, const MaterialAsset&))` — used by the inspector to populate the material picker list
+- [ ] `MaterialRegistry` added to `GameContext` and `EditorApp` alongside the existing registries
+
+#### Step 3 — `MaterialComponent` in the ECS (`engine/scene/`)
+- [ ] Add `struct MaterialComponent { MaterialHandle handle = INVALID_MATERIAL; uint32_t tintOverride = 0xFFFFFFFF; };` to the scene's component list
+- [ ] Add `IScene::SetMaterial(EntityID, MaterialHandle, uint32_t tintOverride = 0xFFFFFFFF)` to `i_scene.hpp`
+- [ ] Add `IScene::GetMaterial(EntityID, MaterialHandle* outHandle, uint32_t* outTint)` to `i_scene.hpp`
+- [ ] Implement both in `scene_manager.cpp` via EnTT add/get on `MaterialComponent`
+
+#### Step 4 — Resolve in the render loop
+- [ ] In `editor_ui.cpp` (and `game_module.cpp`), replace all hardcoded `Material{}` arguments to `DrawMesh` with a resolve call:
+  ```cpp
+  MaterialHandle h = INVALID_MATERIAL;
+  uint32_t tint = 0xFFFFFFFF;
+  m_scene->GetMaterial(entity, &h, &tint);
+  Material mat = m_materialRegistry->Resolve(h);
+  mat.tint = /* combine base tint with override */ ;
+  m_renderer->DrawMesh(mesh, transform, mat);
+  ```
+- [ ] Tint combination rule: multiply the per-channel bytes of the asset tint and the instance tint override (same approach as texture × vertex colour already used in the shader). Helper `CombineTint(uint32_t a, uint32_t b) -> uint32_t` added to `math.hpp`
+
+#### Step 5 — Inspector UI (`inspector_panel.cpp`)
+- [ ] Replace the read-only texture table with a **material slot** section for the selected entity:
+  - Display the current material name (or "None" if `INVALID_MATERIAL`) and its texture filename
+  - `ImGui::BeginCombo` listing all entries from `MaterialRegistry::ForEach` by name
+  - Selecting an entry calls `IScene::SetMaterial` on the selected entity
+  - `ImGui::ColorEdit4` for the per-entity tint override, calling `IScene::SetMaterial` on change
+- [ ] Add a **"Materials"** panel section (separate from the entity section) listing all entries in the `MaterialRegistry` with rename, delete, and "New Material" (creates a default white material) buttons — this is the global material library view
+
+#### Step 6 — Full transform editing
+- [ ] Add `IScene::SetLocalRotation(EntityID, vec3 eulerDegrees)` to `i_scene.hpp`
+- [ ] Add `IScene::SetLocalScale(EntityID, vec3)` to `i_scene.hpp`
+- [ ] Implement both in `scene_manager.cpp` — write to `TransformComponent` and dirty the world matrix cache
+- [ ] Remove `ImGui::BeginDisabled` / `EndDisabled` around rotation and scale `DragFloat3` widgets in the inspector; wire callbacks to the new setters
+
+#### Step 7 — Tests
+- [ ] `test_material_registry.cpp` — cover: create/resolve round-trip, resolve after destroy returns fallback, `SetMaterial` mutation visible via resolve, `ForEach` visits all entries, duplicate names allowed
+- [ ] `test_scene.cpp` — add: `SetMaterial`/`GetMaterial` round-trip, entity with no `MaterialComponent` returns `INVALID_MATERIAL`, tint override survives a `SetMaterial` call
+- [ ] `test_math.cpp` — add: `CombineTint` with known values (white × red = red, white × white = white, 50% grey × 50% grey = ~25% grey)
+
+---
+
+### Milestone
+
+Any number of entities can share a named material from the `MaterialRegistry`. Each entity may independently override its tint without affecting the shared asset. Changing a material asset in the inspector updates every entity using it instantly. Rotation and scale are editable in the inspector. All existing tests pass.
