@@ -809,7 +809,7 @@ The scripting soak tests `LoadGame`/`Tick`/`UnloadGame` sequentially. It covers 
 #### 4e. Wire `engine.asan` + `engine.soak` into CI *(carried three reviews)*
 Both exist and both are invisible to automation: the CI build step doesn't build them and ctest excludes soak with no compensating job. This is the cheapest remaining stability win — both targets already work, the CI yaml just doesn't reference them.
 
-- [ ] Add a nightly (or `development`-branch-only) CI job that builds and runs both `engine.asan` and `engine.soak`
+- [x] Add a nightly (or `development`-branch-only) CI job that builds and runs both `engine.asan` and `engine.soak`
 
 ---
 

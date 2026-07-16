@@ -34,9 +34,6 @@ target_link_libraries(engine.tests PRIVATE
         psapi
 )
 
-# Empty — kept as a placeholder for future per-test compile definitions
-target_compile_definitions(engine.tests PRIVATE)
-
 # ── Soak tests (run separately — too slow for the test panel) ─────────────
 add_executable(engine.soak)
 

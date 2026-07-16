@@ -3,8 +3,9 @@
 
 bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, const DXGI_FORMAT rtv_format,
                     ID3D12DescriptorHeap* srv_heap, const D3D12_CPU_DESCRIPTOR_HANDLE srv_cpu,
-                    const D3D12_GPU_DESCRIPTOR_HANDLE srv_gpu, EventBus* eventBus, const char* assetSourceDir,
-                    const char* assetOutputDir, TextureRegistry* textureRegistry) {
+                    const D3D12_GPU_DESCRIPTOR_HANDLE srv_gpu,
+                    EventBus* eventBus, const char* assetSourceDir, const char* assetOutputDir,
+                    TextureRegistry* textureRegistry) {
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
 
@@ -26,10 +27,10 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
 
     // ── Asset watcher ──────────────────────────────────────────────────────
     if (assetSourceDir && assetOutputDir && eventBus) {
-        m_eventBus = eventBus;
-        m_assetWatcher.Init(assetSourceDir, assetOutputDir, eventBus);
+        if (!m_assetWatcher.Init(assetSourceDir, assetOutputDir, eventBus))
+            printf("EditorUI: AssetWatcher::Init failed — hot-reload unavailable\n");
         assets.SetWatcher(&m_assetWatcher);
-        assets.SetAssetDir(assetOutputDir); // panel lists cooked .noxmesh files
+        assets.SetAssetDir(assetOutputDir); // panel lists cooked assets
     }
 
     // Register panels in draw order
@@ -106,11 +107,11 @@ void EditorUI::SetupDockspace() {
         const ImGuiID dock_left_top = ImGui::DockBuilderSplitNode(dock_left, ImGuiDir_Up, 0.6f, nullptr,
                                                                   &dock_left_bottom);
 
-        ImGui::DockBuilderDockWindow("Scene Tree", dock_left_top);
-        ImGui::DockBuilderDockWindow("Assets", dock_left_bottom);
+        ImGui::DockBuilderDockWindow("Scene Tree",  dock_left_top);
+        ImGui::DockBuilderDockWindow("Assets",      dock_left_bottom);
         ImGui::DockBuilderDockWindow("Performance", dock_right_top);
-        ImGui::DockBuilderDockWindow("Inspector", dock_right_bottom);
-        ImGui::DockBuilderDockWindow("Viewport", dockspace_id);
+        ImGui::DockBuilderDockWindow("Inspector",   dock_right_bottom);
+        ImGui::DockBuilderDockWindow("Viewport",    dockspace_id);
         ImGui::DockBuilderFinish(dockspace_id);
     }
 
@@ -131,10 +132,6 @@ void EditorUI::DrawMainMenuBar() {
         if (ImGui::BeginMenu("Edit")) {
             ImGui::MenuItem("Undo", "Ctrl+Z");
             ImGui::MenuItem("Redo", "Ctrl+Y");
-            if (ImGui::MenuItem("Crash")) {
-                int* p = nullptr;
-                *p = 42; // deliberate null dereference
-            }
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Window")) {

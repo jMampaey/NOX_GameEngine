@@ -37,7 +37,15 @@ VSOut VSMain(VSIn v) {
 
     // Simple diffuse lighting with a fixed light direction
     float3 lightDir = normalize(float3(0.5f, 1.0f, -0.5f));
-    float3 n        = normalize(mul(float4(v.normal, 0.0f), gWorld).xyz);
+    // Derive the normal matrix from gWorld's column vectors (upper 3x3).
+    // For a TRS matrix, normalizing each column strips the scale component,
+    // leaving the rotation — which is equivalent to the inverse-transpose
+    // of the upper 3x3 for non-uniform scale, with no extra cbuffer cost.
+    float3 worldRight   = normalize(float3(gWorld[0][0], gWorld[1][0], gWorld[2][0]));
+    float3 worldUp      = normalize(float3(gWorld[0][1], gWorld[1][1], gWorld[2][1]));
+    float3 worldFwd     = normalize(float3(gWorld[0][2], gWorld[1][2], gWorld[2][2]));
+    float3x3 normalMat  = float3x3(worldRight, worldUp, worldFwd);
+    float3 n            = normalize(mul(v.normal, normalMat));
     float  ndotl    = saturate(dot(n, lightDir));
     float  light    = 0.2f + 0.8f * ndotl;
 

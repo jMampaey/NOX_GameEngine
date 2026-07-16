@@ -1,6 +1,5 @@
 ﻿#include "editor_camera.hpp"
 #include <cmath>
-#include <cstdio>
 
 static constexpr float kDegToRad = 3.14159265f / 180.f;
 
@@ -13,19 +12,6 @@ void EditorCamera::Update(IPlatform* platform, const float deltaTime, const bool
         m_lastMouseX = mouseX;
         m_lastMouseY = mouseY;
         m_firstFrame = true;
-
-        // Debug print on space — edge triggered so it fires once per press
-        const bool spaceDown = platform->IsKeyDown(KeyCode::Space);
-        if (spaceDown && !m_spaceWasDown) {
-            printf("=== EditorCamera ===\n");
-            printf("  Position : (%.3f, %.3f, %.3f)\n", position.x, position.y, position.z);
-            printf("  Yaw      : %.2f deg\n", yaw);
-            printf("  Pitch    : %.2f deg\n", pitch);
-            printf("  Speed    : %.2f (fast: %.2f)\n", moveSpeed, fastSpeed);
-            printf("  Mouse    : (%d, %d)\n", mouseX, mouseY);
-            printf("====================\n");
-        }
-        m_spaceWasDown = spaceDown;
         return;
     }
 

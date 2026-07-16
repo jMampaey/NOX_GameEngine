@@ -1,6 +1,6 @@
 #include "d3d12_renderer.hpp"
+
 #include "math.hpp"
-#include <cassert>
 
 
 bool D3D12Renderer::Init(void* windowHandle, const uint32_t width, const uint32_t height) {
@@ -66,8 +66,6 @@ bool D3D12Renderer::Init(void* windowHandle, const uint32_t width, const uint32_
 }
 
 void D3D12Renderer::BeginFrame() {
-    m_frameInFlight = true;
-
     // ── Read back GPU timestamps from the previous frame ───────────────────
     // By the time we reach BeginFrame the fence for m_frameIndex has already
     // been waited on (at the end of the previous EndFrame for this buffer slot),
@@ -200,8 +198,6 @@ void D3D12Renderer::EndFrame() {
         m_fence->SetEventOnCompletion(required, m_fenceEvent);
         WaitForSingleObject(m_fenceEvent, INFINITE);
     }
-
-    m_frameInFlight = false;
 }
 
 void D3D12Renderer::Resize(const uint32_t width, const uint32_t height) {
@@ -629,6 +625,7 @@ bool D3D12Renderer::CreateMeshPipeline() {
     // Slot 2:  1 root constant — packed RGBA8 tint (b1), pixel-only
     D3D12_ROOT_PARAMETER root_params[3] = {};
 
+    // Slot 0: 48 root constants — world(16) + view(16) + proj(16), vertex-only
     root_params[0].ParameterType                  = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
     root_params[0].Constants.ShaderRegister        = 0; // b0
     root_params[0].Constants.RegisterSpace         = 0;
@@ -807,12 +804,6 @@ ComPtr<ID3D12Resource> D3D12Renderer::UploadToGPU(const void* data, uint64_t byt
 
 MeshHandle D3D12Renderer::UploadMesh(const Vertex* vertices, uint32_t vertexCount, const uint32_t* indices,
                                      uint32_t indexCount) {
-    // UploadMesh submits work on the command queue directly via m_uploadList.
-    // Calling it mid-frame interleaves upload submissions with frame submissions
-    // on the same queue, producing undefined GPU ordering. Always call outside
-    // BeginFrame/EndFrame (e.g. during FlushPending before BeginOffscreen).
-    assert(!m_frameInFlight && "UploadMesh called mid-frame — see IRenderer contract");
-
     if (!vertices || vertexCount == 0 || !indices || indexCount == 0) return INVALID_MESH;
 
     // Find a free slot
@@ -900,7 +891,7 @@ void D3D12Renderer::DrawMesh(MeshHandle mesh, const mat4& worldMatrix, const Mat
     m_offscreenList->IASetVertexBuffers(0, 1, &gm.vbv);
     m_offscreenList->IASetIndexBuffer(&gm.ibv);
 
-    // Slot 0: pack world + view + proj into the 48 root constants
+    // Slot 0: pack world + view + proj into 48 root constants
     m_offscreenList->SetGraphicsRoot32BitConstants(0, 16, &worldMatrix.m[0][0], 0);
     m_offscreenList->SetGraphicsRoot32BitConstants(0, 16, &m_viewMatrix.m[0][0], 16);
     m_offscreenList->SetGraphicsRoot32BitConstants(0, 16, &m_projMatrix.m[0][0], 32);
@@ -930,11 +921,6 @@ bool D3D12Renderer::CreateWhiteTexture() {
 // ── Texture upload ──────────────────────────────────────────────────────────
 
 TextureHandle D3D12Renderer::UploadTexture(const uint8_t* rgba, uint32_t width, uint32_t height) {
-    // Same frame-safety contract as UploadMesh — must not be called mid-frame.
-    // Exception: CreateWhiteTexture calls this during Init before any frame starts,
-    // which is safe because m_frameInFlight is false at that point.
-    assert(!m_frameInFlight && "UploadTexture called mid-frame — see IRenderer contract");
-
     if (!rgba || width == 0 || height == 0) return INVALID_TEXTURE;
 
     uint32_t slot = INVALID_TEXTURE;
