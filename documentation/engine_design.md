@@ -803,8 +803,8 @@ The scripting soak tests `LoadGame`/`Tick`/`UnloadGame` sequentially. It covers 
 #### 4d. Add a crash handler to the editor
 `SetUnhandledExceptionFilter` + `MiniDumpWriteDump` writing a `.dmp` on crash. More important now that the editor executes GPU work driven by hot-reloaded game code.
 
-- [ ] Add `editor/src/crash_handler.cpp` — install the filter in `main()` before any DLL loads
-- [ ] Write `.dmp` to `%TEMP%/nox_crash_<timestamp>.dmp`
+- [x] Add `editor/src/crash_handler.cpp` — install the filter in `main()` before any DLL loads
+- [x] Write `.dmp` to `%TEMP%/nox_crash_<timestamp>.dmp`
 
 #### 4e. Wire `engine.asan` + `engine.soak` into CI *(carried three reviews)*
 Both exist and both are invisible to automation: the CI build step doesn't build them and ctest excludes soak with no compensating job. This is the cheapest remaining stability win — both targets already work, the CI yaml just doesn't reference them.
