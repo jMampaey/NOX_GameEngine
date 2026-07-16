@@ -11,6 +11,8 @@ target_sources(editor PRIVATE
         src/asset_watcher.cpp
         src/panels/assets_panel.cpp
         src/panels/i_panel.hpp
+        src/crash_handler.cpp
+        src/crash_handler.hpp
         src/stb_impl.cpp
         "${CMAKE_SOURCE_DIR}/tools/cooker/src/obj_parser.cpp"
         "${CMAKE_SOURCE_DIR}/tools/cooker/src/cooker.cpp"
@@ -32,6 +34,7 @@ target_link_libraries(editor PRIVATE
         d3d12
         dxgi
         d3dcompiler
+        DbgHelp
 )
 
 # Keep the console window for debug output

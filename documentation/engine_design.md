@@ -790,15 +790,15 @@ The current baseline checks position after exactly 60 steps. A single-frame snap
 #### 4b. Add an integrated editor soak test
 The existing soak tests each DLL in isolation. An integrated test driving the full module-loading sequence with thousands of fixed-dt frames catches interaction bugs the isolated tests structurally cannot. This is also the "second host" that forces the `IRenderer` call-sequence contract to be written down (see §5.3 of the analysis).
 
-- [ ] Add `test_integrated_soak.cpp` to `engine.soak` — load all modules, run 10,000 frames with fixed dt, tick physics/audio/scripting together, resize the offscreen target mid-run
-- [ ] Add a comment block on `IRenderer` stating the required call sequence (`BeginFrame → Clear → BeginOffscreen → … → EndFrame`) and debug asserts on state transitions before writing this test
-- [ ] Note: requires a real window/GPU — probe and skip on headless runners the same way audio tests do
+- [x] Add `test_integrated_soak.cpp` to `engine.soak` — load all modules, run 10,000 frames with fixed dt, tick physics/audio/scripting together, resize the offscreen target mid-run
+- [x] Add a comment block on `IRenderer` stating the required call sequence (`BeginFrame → Clear → BeginOffscreen → … → EndFrame`) and debug asserts on state transitions before writing this test
+- [x] Note: requires a real window/GPU — probe and skip on headless runners the same way audio tests do
 
 #### 4c. Tighten the hot-reload race regression test
 The scripting soak tests `LoadGame`/`Tick`/`UnloadGame` sequentially. It covers handle leaks but not the actual watcher-vs-reload race. **Now urgent** — the engine has a real background producer (`AssetWatcher` → `EventBus` → registries) racing real main-thread consumers. Resolve F10 first, then write this test against the chosen threading contract.
 
-- [ ] Add a concurrent hot-reload stress test: live `AssetWatcher`, main thread calling `ReloadGame()` in a loop, second thread calling `SetFileTime` to simulate file changes
-- [ ] Add a UV-seam regression test alongside it (see F8)
+- [x] Add a concurrent hot-reload stress test: live `AssetWatcher`, main thread calling `ReloadGame()` in a loop, second thread calling `SetFileTime` to simulate file changes
+- [x] Add a UV-seam regression test alongside it (see F8)
 
 #### 4d. Add a crash handler to the editor
 `SetUnhandledExceptionFilter` + `MiniDumpWriteDump` writing a `.dmp` on crash. More important now that the editor executes GPU work driven by hot-reloaded game code.

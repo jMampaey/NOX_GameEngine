@@ -5,6 +5,7 @@
 #include <wrl/client.h>
 #include <cstdio>
 
+#include "crash_handler.hpp"
 #include "i_platform.hpp"
 #include "i_renderer.hpp"
 #include "i_scene.hpp"
@@ -121,11 +122,11 @@ struct EditorApp {
         scripting->Init();
 
         GameContext ctx;
-        ctx.scene        = scene;
-        ctx.physics      = physics;
-        ctx.audio        = audio;
-        ctx.renderer     = renderer;
-        ctx.eventBus     = &eventBus;
+        ctx.scene           = scene;
+        ctx.physics         = physics;
+        ctx.audio           = audio;
+        ctx.renderer        = renderer;
+        ctx.eventBus        = &eventBus;
         ctx.meshRegistry    = &meshRegistry;
         ctx.textureRegistry = &textureRegistry;
 
@@ -231,10 +232,10 @@ struct EditorApp {
                 }
             }
 
-            // ── Update camera and push matrices to renderer ─────────────────
+            // ── Update camera and push matrices to renderer ────────────────
             ui.Update(dt);
 
-            // ── Flush pending mesh reloads ─────────────────────────────────────
+            // ── Flush pending mesh reloads ─────────────────────────────────
             // Must happen before BeginOffscreen — destroying old mesh handles
             // while command recording is in progress causes DEVICE_HUNG.
             meshRegistry.FlushPending(renderer);
@@ -277,7 +278,7 @@ struct EditorApp {
 
     void Shutdown() {
         // Scripting must shut down first — GameModule::Shutdown calls registry
-        // Shutdown which destroys GPU handles. Renderer must still be alive.
+        // Unload which destroys GPU handles. Renderer must still be alive.
         scripting->Shutdown();
         scriptingMod.Destroy(scripting);
 
@@ -306,6 +307,10 @@ struct EditorApp {
 // ── Entry point ───────────────────────────────────────────────────────────
 
 int main() {
+    // Install before any DLL loads so crashes in module constructors and
+    // hot-reloaded game code are also caught and dumped.
+    InstallCrashHandler();
+
     EditorApp app;
 
     if (!app.LoadModules())  return 1;
