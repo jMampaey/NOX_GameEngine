@@ -1090,15 +1090,15 @@ Entity D  →  (no MaterialComponent)                                     ← wh
 - [x] Add a **"Materials"** panel section (separate from the entity section) listing all entries in the `MaterialRegistry` with rename, delete, and "New Material" (creates a default white material) buttons — this is the global material library view
 
 #### Step 6 — Full transform editing
-- [ ] Add `IScene::SetLocalRotation(EntityID, vec3 eulerDegrees)` to `i_scene.hpp`
-- [ ] Add `IScene::SetLocalScale(EntityID, vec3)` to `i_scene.hpp`
-- [ ] Implement both in `scene_manager.cpp` — write to `TransformComponent` and dirty the world matrix cache
-- [ ] Remove `ImGui::BeginDisabled` / `EndDisabled` around rotation and scale `DragFloat3` widgets in the inspector; wire callbacks to the new setters
+- [x] Add `IScene::SetLocalRotation(EntityID, vec3 eulerDegrees)` to `i_scene.hpp`
+- [x] Add `IScene::SetLocalScale(EntityID, vec3)` to `i_scene.hpp`
+- [x] Implement both in `scene_manager.cpp` — write to `TransformComponent` and dirty the world matrix cache
+- [x] Remove `ImGui::BeginDisabled` / `EndDisabled` around rotation and scale `DragFloat3` widgets in the inspector; wire callbacks to the new setters
 
 #### Step 7 — Tests
-- [ ] `test_material_registry.cpp` — cover: create/resolve round-trip, resolve after destroy returns fallback, `SetMaterial` mutation visible via resolve, `ForEach` visits all entries, duplicate names allowed
-- [ ] `test_scene.cpp` — add: `SetMaterial`/`GetMaterial` round-trip, entity with no `MaterialComponent` returns `INVALID_MATERIAL`, tint override survives a `SetMaterial` call
-- [ ] `test_math.cpp` — add: `CombineTint` with known values (white × red = red, white × white = white, 50% grey × 50% grey = ~25% grey)
+- [x] `test_material_registry.cpp` — cover: create/resolve round-trip, resolve after destroy returns fallback, `SetMaterial` mutation visible via resolve, `ForEach` visits all entries, duplicate names allowed
+- [x] `test_scene.cpp` — add: `SetMaterial`/`GetMaterial` round-trip, entity with no `MaterialComponent` returns `INVALID_MATERIAL`, tint override survives a `SetMaterial` call
+- [x] `test_math.cpp` — add: `CombineTint` with known values (white × red = red, white × white = white, 50% grey × 50% grey = ~25% grey)
 
 ---
 
