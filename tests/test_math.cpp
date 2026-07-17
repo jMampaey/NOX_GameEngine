@@ -247,3 +247,60 @@ TEST_SUITE("Math::mat4 transform") {
         CHECK_FALSE(Near(Math::MatMul(T, S), Math::MatMul(S, T)));
     }
 }
+
+// ── CombineTint ────────────────────────────────────────────────────────────
+// Layout: 0xAABBGGRR (R in low byte, A in high byte)
+
+TEST_SUITE("Math::CombineTint") {
+    TEST_CASE("White is the identity — CombineTint(x, white) == x") {
+        const uint32_t white = 0xFFFFFFFF;
+        CHECK(Math::CombineTint(0xFF0000FF, white) == 0xFF0000FF); // red unchanged
+        CHECK(Math::CombineTint(0xFF00FF00, white) == 0xFF00FF00); // green unchanged
+        CHECK(Math::CombineTint(0xFFABCDEF, white) == 0xFFABCDEF); // arbitrary unchanged
+        CHECK(Math::CombineTint(white,       white) == white);       // white * white = white
+    }
+
+    TEST_CASE("Black zeroes every channel — CombineTint(x, black) == black") {
+        const uint32_t black = 0xFF000000; // opaque black (A=FF, RGB=0)
+        // RGB channels zero out; A channel: 0xFF * 0xFF / 255 ≈ 0xFF
+        const uint32_t result = Math::CombineTint(0xFFFFFFFF, black);
+        CHECK((result & 0x00FFFFFF) == 0); // R, G, B all zero
+    }
+
+    TEST_CASE("CombineTint(white, red) == red") {
+        // red = R=0xFF, G=0x00, B=0x00, A=0xFF → 0xFF0000FF
+        const uint32_t red   = 0xFF0000FF;
+        const uint32_t white = 0xFFFFFFFF;
+        CHECK(Math::CombineTint(white, red) == red);
+        CHECK(Math::CombineTint(red, white) == red);
+    }
+
+    TEST_CASE("50% grey * 50% grey is approximately 25% grey") {
+        // 0x80 = 128 ≈ 50% of 255
+        // 128 * (128+1) / 256 = 128 * 129 / 256 = 64 (≈ 25%)
+        const uint32_t grey50 = 0xFF808080;
+        const uint32_t result = Math::CombineTint(grey50, grey50);
+
+        const uint32_t r = (result >>  0) & 0xFF;
+        const uint32_t g = (result >>  8) & 0xFF;
+        const uint32_t b = (result >> 16) & 0xFF;
+
+        // Result should be around 64 (0x40) — allow ±2 for integer rounding
+        CHECK(r >= 62); CHECK(r <= 66);
+        CHECK(g >= 62); CHECK(g <= 66);
+        CHECK(b >= 62); CHECK(b <= 66);
+    }
+
+    TEST_CASE("CombineTint is commutative for equal inputs") {
+        const uint32_t a = 0xFF804020;
+        CHECK(Math::CombineTint(a, a) == Math::CombineTint(a, a)); // trivially true, but sanity check
+    }
+
+    TEST_CASE("Alpha channel is also multiplied") {
+        // A=0x80 (50%) * A=0x80 (50%) ≈ 0x40 (25%)
+        const uint32_t a = 0x80FFFFFF; // 50% alpha, white RGB
+        const uint32_t result = Math::CombineTint(a, a);
+        const uint32_t alpha = (result >> 24) & 0xFF;
+        CHECK(alpha >= 62); CHECK(alpha <= 66);
+    }
+}

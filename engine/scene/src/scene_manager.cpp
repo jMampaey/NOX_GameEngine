@@ -163,6 +163,34 @@ void SceneManager::GetEntityName(const EntityID entity, char* outBuffer, const u
     strncpy_s(outBuffer, bufferSize, node->name, bufferSize - 1);
 }
 
+// Materials
+
+void SceneManager::SetMaterial(const EntityID entity, const MaterialHandle handle, const uint32_t tintOverride) {
+    if (!m_registry.IsValid(entity)) return;
+
+    if (handle == INVALID_MATERIAL) {
+        // Passing INVALID_MATERIAL removes any existing assignment
+        m_registry.RemoveComponent<MaterialComponent>(entity);
+        return;
+    }
+
+    if (auto* mat = m_registry.GetComponent<MaterialComponent>(entity)) {
+        // Already has a component — update in place
+        mat->handle       = handle;
+        mat->tintOverride = tintOverride;
+    } else {
+        auto& mat2        = m_registry.AddComponent<MaterialComponent>(entity);
+        mat2.handle       = handle;
+        mat2.tintOverride = tintOverride;
+    }
+}
+
+void SceneManager::GetMaterial(const EntityID entity, MaterialHandle* outHandle, uint32_t* outTint) {
+    const auto* mat = m_registry.GetComponent<MaterialComponent>(entity);
+    if (outHandle) *outHandle = mat ? mat->handle       : INVALID_MATERIAL;
+    if (outTint)   *outTint   = mat ? mat->tintOverride : 0xFFFFFFFF;
+}
+
 // Factory functions
 
 extern "C" __declspec(dllexport) IScene* CreateScene() { return new SceneManager(); }

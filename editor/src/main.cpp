@@ -18,6 +18,7 @@
 #include "event_bus.hpp"
 #include "mesh_registry.hpp"
 #include "texture_registry.hpp"
+#include "material_registry.hpp"
 
 using Microsoft::WRL::ComPtr;
 
@@ -61,10 +62,11 @@ struct EditorApp {
     D3D12_GPU_DESCRIPTOR_HANDLE offscreen_gpu = {};
 
     // ── Engine systems ────────────────────────────────────────────────────
-    EventBus        eventBus;
-    MeshRegistry    meshRegistry;
-    TextureRegistry textureRegistry;
-    EditorUI        ui;
+    EventBus         eventBus;
+    MeshRegistry     meshRegistry;
+    TextureRegistry  textureRegistry;
+    MaterialRegistry materialRegistry;
+    EditorUI         ui;
 
     // ── Window state ──────────────────────────────────────────────────────
     uint32_t win_width  = 1280;
@@ -122,13 +124,14 @@ struct EditorApp {
         scripting->Init();
 
         GameContext ctx;
-        ctx.scene           = scene;
-        ctx.physics         = physics;
-        ctx.audio           = audio;
-        ctx.renderer        = renderer;
-        ctx.eventBus        = &eventBus;
-        ctx.meshRegistry    = &meshRegistry;
-        ctx.textureRegistry = &textureRegistry;
+        ctx.scene            = scene;
+        ctx.physics          = physics;
+        ctx.audio            = audio;
+        ctx.renderer         = renderer;
+        ctx.eventBus         = &eventBus;
+        ctx.meshRegistry     = &meshRegistry;
+        ctx.textureRegistry  = &textureRegistry;
+        ctx.materialRegistry = &materialRegistry;
 
         if (!scripting->LoadGame("game.dll", ctx)) printf("Warning: game.dll not loaded — hot reload unavailable\n");
 
@@ -175,6 +178,7 @@ struct EditorApp {
         }
 
         ui.SetScene(scene);
+        ui.SetMaterialRegistry(&materialRegistry);
         ui.SetRenderer(renderer);
         ui.SetPlatform(platform);
         ui.SetOffscreenHandles(offscreen_cpu, offscreen_gpu);

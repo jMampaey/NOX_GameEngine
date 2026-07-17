@@ -23,4 +23,15 @@ struct IScene : IModule {
 
     virtual void GetEntityName(EntityID id, char* outBuffer, uint32_t bufferSize) = 0;
     virtual uint32_t GetRootEntities(EntityID* outBuffer, uint32_t maxCount) = 0;
+
+    // Materials
+    // Assign a material asset handle and an optional per-entity tint override
+    // to an entity. tintOverride=0xFFFFFFFF means no override (full white).
+    // Passing INVALID_MATERIAL removes any existing MaterialComponent.
+    virtual void SetMaterial(EntityID id, MaterialHandle handle, uint32_t tintOverride = 0xFFFFFFFF) = 0;
+
+    // Retrieve the material handle and tint override for an entity.
+    // Outputs INVALID_MATERIAL / 0xFFFFFFFF if the entity has no MaterialComponent.
+    // Either out-pointer may be null if the caller doesn't need that value.
+    virtual void GetMaterial(EntityID id, MaterialHandle* outHandle, uint32_t* outTint) = 0;
 };

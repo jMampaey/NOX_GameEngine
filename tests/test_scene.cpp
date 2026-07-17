@@ -208,8 +208,8 @@ TEST_SUITE("Scene - hierarchy") {
         // True child count is 5 even though the buffer only holds 3
         CHECK(count == 5);
         // Each written slot must be a valid entity (not INVALID_ENTITY)
-        for (auto i = 0; i < 3; ++i)
-            CHECK(buf[i] != INVALID_ENTITY);
+        for (unsigned int i : buf)
+            CHECK(i != INVALID_ENTITY);
     }
 
     TEST_CASE("GetRootEntities respects maxCount limit") {
@@ -508,5 +508,129 @@ TEST_SUITE("Scene - transforms") {
         CHECK(Near(pos.x, 5.f));
         CHECK(Near(pos.y, 0.f));
         CHECK(Near(pos.z, 0.f));
+    }
+}
+
+// ── Materials ──────────────────────────────────────────────────────────────
+
+TEST_SUITE("Scene - materials") {
+    TEST_CASE("Entity with no MaterialComponent returns INVALID_MATERIAL") {
+        SceneManager scene;
+        scene.Init();
+
+        const EntityID e = scene.CreateEntity("A");
+        auto h = 42u;
+        auto tint = 0u;
+        scene.GetMaterial(e, &h, &tint);
+
+        CHECK(h    == INVALID_MATERIAL);
+        CHECK(tint == 0xFFFFFFFF);
+    }
+
+    TEST_CASE("SetMaterial / GetMaterial round-trip preserves handle and tint") {
+        SceneManager scene;
+        scene.Init();
+
+        const EntityID e = scene.CreateEntity("A");
+        scene.SetMaterial(e, 7u, 0xFF0000FF);
+
+        MaterialHandle h = INVALID_MATERIAL;
+        auto tint = 0u;
+        scene.GetMaterial(e, &h, &tint);
+
+        CHECK(h    == 7u);
+        CHECK(tint == 0xFF0000FF);
+    }
+
+    TEST_CASE("SetMaterial overwrites a previous assignment") {
+        SceneManager scene;
+        scene.Init();
+
+        const EntityID e = scene.CreateEntity("A");
+        scene.SetMaterial(e, 1u, 0xFFFFFFFF);
+        scene.SetMaterial(e, 2u, 0xFF0000FF); // overwrite
+
+        MaterialHandle h = INVALID_MATERIAL;
+        auto tint = 0u;
+        scene.GetMaterial(e, &h, &tint);
+
+        CHECK(h    == 2u);
+        CHECK(tint == 0xFF0000FF);
+    }
+
+    TEST_CASE("SetMaterial with INVALID_MATERIAL removes the component") {
+        SceneManager scene;
+        scene.Init();
+
+        const EntityID e = scene.CreateEntity("A");
+        scene.SetMaterial(e, 5u, 0xAABBCCDD);
+        scene.SetMaterial(e, INVALID_MATERIAL); // remove
+
+        auto h = 99u;
+        auto tint = 0u;
+        scene.GetMaterial(e, &h, &tint);
+
+        CHECK(h    == INVALID_MATERIAL);
+        CHECK(tint == 0xFFFFFFFF);
+    }
+
+    TEST_CASE("SetMaterial with INVALID_MATERIAL on entity with no component is a no-op") {
+        SceneManager scene;
+        scene.Init();
+
+        const EntityID e = scene.CreateEntity("A");
+        // Must not crash — entity never had a MaterialComponent
+        scene.SetMaterial(e, INVALID_MATERIAL);
+
+        auto h = 99u;
+        auto tint = 0u;
+        scene.GetMaterial(e, &h, &tint);
+
+        CHECK(h    == INVALID_MATERIAL);
+        CHECK(tint == 0xFFFFFFFF);
+    }
+
+    TEST_CASE("Default tint override is 0xFFFFFFFF when not specified") {
+        SceneManager scene;
+        scene.Init();
+
+        const EntityID e = scene.CreateEntity("A");
+        scene.SetMaterial(e, 3u); // no tint arg — should default to 0xFFFFFFFF
+
+        auto tint = 0u;
+        scene.GetMaterial(e, nullptr, &tint);
+
+        CHECK(tint == 0xFFFFFFFF);
+    }
+
+    TEST_CASE("GetMaterial with null out-pointers does not crash") {
+        SceneManager scene;
+        scene.Init();
+
+        const EntityID e = scene.CreateEntity("A");
+        scene.SetMaterial(e, 1u, 0xFF0000FF);
+        scene.GetMaterial(e, nullptr, nullptr); // must not crash
+    }
+
+    TEST_CASE("Two entities can hold the same material handle independently") {
+        SceneManager scene;
+        scene.Init();
+
+        const EntityID a = scene.CreateEntity("A");
+        const EntityID b = scene.CreateEntity("B");
+
+        // Both share handle 4, but with different tint overrides
+        scene.SetMaterial(a, 4u, 0xFF0000FF);
+        scene.SetMaterial(b, 4u, 0xFF00FF00);
+
+        MaterialHandle hA = INVALID_MATERIAL, hB = INVALID_MATERIAL;
+        auto tintA = 0u, tintB = 0u;
+        scene.GetMaterial(a, &hA, &tintA);
+        scene.GetMaterial(b, &hB, &tintB);
+
+        CHECK(hA == 4u);
+        CHECK(hB == 4u);
+        CHECK(tintA == 0xFF0000FF);
+        CHECK(tintB == 0xFF00FF00);
     }
 }

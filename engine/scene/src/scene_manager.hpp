@@ -11,6 +11,15 @@ struct TransformComponent {
     vec3 scale = {1.0f, 1.0f, 1.0f};
 };
 
+// Per-entity material assignment.
+// handle       — index into MaterialRegistry; INVALID_MATERIAL = use engine default.
+// tintOverride — RGBA8 packed multiplier applied on top of the asset's base tint.
+//                0xFFFFFFFF (white) = no override, asset tint is used as-is.
+struct MaterialComponent {
+    MaterialHandle handle       = INVALID_MATERIAL;
+    uint32_t       tintOverride = 0xFFFFFFFF;
+};
+
 // Stores name and hierarchy info - not exposes across the boundary
 struct SceneNodeComponent {
     char name[64] = {};
@@ -46,6 +55,9 @@ public:
     void GetEntityName(EntityID entity, char* outBuffer, uint32_t bufferSize) override;
 
     uint32_t GetRootEntities(EntityID* outBuffer, uint32_t maxCount) override;
+
+    void SetMaterial(EntityID entity, MaterialHandle handle, uint32_t tintOverride = 0xFFFFFFFF) override;
+    void GetMaterial(EntityID entity, MaterialHandle* outHandle, uint32_t* outTint) override;
 
 private:
     Registry m_registry;

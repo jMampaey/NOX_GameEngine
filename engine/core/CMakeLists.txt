@@ -1,4 +1,5 @@
-add_library(engine.core.objects OBJECT)
+add_library(engine.core.objects OBJECT
+        src/resources/material_registry.cpp)
 
 target_sources(engine.core.objects PRIVATE
         src/memory/linear_allocator.cpp

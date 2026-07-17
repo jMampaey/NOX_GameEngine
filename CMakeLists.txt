@@ -32,7 +32,8 @@ add_library(engine.interfaces INTERFACE
         shared/include/texture_loader.hpp
         shared/include/texture_registry.hpp
         shared/include/event_bus.hpp
-        shared/include/event_queue.hpp)
+        shared/include/event_queue.hpp
+        shared/include/material_registry.hpp)
 target_include_directories(engine.interfaces INTERFACE
         "${CMAKE_SOURCE_DIR}/shared/include"
 )

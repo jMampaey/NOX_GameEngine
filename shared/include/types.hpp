@@ -33,10 +33,10 @@ constexpr auto INVALID_TEXTURE = UINT32_MAX;
 // Matches the input layout declared in the D3D12 PSO.
 // NOTE: bumping this layout requires incrementing NOX_MESH_VERSION in nox_mesh.hpp.
 struct Vertex {
-    float    position[3]; // object-space XYZ
-    float    normal[3];   // object-space normal
-    float    uv[2];       // texture coordinates (U, V)
-    uint32_t colour;      // RGBA8 packed — use PackRGBA() from math.hpp
+    float position[3]; // object-space XYZ
+    float normal[3]; // object-space normal
+    float uv[2]; // texture coordinates (U, V)
+    uint32_t colour; // RGBA8 packed — use PackRGBA() from math.hpp
 };
 
 // ── Material ───────────────────────────────────────────────────────────────
@@ -47,7 +47,25 @@ struct Vertex {
 //           0xFFFFFFFF (white) = no tint; use PackRGBA() from math.hpp.
 struct Material {
     TextureHandle texture = INVALID_TEXTURE;
-    uint32_t      tint    = 0xFFFFFFFF;
+    uint32_t tint = 0xFFFFFFFF;
+};
+
+// ── Material asset types ────────────────────────────────────────────────────
+// MaterialHandle — opaque index into MaterialRegistry.
+// UINT32_MAX means invalid / unassigned (entity falls back to white default).
+
+using MaterialHandle = uint32_t;
+constexpr auto INVALID_MATERIAL = UINT32_MAX;
+
+// MaterialAsset — a named, reusable material stored in MaterialRegistry.
+// Multiple entities reference the same asset by handle; mutating the asset
+// affects every entity that uses it next frame with no per-entity update.
+// name — human-readable label shown in the editor (not a unique key).
+// mat  — the underlying Material (texture + base tint) resolved at draw time.
+// NOTE: POD struct — safe to pass across DLL boundaries.
+struct MaterialAsset {
+    char name[64] = {};
+    Material mat = {};
 };
 
 // ── Math types ─────────────────────────────────────────────────────────────

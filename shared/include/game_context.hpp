@@ -19,6 +19,7 @@
 #include "event_bus.hpp"
 #include "mesh_registry.hpp"
 #include "texture_registry.hpp"
+#include "material_registry.hpp"
 
 struct GameContext {
     IScene*        scene        = nullptr;
@@ -26,6 +27,7 @@ struct GameContext {
     IAudio*        audio        = nullptr;
     IRenderer*     renderer     = nullptr;
     EventBus*      eventBus     = nullptr;
-    MeshRegistry*     meshRegistry    = nullptr;
-    TextureRegistry*  textureRegistry = nullptr;
+    MeshRegistry*     meshRegistry     = nullptr;
+    TextureRegistry*  textureRegistry  = nullptr;
+    MaterialRegistry* materialRegistry = nullptr;
 };

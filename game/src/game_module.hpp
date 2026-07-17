@@ -9,6 +9,12 @@ struct GameState {
     float playerZ = 0.0f;
     int score = 0;
     int levelIndex = 0;
+
+    // Last position reported by physics — used to detect inspector-driven
+    // transform edits that need to be pushed back to the physics body.
+    float lastPhysX = 0.f;
+    float lastPhysY = 5.f;
+    float lastPhysZ = 0.f;
 };
 
 class GameModule : public IGameModule {
@@ -30,6 +36,8 @@ private:
     BodyID m_boxBody = INVALID_BODY;
     EntityID m_floorEntity = INVALID_ENTITY;
     EntityID m_boxEntity = INVALID_ENTITY;
+    MaterialHandle m_boxMaterial   = INVALID_MATERIAL;
+    MaterialHandle m_floorMaterial = INVALID_MATERIAL;
 
     // Asset paths — registry owns the handles
     static constexpr const char* CUBE_MESH_PATH = "assets/cube.noxmesh";

@@ -15,6 +15,7 @@
 #include "asset_watcher.hpp"
 #include "event_bus.hpp"
 #include "texture_registry.hpp"
+#include "material_registry.hpp"
 #include "i_scene.hpp"
 #include "i_renderer.hpp"
 #include "i_platform.hpp"
@@ -52,6 +53,8 @@ struct EditorUI {
         sceneTree.SetScene(scene);
         inspector.SetScene(scene);
     }
+
+    void SetMaterialRegistry(MaterialRegistry* r) { inspector.SetMaterialRegistry(r); }
 
     void SetRenderer(IRenderer* renderer) { viewport.SetRenderer(renderer); }
 

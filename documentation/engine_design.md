@@ -1050,27 +1050,27 @@ Entity D  →  (no MaterialComponent)                                     ← wh
 ### Checklist
 
 #### Step 1 — `MaterialHandle` and `MaterialAsset` (`shared/include/types.hpp`)
-- [ ] Add `using MaterialHandle = uint32_t;` and `constexpr auto INVALID_MATERIAL = UINT32_MAX;` alongside the existing handle types
-- [ ] Add `struct MaterialAsset { char name[64]; Material mat; };` — POD, safe across DLL boundaries; `name` is the human-readable label shown in the inspector
+- [x] Add `using MaterialHandle = uint32_t;` and `constexpr auto INVALID_MATERIAL = UINT32_MAX;` alongside the existing handle types
+- [x] Add `struct MaterialAsset { char name[64]; Material mat; };` — POD, safe across DLL boundaries; `name` is the human-readable label shown in the inspector
 
 #### Step 2 — `MaterialRegistry` (`engine/core/src/`)
-- [ ] Add `material_registry.hpp` / `material_registry.cpp` to `engine.core.objects`
-- [ ] `MaterialHandle Create(const char* name, Material mat)` — registers a new named material, returns its handle; duplicate names are allowed (names are labels, not keys)
-- [ ] `void Destroy(MaterialHandle)` — removes the entry; entities still holding this handle fall back to the default material at resolve time
-- [ ] `Material Resolve(MaterialHandle) const` — returns the `Material` for a handle, or the white fallback if the handle is `INVALID_MATERIAL` or has been destroyed
-- [ ] `void SetMaterial(MaterialHandle, Material mat)` — mutates an existing entry; all entities using this handle see the change next frame automatically (no entity-side update needed)
-- [ ] `void Rename(MaterialHandle, const char* name)` — updates the display name
-- [ ] `void ForEach(void(*fn)(MaterialHandle, const MaterialAsset&))` — used by the inspector to populate the material picker list
-- [ ] `MaterialRegistry` added to `GameContext` and `EditorApp` alongside the existing registries
+- [x] Add `material_registry.hpp` / `material_registry.cpp` to `engine.core.objects`
+- [x] `MaterialHandle Create(const char* name, Material mat)` — registers a new named material, returns its handle; duplicate names are allowed (names are labels, not keys)
+- [x] `void Destroy(MaterialHandle)` — removes the entry; entities still holding this handle fall back to the default material at resolve time
+- [x] `Material Resolve(MaterialHandle) const` — returns the `Material` for a handle, or the white fallback if the handle is `INVALID_MATERIAL` or has been destroyed
+- [x] `void SetMaterial(MaterialHandle, Material mat)` — mutates an existing entry; all entities using this handle see the change next frame automatically (no entity-side update needed)
+- [x] `void Rename(MaterialHandle, const char* name)` — updates the display name
+- [x] `void ForEach(void(*fn)(MaterialHandle, const MaterialAsset&))` — used by the inspector to populate the material picker list
+- [x] `MaterialRegistry` added to `GameContext` and `EditorApp` alongside the existing registries
 
 #### Step 3 — `MaterialComponent` in the ECS (`engine/scene/`)
-- [ ] Add `struct MaterialComponent { MaterialHandle handle = INVALID_MATERIAL; uint32_t tintOverride = 0xFFFFFFFF; };` to the scene's component list
-- [ ] Add `IScene::SetMaterial(EntityID, MaterialHandle, uint32_t tintOverride = 0xFFFFFFFF)` to `i_scene.hpp`
-- [ ] Add `IScene::GetMaterial(EntityID, MaterialHandle* outHandle, uint32_t* outTint)` to `i_scene.hpp`
-- [ ] Implement both in `scene_manager.cpp` via EnTT add/get on `MaterialComponent`
+- [x] Add `struct MaterialComponent { MaterialHandle handle = INVALID_MATERIAL; uint32_t tintOverride = 0xFFFFFFFF; };` to the scene's component list
+- [x] Add `IScene::SetMaterial(EntityID, MaterialHandle, uint32_t tintOverride = 0xFFFFFFFF)` to `i_scene.hpp`
+- [x] Add `IScene::GetMaterial(EntityID, MaterialHandle* outHandle, uint32_t* outTint)` to `i_scene.hpp`
+- [x] Implement both in `scene_manager.cpp` via EnTT add/get on `MaterialComponent`
 
 #### Step 4 — Resolve in the render loop
-- [ ] In `editor_ui.cpp` (and `game_module.cpp`), replace all hardcoded `Material{}` arguments to `DrawMesh` with a resolve call:
+- [x] In `editor_ui.cpp` (and `game_module.cpp`), replace all hardcoded `Material{}` arguments to `DrawMesh` with a resolve call:
   ```cpp
   MaterialHandle h = INVALID_MATERIAL;
   uint32_t tint = 0xFFFFFFFF;
@@ -1079,15 +1079,15 @@ Entity D  →  (no MaterialComponent)                                     ← wh
   mat.tint = /* combine base tint with override */ ;
   m_renderer->DrawMesh(mesh, transform, mat);
   ```
-- [ ] Tint combination rule: multiply the per-channel bytes of the asset tint and the instance tint override (same approach as texture × vertex colour already used in the shader). Helper `CombineTint(uint32_t a, uint32_t b) -> uint32_t` added to `math.hpp`
+- [x] Tint combination rule: multiply the per-channel bytes of the asset tint and the instance tint override (same approach as texture × vertex colour already used in the shader). Helper `CombineTint(uint32_t a, uint32_t b) -> uint32_t` added to `math.hpp`
 
 #### Step 5 — Inspector UI (`inspector_panel.cpp`)
-- [ ] Replace the read-only texture table with a **material slot** section for the selected entity:
+- [x] Replace the read-only texture table with a **material slot** section for the selected entity:
   - Display the current material name (or "None" if `INVALID_MATERIAL`) and its texture filename
   - `ImGui::BeginCombo` listing all entries from `MaterialRegistry::ForEach` by name
   - Selecting an entry calls `IScene::SetMaterial` on the selected entity
   - `ImGui::ColorEdit4` for the per-entity tint override, calling `IScene::SetMaterial` on change
-- [ ] Add a **"Materials"** panel section (separate from the entity section) listing all entries in the `MaterialRegistry` with rename, delete, and "New Material" (creates a default white material) buttons — this is the global material library view
+- [x] Add a **"Materials"** panel section (separate from the entity section) listing all entries in the `MaterialRegistry` with rename, delete, and "New Material" (creates a default white material) buttons — this is the global material library view
 
 #### Step 6 — Full transform editing
 - [ ] Add `IScene::SetLocalRotation(EntityID, vec3 eulerDegrees)` to `i_scene.hpp`
