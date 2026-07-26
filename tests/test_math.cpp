@@ -252,7 +252,7 @@ TEST_SUITE("Math::mat4 transform") {
 // Layout: 0xAABBGGRR (R in low byte, A in high byte)
 
 TEST_SUITE("Math::CombineTint") {
-    TEST_CASE("White is the identity — CombineTint(x, white) == x") {
+    TEST_CASE("White is the identity - CombineTint(x, white) == x") {
         const uint32_t white = 0xFFFFFFFF;
         CHECK(Math::CombineTint(0xFF0000FF, white) == 0xFF0000FF); // red unchanged
         CHECK(Math::CombineTint(0xFF00FF00, white) == 0xFF00FF00); // green unchanged
@@ -260,7 +260,7 @@ TEST_SUITE("Math::CombineTint") {
         CHECK(Math::CombineTint(white,       white) == white);       // white * white = white
     }
 
-    TEST_CASE("Black zeroes every channel — CombineTint(x, black) == black") {
+    TEST_CASE("Black zeroes every channel - CombineTint(x, black) == black") {
         const uint32_t black = 0xFF000000; // opaque black (A=FF, RGB=0)
         // RGB channels zero out; A channel: 0xFF * 0xFF / 255 ≈ 0xFF
         const uint32_t result = Math::CombineTint(0xFFFFFFFF, black);
