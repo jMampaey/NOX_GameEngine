@@ -42,22 +42,6 @@ bool GameModule::Init(const GameContext& context) {
     if (m_ctx.textureRegistry && m_ctx.renderer)
         m_ctx.textureRegistry->Load(GRID_TEXTURE_PATH, m_ctx.renderer);
 
-    // Create named materials and assign them to entities
-    if (m_ctx.materialRegistry) {
-        const TextureHandle checker = m_ctx.textureRegistry
-            ? m_ctx.textureRegistry->Get(CHECKER_TEXTURE_PATH) : INVALID_TEXTURE;
-        const TextureHandle gridTex = m_ctx.textureRegistry
-            ? m_ctx.textureRegistry->Get(GRID_TEXTURE_PATH) : INVALID_TEXTURE;
-
-        m_boxMaterial   = m_ctx.materialRegistry->Create("Box",   Material{checker});
-        m_floorMaterial = m_ctx.materialRegistry->Create("Floor", Material{gridTex});
-
-        if (m_ctx.scene) {
-            if (m_boxEntity   != INVALID_ENTITY) m_ctx.scene->SetMaterial(m_boxEntity,   m_boxMaterial);
-            if (m_floorEntity != INVALID_ENTITY) m_ctx.scene->SetMaterial(m_floorEntity, m_floorMaterial);
-        }
-    }
-
     // Subscribe to asset hot-reload events
     if (m_ctx.eventBus)
         m_ctx.eventBus->Subscribe(EVENT_ASSET_UPDATED, AssetUpdatedCallback, this);
@@ -81,13 +65,6 @@ void GameModule::Shutdown() {
     if (m_ctx.textureRegistry && m_ctx.renderer) {
         m_ctx.textureRegistry->Unload(CHECKER_TEXTURE_PATH, m_ctx.renderer);
         m_ctx.textureRegistry->Unload(GRID_TEXTURE_PATH,    m_ctx.renderer);
-    }
-
-    if (m_ctx.materialRegistry) {
-        m_ctx.materialRegistry->Destroy(m_boxMaterial);
-        m_ctx.materialRegistry->Destroy(m_floorMaterial);
-        m_boxMaterial   = INVALID_MATERIAL;
-        m_floorMaterial = INVALID_MATERIAL;
     }
 
     if (m_ctx.physics) {
@@ -114,79 +91,63 @@ void GameModule::Update(const float deltaTime) {
     // Note: FlushPending for both registries is handled by EditorApp before
     // BeginOffscreen to guarantee the GPU is idle before destroying handles.
 
-    // Sync physics transform into scene — with inspector edit detection.
-    // If the scene position was changed externally (e.g. via the inspector) since
-    // the last physics step, push the new position into the physics body so the
-    // simulation continues from the correct location.
+    // Step physics
+    if (m_ctx.physics) m_ctx.physics->Step(deltaTime);
+
+    // Sync physics ↔ scene, respecting inspector edits.
+    // If the scene entity's transform differs from the last value physics returned,
+    // the user edited it in the inspector → push the change into the physics body
+    // instead of overwriting it. Otherwise, physics drives the scene as normal.
     if (m_ctx.physics && m_ctx.scene && m_boxBody != INVALID_BODY && m_boxEntity != INVALID_ENTITY) {
-        // Read what the scene currently says — may have been edited by inspector
-        vec3 scenePos = {}, sceneRot = {}, sceneScale = {};
+        vec3 scenePos = {}, sceneRot = {}, sceneScale = {1.f, 1.f, 1.f};
         m_ctx.scene->GetLocalTransform(m_boxEntity, &scenePos, &sceneRot, &sceneScale);
 
-        // Compare against the last position physics reported
-        constexpr float k_epsilon = 1e-4f;
-        const bool inspectorMoved =
-            fabsf(scenePos.x - m_state.lastPhysX) > k_epsilon ||
-            fabsf(scenePos.y - m_state.lastPhysY) > k_epsilon ||
-            fabsf(scenePos.z - m_state.lastPhysZ) > k_epsilon;
+        const bool posEdited = (scenePos.x != m_state.playerX  ||
+                                scenePos.y != m_state.playerY  ||
+                                scenePos.z != m_state.playerZ);
+        const bool rotEdited = (sceneRot.x != m_state.lastPhysRX ||
+                                sceneRot.y != m_state.lastPhysRY ||
+                                sceneRot.z != m_state.lastPhysRZ);
 
-        if (inspectorMoved) {
-            // Inspector moved the entity — teleport the physics body to match
+        if (posEdited || rotEdited) {
+            // Inspector edit detected — teleport the body and zero its velocity
             m_ctx.physics->SetTransform(m_boxBody, scenePos, sceneRot);
         }
 
-        // Step physics from the (possibly updated) position
-        m_ctx.physics->Step(deltaTime);
+        // Read back from physics (now updated if we just set it)
+        vec3 physPos = {}, physRot = {};
+        m_ctx.physics->GetTransform(m_boxBody, &physPos, &physRot);
 
-        // Read back what physics settled on and push it into the scene
-        vec3 pos = {}, rot = {};
-        m_ctx.physics->GetTransform(m_boxBody, &pos, &rot);
-        m_ctx.scene->SetLocalPosition(m_boxEntity, pos);
-        m_ctx.scene->SetLocalRotation(m_boxEntity, rot);
+        m_ctx.scene->SetLocalPosition(m_boxEntity, physPos);
+        m_ctx.scene->SetLocalRotation(m_boxEntity, physRot);
 
-        // Remember this for next frame's comparison
-        m_state.playerX   = pos.x;
-        m_state.playerY   = pos.y;
-        m_state.playerZ   = pos.z;
-        m_state.lastPhysX = pos.x;
-        m_state.lastPhysY = pos.y;
-        m_state.lastPhysZ = pos.z;
-    } else {
-        // No physics — step anyway if available
-        if (m_ctx.physics) m_ctx.physics->Step(deltaTime);
+        m_state.playerX    = physPos.x;
+        m_state.playerY    = physPos.y;
+        m_state.playerZ    = physPos.z;
+        m_state.lastPhysRX = physRot.x;
+        m_state.lastPhysRY = physRot.y;
+        m_state.lastPhysRZ = physRot.z;
     }
 
-    // Draw meshes — resolve material per entity from the registry
+    // Draw meshes
     if (m_ctx.renderer && m_ctx.meshRegistry) {
         const MeshHandle cubeMesh  = m_ctx.meshRegistry->Get(CUBE_MESH_PATH);
         const MeshHandle floorMesh = m_ctx.meshRegistry->Get(FLOOR_MESH_PATH);
+        const TextureHandle checker = m_ctx.textureRegistry
+            ? m_ctx.textureRegistry->Get(CHECKER_TEXTURE_PATH) : INVALID_TEXTURE;
+        const TextureHandle gridTex = m_ctx.textureRegistry
+    ? m_ctx.textureRegistry->Get(GRID_TEXTURE_PATH) : INVALID_TEXTURE;
 
-        if (cubeMesh != INVALID_MESH && m_ctx.scene) {
-            MaterialHandle mh = INVALID_MATERIAL;
-            uint32_t tintOverride = 0xFFFFFFFF;
-            m_ctx.scene->GetMaterial(m_boxEntity, &mh, &tintOverride);
-
-            Material mat = m_ctx.materialRegistry
-                ? m_ctx.materialRegistry->Resolve(mh) : Material{};
-            mat.tint = Math::CombineTint(mat.tint, tintOverride);
-
-            mat4 world = Math::TRS(
-                {m_state.playerX, m_state.playerY, m_state.playerZ},
-                {0.f, 0.f, 0.f}, {1.f, 1.f, 1.f});
-            m_ctx.renderer->DrawMesh(cubeMesh, world, mat);
+        if (cubeMesh != INVALID_MESH && m_boxEntity != INVALID_ENTITY) {
+            mat4 world;
+            m_ctx.scene->GetWorldTransform(m_boxEntity, &world);
+            m_ctx.renderer->DrawMesh(cubeMesh, world, Material{checker});
         }
 
-        if (floorMesh != INVALID_MESH && m_ctx.scene) {
-            MaterialHandle mh = INVALID_MATERIAL;
-            uint32_t tintOverride = 0xFFFFFFFF;
-            m_ctx.scene->GetMaterial(m_floorEntity, &mh, &tintOverride);
-
-            Material mat = m_ctx.materialRegistry
-                ? m_ctx.materialRegistry->Resolve(mh) : Material{};
-            mat.tint = Math::CombineTint(mat.tint, tintOverride);
-
-            mat4 floor_world = Math::TRS({0.f, -1.f, 0.f}, {0.f, 0.f, 0.f}, {1.f, 1.f, 1.f});
-            m_ctx.renderer->DrawMesh(floorMesh, floor_world, mat);
+        if (floorMesh != INVALID_MESH && m_floorEntity != INVALID_ENTITY) {
+            mat4 floor_world;
+            m_ctx.scene->GetWorldTransform(m_floorEntity, &floor_world);
+            m_ctx.renderer->DrawMesh(floorMesh, floor_world, Material{gridTex});
         }
     }
 }

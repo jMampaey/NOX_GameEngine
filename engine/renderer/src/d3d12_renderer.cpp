@@ -620,16 +620,17 @@ bool D3D12Renderer::CreateTimestampQueryHeap() {
 
 bool D3D12Renderer::CreateMeshPipeline() {
     // ── Root signature ─────────────────────────────────────────────────────
-    // Slot 0: 48 root constants — world(16) + view(16) + proj(16), vertex-only
+    // Slot 0: 60 root constants — world(16) + view(16) + proj(16) + normalMat(12), vertex-only
     // Slot 1: descriptor table — 1 SRV (t0, texture), pixel-only
     // Slot 2:  1 root constant — packed RGBA8 tint (b1), pixel-only
+    // Total DWORD cost: 60 + 1 + 1 = 62 (limit: 64)
     D3D12_ROOT_PARAMETER root_params[3] = {};
 
-    // Slot 0: 48 root constants — world(16) + view(16) + proj(16), vertex-only
+    // Slot 0: 60 root constants — world(16) + view(16) + proj(16) + normalMat(12), vertex-only
     root_params[0].ParameterType                  = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
     root_params[0].Constants.ShaderRegister        = 0; // b0
     root_params[0].Constants.RegisterSpace         = 0;
-    root_params[0].Constants.Num32BitValues        = 48; // world(16) + view(16) + proj(16)
+    root_params[0].Constants.Num32BitValues        = 60; // world(16) + view(16) + proj(16) + normalMat(12)
     root_params[0].ShaderVisibility                = D3D12_SHADER_VISIBILITY_VERTEX;
 
     D3D12_DESCRIPTOR_RANGE srv_range = {};
@@ -892,10 +893,21 @@ void D3D12Renderer::DrawMesh(MeshHandle mesh, const mat4& worldMatrix, const Mat
     m_offscreenList->IASetVertexBuffers(0, 1, &gm.vbv);
     m_offscreenList->IASetIndexBuffer(&gm.ibv);
 
-    // Slot 0: pack world + view + proj into 48 root constants
+    // Slot 0: pack world + view + proj into first 48 root constants
     m_offscreenList->SetGraphicsRoot32BitConstants(0, 16, &worldMatrix.m[0][0], 0);
     m_offscreenList->SetGraphicsRoot32BitConstants(0, 16, &m_viewMatrix.m[0][0], 16);
     m_offscreenList->SetGraphicsRoot32BitConstants(0, 16, &m_projMatrix.m[0][0], 32);
+
+    // Slot 0 [48..59]: normal matrix — inverse-transpose of worldMatrix's upper 3x3,
+    // precomputed here (one matrix inverse per draw, cheap on CPU vs. in the shader).
+    // Packed with float4 padding per row to match HLSL's float3x3 cbuffer layout.
+    const mat4 invTransWorld = Math::Transpose(Math::Inverse(worldMatrix));
+    const float normalData[12] = {
+        invTransWorld.m[0][0], invTransWorld.m[0][1], invTransWorld.m[0][2], 0.f,
+        invTransWorld.m[1][0], invTransWorld.m[1][1], invTransWorld.m[1][2], 0.f,
+        invTransWorld.m[2][0], invTransWorld.m[2][1], invTransWorld.m[2][2], 0.f,
+    };
+    m_offscreenList->SetGraphicsRoot32BitConstants(0, 12, normalData, 48);
 
     m_offscreenList->DrawIndexedInstanced(gm.indexCount, 1, 0, 0, 0);
 }

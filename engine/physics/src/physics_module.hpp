@@ -70,8 +70,8 @@ public:
     BodyID CreateBody(const BodyDesc& desc) override;
     void DestroyBody(BodyID id) override;
     void SetVelocity(BodyID id, const vec3& linear) override;
-    void SetTransform(BodyID id, const vec3& position, const vec3& rotation) override;
     void GetTransform(BodyID id, vec3* outPosition, vec3* outRotation) override;
+    void SetTransform(BodyID id, const vec3& position, const vec3& eulerDegrees) override;
     void SetGravity(const vec3& gravity) override;
 
 private:

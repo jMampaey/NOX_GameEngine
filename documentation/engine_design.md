@@ -828,9 +828,9 @@ Both exist and both are invisible to automation: the CI build step doesn't build
 - [x] Fix `UploadMesh` partial-failure leak — if the index-buffer upload fails after the vertex buffer succeeded, add `mesh = {}` on the failure path
 
 *New items from 2026-07-13 review:*
-- [ ] Fix the shader normal transform — `mesh_shader.hlsl:40` transforms normals with `gWorld`, which is wrong under non-uniform scale; it should use the inverse-transpose of the world matrix. Latent until an entity is non-uniformly scaled
+- [x] Fix the shader normal transform — `mesh_shader.hlsl` now receives `gNormalMat` (inverse-transpose of world's upper 3×3) as 12 root constants (DWORDs 48-59 of slot 0); `DrawMesh` computes `Math::Transpose(Math::Inverse(worldMatrix))` per draw. Root signature slot 0 expanded from 48 → 60 DWORDs (total 62, under the 64-DWORD limit). Regression test in `test_math.cpp`: verifies diag(0.5,1,1) for a 2×-X-scale world and that a 45° normal is correctly tilted away from the stretched axis.
 
-  > ⚠️ **Fix attempted but mathematically incorrect** — `9a607bf` ("Several small fixes") added per-column normalization of `gWorld`'s upper 3×3 with a comment claiming it is "equivalent to the inverse-transpose for non-uniform scale." It is not: column-normalization is only equivalent to inverse-transpose under uniform scale (the case that was never broken). For `diag(2,1,1)`, inverse-transpose yields `diag(0.5,1,1)` while column-normalization returns the identity rotation — visually identical to no correction at all, with a misleading comment. Correct fix: pass a precomputed inverse-transpose world matrix as an additional root constant, computed once per draw on the CPU.
+  > ~~⚠️ **Fix attempted but mathematically incorrect**~~ — Fixed. Column-normalization removed; `gNormalMat` is the correct inverse-transpose.
 - [x] Fix `AssetWatcher::Init` return value — `editor_ui.cpp:30` ignores the return value; a watcher failure is silent
 - [x] Fix `AssetWatcher::Shutdown` thread handle leak — `asset_watcher.cpp:57-58` closes the thread handle even on `WaitForSingleObject` timeout, leaving the thread running against a destroyed object
 - [x] Show cooked textures in the Assets panel — `assets_panel.cpp:34` lists only `.noxmesh` files; cooked `.noxtex` assets are invisible in the panel that exists to show cooked assets

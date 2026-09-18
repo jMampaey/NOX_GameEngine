@@ -1,5 +1,5 @@
 // ── Bindings ───────────────────────────────────────────────────────────────
-// b0 (slot 0): 48 root constants — world(16) + view(16) + proj(16), vertex-only
+// b0 (slot 0): 60 root constants — world(16) + view(16) + proj(16) + normalMat(12), vertex-only
 // b1 (slot 2):  1 root constant  — packed RGBA tint uint32, pixel-only
 // t0 (slot 1): mesh texture SRV  — white 1x1 fallback when not bound
 // s0          : linear wrap sampler (static)
@@ -8,6 +8,10 @@ cbuffer PerDraw : register(b0) {
     row_major float4x4 gWorld;
     row_major float4x4 gView;
     row_major float4x4 gProj;
+    // Inverse-transpose of gWorld's upper 3x3, precomputed on the CPU.
+    // Correctly transforms normals under non-uniform scale. Each row is
+    // padded to float4 by cbuffer layout rules (12 DWORDs total, c12..c14).
+    row_major float3x3 gNormalMat;
 };
 
 cbuffer PerMaterial : register(b1) {
@@ -35,17 +39,12 @@ VSOut VSMain(VSIn v) {
     float4 view  = mul(world, gView);
     float4 clip  = mul(view,  gProj);
 
-    // Simple diffuse lighting with a fixed light direction
+    // Transform the normal using the inverse-transpose of the world matrix's upper 3x3.
+    // This is correct for non-uniform scale: for scale diag(2,1,1), the normal is
+    // tilted away from the stretched axis (diag(0.5,1,1) applied as a row-vector transform),
+    // not left unchanged as column-normalisation incorrectly does.
     float3 lightDir = normalize(float3(0.5f, 1.0f, -0.5f));
-    // Derive the normal matrix from gWorld's column vectors (upper 3x3).
-    // For a TRS matrix, normalizing each column strips the scale component,
-    // leaving the rotation — which is equivalent to the inverse-transpose
-    // of the upper 3x3 for non-uniform scale, with no extra cbuffer cost.
-    float3 worldRight   = normalize(float3(gWorld[0][0], gWorld[1][0], gWorld[2][0]));
-    float3 worldUp      = normalize(float3(gWorld[0][1], gWorld[1][1], gWorld[2][1]));
-    float3 worldFwd     = normalize(float3(gWorld[0][2], gWorld[1][2], gWorld[2][2]));
-    float3x3 normalMat  = float3x3(worldRight, worldUp, worldFwd);
-    float3 n            = normalize(mul(v.normal, normalMat));
+    float3 n        = normalize(mul(v.normal, gNormalMat));
     float  ndotl    = saturate(dot(n, lightDir));
     float  light    = 0.2f + 0.8f * ndotl;
 

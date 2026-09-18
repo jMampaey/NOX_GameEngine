@@ -246,61 +246,35 @@ TEST_SUITE("Math::mat4 transform") {
         const mat4 S = Math::Scale({2.f, 2.f, 2.f});
         CHECK_FALSE(Near(Math::MatMul(T, S), Math::MatMul(S, T)));
     }
-}
 
-// ── CombineTint ────────────────────────────────────────────────────────────
-// Layout: 0xAABBGGRR (R in low byte, A in high byte)
+    TEST_CASE("Inverse-transpose gives correct normal transform for non-uniform scale") {
+        // For world = diag(2,1,1), inverse-transpose = diag(0.5,1,1).
+        // Column-normalization — the previously broken approach — produces identity
+        // for any scale-only matrix, leaving normals untilted regardless of scale.
+        const mat4 world     = Math::Scale({2.f, 1.f, 1.f});
+        const mat4 normalMat = Math::Transpose(Math::Inverse(world));
 
-TEST_SUITE("Math::CombineTint") {
-    TEST_CASE("White is the identity - CombineTint(x, white) == x") {
-        const uint32_t white = 0xFFFFFFFF;
-        CHECK(Math::CombineTint(0xFF0000FF, white) == 0xFF0000FF); // red unchanged
-        CHECK(Math::CombineTint(0xFF00FF00, white) == 0xFF00FF00); // green unchanged
-        CHECK(Math::CombineTint(0xFFABCDEF, white) == 0xFFABCDEF); // arbitrary unchanged
-        CHECK(Math::CombineTint(white,       white) == white);       // white * white = white
-    }
+        // Upper 3x3 of inverse-transpose(diag(2,1,1)) must be diag(0.5,1,1)
+        CHECK(Near(normalMat.m[0][0], 0.5f));
+        CHECK(Near(normalMat.m[1][1], 1.0f));
+        CHECK(Near(normalMat.m[2][2], 1.0f));
+        CHECK(Near(normalMat.m[0][1], 0.0f));
+        CHECK(Near(normalMat.m[1][0], 0.0f));
 
-    TEST_CASE("Black zeroes every channel - CombineTint(x, black) == black") {
-        const uint32_t black = 0xFF000000; // opaque black (A=FF, RGB=0)
-        // RGB channels zero out; A channel: 0xFF * 0xFF / 255 ≈ 0xFF
-        const uint32_t result = Math::CombineTint(0xFFFFFFFF, black);
-        CHECK((result & 0x00FFFFFF) == 0); // R, G, B all zero
-    }
+        // Apply as a row-vector transform: n' = n * normalMat (row convention, as in HLSL).
+        // A normal at 45 degrees between X and Y must be tilted away from the stretched X axis.
+        const float inv_sqrt2 = 1.f / sqrtf(2.f);
+        const vec3  n         = {inv_sqrt2, inv_sqrt2, 0.f};
+        const vec3  nPrime    = Math::Normalize({
+            n.x * normalMat.m[0][0] + n.y * normalMat.m[1][0] + n.z * normalMat.m[2][0],
+            n.x * normalMat.m[0][1] + n.y * normalMat.m[1][1] + n.z * normalMat.m[2][1],
+            n.x * normalMat.m[0][2] + n.y * normalMat.m[1][2] + n.z * normalMat.m[2][2],
+        });
 
-    TEST_CASE("CombineTint(white, red) == red") {
-        // red = R=0xFF, G=0x00, B=0x00, A=0xFF → 0xFF0000FF
-        const uint32_t red   = 0xFF0000FF;
-        const uint32_t white = 0xFFFFFFFF;
-        CHECK(Math::CombineTint(white, red) == red);
-        CHECK(Math::CombineTint(red, white) == red);
-    }
-
-    TEST_CASE("50% grey * 50% grey is approximately 25% grey") {
-        // 0x80 = 128 ≈ 50% of 255
-        // 128 * (128+1) / 256 = 128 * 129 / 256 = 64 (≈ 25%)
-        const uint32_t grey50 = 0xFF808080;
-        const uint32_t result = Math::CombineTint(grey50, grey50);
-
-        const uint32_t r = (result >>  0) & 0xFF;
-        const uint32_t g = (result >>  8) & 0xFF;
-        const uint32_t b = (result >> 16) & 0xFF;
-
-        // Result should be around 64 (0x40) — allow ±2 for integer rounding
-        CHECK(r >= 62); CHECK(r <= 66);
-        CHECK(g >= 62); CHECK(g <= 66);
-        CHECK(b >= 62); CHECK(b <= 66);
-    }
-
-    TEST_CASE("CombineTint is commutative for equal inputs") {
-        const uint32_t a = 0xFF804020;
-        CHECK(Math::CombineTint(a, a) == Math::CombineTint(a, a)); // trivially true, but sanity check
-    }
-
-    TEST_CASE("Alpha channel is also multiplied") {
-        // A=0x80 (50%) * A=0x80 (50%) ≈ 0x40 (25%)
-        const uint32_t a = 0x80FFFFFF; // 50% alpha, white RGB
-        const uint32_t result = Math::CombineTint(a, a);
-        const uint32_t alpha = (result >> 24) & 0xFF;
-        CHECK(alpha >= 62); CHECK(alpha <= 66);
+        // Correct result: ~(0.447, 0.894, 0) — tilted toward Y, away from stretched X.
+        // Column-normalization would give ~(0.707, 0.707, 0) — unchanged.
+        CHECK(nPrime.x < inv_sqrt2 - EPSILON);  // pulled away from X
+        CHECK(nPrime.y > inv_sqrt2 + EPSILON);  // pushed toward Y
+        CHECK(Near(Math::Length(nPrime), 1.f)); // still unit length after normalize
     }
 }

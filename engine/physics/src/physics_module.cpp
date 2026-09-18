@@ -173,28 +173,6 @@ void PhysicsModule::SetVelocity(const BodyID id, const vec3& linear) {
     m_physicsSystem->GetBodyInterface().SetLinearVelocity(it->second, ToJPH(linear));
 }
 
-void PhysicsModule::SetTransform(const BodyID id, const vec3& position, const vec3& rotation) {
-    const auto it = m_bodies.find(id);
-    if (it == m_bodies.end()) return;
-
-    auto& bodyInterface = m_physicsSystem->GetBodyInterface();
-
-    // Convert Euler degrees to Jolt quaternion — same convention as CreateBody
-    constexpr float k_to_rad = 3.14159265f / 180.f;
-    const JPH::Quat q = JPH::Quat::sEulerAngles(
-        JPH::Vec3(rotation.x * k_to_rad, rotation.y * k_to_rad, rotation.z * k_to_rad));
-
-    bodyInterface.SetPositionAndRotation(
-        it->second,
-        JPH::RVec3(position.x, position.y, position.z),
-        q,
-        JPH::EActivation::Activate);
-
-    // Zero velocity so the body doesn't carry momentum from its old position
-    bodyInterface.SetLinearVelocity(it->second,  JPH::Vec3::sZero());
-    bodyInterface.SetAngularVelocity(it->second, JPH::Vec3::sZero());
-}
-
 void PhysicsModule::GetTransform(const BodyID id, vec3* outPosition, vec3* outRotation) {
     const auto it = m_bodies.find(id);
     if (it == m_bodies.end()) return;
@@ -217,6 +195,27 @@ void PhysicsModule::GetTransform(const BodyID id, vec3* outPosition, vec3* outRo
 
 void PhysicsModule::SetGravity(const vec3& gravity) {
     if (m_physicsSystem) m_physicsSystem->SetGravity(ToJPH(gravity));
+}
+
+void PhysicsModule::SetTransform(const BodyID id, const vec3& position, const vec3& eulerDegrees) {
+    const auto it = m_bodies.find(id);
+    if (it == m_bodies.end()) return;
+
+    constexpr float k_to_rad = 3.14159265f / 180.f;
+    const JPH::Quat rot = JPH::Quat::sEulerAngles(
+        JPH::Vec3(eulerDegrees.x * k_to_rad,
+                  eulerDegrees.y * k_to_rad,
+                  eulerDegrees.z * k_to_rad));
+
+    auto& bi = m_physicsSystem->GetBodyInterface();
+    bi.SetPositionAndRotation(
+        it->second,
+        JPH::RVec3(position.x, position.y, position.z),
+        rot,
+        JPH::EActivation::Activate);
+    // Zero velocity so the body doesn't carry momentum from before the teleport
+    bi.SetLinearVelocity(it->second, JPH::Vec3::sZero());
+    bi.SetAngularVelocity(it->second, JPH::Vec3::sZero());
 }
 
 // ── Factory ────────────────────────────────────────────────────────────────

@@ -4,17 +4,20 @@
 #include "asset_events.hpp"
 
 struct GameState {
+    // Current position — written by physics each frame and used to detect
+    // inspector position edits (scene pos ≠ lastPhys* → user edited it).
     float playerX = 0.0f;
     float playerY = 5.0f;
     float playerZ = 0.0f;
+
+    // Last rotation returned by physics — compared against the scene entity's
+    // rotation each frame to detect inspector edits (same pattern as position).
+    float lastPhysRX = 0.0f;
+    float lastPhysRY = 0.0f;
+    float lastPhysRZ = 0.0f;
+
     int score = 0;
     int levelIndex = 0;
-
-    // Last position reported by physics — used to detect inspector-driven
-    // transform edits that need to be pushed back to the physics body.
-    float lastPhysX = 0.f;
-    float lastPhysY = 5.f;
-    float lastPhysZ = 0.f;
 };
 
 class GameModule : public IGameModule {
@@ -36,8 +39,6 @@ private:
     BodyID m_boxBody = INVALID_BODY;
     EntityID m_floorEntity = INVALID_ENTITY;
     EntityID m_boxEntity = INVALID_ENTITY;
-    MaterialHandle m_boxMaterial   = INVALID_MATERIAL;
-    MaterialHandle m_floorMaterial = INVALID_MATERIAL;
 
     // Asset paths — registry owns the handles
     static constexpr const char* CUBE_MESH_PATH = "assets/cube.noxmesh";

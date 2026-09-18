@@ -53,15 +53,15 @@ struct IPhysics : IModule {
     // No-op on static bodies
     virtual void SetVelocity(BodyID id, const vec3& velocity) = 0;
 
-    // Teleport a body to a new world-space position and rotation (Euler degrees).
-    // Also zeroes linear and angular velocity so the body doesn't carry momentum
-    // from its previous position. No-op on static bodies or INVALID_BODY.
-    virtual void SetTransform(BodyID id, const vec3& position, const vec3& rotation) = 0;
-
     // Read back the world-space position and rotation (Euler degrees)
     // after the most recent Step(). outPosition and outRotation may
     // each be nullptr if you only need one of them
     virtual void GetTransform(BodyID id, vec3* outPosition, vec3* outRotation) = 0;
+
+    // Teleport a body to a new position and rotation (Euler degrees),
+    // zeroing its linear and angular velocity. Use this to apply
+    // inspector edits without waiting for physics to converge.
+    virtual void SetTransform(BodyID id, const vec3& position, const vec3& eulerDegrees) = 0;
 
     // Change gravity at runtime - takes effect on the next Step()
     virtual void SetGravity(const vec3& gravity) = 0;
