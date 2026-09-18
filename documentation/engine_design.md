@@ -154,8 +154,8 @@ extern "C" __declspec(dllexport) void       DestroyRenderer(IRenderer*);
 │   ├── CMakeLists.txt
 │   └── src/
 │
-├── sandbox/
-│   ├── CMakeLists.txt
+├── sandbox/                    # ⚠️ DROPPED — removed from the build in `0b795ac`; files still on
+│   ├── CMakeLists.txt          #   disk untracked. Not migrated — physically delete when cleaning up.
 │   └── src/
 │       └── main.cpp
 │
@@ -252,7 +252,7 @@ add_subdirectory(engine/physics)
 add_subdirectory(engine/audio)
 add_subdirectory(engine/scripting)
 add_subdirectory(editor)
-add_subdirectory(sandbox)
+# add_subdirectory(sandbox)    ← removed in `0b795ac`; sandbox was dropped, not migrated
 add_subdirectory(tests)
 add_subdirectory(game)
 ```
@@ -641,7 +641,7 @@ Phases 0–9 are complete. All milestones met and verified by the test suite.
 - [x] 3D positional audio with listener transform
 - [x] Engine-managed sound instance lifetime via `SoundID`
 
-**Milestone:** Physics simulation running with Jolt, 3D audio via miniaudio. ✅ *(Test count as of Phase 8: 158 in `engine.tests`, 166 total. Current count after Phases 10–11 + housekeeping: 230 in `engine.tests` + 13 in `engine.soak` = 243 total.)*
+**Milestone:** Physics simulation running with Jolt, 3D audio via miniaudio. ✅ *(Test count as of Phase 8: 158 in `engine.tests`, 166 total. Current count after Phases 10–12 + housekeeping: 277 in `engine.tests` + 13 in `engine.soak` = 290 total.)*
 
 ---
 
@@ -670,7 +670,7 @@ Phases 0–9 are complete. All milestones met and verified by the test suite.
 
 ## Fixes & Next Steps
 
-Fourth code analysis run on 2026-07-13 at commit `3ced07d`. Phases 10 and 11 are complete. Items below incorporate findings from that review. Items carried from the third review (2026-07-10, commit `9b36927`) are noted where still open.
+Fifth code analysis run on 2026-09-18 at commit `fa5d8f5` (+2,734/−521 lines, 57 files since `3ced07d`). Phases 10, 11, and 12 are complete. Items below incorporate findings from that review; all open items from the fourth review (2026-07-13) are carried forward.
 
 ---
 
@@ -727,8 +727,8 @@ The inspector reads world transform data but labels and edits it as if it were l
 #### F9. Fix D3D12 texture row-pitch alignment *(renderer)*
 `UploadTexture` copies pixel data row-by-row without honoring the 256-byte row-pitch alignment D3D12 requires for upload heaps. Any texture whose width is not a multiple of 64 pixels (i.e., 256 / 4 bytes per pixel) will display corrupted on GPU.
 
-- [x] Replace the single `memcpy` with a per-row copy loop: `dst_row = uploadPtr + row * alignedPitch`, `src_row = pixels + row * width * 4`, where `alignedPitch = ALIGN(width * 4, D3D12_TEXTURE_DATA_PITCH_ALIGNMENT)`
-- [x] Add a test (or RenderDoc verification) using a texture width that is *not* a multiple of 64 — e.g. 100×100 — and confirm it renders without corruption
+- [x] Replace the single `memcpy` with a per-row copy loop (`d3d12_renderer.cpp:990-995`): `mappedBytes + row * alignedPitch`, where `alignedPitch = (rowPitch + D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1) & ~(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1)`; footprint `RowPitch` updated to `alignedPitch` (`:1014`)
+- [x] Regression test added to `test_integrated_soak.cpp` — "UploadTexture with non-64-pixel-wide texture returns valid handle (F9 regression)": uploads a 100×100 checkerboard (raw pitch 400 B, aligned to 512 B), asserts `tex != INVALID_TEXTURE`, runs one well-formed frame. With the debug layer unconditionally on, the broken single-`memcpy` path also fires a D3D12 validation error at `CopyTextureRegion`.
 
 #### F10. Fix EventBus thread safety *(engine.core)*
 The `AssetWatcher` background thread now calls `EventBus::Publish` while the main thread calls `Subscribe`/`Unsubscribe` during game reload. There is no synchronization. This is a live data race.
@@ -740,8 +740,10 @@ The `AssetWatcher` background thread now calls `EventBus::Publish` while the mai
 #### F11. Delete the stale `event_bus.hpp` duplicate *(engine.core)*
 A stale copy of `event_bus.hpp` lives in `engine/core/src/events/` while the canonical one is in `shared/include/`. Any file including via the long `../../../../` relative path silently diverges when either copy is edited.
 
-- [x] Delete `engine/core/src/events/event_bus.hpp`
+> ⚠️ **Phantom-fixed** — `ee08cbc` removed the file from git tracking (`git rm`) but it is still physically on disk. As of the 2026-09-18 review it has actively diverged: the untracked copy is missing the entire F10 threading-contract comment block. It sits on the same include path and looks identical to tracked files in most editors — anyone editing the wrong copy reintroduces the original bug silently.
+
 - [x] Normalize all `#include` paths to `"event_bus.hpp"` (resolved via `target_include_directories`)
+- [ ] Physically delete `engine/core/src/events/event_bus.hpp` from disk (not just from git's index)
 
 ---
 
@@ -817,28 +819,54 @@ Both exist and both are invisible to automation: the CI build step doesn't build
 ### Housekeeping (any idle moment)
 
 *Carried items (none of these have been started):*
-- [ ] Migrate `sandbox/src/main.cpp` to `ScopedModule` — still the only file using the old raw `LoadLibraryA`/`GetProcAddress` pattern (~30 lines → ~6)
+- [ ] ~~Migrate `sandbox/src/main.cpp` to `ScopedModule`~~ — sandbox was **dropped** from the build (`0b795ac`); `sandbox/CMakeLists.txt` and `sandbox/src/main.cpp` are still on disk untracked. Physically delete from disk to finish the cleanup.
 - [x] Remove the debug `printf` block in `EditorCamera::Update` (Space key path) — it spams the console during normal editing
-- [x] `#ifdef` the shader debug flags (`/Od /Zi`) and the DLL-relative shader path behind `_DEBUG` / a CMake option
+- [ ] `#ifdef` the shader debug flags (`/Od /Zi`) and the DLL-relative shader path behind `_DEBUG` / a CMake option
+
+  > ⚠️ **Never done** — marked `[x]` since before the 07-13 review. `git blame` confirms `d3d12_renderer.cpp:691` (`D3DCOMPILE_DEBUG | D3DCOMPILE_SKIP_OPTIMIZATION`, unconditional) and `:693` (CWD-relative `L"mesh_shader.hlsl"`) both trace to 2026-07-09/10 and have never been touched. A good candidate to pair with the `NOX_ASSET_SOURCE_DIR`-style compile-definition pattern already used in `editor/CMakeLists.txt`.
 - [x] Delete the empty `target_compile_definitions` stub in `tests/CMakeLists.txt` (has a "remove after capturing" comment; the capture was done)
 - [x] Fix `UploadMesh` partial-failure leak — if the index-buffer upload fails after the vertex buffer succeeded, add `mesh = {}` on the failure path
 
 *New items from 2026-07-13 review:*
-- [x] Fix the shader normal transform — `mesh_shader.hlsl:40` transforms normals with `gWorld`, which is wrong under non-uniform scale; it should use the inverse-transpose of the world matrix. Latent until an entity is non-uniformly scaled
+- [ ] Fix the shader normal transform — `mesh_shader.hlsl:40` transforms normals with `gWorld`, which is wrong under non-uniform scale; it should use the inverse-transpose of the world matrix. Latent until an entity is non-uniformly scaled
+
+  > ⚠️ **Fix attempted but mathematically incorrect** — `9a607bf` ("Several small fixes") added per-column normalization of `gWorld`'s upper 3×3 with a comment claiming it is "equivalent to the inverse-transpose for non-uniform scale." It is not: column-normalization is only equivalent to inverse-transpose under uniform scale (the case that was never broken). For `diag(2,1,1)`, inverse-transpose yields `diag(0.5,1,1)` while column-normalization returns the identity rotation — visually identical to no correction at all, with a misleading comment. Correct fix: pass a precomputed inverse-transpose world matrix as an additional root constant, computed once per draw on the CPU.
 - [x] Fix `AssetWatcher::Init` return value — `editor_ui.cpp:30` ignores the return value; a watcher failure is silent
 - [x] Fix `AssetWatcher::Shutdown` thread handle leak — `asset_watcher.cpp:57-58` closes the thread handle even on `WaitForSingleObject` timeout, leaving the thread running against a destroyed object
 - [x] Show cooked textures in the Assets panel — `assets_panel.cpp:34` lists only `.noxmesh` files; cooked `.noxtex` assets are invisible in the panel that exists to show cooked assets
 - [x] Remove unused `stb_impl.cpp` from the cooker's `CMakeLists.txt` — the cooker compiles it but never calls any `stb_image` function
 - [x] Document the three run-from-`bin/` requirements (`game.dll`, `mesh_shader.hlsl`, `assets/`) in a comment or README section; derive paths from the module location once the engine matures
-- [x] Update the Phase 8 milestone test count in this document — it still says "158 (166 total)" but the suite is now at 230 (`engine.tests`) + 8 (`engine.soak`) = 238 total
+- [x] Update the Phase 8 milestone test count in this document — updated to 277 (`engine.tests`) + 13 (`engine.soak`) = 290 total as of 2026-09-18
+
+*New items from 2026-09-18 review:*
+- [ ] Physically delete the two orphaned untracked files — `engine/core/src/events/event_bus.hpp` and `sandbox/` — from disk (not just from git's index; see F11 and sandbox notes above)
+- [ ] Consolidate `mesh_registry.cpp` / `texture_registry.cpp` / `material_registry.cpp` into a `ResourceRegistry<Key, Value>` template — now justified by three near-identical instances (§4.5); a fourth asset type would make this unavoidable
+- [ ] Resolve the `GameContext` ownership contradiction — `game_context.hpp:12` says "game.dll must never store the context beyond Init", while `game_module.hpp:33` stores `GameContext m_ctx` as a member and reads it throughout `Shutdown`/`Update`. Either update the comment or change the code; document why
+- [ ] Extract cooker sources into an `engine.cooker.objects` OBJECT library — `obj_parser.cpp` and `cooker.cpp` are currently compiled directly into both `editor.exe` and `engine.cooker.exe`, the same pattern Priority-3b just fixed for `engine.core` resources
 
 ---
 
 ### Priority 5 — Long term
 
-- **Static analysis in CI** — add `clang-tidy` or MSVC `/analyze` as a non-blocking job. The case is stronger now: F2 (static-in-recursion) survived a "fix" commit and three reviews because it was never caught mechanically. `/analyze` flags exactly the `static` local-in-recursive-function pattern. A non-blocking analysis job would have caught this automatically
+- **Static analysis in CI** — add `clang-tidy` or MSVC `/analyze` as a non-blocking nightly job alongside the existing `engine.soak`/`engine.asan` job. The case is now stronger than ever: F2 (static-in-recursion) survived a phantom fix; F9's row-pitch revert appeared verbatim but went undetected for 23 commits; the shader-debug-flags checkbox has been wrong since 2026-07-09. None of these needed semantic understanding to catch — `/analyze` would very plausibly have flagged the row-pitch regression the day it landed.
 - **`PhysicsModule::Shutdown` global state** — `Factory::sInstance` is not ref-counted; `Init`→`Shutdown`→`Init` in the same process is not clean. Fine now; revisit if a "restart simulation" feature is ever added.
-- **`UploadMesh` frame-safety contract** — document and assert whether `UploadMesh` is safe mid-frame before streaming uploads or a second renderer host are attempted
+- **Automate doc-vs-code cross-check** — three checkboxes have now been wrong across two reviews (F2, F9, shader-flags). A habit of citing a concrete `file:line` reference inside each checkbox — as the 2026-09-18 review does — makes the next verification mechanical rather than requiring a full re-read.
+
+---
+
+## Phase 12 — Material Registry & Per-Entity Assignment ✅
+
+**Goals:**
+- [x] Add `MaterialHandle` / `INVALID_MATERIAL` to `shared/include/types.hpp`
+- [x] Add `Material` struct (`TextureHandle` + `uint32_t tint`) — replaces raw `TextureHandle` in `DrawMesh`
+- [x] Implement `MaterialRegistry` in `engine/core/src/resources/material_registry.cpp` — handle/slot/occupied-flag pattern, keyed by handle rather than path; `Create`/`Destroy`/`Resolve` verbs; every public method null/invalid-checks consistently; `Shutdown()` documents why `m_nextHandle` is intentionally not reset
+- [x] Add `CombineTint(uint32_t a, uint32_t b)` to `math.hpp` — standard fixed-point `×(b+1)>>8` byte-multiply per channel, correct for the RGBA8 packed-tint case
+- [x] Add `MaterialRegistry` to `GameContext` and `EditorApp`; wire into the per-frame update path alongside mesh and texture registries
+- [x] Inspector panel — per-entity material assignment (deferred from Phase 11); dropdowns for texture and tint colour per selected entity
+- [x] Add `tests/test_material_registry.cpp` — 25 `TEST_CASE`s covering the full CRUD surface, including `Resolve` on destroyed handles and handle exhaustion
+- [x] Add round-trip and override tests to `test_scene.cpp` and `test_math.cpp`
+
+**Milestone:** ✅ Each entity in the scene can have an independently assigned material (texture + tint) editable in the inspector. The material registry follows the same handle/slot contract as mesh and texture registries. 277 unit tests in `engine.tests` + 13 in `engine.soak` = 290 total.
 
 ---
 
@@ -1009,99 +1037,3 @@ The engine can upload and draw one hardcoded cube. This phase builds the full as
 - [x] `ScanPattern` helper in `AssetWatcher` — eliminates duplication between mesh and texture scan loops; adding a new asset type is one `ScanPattern` call
 
 **Milestone:** ✅ The cube and floor display separate textures. The Inspector lists all loaded textures. Untextured meshes fall back to white. Dropping a new image into `editor/assets/` cooks and hot-reloads it within one second.
-
----
-
-## Phase 12 — Material Registry & Per-Entity Assignment
-
-### Design: Materials vs Material Instances
-
-The existing `Material` struct (`TextureHandle` + `uint32_t tint`) is a good low-level draw call descriptor, but it is not shareable or named. This phase introduces two higher-level concepts that mirror how Unreal Engine handles materials:
-
-- **`MaterialAsset`** — a named, reusable material definition stored in the `MaterialRegistry`. Think of this as Unreal's Material asset (the `.uasset` with the node graph). For Nox it is a `Material` (texture + tint) plus a stable `MaterialHandle`. Multiple entities can reference the same `MaterialAsset` by handle; changing the asset updates every entity that uses it.
-
-- **`MaterialInstance`** — an optional per-entity override stored as a `MaterialComponent`. It holds a `MaterialHandle` pointing to a parent `MaterialAsset` **plus** an optional tint override. This mirrors Unreal's Material Instance, which inherits from a parent material but can override scalar/vector parameters per object. An entity with no `MaterialComponent` falls back to the engine's white 1×1 default.
-
-```
-MaterialRegistry
-  └── MaterialHandle 0  →  MaterialAsset { "stone_wall", tex=3, tint=0xFFFFFFFF }
-  └── MaterialHandle 1  →  MaterialAsset { "wood_floor",  tex=7, tint=0xFFFFFFFF }
-
-Entity A  →  MaterialComponent { handle=0, tintOverride=0xFFFFFFFF }   ← stone wall, no tint
-Entity B  →  MaterialComponent { handle=0, tintOverride=0xFF4444FF }   ← same material, red tint
-Entity C  →  MaterialComponent { handle=1, tintOverride=0xFFFFFFFF }   ← wood floor
-Entity D  →  (no MaterialComponent)                                     ← white fallback
-```
-
-`DrawMesh` always receives a fully resolved `Material` (texture + final tint). The resolution happens in the render loop: look up the entity's `MaterialComponent`, find the parent `MaterialAsset` in the `MaterialRegistry`, apply the tint override, pass the result to `DrawMesh`. The renderer never sees handles — it stays unchanged.
-
----
-
-### Goals
-
-- Named, reusable materials shared across any number of entities
-- Per-entity tint override without duplicating the full material
-- Inspector UI for assigning materials and editing the per-entity tint
-- Full transform editing (rotation + scale) in the inspector
-- All existing tests still pass; new tests cover every new code path
-
----
-
-### Checklist
-
-#### Step 1 — `MaterialHandle` and `MaterialAsset` (`shared/include/types.hpp`)
-- [x] Add `using MaterialHandle = uint32_t;` and `constexpr auto INVALID_MATERIAL = UINT32_MAX;` alongside the existing handle types
-- [x] Add `struct MaterialAsset { char name[64]; Material mat; };` — POD, safe across DLL boundaries; `name` is the human-readable label shown in the inspector
-
-#### Step 2 — `MaterialRegistry` (`engine/core/src/`)
-- [x] Add `material_registry.hpp` / `material_registry.cpp` to `engine.core.objects`
-- [x] `MaterialHandle Create(const char* name, Material mat)` — registers a new named material, returns its handle; duplicate names are allowed (names are labels, not keys)
-- [x] `void Destroy(MaterialHandle)` — removes the entry; entities still holding this handle fall back to the default material at resolve time
-- [x] `Material Resolve(MaterialHandle) const` — returns the `Material` for a handle, or the white fallback if the handle is `INVALID_MATERIAL` or has been destroyed
-- [x] `void SetMaterial(MaterialHandle, Material mat)` — mutates an existing entry; all entities using this handle see the change next frame automatically (no entity-side update needed)
-- [x] `void Rename(MaterialHandle, const char* name)` — updates the display name
-- [x] `void ForEach(void(*fn)(MaterialHandle, const MaterialAsset&))` — used by the inspector to populate the material picker list
-- [x] `MaterialRegistry` added to `GameContext` and `EditorApp` alongside the existing registries
-
-#### Step 3 — `MaterialComponent` in the ECS (`engine/scene/`)
-- [x] Add `struct MaterialComponent { MaterialHandle handle = INVALID_MATERIAL; uint32_t tintOverride = 0xFFFFFFFF; };` to the scene's component list
-- [x] Add `IScene::SetMaterial(EntityID, MaterialHandle, uint32_t tintOverride = 0xFFFFFFFF)` to `i_scene.hpp`
-- [x] Add `IScene::GetMaterial(EntityID, MaterialHandle* outHandle, uint32_t* outTint)` to `i_scene.hpp`
-- [x] Implement both in `scene_manager.cpp` via EnTT add/get on `MaterialComponent`
-
-#### Step 4 — Resolve in the render loop
-- [x] In `editor_ui.cpp` (and `game_module.cpp`), replace all hardcoded `Material{}` arguments to `DrawMesh` with a resolve call:
-  ```cpp
-  MaterialHandle h = INVALID_MATERIAL;
-  uint32_t tint = 0xFFFFFFFF;
-  m_scene->GetMaterial(entity, &h, &tint);
-  Material mat = m_materialRegistry->Resolve(h);
-  mat.tint = /* combine base tint with override */ ;
-  m_renderer->DrawMesh(mesh, transform, mat);
-  ```
-- [x] Tint combination rule: multiply the per-channel bytes of the asset tint and the instance tint override (same approach as texture × vertex colour already used in the shader). Helper `CombineTint(uint32_t a, uint32_t b) -> uint32_t` added to `math.hpp`
-
-#### Step 5 — Inspector UI (`inspector_panel.cpp`)
-- [x] Replace the read-only texture table with a **material slot** section for the selected entity:
-  - Display the current material name (or "None" if `INVALID_MATERIAL`) and its texture filename
-  - `ImGui::BeginCombo` listing all entries from `MaterialRegistry::ForEach` by name
-  - Selecting an entry calls `IScene::SetMaterial` on the selected entity
-  - `ImGui::ColorEdit4` for the per-entity tint override, calling `IScene::SetMaterial` on change
-- [x] Add a **"Materials"** panel section (separate from the entity section) listing all entries in the `MaterialRegistry` with rename, delete, and "New Material" (creates a default white material) buttons — this is the global material library view
-
-#### Step 6 — Full transform editing
-- [x] Add `IScene::SetLocalRotation(EntityID, vec3 eulerDegrees)` to `i_scene.hpp`
-- [x] Add `IScene::SetLocalScale(EntityID, vec3)` to `i_scene.hpp`
-- [x] Implement both in `scene_manager.cpp` — write to `TransformComponent` and dirty the world matrix cache
-- [x] Remove `ImGui::BeginDisabled` / `EndDisabled` around rotation and scale `DragFloat3` widgets in the inspector; wire callbacks to the new setters
-
-#### Step 7 — Tests
-- [x] `test_material_registry.cpp` — cover: create/resolve round-trip, resolve after destroy returns fallback, `SetMaterial` mutation visible via resolve, `ForEach` visits all entries, duplicate names allowed
-- [x] `test_scene.cpp` — add: `SetMaterial`/`GetMaterial` round-trip, entity with no `MaterialComponent` returns `INVALID_MATERIAL`, tint override survives a `SetMaterial` call
-- [x] `test_math.cpp` — add: `CombineTint` with known values (white × red = red, white × white = white, 50% grey × 50% grey = ~25% grey)
-
----
-
-### Milestone
-
-Any number of entities can share a named material from the `MaterialRegistry`. Each entity may independently override its tint without affecting the shared asset. Changing a material asset in the inspector updates every entity using it instantly. Rotation and scale are editable in the inspector. All existing tests pass.

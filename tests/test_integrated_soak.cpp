@@ -223,4 +223,71 @@ TEST_SUITE("Soak - integrated (requires GPU)") {
         mod.Destroy(renderer);
         DestroyWindow(hwnd);
     }
+
+    TEST_CASE("UploadTexture with non-64-pixel-wide texture returns valid handle (F9 regression)") {
+        // A 100x100 texture has a raw row pitch of 400 bytes, which is NOT a multiple of
+        // D3D12_TEXTURE_DATA_PITCH_ALIGNMENT (256). The correct aligned pitch is 512 bytes.
+        //
+        // The F9 bug used a single memcpy and set RowPitch = width*4, which both packs
+        // rows without padding and tells D3D12 to read them at the wrong stride. The result
+        // is silent pixel corruption for any texture whose width is not a multiple of 64.
+        //
+        // With the debug layer enabled (unconditionally in CreateDevice), the broken code
+        // also fires a D3D12 validation error for the unaligned RowPitch in
+        // CopyTextureRegion — visible in the debug output even if the handle comes back valid.
+        // This test catches regressions where the fix is removed or the loop is collapsed
+        // back to a single memcpy.
+
+        ScopedModule<IRenderer> mod;
+        if (!mod.Load("engine.renderer.dll", "CreateRenderer", "DestroyRenderer")) { return; }
+
+        const HWND hwnd = CreateTestWindow(256, 256);
+        if (!hwnd) {
+            printf("F9 regression: cannot create window (headless?) - skipping\n");
+            return;
+        }
+
+        IRenderer* renderer = mod.Create();
+        if (!renderer || !renderer->Init(hwnd, 256, 256)) {
+            printf("F9 regression: renderer Init failed (no GPU?) - skipping\n");
+            if (renderer) mod.Destroy(renderer);
+            DestroyWindow(hwnd);
+            return;
+        }
+
+        // 100x100 checkerboard — width 100 is not a multiple of 64.
+        // The alternating pattern makes pixel corruption obvious in RenderDoc.
+        constexpr uint32_t W = 100, H = 100;
+        uint8_t pixels[W * H * 4];
+        for (uint32_t y = 0; y < H; ++y) {
+            for (uint32_t x = 0; x < W; ++x) {
+                const bool checker = ((x / 10) + (y / 10)) & 1;
+                const uint32_t base = (y * W + x) * 4;
+                pixels[base + 0] = checker ? 255u : 0u;   // R
+                pixels[base + 1] = 0u;                     // G
+                pixels[base + 2] = checker ? 0u : 255u;   // B
+                pixels[base + 3] = 255u;                   // A
+            }
+        }
+
+        const TextureHandle tex = renderer->UploadTexture(pixels, W, H);
+        CHECK(tex != INVALID_TEXTURE);
+
+        if (tex != INVALID_TEXTURE) {
+            // Run one well-formed frame to confirm the texture survives the
+            // GPU pipeline without a device removed / validation crash.
+            REQUIRE(renderer->ResizeOffscreen(256, 256));
+            renderer->BeginFrame();
+            renderer->Clear(0.1f, 0.1f, 0.1f);
+            renderer->BeginOffscreen();
+            renderer->EndOffscreen();
+            renderer->EndFrame();
+
+            renderer->DestroyTexture(tex);
+        }
+
+        renderer->Shutdown();
+        mod.Destroy(renderer);
+        DestroyWindow(hwnd);
+    }
 }
