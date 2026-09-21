@@ -3,33 +3,19 @@
 
 static constexpr float kDegToRad = 3.14159265f / 180.f;
 
-void EditorCamera::Update(IPlatform* platform, const float deltaTime, const bool active) {
-    if (!platform) return;
-
-    const auto [mouseX, mouseY] = platform->GetMousePosition();
-
-    if (!active) {
-        m_lastMouseX = mouseX;
-        m_lastMouseY = mouseY;
-        m_firstFrame = true;
-        return;
-    }
+void EditorCamera::Update(IPlatform* platform, const float deltaTime, const bool active,
+                          const float mouseDx, const float mouseDy) {
+    if (!platform || !active) return;
 
     // ── Mouse look ─────────────────────────────────────────────────────────
-    if (!m_firstFrame) {
-        const auto dx = static_cast<float>(mouseX - m_lastMouseX);
-        const auto dy = static_cast<float>(mouseY - m_lastMouseY);
+    // mouseDx/mouseDy are pre-filtered by the viewport panel:
+    // they are zero on the first active frame (RMB just pressed) and only
+    // contain real drag delta on subsequent frames.
+    yaw   += mouseDx * mouseSensitivity;
+    pitch += mouseDy * mouseSensitivity;
 
-        yaw += dx * mouseSensitivity;
-        pitch += dy * mouseSensitivity; // mouse down = look down
-
-        // Clamp pitch so the camera doesn't flip
-        if (pitch > 89.f) pitch = 89.f;
-        if (pitch < -89.f) pitch = -89.f;
-    }
-    m_firstFrame = false;
-    m_lastMouseX = mouseX;
-    m_lastMouseY = mouseY;
+    if (pitch >  89.f) pitch =  89.f;
+    if (pitch < -89.f) pitch = -89.f;
 
     // ── Build forward/right/up vectors from yaw+pitch ──────────────────────
     const float yawRad = yaw * kDegToRad;

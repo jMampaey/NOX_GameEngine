@@ -27,8 +27,12 @@ public:
     float mouseSensitivity = 0.2f; // degrees per pixel
 
     // Call once per frame when the viewport is hovered and right-click is held.
-    // active = viewport is hovered AND right mouse button is down.
-    void Update(IPlatform* platform, float deltaTime, bool active);
+    // active  = viewport is hovered AND right mouse button is down.
+    // mouseDx / mouseDy = pixel delta since last frame — supply zero when not active.
+    //   Compute these in the viewport panel (e.g. via ImGui::GetIO().MouseDelta) so
+    //   the camera never reads absolute screen coordinates, which avoids the first-frame
+    //   jump when RMB is first pressed.
+    void Update(IPlatform* platform, float deltaTime, bool active, float mouseDx, float mouseDy);
 
     // Returns view and projection matrices ready to pass to IRenderer::SetCamera.
     [[nodiscard]] mat4 GetViewMatrix() const;
@@ -36,9 +40,5 @@ public:
                                             float farPlane = 1000.f);
 
 private:
-    // Previous mouse position — used to compute delta each frame
-    int32_t m_lastMouseX = -1;
-    int32_t m_lastMouseY = -1;
-    bool m_firstFrame = true;
     bool m_spaceWasDown = false;
 };

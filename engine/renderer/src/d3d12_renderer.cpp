@@ -46,6 +46,10 @@ bool D3D12Renderer::Init(void* windowHandle, const uint32_t width, const uint32_
         printf("Renderer: CreateMeshPipeline failed\n");
         return false;
     }
+    if (!CreateDebugPipeline()) {
+        printf("Renderer: CreateDebugPipeline failed\n");
+        return false;
+    }
     if (!CreateTextureHeap()) {
         printf("Renderer: CreateTextureHeap failed\n");
         return false;
@@ -1066,3 +1070,139 @@ void D3D12Renderer::DestroyTexture(TextureHandle texture) {
 
 extern "C" __declspec(dllexport) IRenderer* CreateRenderer() { return new D3D12Renderer(); }
 extern "C" __declspec(dllexport) void DestroyRenderer(const IRenderer* renderer) { delete renderer; }
+// ── Debug draw pipeline ─────────────────────────────────────────────────────
+
+bool D3D12Renderer::CreateDebugPipeline() {
+    // HLSL compiled from memory — avoids a separate file and the CWD path problem.
+    // VS transforms positions with a precomputed WVP; PS outputs a solid colour.
+    static const char* k_src = R"hlsl(
+cbuffer PerDraw : register(b0) { row_major float4x4 gWVP; };
+cbuffer PerColor : register(b1) { float3 gColor; float gPad; };
+float4 VSMain(float3 pos : POSITION) : SV_POSITION { return mul(float4(pos,1.f),gWVP); }
+float4 PSMain()                      : SV_TARGET    { return float4(gColor,1.f); }
+)hlsl";
+
+    const UINT flags = 0; // D3DCOMPILE_DEBUG | D3DCOMPILE_SKIP_OPTIMIZATION in debug builds
+    ComPtr<ID3DBlob> vs, ps, err;
+
+    if (FAILED(D3DCompile(k_src, strlen(k_src), "debug_shader", nullptr, nullptr,
+                          "VSMain", "vs_5_0", flags, 0, &vs, &err))) {
+        if (err) printf("Renderer: debug VS error: %s\n", static_cast<char*>(err->GetBufferPointer()));
+        return false;
+    }
+    if (FAILED(D3DCompile(k_src, strlen(k_src), "debug_shader", nullptr, nullptr,
+                          "PSMain", "ps_5_0", flags, 0, &ps, &err))) {
+        if (err) printf("Renderer: debug PS error: %s\n", static_cast<char*>(err->GetBufferPointer()));
+        return false;
+    }
+
+    // Root signature: slot 0 = 16 floats (WVP, vertex), slot 1 = 4 floats (RGB + pad, pixel)
+    // Total: 20 DWORDs — well within the 64-DWORD limit.
+    D3D12_ROOT_PARAMETER params[2] = {};
+    params[0].ParameterType            = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+    params[0].Constants.ShaderRegister = 0;
+    params[0].Constants.RegisterSpace  = 0;
+    params[0].Constants.Num32BitValues = 16; // float4x4 WVP
+    params[0].ShaderVisibility         = D3D12_SHADER_VISIBILITY_VERTEX;
+
+    params[1].ParameterType            = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+    params[1].Constants.ShaderRegister = 1;
+    params[1].Constants.RegisterSpace  = 0;
+    params[1].Constants.Num32BitValues = 4; // float3 color + 1 pad (matches cbuffer layout)
+    params[1].ShaderVisibility         = D3D12_SHADER_VISIBILITY_PIXEL;
+
+    D3D12_ROOT_SIGNATURE_DESC rsDesc = {};
+    rsDesc.NumParameters = 2;
+    rsDesc.pParameters   = params;
+    rsDesc.Flags         = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
+
+    ComPtr<ID3DBlob> rsBlob, rsErr;
+    if (FAILED(D3D12SerializeRootSignature(&rsDesc, D3D_ROOT_SIGNATURE_VERSION_1, &rsBlob, &rsErr))) {
+        if (rsErr) printf("Renderer: debug RS error: %s\n", static_cast<char*>(rsErr->GetBufferPointer()));
+        return false;
+    }
+    if (FAILED(m_device->CreateRootSignature(0, rsBlob->GetBufferPointer(), rsBlob->GetBufferSize(),
+                                             IID_PPV_ARGS(&m_debugRootSig)))) return false;
+
+    // Input layout: POSITION float3 only (no normals, UVs, or colours needed)
+    D3D12_INPUT_ELEMENT_DESC layout[] = {
+        {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0}
+    };
+
+    D3D12_GRAPHICS_PIPELINE_STATE_DESC pso = {};
+    pso.pRootSignature     = m_debugRootSig.Get();
+    pso.VS                 = {vs->GetBufferPointer(), vs->GetBufferSize()};
+    pso.PS                 = {ps->GetBufferPointer(), ps->GetBufferSize()};
+    pso.InputLayout        = {layout, 1};
+    pso.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE;
+    pso.NumRenderTargets   = 1;
+    pso.RTVFormats[0]      = DXGI_FORMAT_R8G8B8A8_UNORM; // matches offscreen target
+    pso.DSVFormat          = DXGI_FORMAT_D32_FLOAT;
+    pso.SampleMask         = UINT_MAX; // must be non-zero; 0 discards all pixel output
+    pso.SampleDesc.Count   = 1;
+
+    // Opaque blend (no transparency needed for debug lines)
+    pso.BlendState.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+
+    // No culling — lines have no winding order
+    pso.RasterizerState.FillMode        = D3D12_FILL_MODE_SOLID;
+    pso.RasterizerState.CullMode        = D3D12_CULL_MODE_NONE;
+    pso.RasterizerState.DepthClipEnable = TRUE;
+
+    // Depth disabled — colliders always visible through scene geometry
+    pso.DepthStencilState.DepthEnable    = FALSE;
+    pso.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
+
+    if (FAILED(m_device->CreateGraphicsPipelineState(&pso, IID_PPV_ARGS(&m_debugPSO)))) {
+        printf("Renderer: debug PSO creation failed\n");
+        return false;
+    }
+
+    // Unit cube: 8 vertices at ±1 per axis (scale = halfExtents gives the right bounds)
+    static const float k_verts[8 * 3] = {
+        -1,-1,-1,   1,-1,-1,   1, 1,-1,  -1, 1,-1,
+        -1,-1, 1,   1,-1, 1,   1, 1, 1,  -1, 1, 1,
+    };
+    // 12 edges as a line list (24 indices), uint16 to keep the buffer small
+    static const uint16_t k_indices[24] = {
+        0,1, 1,2, 2,3, 3,0,   // bottom face
+        4,5, 5,6, 6,7, 7,4,   // top face
+        0,4, 1,5, 2,6, 3,7,   // vertical edges
+    };
+
+    m_debugVB = UploadToGPU(k_verts,   sizeof(k_verts),   D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER);
+    m_debugIB = UploadToGPU(k_indices, sizeof(k_indices), D3D12_RESOURCE_STATE_INDEX_BUFFER);
+    if (!m_debugVB || !m_debugIB) { printf("Renderer: debug geometry upload failed\n"); return false; }
+
+    m_debugVBV = {m_debugVB->GetGPUVirtualAddress(), sizeof(k_verts),   3 * sizeof(float)};
+    m_debugIBV = {m_debugIB->GetGPUVirtualAddress(), sizeof(k_indices), DXGI_FORMAT_R16_UINT};
+
+    printf("Renderer: debug pipeline ready\n");
+    return true;
+}
+
+void D3D12Renderer::DrawDebugBox(const mat4& world, const vec3& color) {
+    static int s_callCount = 0;
+    if (++s_callCount <= 4)
+        printf("DrawDebugBox #%d: pso=%p offscreen=%p\n",
+               s_callCount, static_cast<void*>(m_debugPSO.Get()), static_cast<void*>(m_offscreenTarget.Get()));
+    if (!m_offscreenTarget || !m_debugPSO) return;
+
+    // Precompute WVP on the CPU (one matrix multiply per box, negligible at debug scale)
+    const mat4 wvp = Math::MatMul(Math::MatMul(world, m_viewMatrix), m_projMatrix);
+
+    m_offscreenList->SetPipelineState(m_debugPSO.Get());
+    m_offscreenList->SetGraphicsRootSignature(m_debugRootSig.Get());
+    m_offscreenList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_LINELIST);
+    m_offscreenList->IASetVertexBuffers(0, 1, &m_debugVBV);
+    m_offscreenList->IASetIndexBuffer(&m_debugIBV);
+
+    // Slot 0: WVP (16 root constants)
+    m_offscreenList->SetGraphicsRoot32BitConstants(0, 16, &wvp.m[0][0], 0);
+
+    // Slot 1: color + 1 pad to match cbuffer layout (4 root constants total)
+    const float colorData[4] = {color.x, color.y, color.z, 0.f};
+    m_offscreenList->SetGraphicsRoot32BitConstants(1, 4, colorData, 0);
+
+    m_offscreenList->DrawIndexedInstanced(24, 1, 0, 0, 0);
+}

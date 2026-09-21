@@ -31,6 +31,18 @@ struct BodyDesc {
     bool is_static = false; // Static bodies are unmovable
 };
 
+// ── DebugBodyInfo ──────────────────────────────────────────────────────────
+// Plain data about one physics body, safe to cross the DLL boundary.
+// Used by the editor to draw debug collider overlays.
+struct DebugBodyInfo {
+    vec3      position;       // world-space centre
+    vec3      eulerDegrees;   // world-space rotation (degrees, ZYX)
+    ShapeType shape;          // which shape type this body uses
+    vec3      halfExtents;    // Box: half-extents per axis
+                              // Sphere: (radius, radius, radius)
+                              // Capsule: (radius, halfHeightOfCylinder+radius, radius)
+};
+
 // ── IPhysics ───────────────────────────────────────────────────────────────
 struct IPhysics : IModule {
     // Initialize the physics world with a gravity vector
@@ -65,4 +77,9 @@ struct IPhysics : IModule {
 
     // Change gravity at runtime - takes effect on the next Step()
     virtual void SetGravity(const vec3& gravity) = 0;
+
+    // Populate outBuffer with debug info for up to maxCount bodies.
+    // Returns the number of bodies written (≤ maxCount).
+    // Safe to call any time after Init; does not step the simulation.
+    virtual uint32_t GetDebugBodies(DebugBodyInfo* outBuffer, uint32_t maxCount) = 0;
 };

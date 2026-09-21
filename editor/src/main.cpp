@@ -19,6 +19,7 @@
 #include "mesh_registry.hpp"
 #include "texture_registry.hpp"
 #include "material_registry.hpp"
+#include "math.hpp"
 
 using Microsoft::WRL::ComPtr;
 
@@ -182,6 +183,7 @@ struct EditorApp {
         ui.SetRenderer(renderer);
         ui.SetPlatform(platform);
         ui.SetOffscreenHandles(offscreen_cpu, offscreen_gpu);
+        ui.SetScripting(scripting);
 
         return true;
     }
@@ -251,6 +253,22 @@ struct EditorApp {
             renderer->BeginOffscreen();
 
             if (IGameModule* game = scripting->GetGame()) game->Update(dt);
+
+            // ── Physics debug overlay ──────────────────────────────────────
+            // Drawn here in the editor so it works across hot-reloads without
+            // crossing the game.dll vtable boundary.
+            if (ui.IsPhysicsDebugEnabled()) {
+                DebugBodyInfo bodies[64];
+                const uint32_t count = physics->GetDebugBodies(bodies, 64);
+                static int s_once = 0;
+                if (++s_once <= 3)
+                    printf("PhysicsDebug: enabled=%d  bodies=%u\n", ui.IsPhysicsDebugEnabled(), count);
+                for (uint32_t i = 0; i < count; ++i) {
+                    renderer->DrawDebugBox(
+                        Math::TRS(bodies[i].position, bodies[i].eulerDegrees, bodies[i].halfExtents),
+                        {0.f, 1.f, 0.f}); // green wireframe
+                }
+            }
 
             renderer->EndOffscreen();
 

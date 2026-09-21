@@ -87,6 +87,13 @@ struct IRenderer : IModule {
     virtual void DrawMesh(MeshHandle mesh, const mat4& worldMatrix,
                           const Material& material = {}) = 0;
 
+    // Draw a wireframe box for physics debug visualization.
+    // world encodes position + rotation + scale; set scale = halfExtents so the
+    // unit-cube vertices (±1 per axis) map to the collider surface.
+    // Depth testing is disabled — boxes always show through geometry.
+    // Must be called between BeginOffscreen and EndOffscreen.
+    virtual void DrawDebugBox(const mat4& world, const vec3& color) = 0;
+
     // ── Texture API ────────────────────────────────────────────────────────
     // Upload an RGBA8 image to GPU memory. Returns INVALID_TEXTURE on failure.
     // rgba must point to width * height * 4 bytes of RGBA8 data.

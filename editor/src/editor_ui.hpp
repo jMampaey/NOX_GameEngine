@@ -15,10 +15,10 @@
 #include "asset_watcher.hpp"
 #include "event_bus.hpp"
 #include "texture_registry.hpp"
-#include "material_registry.hpp"
 #include "i_scene.hpp"
 #include "i_renderer.hpp"
 #include "i_platform.hpp"
+#include "i_scripting.hpp"
 
 // ── EditorUI ───────────────────────────────────────────────────────────────
 // Owns ImGui lifetime and the dockspace. Panels are registered via
@@ -54,11 +54,17 @@ struct EditorUI {
         inspector.SetScene(scene);
     }
 
-    void SetMaterialRegistry(MaterialRegistry* r) { inspector.SetMaterialRegistry(r); }
-
     void SetRenderer(IRenderer* renderer) { viewport.SetRenderer(renderer); }
 
     void SetPlatform(IPlatform* platform) { viewport.SetPlatform(platform); }
+
+    // Wire up the scripting module so Update() can propagate debug flags to the
+    // live game module each frame. Call once during setup alongside SetScene/SetRenderer.
+    void SetScripting(IScripting* scripting) { m_scripting = scripting; }
+
+    void SetMaterialRegistry(MaterialRegistry* materialRegistry) {
+        inspector.SetMaterialRegistry(materialRegistry);
+    }
 
     void SetOffscreenHandles(D3D12_CPU_DESCRIPTOR_HANDLE cpu, D3D12_GPU_DESCRIPTOR_HANDLE gpu) {
         viewport.SetOffscreenHandles(cpu, gpu);
@@ -66,6 +72,12 @@ struct EditorUI {
 
     // Call once per frame before BeginFrame to update camera and push matrices.
     void Update(float dt) { viewport.Update(dt); }
+
+    // Read by the editor's main loop each frame to drive the physics debug overlay.
+    // The overlay itself is drawn in main.cpp between BeginOffscreen and EndOffscreen
+    // using physics->GetDebugBodies and renderer->DrawDebugBox directly — no game.dll
+    // involvement, which avoids hot-reload vtable boundary issues.
+    [[nodiscard]] bool IsPhysicsDebugEnabled() const { return viewport.IsDebugDrawPhysics(); }
 
     // Returns the viewport panel size from last frame.
     [[nodiscard]] ImVec2 GetViewportSize() const { return viewport.GetSize(); }
@@ -75,6 +87,7 @@ private:
     static void DrawMainMenuBar();
 
     AssetWatcher         m_assetWatcher;
-    EventBus*            m_eventBus = nullptr;
+    EventBus*            m_eventBus  = nullptr;
+    IScripting*          m_scripting = nullptr;
     std::vector<IPanel*> m_panels;
 };

@@ -68,6 +68,7 @@ public:
     void DestroyMesh(MeshHandle mesh) override;
     void DrawMesh(MeshHandle mesh, const mat4& worldMatrix,
                   const Material& material = {}) override;
+    void DrawDebugBox(const mat4& world, const vec3& color) override;
 
     TextureHandle UploadTexture(const uint8_t* rgba, uint32_t width, uint32_t height) override;
     void DestroyTexture(TextureHandle texture) override;
@@ -121,6 +122,16 @@ private:
     ComPtr<ID3D12PipelineState> m_meshPSO;
     GPUMesh m_meshes[MAX_MESHES];
 
+    // ── Debug draw pipeline ────────────────────────────────────────────────
+    // Line-list unit-cube wireframe; depth testing disabled so colliders always
+    // show through scene geometry. Created once in Init alongside the mesh PSO.
+    ComPtr<ID3D12RootSignature> m_debugRootSig;
+    ComPtr<ID3D12PipelineState> m_debugPSO;
+    ComPtr<ID3D12Resource>      m_debugVB;     // 8 float3 vertices (unit cube)
+    ComPtr<ID3D12Resource>      m_debugIB;     // 24 uint16 indices (12 edges)
+    D3D12_VERTEX_BUFFER_VIEW    m_debugVBV = {};
+    D3D12_INDEX_BUFFER_VIEW     m_debugIBV = {};
+
     // ── Upload resources (dedicated — never shared with frame rendering) ────
     ComPtr<ID3D12CommandAllocator>    m_uploadAllocator;
     ComPtr<ID3D12GraphicsCommandList> m_uploadList;
@@ -158,6 +169,7 @@ private:
     bool CreateOffscreenTarget(uint32_t width, uint32_t height);
     bool CreateTimestampQueryHeap();
     bool CreateMeshPipeline();
+    bool CreateDebugPipeline();
     bool CreateTextureHeap();
     bool CreateWhiteTexture();
     void WaitForGPU();

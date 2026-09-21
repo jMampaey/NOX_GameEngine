@@ -73,6 +73,7 @@ public:
     void GetTransform(BodyID id, vec3* outPosition, vec3* outRotation) override;
     void SetTransform(BodyID id, const vec3& position, const vec3& eulerDegrees) override;
     void SetGravity(const vec3& gravity) override;
+    uint32_t GetDebugBodies(DebugBodyInfo* outBuffer, uint32_t maxCount) override;
 
 private:
     // ── Jolt globals (initialized once per process) ────────────────────────

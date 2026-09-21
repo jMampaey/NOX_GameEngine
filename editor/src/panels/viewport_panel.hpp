@@ -21,6 +21,11 @@ public:
     void SetRenderer(IRenderer* renderer) { m_renderer = renderer; }
     void SetPlatform(IPlatform* platform) { m_platform = platform; }
 
+    // Returns the current state of the physics debug draw toggle.
+    // The editor main loop reads this each frame and forwards it to the game module:
+    //   scripting->GetGame()->SetDebugFlags(ui.viewport.IsDebugDrawPhysics());
+    [[nodiscard]] bool IsDebugDrawPhysics() const { return m_debugDrawPhysics; }
+
     // Returns the content region size measured last frame.
     [[nodiscard]] ImVec2 GetSize() const { return m_lastSize; }
 
@@ -36,5 +41,9 @@ private:
     ImVec2 m_lastSize = {1.f, 1.f};
     IRenderer* m_renderer = nullptr;
     IPlatform* m_platform = nullptr;
-    bool m_hovered = false;
+    bool    m_hovered           = false;
+    bool    m_debugDrawPhysics  = true;   // on by default; toggle via the overlay checkbox
+    bool    m_cameraWasActive   = false;  // zeroes delta on the first active frame (RMB just pressed)
+    int32_t m_lastMouseX        = 0;
+    int32_t m_lastMouseY        = 0;
 };

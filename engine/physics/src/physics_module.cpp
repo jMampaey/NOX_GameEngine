@@ -218,6 +218,64 @@ void PhysicsModule::SetTransform(const BodyID id, const vec3& position, const ve
     bi.SetAngularVelocity(it->second, JPH::Vec3::sZero());
 }
 
+uint32_t PhysicsModule::GetDebugBodies(DebugBodyInfo* outBuffer, const uint32_t maxCount) {
+    if (!m_physicsSystem || !outBuffer || maxCount == 0) return 0;
+
+    const auto& bi = m_physicsSystem->GetBodyInterface();
+    uint32_t count = 0;
+
+    for (const auto& [noxId, joltId] : m_bodies) {
+        if (count >= maxCount) break;
+
+        DebugBodyInfo& info = outBuffer[count];
+
+        // Position
+        const JPH::RVec3 pos = bi.GetPosition(joltId);
+        info.position = {pos.GetX(), pos.GetY(), pos.GetZ()};
+
+        // Rotation (quaternion → Euler degrees, same convention as GetTransform)
+        const JPH::Quat  q     = bi.GetRotation(joltId);
+        const JPH::Vec3  euler = q.GetEulerAngles();
+        constexpr float  k_deg = 180.f / 3.14159265f;
+        info.eulerDegrees = {euler.GetX() * k_deg, euler.GetY() * k_deg, euler.GetZ() * k_deg};
+
+        // Shape type and half-extents — use GetSubType() since Box/Sphere/Capsule
+        // are EShapeSubType values, not top-level EShapeType values in this Jolt version.
+        const JPH::Shape* shape = bi.GetShape(joltId).GetPtr();
+        switch (shape->GetSubType()) {
+            case JPH::EShapeSubType::Box: {
+                const auto* box = static_cast<const JPH::BoxShape*>(shape);
+                const JPH::Vec3 he = box->GetHalfExtent();
+                info.shape       = ShapeType::Box;
+                info.halfExtents = {he.GetX(), he.GetY(), he.GetZ()};
+                break;
+            }
+            case JPH::EShapeSubType::Sphere: {
+                const auto* sphere = static_cast<const JPH::SphereShape*>(shape);
+                const float r = sphere->GetRadius();
+                info.shape       = ShapeType::Sphere;
+                info.halfExtents = {r, r, r}; // draw as a cube approximation
+                break;
+            }
+            case JPH::EShapeSubType::Capsule: {
+                const auto* capsule = static_cast<const JPH::CapsuleShape*>(shape);
+                const float r  = capsule->GetRadius();
+                const float hh = capsule->GetHalfHeightOfCylinder();
+                info.shape       = ShapeType::Capsule;
+                info.halfExtents = {r, hh + r, r}; // box that encloses the capsule
+                break;
+            }
+            default:
+                info.shape       = ShapeType::Box;
+                info.halfExtents = {0.5f, 0.5f, 0.5f};
+        }
+
+        ++count;
+    }
+
+    return count;
+}
+
 // ── Factory ────────────────────────────────────────────────────────────────
 
 extern "C" __declspec(dllexport) IPhysics* CreatePhysics() { return new PhysicsModule(); }
