@@ -13,6 +13,7 @@
 #include "i_physics.hpp"
 #include "i_audio.hpp"
 #include "i_debug_draw.hpp"
+#include "log_capture.hpp"
 #include "editor_ui.hpp"
 #include "module_loader.hpp"
 #include "game_context.hpp"
@@ -71,6 +72,7 @@ struct EditorApp {
     TextureRegistry  textureRegistry;
     MaterialRegistry materialRegistry;
     EditorUI         ui;
+    LogCapture*      logCapture = nullptr; // owned by main(), outlives the app
 
     // ── Window state ──────────────────────────────────────────────────────
     uint32_t win_width  = 1280;
@@ -208,6 +210,7 @@ struct EditorApp {
         ui.SetOffscreenHandles(offscreen_cpu, offscreen_gpu);
         ui.SetScripting(scripting);
         ui.SetDebugDraw(debugDraw);
+        ui.SetLogCapture(logCapture);
 
         return true;
     }
@@ -354,13 +357,22 @@ int main() {
     // hot-reloaded game code are also caught and dumped.
     InstallCrashHandler();
 
+    // Tee stdout/stderr into the Console panel. Started before any module loads
+    // so startup logs are captured; declared before the app so it outlives it.
+    LogCapture logCapture;
+    if (!logCapture.Start()) printf("Warning: log capture unavailable — Console panel will stay empty\n");
+
     EditorApp app;
+    app.logCapture = &logCapture;
 
     if (!app.LoadModules())  return 1;
     if (!app.InitGraphics()) return 1;
 
     app.RunLoop();
     app.Shutdown();
+
+    // Restore the plain console; anything printed after this is not captured
+    logCapture.Stop();
 
     return 0;
 }

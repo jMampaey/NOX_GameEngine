@@ -1,5 +1,6 @@
 ﻿#include "editor_ui.hpp"
 #include <imgui_internal.h>
+#include <cstdio>
 
 // ── Debug menu helpers ─────────────────────────────────────────────────────
 namespace {
@@ -48,7 +49,7 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
     }
 
     // Register panels in draw order
-    m_panels = {&sceneTree, &inspector, &viewport, &performance, &assets};
+    m_panels = {&sceneTree, &inspector, &viewport, &performance, &assets, &console};
 
     return true;
 }
@@ -111,6 +112,10 @@ void EditorUI::SetupDockspace() {
         const ImGuiID dock_right = ImGui::DockBuilderSplitNode(dockspace_id, ImGuiDir_Right, 0.25f, nullptr,
                                                                &dockspace_id);
 
+        // Console along the bottom of the centre column, under the viewport
+        const ImGuiID dock_bottom = ImGui::DockBuilderSplitNode(dockspace_id, ImGuiDir_Down, 0.28f, nullptr,
+                                                                &dockspace_id);
+
         // Split the right column: Performance on top, Inspector below
         ImGuiID dock_right_bottom;
         const ImGuiID dock_right_top = ImGui::DockBuilderSplitNode(dock_right, ImGuiDir_Up, 0.3f, nullptr,
@@ -125,6 +130,7 @@ void EditorUI::SetupDockspace() {
         ImGui::DockBuilderDockWindow("Assets",      dock_left_bottom);
         ImGui::DockBuilderDockWindow("Performance", dock_right_top);
         ImGui::DockBuilderDockWindow("Inspector",   dock_right_bottom);
+        ImGui::DockBuilderDockWindow("Console",     dock_bottom);
         ImGui::DockBuilderDockWindow("Viewport",    dockspace_id);
         ImGui::DockBuilderFinish(dockspace_id);
     }
@@ -154,6 +160,7 @@ void EditorUI::DrawMainMenuBar() {
             ImGui::MenuItem("Viewport");
             ImGui::MenuItem("Performance");
             ImGui::MenuItem("Assets");
+            ImGui::MenuItem("Console");
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Debug")) {
@@ -165,6 +172,10 @@ void EditorUI::DrawMainMenuBar() {
 }
 
 void EditorUI::DrawDebugMenu() {
+    // Logging — independent of the debug draw module, so always available
+    if (ImGui::MenuItem("Print Test Logs")) PrintTestLogs();
+    ImGui::Separator();
+
     DebugDrawSettings* settings = m_debugDraw ? m_debugDraw->GetSettings() : nullptr;
     if (!settings) {
         ImGui::MenuItem("Debug draw unavailable", nullptr, false, false);
@@ -209,4 +220,31 @@ void EditorUI::DrawDebugMenu() {
 
     ImGui::Separator();
     if (ImGui::MenuItem("Clear Timed Shapes")) m_debugDraw->Clear();
+}
+
+void EditorUI::PrintTestLogs() {
+    // Info — no level keywords
+    printf("[Test] Info: plain message\n");
+    printf("[Test] Info: formatted values int=%d float=%.2f string='%s'\n", 42, 3.14159f, "hello");
+
+    // Warnings — detected by the word "warn" (any case)
+    printf("[Test] Warning: texture 'missing.png' not found, using fallback\n");
+    printf("[Test] WARN: upper-case keyword is also a warning\n");
+
+    // Errors — detected by error / fail / fatal / exception / assert
+    printf("[Test] Error: could not open 'broken.noxmesh'\n");
+    printf("[Test] Physics: body creation failed (body limit reached?)\n");
+    printf("[Test] Fatal: this is only a test, nothing is actually wrong\n");
+
+    // stderr is always an error, whatever the text says
+    fprintf(stderr, "[Test] stderr: always shown as an error\n");
+
+    // Formatting edge cases
+    printf("[Test] Partial line written by one printf... ");
+    printf("and finished by a second one\n");
+    printf("[Test] Multi-line message, line 1\n[Test] Multi-line message, line 2\n");
+    printf("[Test] Long line for horizontal scrolling: "
+           "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt "
+           "ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco "
+           "laboris nisi ut aliquip ex ea commodo consequat.\n");
 }

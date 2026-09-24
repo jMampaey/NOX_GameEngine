@@ -3,17 +3,21 @@ add_executable(editor)
 target_sources(editor PRIVATE
         src/main.cpp
         src/editor_ui.cpp
+        src/editor_camera.cpp
+        src/asset_watcher.cpp
+        src/crash_handler.cpp
+        src/crash_handler.hpp
+        src/log_capture.cpp
+        src/log_capture.hpp
+        src/stb_impl.cpp
+        src/panels/i_panel.hpp
         src/panels/scene_tree_panel.cpp
         src/panels/inspector_panel.cpp
         src/panels/viewport_panel.cpp
         src/panels/performance_panel.cpp
-        src/editor_camera.cpp
-        src/asset_watcher.cpp
         src/panels/assets_panel.cpp
-        src/panels/i_panel.hpp
-        src/crash_handler.cpp
-        src/crash_handler.hpp
-        src/stb_impl.cpp
+        src/panels/console_panel.cpp
+        src/panels/console_panel.hpp
         "${CMAKE_SOURCE_DIR}/tools/cooker/src/obj_parser.cpp"
         "${CMAKE_SOURCE_DIR}/tools/cooker/src/cooker.cpp"
 )
@@ -37,7 +41,23 @@ target_link_libraries(editor PRIVATE
         DbgHelp
 )
 
-# Keep the console window for debug output
+# ── Runtime-loaded modules ────────────────────────────────────────────────
+# The editor loads these with LoadLibraryA instead of linking them, so CMake
+# can't see the dependency. Listing them here makes building (or running) the
+# editor also build every DLL it loads, so a stale or missing DLL can't cause
+# a LoadLibraryA failure (error 126) at startup.
+add_dependencies(editor
+        engine.platform
+        engine.renderer
+        engine.scene
+        engine.physics
+        engine.audio
+        engine.scripting
+        engine.debugdraw
+        game
+)
+
+# Keep the console window for debug output (LogCapture tees it into the Console panel)
 target_link_options(editor PRIVATE /SUBSYSTEM:CONSOLE)
 
 add_custom_command(TARGET editor POST_BUILD

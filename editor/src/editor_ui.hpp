@@ -12,6 +12,8 @@
 #include "viewport_panel.hpp"
 #include "performance_panel.hpp"
 #include "assets_panel.hpp"
+#include "console_panel.hpp"
+#include "log_capture.hpp"
 #include "asset_watcher.hpp"
 #include "event_bus.hpp"
 #include "texture_registry.hpp"
@@ -34,6 +36,7 @@ struct EditorUI {
     ViewportPanel   viewport;
     PerformancePanel performance;
     AssetsPanel     assets;
+    ConsolePanel    console;
 
     // ── Lifecycle ─────────────────────────────────────────────────────────
     bool Init(void* hwnd, ID3D12Device* device, int frame_count, DXGI_FORMAT rtv_format, ID3D12DescriptorHeap* srv_heap,
@@ -58,6 +61,9 @@ struct EditorUI {
     void SetRenderer(IRenderer* renderer) { viewport.SetRenderer(renderer); }
 
     void SetPlatform(IPlatform* platform) { viewport.SetPlatform(platform); }
+
+    // Source of the Console panel's lines. Owned by main(); may be nullptr.
+    void SetLogCapture(LogCapture* capture) { console.SetLogCapture(capture); }
 
     // Wire up the scripting module so Update() can propagate debug flags to the
     // live game module each frame. Call once during setup alongside SetScene/SetRenderer.
@@ -89,6 +95,10 @@ private:
     void SetupDockspace();
     void DrawMainMenuBar();
     void DrawDebugMenu();
+
+    // Prints a sample of every log level/format to stdout and stderr, to check
+    // the Console panel's capture, colouring and filtering. Debug > Print Test Logs.
+    static void PrintTestLogs();
 
     AssetWatcher         m_assetWatcher;
     EventBus*            m_eventBus  = nullptr;
