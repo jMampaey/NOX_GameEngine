@@ -45,8 +45,8 @@ public:
     // Sweeps
     void DrawSweptSphere(const vec3& from, const vec3& to, float radius, const vec3& color,
                          DebugDrawOptions options) override;
-    void DrawSweptCapsule(const vec3& from, const vec3& to, const vec3& eulerDegrees, float radius,
-                          float halfHeight, const vec3& color, DebugDrawOptions options) override;
+    void DrawSweptCapsule(const vec3& from, const vec3& fromEuler, const vec3& to, const vec3& toEuler,
+                          float radius, float halfHeight, const vec3& color, DebugDrawOptions options) override;
 
     // Spatial helpers
     void DrawFrustum(const mat4& viewProj, const vec3& color, DebugDrawOptions options) override;

@@ -85,7 +85,12 @@ struct EditorApp {
         if (!scriptingMod.Load("engine.scripting.dll", "CreateScripting", "DestroyScripting")) return false;
         if (!physicsMod.Load("engine.physics.dll",     "CreatePhysics",   "DestroyPhysics"))   return false;
         if (!audioMod.Load("engine.audio.dll",         "CreateAudio",     "DestroyAudio"))     return false;
-        if (!debugDrawMod.Load("engine.debugdraw.dll", "CreateDebugDraw", "DestroyDebugDraw")) return false;
+
+        // Optional module: the editor and game run without it, just with no debug
+        // drawing. Every use below is null-checked, and game code already checks
+        // GameContext::debugDraw before using it.
+        if (!debugDrawMod.Load("engine.debugdraw.dll", "CreateDebugDraw", "DestroyDebugDraw"))
+            printf("Warning: engine.debugdraw.dll not loaded — debug drawing disabled\n");
         return true;
     }
 
@@ -127,10 +132,14 @@ struct EditorApp {
         // ── Debug draw ────────────────────────────────────────────────────
         // Needs renderer and physics; created before scripting so game.dll
         // receives it through GameContext.
-        debugDraw = debugDrawMod.Create();
-        if (!debugDraw->Init(renderer, physics)) {
-            printf("Failed to init debug draw\n");
-            return false;
+        // Optional — stays nullptr if the DLL is missing or Init fails.
+        if (debugDrawMod.Valid()) {
+            debugDraw = debugDrawMod.Create();
+            if (debugDraw && !debugDraw->Init(renderer, physics)) {
+                printf("Warning: debug draw failed to init — debug drawing disabled\n");
+                debugDrawMod.Destroy(debugDraw);
+                debugDraw = nullptr;
+            }
         }
 
         // ── Scripting ─────────────────────────────────────────────────────
@@ -272,7 +281,7 @@ struct EditorApp {
             // ── Debug draw ─────────────────────────────────────────────────
             // Physics overlay + any shapes queued this frame (e.g. by game.dll).
             // Settings are driven by the editor's Debug menu.
-            debugDraw->Render(dt); // dt ages timed shapes
+            if (debugDraw) debugDraw->Render(dt); // dt ages timed shapes
 
             renderer->EndOffscreen();
 
@@ -310,8 +319,11 @@ struct EditorApp {
 
         // Debug draw holds renderer/physics pointers — release it before either
         // goes away, and after game.dll can no longer queue shapes into it.
-        debugDraw->Shutdown();
-        debugDrawMod.Destroy(debugDraw);
+        if (debugDraw) {
+            debugDraw->Shutdown();
+            debugDrawMod.Destroy(debugDraw);
+            debugDraw = nullptr;
+        }
 
         // Stop the asset watcher before draining the GPU
         ui.Shutdown();

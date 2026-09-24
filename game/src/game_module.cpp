@@ -159,7 +159,7 @@ void GameModule::Update(const float deltaTime) {
     // Layout (top-down, floor spans -10..10 on X and Z):
     //
     //   z = -7   Sphere    Capsule   Cylinder   Cone      Box
-    //   z =  0                       [physics box: ring, arc, arrow]
+    //   z =  0   Trail                [physics box: ring, arc, arrow]     Swing
     //   z = +7   AABB      Path      Axes       Swept     Swept
     //                                           sphere    capsule
     //            x = -8    x = -4    x = 0      x = 4     x = 8
@@ -236,18 +236,51 @@ void GameModule::Update(const float deltaTime) {
         stationName(4.f, frontRow, "Swept sphere");
         stationName(8.f, frontRow, "Swept capsule");
 
-        // Timed shapes: once per second, leave a trace that lingers for 1.5 s
+        // ── Timed shapes ───────────────────────────────────────────────────
+        // Blink: queued ONCE per second with a 0.5 s duration, so they should be
+        // visible for half a second, then gone for half a second. If they only
+        // flash for a single frame, durations are not being honoured.
         m_debugSpawnTimer += deltaTime;
         if (m_debugSpawnTimer >= 1.f) {
             m_debugSpawnTimer = 0.f;
 
-            dd->DrawSweptSphere({2.8f, 0.5f, frontRow}, {5.2f, 0.5f, frontRow}, 0.3f, red, {.duration = 1.5f});
-            dd->DrawLabel({5.2f, 1.3f, frontRow}, "hit!", red, {.duration = 1.5f});
+            // Diagonal sweep: moves along X, Y and Z at once
+            const vec3 sphereFrom = {3.f, 0.2f, frontRow - 1.f};
+            const vec3 sphereTo   = {5.f, 1.4f, frontRow + 1.f};
+            dd->DrawSweptSphere(sphereFrom, sphereTo, 0.3f, red, {.duration = 0.5f});
+            dd->DrawLabel(sphereTo + vec3{0.f, 0.7f, 0.f}, "hit!", red, {.duration = 0.5f});
 
-            dd->DrawSweptCapsule({6.8f, 0.6f, frontRow}, {9.2f, 0.6f, frontRow}, {0.f, 0.f, 0.f},
-                                 0.25f, 0.4f, yellow, {.duration = 1.5f});
-            dd->DrawLabel({9.2f, 1.6f, frontRow}, "hit!", yellow, {.duration = 1.5f});
+            // Diagonal sweep that also rotates on every axis
+            const vec3 capsuleFrom = {7.f, 1.f, frontRow - 1.f};
+            const vec3 capsuleTo   = {9.f, 0.6f, frontRow + 1.f};
+            dd->DrawSweptCapsule(capsuleFrom, {0.f, 0.f, 70.f}, capsuleTo, {40.f, 90.f, -30.f},
+                                 0.25f, 0.4f, yellow, {.duration = 0.5f});
+            dd->DrawLabel(capsuleTo + vec3{0.f, 1.f, 0.f}, "hit!", yellow, {.duration = 0.5f});
         }
+
+        // Trail: a point orbits the station and drops a marker every 0.05 s that
+        // lives for 1 s, leaving a tail about a third of the circle long. A full
+        // ring means shapes never expire; no tail means they expire immediately.
+        const vec3  trailCenter = {-7.f, 1.f, 0.f};
+        const float orbit       = m_debugTime * 2.f; // radians per second
+        const vec3  head        = trailCenter + vec3{cosf(orbit), 0.f, sinf(orbit)} * 1.2f;
+        dd->DrawSphere(head, 0.15f, white); // the head itself is a one-frame shape
+
+        m_debugTrailTimer += deltaTime;
+        if (m_debugTrailTimer >= 0.05f) {
+            m_debugTrailTimer = 0.f;
+            dd->DrawPoint(head, 0.1f, cyan, {.duration = 1.f});
+        }
+        stationName(trailCenter.x, trailCenter.z, "Trail (timed)");
+
+        // Swing: a rotating swept capsule drawn every frame so it can be inspected.
+        // The end pose sways back and forth; each Euler component changes by
+        // less than 180 degrees, as DrawSweptCapsule requires.
+        const float sway = sinf(m_debugTime) * 80.f;
+        dd->DrawSweptCapsule({6.f, 1.f, -1.f}, {0.f, 0.f, 60.f},
+                             {8.f, 1.5f, 1.f}, {sway * 0.5f, sway, -60.f},
+                             0.2f, 0.5f, {1.f, 0.6f, 0.2f});
+        stationName(7.f, 0.f, "Swing (rotating sweep)");
     }
 }
 

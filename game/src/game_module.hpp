@@ -44,6 +44,7 @@ private:
     // hot reloads — restarting the animation is harmless)
     float m_debugTime       = 0.f;
     float m_debugSpawnTimer = 0.f; // spawns the timed-shape demo once per second
+    float m_debugTrailTimer = 0.f; // drops a trail marker every 0.05 s
 
     // Asset paths — registry owns the handles
     static constexpr const char* CUBE_MESH_PATH = "assets/cube.noxmesh";

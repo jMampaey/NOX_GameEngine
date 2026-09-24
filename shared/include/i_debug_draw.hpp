@@ -126,8 +126,15 @@ struct IDebugDraw : IModule {
     virtual void DrawSweptSphere(const vec3& from, const vec3& to, float radius, const vec3& color,
                                  DebugDrawOptions options = {}) = 0;
 
-    virtual void DrawSweptCapsule(const vec3& from, const vec3& to, const vec3& eulerDegrees, float radius,
-                                  float halfHeight, const vec3& color, DebugDrawOptions options = {}) = 0;
+    // Capsule moving from (from, fromEuler) to (to, toEuler) — any direction, and
+    // it may rotate along the way (e.g. a weapon swing). The tips and sides are
+    // traced as curves through intermediate poses, so the swept volume is shown
+    // faithfully even when the capsule rotates.
+    // Rotation is interpolated per Euler component: keep each component's change
+    // under 180 degrees, or it will turn the long way round.
+    virtual void DrawSweptCapsule(const vec3& from, const vec3& fromEuler, const vec3& to, const vec3& toEuler,
+                                  float radius, float halfHeight, const vec3& color,
+                                  DebugDrawOptions options = {}) = 0;
 
     // ── Spatial helpers ───────────────────────────────────────────────────
     // The 8 corners of a view-projection volume (row-vector convention, D3D

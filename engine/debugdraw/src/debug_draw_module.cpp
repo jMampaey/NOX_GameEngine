@@ -38,6 +38,9 @@ namespace {
     constexpr uint32_t kArcPoints      = (kCircleSegments + 2) * 2; // worst case: full 360° + 2 radii
     constexpr uint32_t kArrowPoints    = (1 + 4) * 2;
 
+    // Swept capsule: segments per traced curve between the start and end pose
+    constexpr uint32_t kSweepSteps     = 12;
+
     constexpr float kEpsilon = 1e-6f;
 
     // ── Math helpers ───────────────────────────────────────────────────────
@@ -407,24 +410,42 @@ void DebugDrawModule::DrawSweptSphere(const vec3& from, const vec3& to, const fl
     EndShape(first, color, options);
 }
 
-void DebugDrawModule::DrawSweptCapsule(const vec3& from, const vec3& to, const vec3& eulerDegrees, const float radius,
-                                       const float halfHeight, const vec3& color, const DebugDrawOptions options) {
-    const uint32_t first = BeginShape(2 * kCapsulePoints + 6 * 2);
-    if (first == kNoSpace) return;
-
-    const mat4 xfFrom = RotationOnly(from, eulerDegrees);
-    const mat4 xfTo   = RotationOnly(to,   eulerDegrees);
-    AppendCapsule(m_points, xfFrom, radius, halfHeight);
-    AppendCapsule(m_points, xfTo,   radius, halfHeight);
-
-    // Connect matching extreme points: both poles and the four sides
+void DebugDrawModule::DrawSweptCapsule(const vec3& from, const vec3& fromEuler, const vec3& to,
+                                       const vec3& toEuler, const float radius, const float halfHeight,
+                                       const vec3& color, const DebugDrawOptions options) {
+    // Local-space extreme points traced along the sweep: both tips and the four sides
     const float r = radius, h = halfHeight;
     const vec3 extremes[6] = {
         {0.f, h + r, 0.f}, {0.f, -h - r, 0.f},
         { r, 0.f, 0.f}, {-r, 0.f, 0.f},
         {0.f, 0.f,  r}, {0.f, 0.f, -r},
     };
-    for (const vec3& p : extremes) Seg(m_points, TransformPoint(xfFrom, p), TransformPoint(xfTo, p));
+    constexpr uint32_t kExtremes = 6;
+
+    const uint32_t first = BeginShape(2 * kCapsulePoints + kExtremes * kSweepSteps * 2);
+    if (first == kNoSpace) return;
+
+    // Capsules at the start and end pose
+    AppendCapsule(m_points, RotationOnly(from, fromEuler), r, h);
+    AppendCapsule(m_points, RotationOnly(to,   toEuler),   r, h);
+
+    // Sample intermediate poses once, then trace each extreme point through them.
+    // With no rotation the traces are straight lines; with rotation they curve.
+    vec3 prev[kExtremes];
+    for (uint32_t e = 0; e < kExtremes; ++e) prev[e] = TransformPoint(RotationOnly(from, fromEuler), extremes[e]);
+
+    for (uint32_t step = 1; step <= kSweepSteps; ++step) {
+        const float t     = static_cast<float>(step) / static_cast<float>(kSweepSteps);
+        const vec3  pos   = Math::Lerp(from, to, t);
+        const vec3  euler = Math::Lerp(fromEuler, toEuler, t);
+        const mat4  xf    = RotationOnly(pos, euler);
+
+        for (uint32_t e = 0; e < kExtremes; ++e) {
+            const vec3 next = TransformPoint(xf, extremes[e]);
+            Seg(m_points, prev[e], next);
+            prev[e] = next;
+        }
+    }
     EndShape(first, color, options);
 }
 
