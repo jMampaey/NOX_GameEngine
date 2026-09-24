@@ -56,7 +56,7 @@ struct StubRenderer : IRenderer {
     void DestroyMesh(MeshHandle) override {}
     void DrawMesh(MeshHandle, const mat4&, const Material&) override {}
     void DrawDebugBox(const mat4&, const vec3&) override {}
-    void DrawDebugLines(const vec3*, uint32_t, const vec3&) override {}
+    void DrawDebugLines(const vec3*, uint32_t, const vec3&, bool) override {}
     TextureHandle UploadTexture(const uint8_t*, uint32_t, uint32_t) override { return INVALID_TEXTURE; }
     void DestroyTexture(TextureHandle) override {}
 };

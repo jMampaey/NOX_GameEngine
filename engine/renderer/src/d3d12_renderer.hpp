@@ -70,7 +70,7 @@ public:
     void DrawMesh(MeshHandle mesh, const mat4& worldMatrix,
                   const Material& material = {}) override;
     void DrawDebugBox(const mat4& world, const vec3& color) override;
-    void DrawDebugLines(const vec3* points, uint32_t pointCount, const vec3& color) override;
+    void DrawDebugLines(const vec3* points, uint32_t pointCount, const vec3& color, bool depthTest) override;
 
     TextureHandle UploadTexture(const uint8_t* rgba, uint32_t width, uint32_t height) override;
     void DestroyTexture(TextureHandle texture) override;
@@ -128,7 +128,8 @@ private:
     // Line-list unit-cube wireframe; depth testing disabled so colliders always
     // show through scene geometry. Created once in Init alongside the mesh PSO.
     ComPtr<ID3D12RootSignature> m_debugRootSig;
-    ComPtr<ID3D12PipelineState> m_debugPSO;
+    ComPtr<ID3D12PipelineState> m_debugPSO;       // depth off — always visible
+    ComPtr<ID3D12PipelineState> m_debugPSODepth;  // depth test on, no depth write (DrawDebugLines only)
     ComPtr<ID3D12Resource>      m_debugVB;     // 8 float3 vertices (unit cube)
     ComPtr<ID3D12Resource>      m_debugIB;     // 24 uint16 indices (12 edges)
     D3D12_VERTEX_BUFFER_VIEW    m_debugVBV = {};

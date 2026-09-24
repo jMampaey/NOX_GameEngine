@@ -4,6 +4,7 @@
 #include "i_renderer.hpp"
 #include "i_platform.hpp"
 #include "editor_camera.hpp"
+#include "i_debug_draw.hpp"
 #include <imgui.h>
 #include <d3d12.h>
 
@@ -21,6 +22,9 @@ public:
     void SetRenderer(IRenderer* renderer) { m_renderer = renderer; }
     void SetPlatform(IPlatform* platform) { m_platform = platform; }
 
+    // Optional: when set, IDebugDraw labels are projected and drawn over the viewport image.
+    void SetDebugDraw(IDebugDraw* debugDraw) { m_debugDraw = debugDraw; }
+
     // Returns the content region size measured last frame.
     [[nodiscard]] ImVec2 GetSize() const { return m_lastSize; }
 
@@ -31,11 +35,16 @@ public:
     void Update(float deltaTime);
 
 private:
+    // Projects IDebugDraw labels with the editor camera and draws them with ImGui
+    // over the viewport image whose top-left is imageMin.
+    void DrawDebugLabels(const ImVec2& imageMin, const ImVec2& imageSize) const;
+
     D3D12_CPU_DESCRIPTOR_HANDLE m_offscreenCpu = {};
     D3D12_GPU_DESCRIPTOR_HANDLE m_offscreenSrv = {};
     ImVec2 m_lastSize = {1.f, 1.f};
     IRenderer* m_renderer = nullptr;
     IPlatform* m_platform = nullptr;
+    IDebugDraw* m_debugDraw = nullptr;
     bool    m_hovered           = false;
     bool    m_cameraWasActive   = false;  // zeroes delta on the first active frame (RMB just pressed)
     int32_t m_lastMouseX        = 0;

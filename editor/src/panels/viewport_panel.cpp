@@ -1,4 +1,5 @@
 ﻿#include "viewport_panel.hpp"
+#include "math.hpp"
 
 void ViewportPanel::Draw() {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
@@ -10,7 +11,10 @@ void ViewportPanel::Draw() {
     if (size.y < 1.f) size.y = 1.f;
     m_lastSize = size;
 
-    if (m_offscreenSrv.ptr != 0) ImGui::Image(m_offscreenSrv.ptr, size);
+    if (m_offscreenSrv.ptr != 0) {
+        ImGui::Image(m_offscreenSrv.ptr, size);
+        DrawDebugLabels(ImGui::GetItemRectMin(), size);
+    }
 
     // Track hover state for camera activation
     m_hovered = ImGui::IsWindowHovered();
@@ -53,4 +57,43 @@ void ViewportPanel::Update(const float deltaTime) {
     // Push camera matrices to renderer before any DrawMesh calls this frame
     const float aspect = m_lastSize.y > 0.f ? m_lastSize.x / m_lastSize.y : 1.f;
     m_renderer->SetCamera(camera.GetViewMatrix(), camera.GetProjMatrix(aspect));
+}
+
+void ViewportPanel::DrawDebugLabels(const ImVec2& imageMin, const ImVec2& imageSize) const {
+    if (!m_debugDraw || imageSize.x < 1.f || imageSize.y < 1.f) return;
+
+    uint32_t count = 0;
+    const DebugLabel* labels = m_debugDraw->GetLabels(&count);
+    if (!labels || count == 0) return;
+
+    // Same view/projection the renderer received in Update()
+    const float aspect  = imageSize.x / imageSize.y;
+    const mat4  viewProj = Math::MatMul(camera.GetViewMatrix(), EditorCamera::GetProjMatrix(aspect));
+
+    ImDrawList* drawList = ImGui::GetWindowDrawList();
+    for (uint32_t i = 0; i < count; ++i) {
+        const DebugLabel& label = labels[i];
+        const vec3&       p     = label.position;
+        const mat4&       m     = viewProj;
+
+        // Row-vector projection, matching mul(float4(p, 1), VP) in the shaders
+        const float cx = p.x * m.m[0][0] + p.y * m.m[1][0] + p.z * m.m[2][0] + m.m[3][0];
+        const float cy = p.x * m.m[0][1] + p.y * m.m[1][1] + p.z * m.m[2][1] + m.m[3][1];
+        const float cz = p.x * m.m[0][2] + p.y * m.m[1][2] + p.z * m.m[2][2] + m.m[3][2];
+        const float cw = p.x * m.m[0][3] + p.y * m.m[1][3] + p.z * m.m[2][3] + m.m[3][3];
+        if (cw <= 1e-4f) continue; // behind the camera
+
+        const float nx = cx / cw, ny = cy / cw, nz = cz / cw;
+        if (nx < -1.f || nx > 1.f || ny < -1.f || ny > 1.f || nz < 0.f || nz > 1.f) continue;
+
+        const ImVec2 textSize = ImGui::CalcTextSize(label.text);
+        const ImVec2 pos = {
+            imageMin.x + (nx * 0.5f + 0.5f) * imageSize.x - textSize.x * 0.5f, // centred horizontally
+            imageMin.y + (0.5f - ny * 0.5f) * imageSize.y - textSize.y * 0.5f,
+        };
+
+        const ImU32 color = ImGui::ColorConvertFloat4ToU32({label.color.x, label.color.y, label.color.z, 1.f});
+        drawList->AddText({pos.x + 1.f, pos.y + 1.f}, IM_COL32(0, 0, 0, 200), label.text); // drop shadow
+        drawList->AddText(pos, color, label.text);
+    }
 }

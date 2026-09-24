@@ -65,7 +65,10 @@ struct EditorUI {
 
     // The Debug menu binds to this module's settings. Optional: without it the
     // Debug menu shows as unavailable.
-    void SetDebugDraw(IDebugDraw* debugDraw) { m_debugDraw = debugDraw; }
+    void SetDebugDraw(IDebugDraw* debugDraw) {
+        m_debugDraw = debugDraw;
+        viewport.SetDebugDraw(debugDraw); // viewport draws the debug labels
+    }
 
     void SetMaterialRegistry(MaterialRegistry* materialRegistry) {
         inspector.SetMaterialRegistry(materialRegistry);

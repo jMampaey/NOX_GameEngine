@@ -42,7 +42,8 @@ private:
 
     // Drives the free-standing debug shape demo in Update (not saved across
     // hot reloads — restarting the animation is harmless)
-    float m_debugTime = 0.f;
+    float m_debugTime       = 0.f;
+    float m_debugSpawnTimer = 0.f; // spawns the timed-shape demo once per second
 
     // Asset paths — registry owns the handles
     static constexpr const char* CUBE_MESH_PATH = "assets/cube.noxmesh";

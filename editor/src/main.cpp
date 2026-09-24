@@ -272,7 +272,7 @@ struct EditorApp {
             // ── Debug draw ─────────────────────────────────────────────────
             // Physics overlay + any shapes queued this frame (e.g. by game.dll).
             // Settings are driven by the editor's Debug menu.
-            debugDraw->Render();
+            debugDraw->Render(dt); // dt ages timed shapes
 
             renderer->EndOffscreen();
 

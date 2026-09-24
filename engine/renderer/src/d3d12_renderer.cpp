@@ -1161,6 +1161,17 @@ float4 PSMain()                      : SV_TARGET    { return float4(gColor,1.f);
         return false;
     }
 
+    // Depth-tested variant: same shader and layout, hidden behind scene geometry.
+    // Depth writes stay off so debug lines never occlude each other or later draws.
+    pso.DepthStencilState.DepthEnable    = TRUE;
+    pso.DepthStencilState.DepthFunc      = D3D12_COMPARISON_FUNC_LESS_EQUAL; // matches the mesh PSO
+    pso.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
+
+    if (FAILED(m_device->CreateGraphicsPipelineState(&pso, IID_PPV_ARGS(&m_debugPSODepth)))) {
+        printf("Renderer: depth-tested debug PSO creation failed\n");
+        return false;
+    }
+
     // Unit cube: 8 vertices at ±1 per axis (scale = halfExtents gives the right bounds)
     static const float k_verts[8 * 3] = {
         -1,-1,-1,   1,-1,-1,   1, 1,-1,  -1, 1,-1,
@@ -1245,8 +1256,10 @@ void D3D12Renderer::DrawDebugBox(const mat4& world, const vec3& color) {
     m_offscreenList->DrawIndexedInstanced(24, 1, 0, 0, 0);
 }
 
-void D3D12Renderer::DrawDebugLines(const vec3* points, uint32_t pointCount, const vec3& color) {
-    if (!m_offscreenTarget || !m_debugPSO || !points) return;
+void D3D12Renderer::DrawDebugLines(const vec3* points, uint32_t pointCount, const vec3& color,
+                                   const bool depthTest) {
+    ID3D12PipelineState* pso = depthTest ? m_debugPSODepth.Get() : m_debugPSO.Get();
+    if (!m_offscreenTarget || !pso || !points) return;
     vec3* dst = m_debugLineMapped[m_frameIndex];
     if (!dst) return;
 
@@ -1271,7 +1284,7 @@ void D3D12Renderer::DrawDebugLines(const vec3* points, uint32_t pointCount, cons
     // Points are already in world space, so WVP is just view * projection
     const mat4 vp = Math::MatMul(m_viewMatrix, m_projMatrix);
 
-    m_offscreenList->SetPipelineState(m_debugPSO.Get());
+    m_offscreenList->SetPipelineState(pso);
     m_offscreenList->SetGraphicsRootSignature(m_debugRootSig.Get());
     m_offscreenList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_LINELIST);
     m_offscreenList->IASetVertexBuffers(0, 1, &vbv);

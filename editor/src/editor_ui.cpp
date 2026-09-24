@@ -199,4 +199,14 @@ void EditorUI::DrawDebugMenu() {
 
     ImGui::Separator();
     ImGui::MenuItem("Custom Shapes", nullptr, &settings->customShapes);
+    ImGui::BeginDisabled(!settings->customShapes);
+    ImGui::Indent();
+    ImGui::MenuItem("X-Ray (ignore depth)", nullptr, &settings->customXRay);
+    ImGui::Unindent();
+    ImGui::EndDisabled();
+
+    ImGui::MenuItem("Labels", nullptr, &settings->labels);
+
+    ImGui::Separator();
+    if (ImGui::MenuItem("Clear Timed Shapes")) m_debugDraw->Clear();
 }
