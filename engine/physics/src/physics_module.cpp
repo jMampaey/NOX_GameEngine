@@ -122,9 +122,14 @@ BodyID PhysicsModule::CreateBody(const BodyDesc& desc) {
     }
 
     // ── Build the Jolt body ────────────────────────────────────────────────
+    // is_static wins over is_kinematic. Kinematic bodies live on the DYNAMIC
+    // (moving) layer so they collide with dynamic bodies; Jolt itself skips
+    // kinematic-vs-static pairs since neither side can respond.
     const JPH::ObjectLayer layer = desc.is_static ? Layers::STATIC : Layers::DYNAMIC;
 
-    const JPH::EMotionType motion = desc.is_static ? JPH::EMotionType::Static : JPH::EMotionType::Dynamic;
+    JPH::EMotionType motion = JPH::EMotionType::Dynamic;
+    if (desc.is_static)         motion = JPH::EMotionType::Static;
+    else if (desc.is_kinematic) motion = JPH::EMotionType::Kinematic;
 
     // Convert Euler degrees to a Jolt quaternion
     // Jolt uses radians; our convention is degrees
@@ -135,7 +140,8 @@ BodyID PhysicsModule::CreateBody(const BodyDesc& desc) {
     JPH::BodyCreationSettings settings(shape, JPH::RVec3(desc.position.x, desc.position.y, desc.position.z), rotation,
                                        motion, layer);
 
-    if (!desc.is_static) settings.mMassPropertiesOverride.mMass = desc.mass;
+    // Mass only matters for dynamic bodies
+    if (motion == JPH::EMotionType::Dynamic) settings.mMassPropertiesOverride.mMass = desc.mass;
 
     auto& bodyInterface = m_physicsSystem->GetBodyInterface();
     JPH::Body* body = bodyInterface.CreateBody(settings);
@@ -238,6 +244,14 @@ uint32_t PhysicsModule::GetDebugBodies(DebugBodyInfo* outBuffer, const uint32_t 
         const JPH::Vec3  euler = q.GetEulerAngles();
         constexpr float  k_deg = 180.f / 3.14159265f;
         info.eulerDegrees = {euler.GetX() * k_deg, euler.GetY() * k_deg, euler.GetZ() * k_deg};
+
+        // Motion type
+        switch (bi.GetMotionType(joltId)) {
+            case JPH::EMotionType::Static:    info.motionType = MotionType::Static;    break;
+            case JPH::EMotionType::Kinematic: info.motionType = MotionType::Kinematic; break;
+            case JPH::EMotionType::Dynamic:
+            default:                          info.motionType = MotionType::Dynamic;   break;
+        }
 
         // Shape type and half-extents — use GetSubType() since Box/Sphere/Capsule
         // are EShapeSubType values, not top-level EShapeType values in this Jolt version.

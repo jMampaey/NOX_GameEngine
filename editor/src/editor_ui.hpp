@@ -19,6 +19,7 @@
 #include "i_renderer.hpp"
 #include "i_platform.hpp"
 #include "i_scripting.hpp"
+#include "i_physics.hpp"
 
 // ── EditorUI ───────────────────────────────────────────────────────────────
 // Owns ImGui lifetime and the dockspace. Panels are registered via
@@ -74,20 +75,40 @@ struct EditorUI {
     void Update(float dt) { viewport.Update(dt); }
 
     // Read by the editor's main loop each frame to drive the physics debug overlay.
+    // Toggled via Debug > Physics in the main menu bar.
     // The overlay itself is drawn in main.cpp between BeginOffscreen and EndOffscreen
     // using physics->GetDebugBodies and renderer->DrawDebugBox directly — no game.dll
     // involvement, which avoids hot-reload vtable boundary issues.
-    [[nodiscard]] bool IsPhysicsDebugEnabled() const { return viewport.IsDebugDrawPhysics(); }
+    [[nodiscard]] bool IsPhysicsDebugEnabled() const { return m_debugDrawPhysics; }
+
+    // Draws the physics collider overlay using the current Debug menu settings:
+    //   - hue per shape (Box / Sphere / Capsule)
+    //   - brightness per motion type (Dynamic bright, Kinematic medium, Static dim)
+    //   - bodies whose motion type is toggled off in Debug > Physics are skipped
+    // Does nothing if Debug > Physics is off or either pointer is null.
+    // Must be called between renderer->BeginOffscreen and renderer->EndOffscreen.
+    void DrawPhysicsDebug(IPhysics* physics, IRenderer* renderer);
 
     // Returns the viewport panel size from last frame.
     [[nodiscard]] ImVec2 GetViewportSize() const { return viewport.GetSize(); }
 
 private:
-    static void SetupDockspace();
-    static void DrawMainMenuBar();
+    // Non-static: the menu bar reads and writes editor state (debug toggles).
+    void SetupDockspace();
+    void DrawMainMenuBar();
 
     AssetWatcher         m_assetWatcher;
     EventBus*            m_eventBus  = nullptr;
     IScripting*          m_scripting = nullptr;
     std::vector<IPanel*> m_panels;
+
+    // ── Debug toggles (Debug menu) ────────────────────────────────────────
+    bool m_debugDrawPhysics   = true; // master toggle; Debug > Physics
+    bool m_debugDrawDynamic   = true; // per-type filters, only active while the master is on
+    bool m_debugDrawStatic    = true;
+    bool m_debugDrawKinematic = true;
+
+    // Scratch buffer reused every frame by DrawPhysicsDebug (no per-frame allocation)
+    static constexpr uint32_t kMaxDebugBodies = 4096;
+    std::vector<DebugBodyInfo> m_debugBodies;
 };

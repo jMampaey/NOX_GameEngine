@@ -1,5 +1,46 @@
 ﻿#include "editor_ui.hpp"
 #include <imgui_internal.h>
+#include "math.hpp"
+
+// ── Physics debug colours ──────────────────────────────────────────────────
+// Hue identifies the shape, brightness identifies the motion type, so both
+// can be read at a glance from a single wireframe colour.
+namespace {
+    vec3 ShapeColor(const ShapeType shape) {
+        switch (shape) {
+            case ShapeType::Box:     return {0.20f, 1.00f, 0.30f}; // green
+            case ShapeType::Sphere:  return {0.25f, 0.65f, 1.00f}; // blue
+            case ShapeType::Capsule: return {1.00f, 0.55f, 0.10f}; // orange
+            default:                 return {1.00f, 0.20f, 1.00f}; // magenta = unknown
+        }
+    }
+
+    float MotionBrightness(const MotionType motion) {
+        switch (motion) {
+            case MotionType::Dynamic:   return 1.00f;
+            case MotionType::Kinematic: return 0.65f;
+            case MotionType::Static:    return 0.35f;
+            default:                    return 1.00f;
+        }
+    }
+
+    vec3 DebugBodyColor(const DebugBodyInfo& body) {
+        const vec3  c = ShapeColor(body.shape);
+        const float b = MotionBrightness(body.motionType);
+        return {c.x * b, c.y * b, c.z * b};
+    }
+
+    ImVec4 ToImVec4(const vec3& c) { return {c.x, c.y, c.z, 1.f}; }
+
+    // One legend row: a small swatch followed by a label
+    void LegendRow(const char* label, const vec3& color) {
+        ImGui::ColorButton(label, ToImVec4(color),
+                           ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoPicker,
+                           ImVec2(12.f, 12.f));
+        ImGui::SameLine();
+        ImGui::TextUnformatted(label);
+    }
+}
 
 bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, const DXGI_FORMAT rtv_format,
                     ID3D12DescriptorHeap* srv_heap, const D3D12_CPU_DESCRIPTOR_HANDLE srv_cpu,
@@ -35,6 +76,8 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
 
     // Register panels in draw order
     m_panels = {&sceneTree, &inspector, &viewport, &performance, &assets};
+
+    m_debugBodies.resize(kMaxDebugBodies);
 
     return true;
 }
@@ -142,6 +185,64 @@ void EditorUI::DrawMainMenuBar() {
             ImGui::MenuItem("Assets");
             ImGui::EndMenu();
         }
+        if (ImGui::BeginMenu("Debug")) {
+            // Passing a bool* makes ImGui draw a checkmark and flip the value on click.
+            ImGui::MenuItem("Physics", nullptr, &m_debugDrawPhysics);
+
+            // Per-type filters are greyed out while the master toggle is off,
+            // but keep their state so turning Physics back on restores them.
+            ImGui::BeginDisabled(!m_debugDrawPhysics);
+            ImGui::Indent();
+            ImGui::MenuItem("Dynamic",   nullptr, &m_debugDrawDynamic);
+            ImGui::MenuItem("Static",    nullptr, &m_debugDrawStatic);
+            ImGui::MenuItem("Kinematic", nullptr, &m_debugDrawKinematic);
+            ImGui::Unindent();
+
+            if (ImGui::BeginMenu("Legend")) {
+                ImGui::SeparatorText("Shape");
+                LegendRow("Box",     ShapeColor(ShapeType::Box));
+                LegendRow("Sphere",  ShapeColor(ShapeType::Sphere));
+                LegendRow("Capsule", ShapeColor(ShapeType::Capsule));
+
+                ImGui::SeparatorText("Brightness (Box shown)");
+                const vec3 box = ShapeColor(ShapeType::Box);
+                auto scaled = [&](const MotionType m) {
+                    const float b = MotionBrightness(m);
+                    return vec3{box.x * b, box.y * b, box.z * b};
+                };
+                LegendRow("Dynamic",   scaled(MotionType::Dynamic));
+                LegendRow("Kinematic", scaled(MotionType::Kinematic));
+                LegendRow("Static",    scaled(MotionType::Static));
+                ImGui::EndMenu();
+            }
+            ImGui::EndDisabled();
+
+            ImGui::EndMenu();
+        }
         ImGui::EndMenuBar();
+    }
+}
+
+void EditorUI::DrawPhysicsDebug(IPhysics* physics, IRenderer* renderer) {
+    if (!m_debugDrawPhysics || !physics || !renderer) return;
+    if (!m_debugDrawDynamic && !m_debugDrawStatic && !m_debugDrawKinematic) return;
+
+    const uint32_t count = physics->GetDebugBodies(m_debugBodies.data(),
+                                                   static_cast<uint32_t>(m_debugBodies.size()));
+
+    for (uint32_t i = 0; i < count; ++i) {
+        const DebugBodyInfo& body = m_debugBodies[i];
+
+        bool visible = true;
+        switch (body.motionType) {
+            case MotionType::Dynamic:   visible = m_debugDrawDynamic;   break;
+            case MotionType::Static:    visible = m_debugDrawStatic;    break;
+            case MotionType::Kinematic: visible = m_debugDrawKinematic; break;
+        }
+        if (!visible) continue;
+
+        // The debug box is a unit cube (±1 per axis), so half-extents are the scale
+        const mat4 world = Math::TRS(body.position, body.eulerDegrees, body.halfExtents);
+        renderer->DrawDebugBox(world, DebugBodyColor(body));
     }
 }

@@ -3,7 +3,7 @@
 void ViewportPanel::Draw() {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
     ImGui::Begin("Viewport");
-    ImGui::PopStyleVar(); // pop before any content so the overlay gets normal padding
+    ImGui::PopStyleVar(); // only the window itself needs zero padding
 
     ImVec2 size = ImGui::GetContentRegionAvail();
     if (size.x < 1.f) size.x = 1.f;
@@ -15,22 +15,6 @@ void ViewportPanel::Draw() {
     // Track hover state for camera activation
     m_hovered = ImGui::IsWindowHovered();
 
-    // Save viewport position before closing the window so the overlay can anchor to it
-    const ImVec2 vpPos = ImGui::GetWindowPos();
-    ImGui::End();
-
-    // ── Debug overlay ─────────────────────────────────────────────────────────
-    // A small semi-transparent panel anchored to the top-left of the viewport.
-    // Separate ImGui window so it doesn't disturb the zero-padding viewport layout.
-    ImGui::SetNextWindowPos({vpPos.x + 8.f, vpPos.y + 28.f}, ImGuiCond_Always);
-    ImGui::SetNextWindowBgAlpha(0.55f);
-    constexpr ImGuiWindowFlags kOverlayFlags =
-        ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoDocking  |
-        ImGuiWindowFlags_NoNav        | ImGuiWindowFlags_NoMove     |
-        ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize |
-        ImGuiWindowFlags_NoFocusOnAppearing;
-    ImGui::Begin("##vp_debug", nullptr, kOverlayFlags);
-    ImGui::Checkbox("Physics debug", &m_debugDrawPhysics);
     ImGui::End();
 }
 

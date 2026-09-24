@@ -14,6 +14,19 @@ enum class ShapeType : uint32_t {
     Capsule
 };
 
+// ── MotionType ─────────────────────────────────────────────────────────────
+// How a body participates in the simulation. Reported back through
+// DebugBodyInfo so the editor can tell body types apart.
+//   Static    — never moves
+//   Dynamic   — driven by forces, gravity and collisions
+//   Kinematic — moved only by SetVelocity / SetTransform, pushes dynamic
+//               bodies but is not pushed back
+enum class MotionType : uint32_t {
+    Static,
+    Dynamic,
+    Kinematic
+};
+
 // ── BodyDesc ───────────────────────────────────────────────────────────────
 // POD descriptor passed to CreateBody. Safe to cross the DLL boundary.
 // Fill only the fields relevant to your chosen shape:
@@ -29,6 +42,7 @@ struct BodyDesc {
     float half_height = 0.5f; // Capsule only
     float mass = 1.f; // Ignored for static bodies
     bool is_static = false; // Static bodies are unmovable
+    bool is_kinematic = false; // Kinematic bodies move by velocity only; ignored if is_static is set
 };
 
 // ── DebugBodyInfo ──────────────────────────────────────────────────────────
@@ -41,6 +55,7 @@ struct DebugBodyInfo {
     vec3      halfExtents;    // Box: half-extents per axis
                               // Sphere: (radius, radius, radius)
                               // Capsule: (radius, halfHeightOfCylinder+radius, radius)
+    MotionType motionType;    // static / dynamic / kinematic
 };
 
 // ── IPhysics ───────────────────────────────────────────────────────────────
@@ -62,7 +77,7 @@ struct IPhysics : IModule {
     virtual void DestroyBody(BodyID id) = 0;
 
     // Set the linear velocity of a dynamic body
-    // No-op on static bodies
+    // Works on dynamic and kinematic bodies; no-op on static bodies
     virtual void SetVelocity(BodyID id, const vec3& velocity) = 0;
 
     // Read back the world-space position and rotation (Euler degrees)
