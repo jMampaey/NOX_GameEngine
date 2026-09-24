@@ -12,6 +12,7 @@
 #include "i_scripting.hpp"
 #include "i_physics.hpp"
 #include "i_audio.hpp"
+#include "i_debug_draw.hpp"
 #include "editor_ui.hpp"
 #include "module_loader.hpp"
 #include "game_context.hpp"
@@ -44,6 +45,7 @@ struct EditorApp {
     ScopedModule<IScripting> scriptingMod;
     ScopedModule<IPhysics>   physicsMod;
     ScopedModule<IAudio>     audioMod;
+    ScopedModule<IDebugDraw> debugDrawMod;
 
     // ── Module instances ──────────────────────────────────────────────────
     IPlatform*  platform  = nullptr;
@@ -52,6 +54,7 @@ struct EditorApp {
     IScripting* scripting = nullptr;
     IPhysics*   physics   = nullptr;
     IAudio*     audio     = nullptr;
+    IDebugDraw* debugDraw = nullptr;
 
     // ── D3D12 / ImGui resources ───────────────────────────────────────────
     ComPtr<ID3D12Device>              device;
@@ -82,6 +85,7 @@ struct EditorApp {
         if (!scriptingMod.Load("engine.scripting.dll", "CreateScripting", "DestroyScripting")) return false;
         if (!physicsMod.Load("engine.physics.dll",     "CreatePhysics",   "DestroyPhysics"))   return false;
         if (!audioMod.Load("engine.audio.dll",         "CreateAudio",     "DestroyAudio"))     return false;
+        if (!debugDrawMod.Load("engine.debugdraw.dll", "CreateDebugDraw", "DestroyDebugDraw")) return false;
         return true;
     }
 
@@ -120,6 +124,15 @@ struct EditorApp {
             return false;
         }
 
+        // ── Debug draw ────────────────────────────────────────────────────
+        // Needs renderer and physics; created before scripting so game.dll
+        // receives it through GameContext.
+        debugDraw = debugDrawMod.Create();
+        if (!debugDraw->Init(renderer, physics)) {
+            printf("Failed to init debug draw\n");
+            return false;
+        }
+
         // ── Scripting ─────────────────────────────────────────────────────
         scripting = scriptingMod.Create();
         scripting->Init();
@@ -133,6 +146,7 @@ struct EditorApp {
         ctx.meshRegistry     = &meshRegistry;
         ctx.textureRegistry  = &textureRegistry;
         ctx.materialRegistry = &materialRegistry;
+        ctx.debugDraw        = debugDraw;
 
         if (!scripting->LoadGame("game.dll", ctx)) printf("Warning: game.dll not loaded — hot reload unavailable\n");
 
@@ -184,6 +198,7 @@ struct EditorApp {
         ui.SetPlatform(platform);
         ui.SetOffscreenHandles(offscreen_cpu, offscreen_gpu);
         ui.SetScripting(scripting);
+        ui.SetDebugDraw(debugDraw);
 
         return true;
     }
@@ -254,11 +269,10 @@ struct EditorApp {
 
             if (IGameModule* game = scripting->GetGame()) game->Update(dt);
 
-            // ── Physics debug overlay ──────────────────────────────────────
-            // Drawn here in the editor so it works across hot-reloads without
-            // crossing the game.dll vtable boundary. EditorUI applies the
-            // Debug menu settings (master toggle, per-type filters, colours).
-            ui.DrawPhysicsDebug(physics, renderer);
+            // ── Debug draw ─────────────────────────────────────────────────
+            // Physics overlay + any shapes queued this frame (e.g. by game.dll).
+            // Settings are driven by the editor's Debug menu.
+            debugDraw->Render();
 
             renderer->EndOffscreen();
 
@@ -293,6 +307,11 @@ struct EditorApp {
         // Unload which destroys GPU handles. Renderer must still be alive.
         scripting->Shutdown();
         scriptingMod.Destroy(scripting);
+
+        // Debug draw holds renderer/physics pointers — release it before either
+        // goes away, and after game.dll can no longer queue shapes into it.
+        debugDraw->Shutdown();
+        debugDrawMod.Destroy(debugDraw);
 
         // Stop the asset watcher before draining the GPU
         ui.Shutdown();

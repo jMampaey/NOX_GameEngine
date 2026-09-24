@@ -40,6 +40,10 @@ private:
     EntityID m_floorEntity = INVALID_ENTITY;
     EntityID m_boxEntity = INVALID_ENTITY;
 
+    // Drives the free-standing debug shape demo in Update (not saved across
+    // hot reloads — restarting the animation is harmless)
+    float m_debugTime = 0.f;
+
     // Asset paths — registry owns the handles
     static constexpr const char* CUBE_MESH_PATH = "assets/cube.noxmesh";
     static constexpr const char* FLOOR_MESH_PATH = "assets/floor.noxmesh";

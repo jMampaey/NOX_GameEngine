@@ -19,7 +19,7 @@
 #include "i_renderer.hpp"
 #include "i_platform.hpp"
 #include "i_scripting.hpp"
-#include "i_physics.hpp"
+#include "i_debug_draw.hpp"
 
 // ── EditorUI ───────────────────────────────────────────────────────────────
 // Owns ImGui lifetime and the dockspace. Panels are registered via
@@ -63,6 +63,10 @@ struct EditorUI {
     // live game module each frame. Call once during setup alongside SetScene/SetRenderer.
     void SetScripting(IScripting* scripting) { m_scripting = scripting; }
 
+    // The Debug menu binds to this module's settings. Optional: without it the
+    // Debug menu shows as unavailable.
+    void SetDebugDraw(IDebugDraw* debugDraw) { m_debugDraw = debugDraw; }
+
     void SetMaterialRegistry(MaterialRegistry* materialRegistry) {
         inspector.SetMaterialRegistry(materialRegistry);
     }
@@ -74,41 +78,18 @@ struct EditorUI {
     // Call once per frame before BeginFrame to update camera and push matrices.
     void Update(float dt) { viewport.Update(dt); }
 
-    // Read by the editor's main loop each frame to drive the physics debug overlay.
-    // Toggled via Debug > Physics in the main menu bar.
-    // The overlay itself is drawn in main.cpp between BeginOffscreen and EndOffscreen
-    // using physics->GetDebugBodies and renderer->DrawDebugBox directly — no game.dll
-    // involvement, which avoids hot-reload vtable boundary issues.
-    [[nodiscard]] bool IsPhysicsDebugEnabled() const { return m_debugDrawPhysics; }
-
-    // Draws the physics collider overlay using the current Debug menu settings:
-    //   - hue per shape (Box / Sphere / Capsule)
-    //   - brightness per motion type (Dynamic bright, Kinematic medium, Static dim)
-    //   - bodies whose motion type is toggled off in Debug > Physics are skipped
-    // Does nothing if Debug > Physics is off or either pointer is null.
-    // Must be called between renderer->BeginOffscreen and renderer->EndOffscreen.
-    void DrawPhysicsDebug(IPhysics* physics, IRenderer* renderer);
-
     // Returns the viewport panel size from last frame.
     [[nodiscard]] ImVec2 GetViewportSize() const { return viewport.GetSize(); }
 
 private:
-    // Non-static: the menu bar reads and writes editor state (debug toggles).
+    // Non-static: the menu bar reads the debug draw module's settings.
     void SetupDockspace();
     void DrawMainMenuBar();
+    void DrawDebugMenu();
 
     AssetWatcher         m_assetWatcher;
     EventBus*            m_eventBus  = nullptr;
     IScripting*          m_scripting = nullptr;
+    IDebugDraw*          m_debugDraw = nullptr;
     std::vector<IPanel*> m_panels;
-
-    // ── Debug toggles (Debug menu) ────────────────────────────────────────
-    bool m_debugDrawPhysics   = true; // master toggle; Debug > Physics
-    bool m_debugDrawDynamic   = true; // per-type filters, only active while the master is on
-    bool m_debugDrawStatic    = true;
-    bool m_debugDrawKinematic = true;
-
-    // Scratch buffer reused every frame by DrawPhysicsDebug (no per-frame allocation)
-    static constexpr uint32_t kMaxDebugBodies = 4096;
-    std::vector<DebugBodyInfo> m_debugBodies;
 };

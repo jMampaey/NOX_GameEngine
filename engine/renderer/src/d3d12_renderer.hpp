@@ -17,6 +17,7 @@ static constexpr uint32_t FRAME_COUNT = 2;
 static constexpr uint32_t TIMESTAMPS_PER_FRAME = 2;
 static constexpr uint32_t MAX_PENDING_LISTS = 16;
 static constexpr uint32_t MAX_MESHES = 1024;
+static constexpr uint32_t MAX_DEBUG_LINE_VERTS = 1u << 18; // per frame (262144 points, 3 MB)
 
 // ── GPU mesh storage ───────────────────────────────────────────────────────
 struct GPUMesh {
@@ -69,6 +70,7 @@ public:
     void DrawMesh(MeshHandle mesh, const mat4& worldMatrix,
                   const Material& material = {}) override;
     void DrawDebugBox(const mat4& world, const vec3& color) override;
+    void DrawDebugLines(const vec3* points, uint32_t pointCount, const vec3& color) override;
 
     TextureHandle UploadTexture(const uint8_t* rgba, uint32_t width, uint32_t height) override;
     void DestroyTexture(TextureHandle texture) override;
@@ -131,6 +133,13 @@ private:
     ComPtr<ID3D12Resource>      m_debugIB;     // 24 uint16 indices (12 edges)
     D3D12_VERTEX_BUFFER_VIEW    m_debugVBV = {};
     D3D12_INDEX_BUFFER_VIEW     m_debugIBV = {};
+
+    // Dynamic world-space line vertices for DrawDebugLines. One persistently
+    // mapped UPLOAD buffer per frame in flight; the slot for m_frameIndex is
+    // safe to overwrite once EndFrame has waited on that frame's fence.
+    ComPtr<ID3D12Resource> m_debugLineBuffers[FRAME_COUNT];
+    vec3*                  m_debugLineMapped[FRAME_COUNT] = {};
+    uint32_t               m_debugLineUsed = 0; // points written this frame
 
     // ── Upload resources (dedicated — never shared with frame rendering) ────
     ComPtr<ID3D12CommandAllocator>    m_uploadAllocator;

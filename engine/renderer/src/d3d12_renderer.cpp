@@ -123,6 +123,9 @@ void D3D12Renderer::BeginOffscreen() {
     m_offscreenAllocators[m_frameIndex]->Reset();
     m_offscreenList->Reset(m_offscreenAllocators[m_frameIndex].Get(), nullptr);
 
+    // This frame's line buffer is free again (EndFrame waited on its fence)
+    m_debugLineUsed = 0;
+
     TransitionBarrier(m_offscreenList.Get(), m_offscreenTarget.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
                       D3D12_RESOURCE_STATE_RENDER_TARGET);
 
@@ -1177,6 +1180,41 @@ float4 PSMain()                      : SV_TARGET    { return float4(gColor,1.f);
     m_debugVBV = {m_debugVB->GetGPUVirtualAddress(), sizeof(k_verts),   3 * sizeof(float)};
     m_debugIBV = {m_debugIB->GetGPUVirtualAddress(), sizeof(k_indices), DXGI_FORMAT_R16_UINT};
 
+    // ── Dynamic line buffers (DrawDebugLines) ──────────────────────────────
+    // UPLOAD heap, mapped for the renderer's lifetime. The GPU reads vertices
+    // straight from here — fine for debug-scale data, avoids a copy per frame.
+    static_assert(sizeof(vec3) == 3 * sizeof(float), "vec3 must be tightly packed for the line VB");
+
+    D3D12_HEAP_PROPERTIES upload_heap = {};
+    upload_heap.Type = D3D12_HEAP_TYPE_UPLOAD;
+
+    D3D12_RESOURCE_DESC line_desc = {};
+    line_desc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
+    line_desc.Width            = static_cast<UINT64>(MAX_DEBUG_LINE_VERTS) * sizeof(vec3);
+    line_desc.Height           = 1;
+    line_desc.DepthOrArraySize = 1;
+    line_desc.MipLevels        = 1;
+    line_desc.SampleDesc       = {1, 0};
+    line_desc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+
+    for (uint32_t i = 0; i < FRAME_COUNT; ++i) {
+        if (FAILED(m_device->CreateCommittedResource(&upload_heap, D3D12_HEAP_FLAG_NONE, &line_desc,
+                                                     D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
+                                                     IID_PPV_ARGS(&m_debugLineBuffers[i])))) {
+            printf("Renderer: debug line buffer creation failed\n");
+            return false;
+        }
+        m_debugLineBuffers[i]->SetName(L"DebugLineBuffer");
+
+        void* mapped = nullptr;
+        const D3D12_RANGE read_range = {0, 0}; // CPU never reads it back
+        if (FAILED(m_debugLineBuffers[i]->Map(0, &read_range, &mapped))) {
+            printf("Renderer: debug line buffer map failed\n");
+            return false;
+        }
+        m_debugLineMapped[i] = static_cast<vec3*>(mapped);
+    }
+
     printf("Renderer: debug pipeline ready\n");
     return true;
 }
@@ -1205,4 +1243,42 @@ void D3D12Renderer::DrawDebugBox(const mat4& world, const vec3& color) {
     m_offscreenList->SetGraphicsRoot32BitConstants(1, 4, colorData, 0);
 
     m_offscreenList->DrawIndexedInstanced(24, 1, 0, 0, 0);
+}
+
+void D3D12Renderer::DrawDebugLines(const vec3* points, uint32_t pointCount, const vec3& color) {
+    if (!m_offscreenTarget || !m_debugPSO || !points) return;
+    vec3* dst = m_debugLineMapped[m_frameIndex];
+    if (!dst) return;
+
+    pointCount &= ~1u; // whole segments only
+    if (pointCount == 0) return;
+
+    // Clamp to the remaining per-frame budget (keep it even)
+    const uint32_t remaining = MAX_DEBUG_LINE_VERTS - m_debugLineUsed;
+    if (pointCount > remaining) pointCount = remaining & ~1u;
+    if (pointCount == 0) return;
+
+    memcpy(dst + m_debugLineUsed, points, pointCount * sizeof(vec3));
+
+    D3D12_VERTEX_BUFFER_VIEW vbv = {};
+    vbv.BufferLocation = m_debugLineBuffers[m_frameIndex]->GetGPUVirtualAddress() +
+                         static_cast<UINT64>(m_debugLineUsed) * sizeof(vec3);
+    vbv.SizeInBytes    = pointCount * static_cast<UINT>(sizeof(vec3));
+    vbv.StrideInBytes  = sizeof(vec3);
+
+    m_debugLineUsed += pointCount;
+
+    // Points are already in world space, so WVP is just view * projection
+    const mat4 vp = Math::MatMul(m_viewMatrix, m_projMatrix);
+
+    m_offscreenList->SetPipelineState(m_debugPSO.Get());
+    m_offscreenList->SetGraphicsRootSignature(m_debugRootSig.Get());
+    m_offscreenList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_LINELIST);
+    m_offscreenList->IASetVertexBuffers(0, 1, &vbv);
+
+    m_offscreenList->SetGraphicsRoot32BitConstants(0, 16, &vp.m[0][0], 0);
+    const float colorData[4] = {color.x, color.y, color.z, 0.f};
+    m_offscreenList->SetGraphicsRoot32BitConstants(1, 4, colorData, 0);
+
+    m_offscreenList->DrawInstanced(pointCount, 1, 0, 0);
 }

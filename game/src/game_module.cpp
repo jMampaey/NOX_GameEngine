@@ -150,6 +150,30 @@ void GameModule::Update(const float deltaTime) {
             m_ctx.renderer->DrawMesh(floorMesh, floor_world, Material{gridTex});
         }
     }
+
+    // ── Free-standing debug shapes ─────────────────────────────────────────
+    // Not tied to any physics body or entity — immediate-mode, so they are
+    // queued again every frame. Toggle with Debug > Custom Shapes.
+    if (m_ctx.debugDraw) {
+        m_debugTime += deltaTime;
+
+        // World axes at the origin
+        m_ctx.debugDraw->DrawLine({0.f, 0.f, 0.f}, {1.f, 0.f, 0.f}, {1.f, 0.f, 0.f}); // X red
+        m_ctx.debugDraw->DrawLine({0.f, 0.f, 0.f}, {0.f, 1.f, 0.f}, {0.f, 1.f, 0.f}); // Y green
+        m_ctx.debugDraw->DrawLine({0.f, 0.f, 0.f}, {0.f, 0.f, 1.f}, {0.f, 0.f, 1.f}); // Z blue
+
+        // Sphere bobbing up and down
+        const float bob = sinf(m_debugTime * 2.f) * 0.5f;
+        m_ctx.debugDraw->DrawSphere({3.f, 2.f + bob, 0.f}, 0.75f, {1.f, 1.f, 1.f});
+
+        // Capsule spinning around Z
+        const float spin = m_debugTime * 45.f; // degrees per second
+        m_ctx.debugDraw->DrawCapsule({-3.f, 2.f, 0.f}, {0.f, 0.f, spin}, 0.4f, 0.6f, {1.f, 1.f, 0.f});
+
+        // Box floating above the scene
+        m_ctx.debugDraw->DrawBox(Math::TRS({0.f, 4.f, -3.f}, {0.f, spin, 0.f}, {0.5f, 0.25f, 0.5f}),
+                                 {0.f, 1.f, 1.f});
+    }
 }
 
 // Asset hot-reload

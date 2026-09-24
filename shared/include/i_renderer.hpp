@@ -94,6 +94,14 @@ struct IRenderer : IModule {
     // Must be called between BeginOffscreen and EndOffscreen.
     virtual void DrawDebugBox(const mat4& world, const vec3& color) = 0;
 
+    // Draw world-space line segments as a line list: points[0]-points[1],
+    // points[2]-points[3], ... pointCount must be even (a trailing odd point is
+    // ignored). Same depth/visibility rules as DrawDebugBox. Points are copied
+    // immediately, so the array only needs to live for the duration of the call.
+    // Silently drops lines once the per-frame line budget is exhausted.
+    // Must be called between BeginOffscreen and EndOffscreen.
+    virtual void DrawDebugLines(const vec3* points, uint32_t pointCount, const vec3& color) = 0;
+
     // ── Texture API ────────────────────────────────────────────────────────
     // Upload an RGBA8 image to GPU memory. Returns INVALID_TEXTURE on failure.
     // rgba must point to width * height * 4 bytes of RGBA8 data.

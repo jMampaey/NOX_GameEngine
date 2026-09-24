@@ -33,7 +33,8 @@ add_library(engine.interfaces INTERFACE
         shared/include/texture_registry.hpp
         shared/include/event_bus.hpp
         shared/include/event_queue.hpp
-        shared/include/material_registry.hpp)
+        shared/include/material_registry.hpp
+        shared/include/i_debug_draw.hpp)
 target_include_directories(engine.interfaces INTERFACE
         "${CMAKE_SOURCE_DIR}/shared/include"
 )
@@ -56,6 +57,7 @@ add_subdirectory(engine/scene)
 add_subdirectory(engine/physics)
 add_subdirectory(engine/audio)
 add_subdirectory(engine/scripting)
+add_subdirectory(engine/debugdraw)
 
 # ── Executables ───────────────────────────────────────────────────────────
 add_subdirectory(editor)

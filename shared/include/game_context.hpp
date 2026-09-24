@@ -16,6 +16,7 @@
 #include "i_physics.hpp"
 #include "i_audio.hpp"
 #include "i_renderer.hpp"
+#include "i_debug_draw.hpp"
 #include "event_bus.hpp"
 #include "mesh_registry.hpp"
 #include "texture_registry.hpp"
@@ -30,4 +31,5 @@ struct GameContext {
     MeshRegistry*     meshRegistry     = nullptr;
     TextureRegistry*  textureRegistry  = nullptr;
     MaterialRegistry* materialRegistry = nullptr;
+    IDebugDraw*       debugDraw        = nullptr;
 };
