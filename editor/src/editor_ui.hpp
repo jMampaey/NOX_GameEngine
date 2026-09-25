@@ -9,6 +9,7 @@
 #include "i_panel.hpp"
 #include "scene_tree_panel.hpp"
 #include "inspector_panel.hpp"
+#include "materials_panel.hpp"
 #include "viewport_panel.hpp"
 #include "performance_panel.hpp"
 #include "assets_panel.hpp"
@@ -33,6 +34,7 @@ struct EditorUI {
     // ── Built-in panels ───────────────────────────────────────────────────
     SceneTreePanel  sceneTree;
     InspectorPanel  inspector;
+    MaterialsPanel  materials;
     ViewportPanel   viewport;
     PerformancePanel performance;
     AssetsPanel     assets;
@@ -76,8 +78,10 @@ struct EditorUI {
         viewport.SetDebugDraw(debugDraw); // viewport draws the debug labels
     }
 
+    // Inspector uses it for the per-entity picker; Materials panel edits the library
     void SetMaterialRegistry(MaterialRegistry* materialRegistry) {
         inspector.SetMaterialRegistry(materialRegistry);
+        materials.SetMaterialRegistry(materialRegistry);
     }
 
     void SetOffscreenHandles(D3D12_CPU_DESCRIPTOR_HANDLE cpu, D3D12_GPU_DESCRIPTOR_HANDLE gpu) {

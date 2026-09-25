@@ -13,8 +13,11 @@ target_sources(editor PRIVATE
         src/log_capture.hpp
         src/stb_impl.cpp
         src/panels/i_panel.hpp
+        src/panels/panel_utils.hpp
         src/panels/scene_tree_panel.cpp
         src/panels/inspector_panel.cpp
+        src/panels/materials_panel.cpp
+        src/panels/materials_panel.hpp
         src/panels/viewport_panel.cpp
         src/panels/performance_panel.cpp
         src/panels/assets_panel.cpp

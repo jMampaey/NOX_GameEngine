@@ -32,6 +32,18 @@ private:
     static void AssetUpdatedCallback(const void* data, void* userPtr);
     void OnAssetUpdated(const void* eventData);
 
+    // Resolves the entity's MaterialComponent through the MaterialRegistry and
+    // folds in its per-entity tint override. Returns the white fallback when the
+    // entity has no material or the registry is unavailable.
+    [[nodiscard]] Material ResolveEntityMaterial(EntityID entity) const;
+
+    // TEMPORARY (until Phase 13 stores AssetIDs in MaterialAsset):
+    // TextureRegistry::FlushPending replaces a texture's handle on hot-reload.
+    // If the handle for `path` changed since last frame, every material that
+    // still references the old handle is patched to the new one.
+    void SyncTextureHandle(const char* path, TextureHandle& lastSeen);
+    void RemapMaterialTexture(TextureHandle oldTex, TextureHandle newTex);
+
     GameState m_state;
     GameContext m_ctx;
 
@@ -39,6 +51,15 @@ private:
     BodyID m_boxBody = INVALID_BODY;
     EntityID m_floorEntity = INVALID_ENTITY;
     EntityID m_boxEntity = INVALID_ENTITY;
+
+    // Materials this module created — destroyed again in Shutdown.
+    // Not saved across hot reloads: Init recreates them along with the entities.
+    MaterialHandle m_checkerMaterial = INVALID_MATERIAL;
+    MaterialHandle m_gridMaterial    = INVALID_MATERIAL;
+
+    // Last texture handles seen from the registry (see SyncTextureHandle)
+    TextureHandle m_lastCheckerTex = INVALID_TEXTURE;
+    TextureHandle m_lastGridTex    = INVALID_TEXTURE;
 
     // Drives the free-standing debug shape demo in Update (not saved across
     // hot reloads — restarting the animation is harmless)

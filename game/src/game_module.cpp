@@ -38,10 +38,24 @@ bool GameModule::Init(const GameContext& context) {
         m_ctx.meshRegistry->Load(CUBE_MESH_PATH,  m_ctx.renderer);
         m_ctx.meshRegistry->Load(FLOOR_MESH_PATH, m_ctx.renderer);
     }
-    if (m_ctx.textureRegistry && m_ctx.renderer)
+    if (m_ctx.textureRegistry && m_ctx.renderer) {
         m_ctx.textureRegistry->Load(CHECKER_TEXTURE_PATH, m_ctx.renderer);
-    if (m_ctx.textureRegistry && m_ctx.renderer)
-        m_ctx.textureRegistry->Load(GRID_TEXTURE_PATH, m_ctx.renderer);
+        m_ctx.textureRegistry->Load(GRID_TEXTURE_PATH,    m_ctx.renderer);
+        m_lastCheckerTex = m_ctx.textureRegistry->Get(CHECKER_TEXTURE_PATH);
+        m_lastGridTex    = m_ctx.textureRegistry->Get(GRID_TEXTURE_PATH);
+    }
+
+    // Create shared materials and assign them to the demo entities.
+    // The inspector can reassign or tint these per entity afterwards.
+    if (m_ctx.materialRegistry) {
+        m_checkerMaterial = m_ctx.materialRegistry->Create("Checker", Material{m_lastCheckerTex});
+        m_gridMaterial    = m_ctx.materialRegistry->Create("Grid",    Material{m_lastGridTex});
+
+        if (m_ctx.scene) {
+            m_ctx.scene->SetMaterial(m_boxEntity,   m_checkerMaterial);
+            m_ctx.scene->SetMaterial(m_floorEntity, m_gridMaterial);
+        }
+    }
 
     // Subscribe to asset hot-reload events
     if (m_ctx.eventBus)
@@ -54,6 +68,13 @@ bool GameModule::Init(const GameContext& context) {
 void GameModule::Shutdown() {
     if (m_ctx.eventBus)
         m_ctx.eventBus->Unsubscribe(EVENT_ASSET_UPDATED, AssetUpdatedCallback);
+
+    // Destroy only the materials this module created. Materials made in the
+    // editor's material library belong to the editor and survive a game reload.
+    if (m_ctx.materialRegistry) {
+        m_ctx.materialRegistry->Destroy(m_checkerMaterial);
+        m_ctx.materialRegistry->Destroy(m_gridMaterial);
+    }
 
     // Unload only the assets this module loaded — the registries are owned by
     // the editor and must not be fully shut down here. Calling Shutdown() on a
@@ -78,10 +99,14 @@ void GameModule::Shutdown() {
         if (m_floorEntity != INVALID_ENTITY) m_ctx.scene->DestroyEntity(m_floorEntity);
     }
 
-    m_floorBody   = INVALID_BODY;
-    m_boxBody     = INVALID_BODY;
-    m_floorEntity = INVALID_ENTITY;
-    m_boxEntity   = INVALID_ENTITY;
+    m_floorBody       = INVALID_BODY;
+    m_boxBody         = INVALID_BODY;
+    m_floorEntity     = INVALID_ENTITY;
+    m_boxEntity       = INVALID_ENTITY;
+    m_checkerMaterial = INVALID_MATERIAL;
+    m_gridMaterial    = INVALID_MATERIAL;
+    m_lastCheckerTex  = INVALID_TEXTURE;
+    m_lastGridTex     = INVALID_TEXTURE;
 
     printf("Game: Shutdown\n");
 }
@@ -130,26 +155,21 @@ void GameModule::Update(const float deltaTime) {
         m_state.lastPhysRZ = physRot.z;
     }
 
-    // Draw meshes
-    if (m_ctx.renderer && m_ctx.meshRegistry) {
-        const MeshHandle cubeMesh  = m_ctx.meshRegistry->Get(CUBE_MESH_PATH);
-        const MeshHandle floorMesh = m_ctx.meshRegistry->Get(FLOOR_MESH_PATH);
-        const TextureHandle checker = m_ctx.textureRegistry
-            ? m_ctx.textureRegistry->Get(CHECKER_TEXTURE_PATH) : INVALID_TEXTURE;
-        const TextureHandle gridTex = m_ctx.textureRegistry
-    ? m_ctx.textureRegistry->Get(GRID_TEXTURE_PATH) : INVALID_TEXTURE;
+    // Keep materials pointing at live texture handles after a texture hot-reload
+    SyncTextureHandle(CHECKER_TEXTURE_PATH, m_lastCheckerTex);
+    SyncTextureHandle(GRID_TEXTURE_PATH,    m_lastGridTex);
 
-        if (cubeMesh != INVALID_MESH && m_boxEntity != INVALID_ENTITY) {
+    // Draw meshes — material comes from the entity's MaterialComponent
+    if (m_ctx.renderer && m_ctx.meshRegistry && m_ctx.scene) {
+        auto drawEntity = [&](const EntityID entity, const MeshHandle mesh) {
+            if (mesh == INVALID_MESH || entity == INVALID_ENTITY) return;
             mat4 world;
-            m_ctx.scene->GetWorldTransform(m_boxEntity, &world);
-            m_ctx.renderer->DrawMesh(cubeMesh, world, Material{checker});
-        }
+            m_ctx.scene->GetWorldTransform(entity, &world);
+            m_ctx.renderer->DrawMesh(mesh, world, ResolveEntityMaterial(entity));
+        };
 
-        if (floorMesh != INVALID_MESH && m_floorEntity != INVALID_ENTITY) {
-            mat4 floor_world;
-            m_ctx.scene->GetWorldTransform(m_floorEntity, &floor_world);
-            m_ctx.renderer->DrawMesh(floorMesh, floor_world, Material{gridTex});
-        }
+        drawEntity(m_boxEntity,   m_ctx.meshRegistry->Get(CUBE_MESH_PATH));
+        drawEntity(m_floorEntity, m_ctx.meshRegistry->Get(FLOOR_MESH_PATH));
     }
 
     // ── Free-standing debug shapes ─────────────────────────────────────────
@@ -281,6 +301,49 @@ void GameModule::Update(const float deltaTime) {
                              {8.f, 1.5f, 1.f}, {sway * 0.5f, sway, -60.f},
                              0.2f, 0.5f, {1.f, 0.6f, 0.2f});
         stationName(7.f, 0.f, "Swing (rotating sweep)");
+    }
+}
+
+// Materials
+
+Material GameModule::ResolveEntityMaterial(const EntityID entity) const {
+    MaterialHandle handle = INVALID_MATERIAL;
+    uint32_t       tint   = 0xFFFFFFFF;
+    m_ctx.scene->GetMaterial(entity, &handle, &tint);
+
+    // Resolve() returns the white fallback for INVALID_MATERIAL / destroyed handles
+    Material mat = m_ctx.materialRegistry ? m_ctx.materialRegistry->Resolve(handle) : Material{};
+    mat.tint = Math::CombineTint(mat.tint, tint);
+    return mat;
+}
+
+void GameModule::SyncTextureHandle(const char* path, TextureHandle& lastSeen) {
+    if (!m_ctx.textureRegistry) return;
+
+    const TextureHandle current = m_ctx.textureRegistry->Get(path);
+    if (current == lastSeen) return;
+
+    // Only remap real handle swaps; a failed reload keeps the old handle anyway
+    if (lastSeen != INVALID_TEXTURE && current != INVALID_TEXTURE)
+        RemapMaterialTexture(lastSeen, current);
+
+    lastSeen = current;
+}
+
+void GameModule::RemapMaterialTexture(const TextureHandle oldTex, const TextureHandle newTex) {
+    if (!m_ctx.materialRegistry) return;
+
+    // Collect first, patch after — never mutate the registry inside ForEach
+    MaterialHandle toPatch[MATERIAL_REGISTRY_CAPACITY];
+    uint32_t count = 0;
+    m_ctx.materialRegistry->ForEach([&](const MaterialHandle handle, const MaterialAsset& asset) {
+        if (asset.mat.texture == oldTex) toPatch[count++] = handle;
+    });
+
+    for (uint32_t i = 0; i < count; ++i) {
+        Material mat = m_ctx.materialRegistry->Resolve(toPatch[i]);
+        mat.texture = newTex;
+        m_ctx.materialRegistry->SetMaterial(toPatch[i], mat);
     }
 }
 

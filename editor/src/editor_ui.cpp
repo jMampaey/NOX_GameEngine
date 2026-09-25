@@ -121,7 +121,9 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
 
     // Wire the inspector to read selection from the scene tree
     inspector.SetSceneTree(&sceneTree);
-    if (textureRegistry) inspector.SetTextureRegistry(textureRegistry);
+
+    // The Materials panel's texture picker lists what's loaded in the registry
+    if (textureRegistry) materials.SetTextureRegistry(textureRegistry);
 
     // ── Asset watcher ──────────────────────────────────────────────────────
     if (assetSourceDir && assetOutputDir && eventBus) {
@@ -132,7 +134,7 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
     }
 
     // Register panels in draw order
-    m_panels = {&sceneTree, &inspector, &viewport, &performance, &assets, &console};
+    m_panels = {&sceneTree, &inspector, &materials, &viewport, &performance, &assets, &console};
 
     return true;
 }
@@ -213,6 +215,9 @@ void EditorUI::SetupDockspace() {
         ImGui::DockBuilderDockWindow("Assets",      dock_left_bottom);
         ImGui::DockBuilderDockWindow("Performance", dock_right_top);
         ImGui::DockBuilderDockWindow("Inspector",   dock_right_bottom);
+        // Closed by default — this only decides where it lands when opened:
+        // as a tab next to the Inspector
+        ImGui::DockBuilderDockWindow("Materials",   dock_left_bottom);
         ImGui::DockBuilderDockWindow("Console",     dock_bottom);
         ImGui::DockBuilderDockWindow("Viewport",    dockspace_id);
         ImGui::DockBuilderFinish(dockspace_id);
@@ -240,6 +245,8 @@ void EditorUI::DrawMainMenuBar() {
         if (ImGui::BeginMenu("Window")) {
             ImGui::MenuItem("Scene Tree");
             ImGui::MenuItem("Inspector");
+            // Passing a bool* makes ImGui show a checkmark and toggle the panel
+            ImGui::MenuItem("Materials", nullptr, materials.OpenFlag());
             ImGui::MenuItem("Viewport");
             ImGui::MenuItem("Performance");
             ImGui::MenuItem("Assets");

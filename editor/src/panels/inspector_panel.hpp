@@ -3,7 +3,6 @@
 #include "i_panel.hpp"
 #include "i_scene.hpp"
 #include "scene_tree_panel.hpp"
-#include "texture_registry.hpp"
 #include "material_registry.hpp"
 
 // ── InspectorPanel ─────────────────────────────────────────────────────────
@@ -16,15 +15,13 @@
 //   - Selecting an entry calls IScene::SetMaterial on the entity.
 //   - ColorEdit4 controls the per-entity tint override independently.
 //
-// Material library section:
-//   - Lists all named materials in the MaterialRegistry.
-//   - Supports rename and delete; "New Material" creates a default entry.
+// The shared material library (create / rename / texture / base tint /
+// delete) lives in MaterialsPanel, not here.
 
 class InspectorPanel : public IPanel {
 public:
-    void SetScene(IScene* scene)                { m_scene            = scene; }
-    void SetSceneTree(SceneTreePanel* tree)     { m_treePanel        = tree; }
-    void SetTextureRegistry(TextureRegistry* r) { m_textureRegistry  = r; }
+    void SetScene(IScene* scene)                  { m_scene            = scene; }
+    void SetSceneTree(SceneTreePanel* tree)       { m_treePanel        = tree; }
     void SetMaterialRegistry(MaterialRegistry* r) { m_materialRegistry = r; }
 
     void Draw() override;
@@ -32,10 +29,8 @@ public:
 private:
     void DrawTransformSection(EntityID selected);
     void DrawMaterialSection(EntityID selected);
-    void DrawMaterialLibrarySection();
 
     IScene*           m_scene            = nullptr;
     SceneTreePanel*   m_treePanel        = nullptr;
-    TextureRegistry*  m_textureRegistry  = nullptr;
     MaterialRegistry* m_materialRegistry = nullptr;
 };
