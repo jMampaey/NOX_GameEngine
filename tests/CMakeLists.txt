@@ -21,13 +21,16 @@ target_sources(engine.tests PRIVATE
         test_winding.cpp
         test_texture.cpp
         test_material_registry.cpp
+        test_log.cpp
         "${CMAKE_SOURCE_DIR}/tools/cooker/src/obj_parser.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/log_capture.cpp"
 )
 
 target_include_directories(engine.tests PRIVATE
         "${CMAKE_SOURCE_DIR}/engine/core/src"
         "${CMAKE_SOURCE_DIR}/engine/scene/src"
         "${CMAKE_SOURCE_DIR}/tools/cooker/src"
+        "${CMAKE_SOURCE_DIR}/editor/src"
 )
 
 target_link_libraries(engine.tests PRIVATE

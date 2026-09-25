@@ -18,6 +18,10 @@
 // dynamic CRT (/MD), so printf from any module — including hot-reloaded
 // game.dll and third-party libraries — ends up here without code changes.
 //
+// Lines written with Log::Info / Log::Warning / Log::Error (log.hpp) carry a
+// level tag; the tag sets the level and is stripped from the panel text. Plain
+// printf lines have no tag and fall back to keyword-based classification.
+//
 // Not captured: OutputDebugString (e.g. the D3D12 debug layer, which appears in
 // CLion's Debug console) and output from modules built with the static CRT (/MT).
 //
@@ -84,6 +88,9 @@ private:
     void ReaderLoop(Stream& stream);
     void PushLine(std::string&& text, bool fromStderr);
 
+    // If text starts with a Log:: level tag, strip it, set level and return
+    // true. Otherwise leave text untouched and return false.
+    static bool     TakeTag(std::string& text, LogLevel& level);
     static LogLevel Classify(const std::string& text, bool fromStderr);
     static LogTime  Now();
 

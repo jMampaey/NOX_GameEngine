@@ -36,7 +36,8 @@ add_library(engine.interfaces INTERFACE
         shared/include/event_bus.hpp
         shared/include/event_queue.hpp
         shared/include/material_registry.hpp
-        shared/include/i_debug_draw.hpp)
+        shared/include/i_debug_draw.hpp
+        shared/include/log.hpp)
 target_include_directories(engine.interfaces INTERFACE
         "${CMAKE_SOURCE_DIR}/shared/include"
 )

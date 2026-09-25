@@ -1,5 +1,7 @@
 ﻿#include "log_capture.hpp"
 
+#include "log.hpp"
+
 #include <io.h>
 #include <fcntl.h>
 
@@ -124,7 +126,7 @@ void LogCapture::ReaderLoop(Stream& stream) {
 
 void LogCapture::PushLine(std::string&& text, const bool fromStderr) {
     LogLine line;
-    line.level = Classify(text, fromStderr);
+    if (!TakeTag(text, line.level)) line.level = Classify(text, fromStderr);
     line.time  = Now();
     line.text  = std::move(text);
 
@@ -167,10 +169,34 @@ LogTime LogCapture::Now() {
 }
 
 // ── Level detection ────────────────────────────────────────────────────────
-// Existing logs are plain printf, so the level is inferred from the text:
+// Log:: calls tag their lines, so the level is known exactly and the tag is
+// stripped (the panel already shows the level through color and the filter
+// toggles; the raw console keeps the tag).
+
+bool LogCapture::TakeTag(std::string& text, LogLevel& level) {
+    struct Tag {
+        std::string_view prefix;
+        LogLevel         level;
+    };
+    static constexpr Tag kTags[] = {
+        {Log::detail::kInfoTag,    LogLevel::Info},
+        {Log::detail::kWarningTag, LogLevel::Warning},
+        {Log::detail::kErrorTag,   LogLevel::Error},
+    };
+
+    for (const Tag& tag : kTags) {
+        if (text.starts_with(tag.prefix)) {
+            text.erase(0, tag.prefix.size());
+            level = tag.level;
+            return true;
+        }
+    }
+    return false;
+}
+
+// Plain printf lines have no tag, so the level is inferred from the text:
 // anything on stderr, or mentioning error/fail/fatal/exception/assert, is an
-// error; anything mentioning "warn" is a warning. A structured logging API
-// with explicit levels can replace this later without changing the panel.
+// error; anything mentioning "warn" is a warning.
 
 LogLevel LogCapture::Classify(const std::string& text, const bool fromStderr) {
     if (fromStderr) return LogLevel::Error;

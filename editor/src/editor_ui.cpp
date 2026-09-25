@@ -1,6 +1,10 @@
 ﻿#include "editor_ui.hpp"
 #include <imgui_internal.h>
 #include <cstdio>
+#include <thread>
+#include <vector>
+
+#include "log.hpp"
 
 // ── Debug menu helpers ─────────────────────────────────────────────────────
 namespace {
@@ -13,6 +17,80 @@ namespace {
                            ImVec2(12.f, 12.f));
         ImGui::SameLine();
         ImGui::TextUnformatted(label);
+    }
+
+    // ── Test logs ──────────────────────────────────────────────────────────
+    // Sample output for checking the Console panel by eye. Each group can be
+    // printed on its own from Debug > Test Logs, or all at once.
+
+    // Log:: API — level comes from the tag, text is shown without it
+    void PrintLogApiTests() {
+        Log::Info("[Test] Log::Info plain message");
+        Log::Info("[Test] Log::Info formatted values int={} float={:.2f} string='{}'", 42, 3.14159f, "hello");
+        Log::Warning("[Test] Log::Warning texture '{}' not found, using fallback", "missing.png");
+        Log::Error("[Test] Log::Error could not open '{}'", "broken.noxmesh");
+
+        // Every line of a multi-line message gets the same level
+        Log::Warning("[Test] Log::Warning multi-line, line 1\n[Test] Log::Warning multi-line, line 2");
+
+        Log::Info("[Test] Log::Info long line for horizontal scrolling: "
+                  "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt "
+                  "ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco "
+                  "laboris nisi ut aliquip ex ea commodo consequat.");
+    }
+
+    // Cases the old keyword guessing got wrong; with tags they come out right
+    void PrintTagOverrideTests() {
+        Log::Info("[Test] Info despite keywords: 0 errors, 0 failures, no asserts hit");
+        Log::Warning("[Test] Warning without the keyword: asset reload took 120 ms");
+        Log::Error("[Test] Error without a keyword: scene file is truncated");
+        Log::Info("[Test] Info with [WARN] in the middle of the line (only a leading tag counts)");
+    }
+
+    // Plain printf — no tag, so the level is still guessed from the text.
+    // Kept to check the fallback for code that doesn't use Log:: yet.
+    void PrintPlainPrintfTests() {
+        // Info — no level keywords
+        printf("[Test] printf plain message\n");
+        printf("[Test] printf formatted values int=%d float=%.2f string='%s'\n", 42, 3.14159f, "hello");
+
+        // Warnings — detected by the word "warn" (any case)
+        printf("[Test] printf Warning: texture 'missing.png' not found, using fallback\n");
+        printf("[Test] printf WARN: upper-case keyword is also a warning\n");
+
+        // Errors — detected by error / fail / fatal / exception / assert
+        printf("[Test] printf Error: could not open 'broken.noxmesh'\n");
+        printf("[Test] printf Physics: body creation failed (body limit reached?)\n");
+        printf("[Test] printf Fatal: this is only a test, nothing is actually wrong\n");
+
+        // stderr is always an error, whatever the text says
+        fprintf(stderr, "[Test] stderr: always shown as an error\n");
+
+        // Line assembly edge cases
+        printf("[Test] printf partial line written by one call... ");
+        printf("and finished by a second one\n");
+        printf("[Test] printf multi-line, line 1\n[Test] printf multi-line, line 2\n");
+    }
+
+    // Several threads logging at once — every line should arrive whole, with
+    // no text from one thread spliced into another's line
+    void PrintWorkerThreadTests() {
+        constexpr int kThreads        = 4;
+        constexpr int kLinesPerThread = 5;
+
+        std::vector<std::thread> threads;
+        threads.reserve(kThreads);
+        for (int t = 0; t < kThreads; ++t) {
+            threads.emplace_back([t] {
+                for (int i = 0; i < kLinesPerThread; ++i) {
+                    if (i == kLinesPerThread - 1)
+                        Log::Warning("[Test] worker {} line {} (last line is a warning)", t, i);
+                    else
+                        Log::Info("[Test] worker {} line {}", t, i);
+                }
+            });
+        }
+        for (std::thread& thread : threads) thread.join();
     }
 }
 
@@ -173,7 +251,15 @@ void EditorUI::DrawMainMenuBar() {
 
 void EditorUI::DrawDebugMenu() {
     // Logging — independent of the debug draw module, so always available
-    if (ImGui::MenuItem("Print Test Logs")) PrintTestLogs();
+    if (ImGui::BeginMenu("Test Logs")) {
+        if (ImGui::MenuItem("Log:: API"))              PrintLogApiTests();
+        if (ImGui::MenuItem("Tag Overrides Keywords")) PrintTagOverrideTests();
+        if (ImGui::MenuItem("Plain printf (Fallback)")) PrintPlainPrintfTests();
+        if (ImGui::MenuItem("Worker Threads"))         PrintWorkerThreadTests();
+        ImGui::Separator();
+        if (ImGui::MenuItem("All"))                    PrintTestLogs();
+        ImGui::EndMenu();
+    }
     ImGui::Separator();
 
     DebugDrawSettings* settings = m_debugDraw ? m_debugDraw->GetSettings() : nullptr;
@@ -223,28 +309,8 @@ void EditorUI::DrawDebugMenu() {
 }
 
 void EditorUI::PrintTestLogs() {
-    // Info — no level keywords
-    printf("[Test] Info: plain message\n");
-    printf("[Test] Info: formatted values int=%d float=%.2f string='%s'\n", 42, 3.14159f, "hello");
-
-    // Warnings — detected by the word "warn" (any case)
-    printf("[Test] Warning: texture 'missing.png' not found, using fallback\n");
-    printf("[Test] WARN: upper-case keyword is also a warning\n");
-
-    // Errors — detected by error / fail / fatal / exception / assert
-    printf("[Test] Error: could not open 'broken.noxmesh'\n");
-    printf("[Test] Physics: body creation failed (body limit reached?)\n");
-    printf("[Test] Fatal: this is only a test, nothing is actually wrong\n");
-
-    // stderr is always an error, whatever the text says
-    fprintf(stderr, "[Test] stderr: always shown as an error\n");
-
-    // Formatting edge cases
-    printf("[Test] Partial line written by one printf... ");
-    printf("and finished by a second one\n");
-    printf("[Test] Multi-line message, line 1\n[Test] Multi-line message, line 2\n");
-    printf("[Test] Long line for horizontal scrolling: "
-           "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt "
-           "ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco "
-           "laboris nisi ut aliquip ex ea commodo consequat.\n");
+    PrintLogApiTests();
+    PrintTagOverrideTests();
+    PrintPlainPrintfTests();
+    PrintWorkerThreadTests();
 }
