@@ -19,7 +19,9 @@
 11. [Phase 10 — Asset Pipeline & Multiple Meshes](#phase-10--asset-pipeline--multiple-meshes)
 12. [Phase 11 — Textures & Materials](#phase-11--textures--materials)
 13. [Phase 12 — Material Registry & Per-Entity Assignment](#phase-12--material-registry--per-entity-assignment)
-14. [Asset Pipeline Architecture](#asset-pipeline-architecture)
+14. [Phase 13 — Asset Database & UUIDs](#phase-13--asset-database--uuids)
+15. [Phase 14 — Scene Serialization & Play Mode](#phase-14--scene-serialization--play-mode)
+16. [Asset Pipeline Architecture](#asset-pipeline-architecture)
 
 ---
 
@@ -867,6 +869,371 @@ Both exist and both are invisible to automation: the CI build step doesn't build
 - [x] Add round-trip and override tests to `test_scene.cpp` and `test_math.cpp`
 
 **Milestone:** ✅ Each entity in the scene can have an independently assigned material (texture + tint) editable in the inspector. The material registry follows the same handle/slot contract as mesh and texture registries. 277 unit tests in `engine.tests` + 13 in `engine.soak` = 290 total.
+
+---
+
+## Phase 13 — Asset Database & UUIDs
+
+Every asset in the engine is currently identified by its file path. `game.dll` loads `"assets/cube.noxmesh"`, the registries are keyed by path, and `AssetUpdatedEvent` carries a `char path[256]`. That works until a file is renamed or moved: every reference to it breaks, and nothing can tell a moved asset apart from a deleted one plus an unrelated new one. Phase 14 is about to write asset references into scene files, so this is the last cheap moment to change what an asset reference *is*.
+
+This phase gives every asset a permanent 128-bit UUID. The UUID lives in a `.meta` sidecar file next to the source asset and is committed to Git. Cooked files are named by UUID, the registries are keyed by UUID, and hot-reload events carry a UUID. Paths become display metadata only.
+
+### Design decisions
+
+**1. UUIDs are identity; handles stay the runtime index.** These do two different jobs, and the engine keeps both:
+
+| | `AssetID` (UUID) | `MeshHandle` / `TextureHandle` |
+|---|---|---|
+| Lifetime | Forever — survives renames, moves, re-cooks, restarts | One process run; changes on every hot reload |
+| Stored on disk | Yes — `.meta` files, cooked headers, scene files | Never |
+| Used for | Referring to an asset | Indexing a GPU resource |
+| Produced by | `.meta` file (generated once) | `IRenderer::UploadMesh` / `UploadTexture` |
+
+The registry is the bridge: `Load(AssetID)` / `Get(AssetID)` → handle.
+
+**2. `AssetID` is a 16-byte POD.** `struct AssetID { uint64_t hi, lo; }` is safe to pass across the DLL boundary (rule 1), cheap to compare (two integer compares, versus a `strcmp` over a 256-byte path), and the all-zero value is `INVALID_ASSET`. The text form is the standard lowercase `8-4-4-4-12` hex (`3f2a9c1e-7b4d-4e21-9a0f-5c8d2e6b1a47`), used in `.meta` files, scene files and logs.
+
+**3. Random version-4 UUIDs.** An `AssetID` is 128 random bits from a `thread_local std::mt19937_64` seeded by `std::random_device` (backed by the OS CSPRNG on MSVC). The four version bits are then set to `0100` and the two variant bits to `10`, which is what makes the value a valid RFC 9562 v4 UUID that other tools recognise. With 122 random bits, the chance of a collision among a million assets is around 10⁻²⁵. A 64-bit ID would also be safe at this scale, but the standard format costs nothing extra and plays well with external tooling.
+
+**4. The UUID lives in a sidecar `.meta` file.** `cube.obj` gets `cube.obj.meta` in the same folder. This is essentially Unity's approach. The UUID must be attached to the *source* file, because that is the thing you rename and move, and a sidecar survives re-cooking. A single central database file was considered and rejected: every asset import touches the same file, which makes it a constant Git merge conflict, and it can silently fall out of sync with the folder. `.meta` files are small JSON documents (nlohmann-json, introduced in this phase and reused by Phase 14):
+
+```json
+{
+  "uuid": "3f2a9c1e-7b4d-4e21-9a0f-5c8d2e6b1a47",
+  "type": "mesh",
+  "metaVersion": 1
+}
+```
+
+`type` is `"mesh"` or `"texture"`. Future importer settings (sRGB, mip generation, mesh scale) will go in this file too, which is another reason the sidecar is the right home.
+
+**5. Cooked files are named by UUID and carry the UUID in their header.** The cooker writes `assets/<uuid>.noxmesh` and `assets/<uuid>.noxtex`. The runtime therefore never needs a path table: UUID → cooked file is a pure function (`MakeCookedPath`). Both headers gain an `AssetID` field, and the loaders check it against the requested ID, so a stray or mis-copied cooked file is rejected instead of silently loaded. The cost is that `assets/` is unreadable in Explorer; the Assets panel shows names instead.
+
+**6. Moves and renames need no re-cook.** Because the cooked file name depends only on the UUID, moving `cube.obj` + `cube.obj.meta` into a subfolder changes nothing in `assets/`. The watcher only has to update its UUID → source-path table. This is the payoff that makes the whole phase worth it, and the milestone checks it explicitly.
+
+**7. One writer for `.meta` files: the watcher thread.** At startup, before the watcher thread starts, `AssetDatabase::Scan` runs on the main thread. It walks the source tree, generates missing `.meta` files, and resolves duplicates. It then hands a snapshot of the UUID → path table to the watcher, which owns its private copy from then on and is the *only* code that creates or edits `.meta` files. The main-thread `AssetDatabase` mirrors changes through the existing queue-and-drain events. There is no shared mutable table and no lock, following the same model the watcher already uses for `AssetUpdatedEvent`. Editor-initiated renames in the Assets panel simply move both files on disk and let the watcher detect the move, so there is exactly one code path for moves.
+
+**8. Explicit rules for the two classic failure cases.**
+- **Duplicate UUID** (a source file copied together with its `.meta`): the file with the *newer creation time* keeps the source bytes but gets a freshly generated UUID. Creation time is used rather than write time because Windows preserves the last-write time on copy but sets a new creation time. A warning is logged either way.
+- **Source moved without its `.meta`** (or `.meta` deleted): the watcher sees a source with no `.meta` and generates a new UUID. References to the old UUID break. This cannot be detected automatically, so the Assets panel is the supported way to rename and move files, and an orphaned `.meta` (a `.meta` with no source next to it) is reported as a warning so the user can put things back. Orphaned `.meta` files are never deleted automatically, because the user may be halfway through a manual move.
+
+**9. Deleting a source keeps the cooked file until an explicit clean.** When a source disappears, the watcher emits `AssetRemovedEvent`. The registries keep the loaded resource, and the cooked file stays on disk. A "Clean Orphaned Cooked Files" action in the Assets panel deletes any `assets/<uuid>.*` whose UUID no longer has a `.meta`.
+
+**Step 0 — Prerequisites (from Housekeeping)**
+- [ ] Physically delete the orphaned `engine/core/src/events/event_bus.hpp` and `sandbox/` from disk
+- [ ] Extract cooker sources into an `engine.cooker.objects` OBJECT library (Housekeeping, 2026-09-18). This phase adds `.meta` reading and writing to the cooker, so the extraction prevents a third duplicate compile of the same sources into `editor.exe` and `engine.cooker.exe`.
+- [ ] Consolidate the three registries into `ResourceRegistry<Key, Value>` (Housekeeping, 2026-09-18), with the key type ready to become `AssetID`. Rekeying three near-identical registries would mean writing the same change three times.
+
+**Step 1 — `AssetID` type**
+- [ ] Add `shared/include/asset_id.hpp` — `AssetID`, `INVALID_ASSET`, `enum class AssetType : uint32_t { Mesh, Texture }`, and declarations for `Generate()`, `ToString(AssetID, char* out, uint32_t size)` (needs 37 bytes), `bool FromString(const char*, AssetID* out)`, and `MakeCookedPath(char* out, uint32_t size, const char* cookedRoot, AssetID, AssetType)`
+- [ ] Include it from `types.hpp` so components and `MaterialAsset` can hold an `AssetID` in Phase 14
+- [ ] Implement in `engine/core/src/assets/asset_id.cpp`, with version and variant bits set as in Decision 3
+- [ ] Add `tests/test_asset_id.cpp`:
+  - 10,000 generated IDs contain no duplicates and no `INVALID_ASSET`
+  - Every generated ID has version nibble `4` and variant bits `10`
+  - `ToString` → `FromString` round-trips exactly, and the output is lowercase `8-4-4-4-12`
+  - `FromString` rejects an empty string, the wrong length, a missing hyphen and a non-hex character, but accepts uppercase hex (be liberal in what you read, strict in what you write)
+  - `MakeCookedPath` produces `<root>/<uuid>.noxmesh` / `.noxtex`, and returns failure (not a truncated path) when the buffer is too small
+
+**Step 2 — `.meta` files and cooked formats**
+- [ ] Add `nlohmann-json` to `vcpkg.json`. Link it `PRIVATE` to `engine.cooker.objects` only, and never include it from `shared/include/`. Parse with `allow_exceptions = false`.
+- [ ] Add `shared/include/asset_meta.hpp` + `tools/cooker/src/asset_meta.cpp` — `struct AssetMeta { AssetID id; AssetType type; }`, `bool ReadMeta(const char* metaPath, AssetMeta* out)`, `bool WriteMeta(const char* metaPath, const AssetMeta&)`. Writes go to `<path>.tmp` then `MoveFileExW(..., MOVEFILE_REPLACE_EXISTING)` so a crash never leaves a half-written `.meta`.
+- [ ] Add `AssetID id` to `NoxMeshHeader` (→ 32 bytes, `NOX_MESH_VERSION` = 3) and to `NoxTexHeader` (→ 32 bytes, `NOX_TEX_VERSION` = 2). Keep the `static_assert` on header size.
+- [ ] Change `MeshLoader::Load` and `TextureLoader::Load` to take the expected `AssetID` and reject a file whose header ID differs
+- [ ] Change `CookMesh` / `CookTexture` to `(const char* src, AssetID id, const char* dst)`, writing the ID into the header
+- [ ] Change the `engine.cooker.exe` CLI:
+  - `engine.cooker.exe <source> <cookedDir>` — reads or creates the `.meta`, writes `<cookedDir>/<uuid>.<ext>`
+  - `engine.cooker.exe --all <sourceRoot> <cookedDir>` — recursive batch cook, used by CI
+- [ ] Update the CI pre-cook step to `--all`, and delete the old path-named `assets/cube.noxmesh`, `floor.noxmesh`, and texture `.noxtex` files
+- [ ] Add tests (extend `test_cooker.cpp`, `test_mesh_loader.cpp`, `test_texture.cpp`):
+  - `.meta` round trip, plus rejection of malformed JSON, a bad UUID string, and an unknown `type`
+  - A cooked mesh and texture carry the expected ID in their header
+  - Loading with a mismatched ID fails, as does loading an old-version file
+  - `--all` on a temp tree with nested folders cooks every source to a UUID-named file and creates missing `.meta` files
+
+**Step 3 — Asset database and watcher**
+- [ ] Add `editor/src/asset_database.cpp/.hpp` — a main-thread table of `{ AssetID, AssetType, sourcePath, displayName }`:
+  - `Scan(const char* sourceRoot)` — recursive walk; reads every `.meta`, generates missing ones, resolves duplicate UUIDs (Decision 8), and records orphaned `.meta` files and warnings
+  - `Find(AssetID)`, `FindBySourcePath(const char*)` (tooling only, not for gameplay), `ForEach(AssetType, fn)`, `Warnings()`
+  - Subscribes to the watcher events below to stay in sync after startup
+- [ ] Make `AssetWatcher` scan recursively (today's `ScanPattern` only looks at the top-level folder, so moving an asset into a subfolder would currently make it vanish)
+- [ ] Give `AssetWatcher::Init` the UUID → source path snapshot from `AssetDatabase::Scan`. From then on the watcher owns that table privately (Decision 7).
+- [ ] Watcher behaviour per poll:
+  - **New source with no `.meta`**: generate a UUID, write the `.meta`, cook → `EVENT_ASSET_ADDED`
+  - **Source with a `.meta` whose UUID is known at a path that no longer exists**: it's a move → update the table, no re-cook → `EVENT_ASSET_MOVED`
+  - **Source with a `.meta` whose UUID is known at a path that still exists**: it's a duplicate → give the newer copy a new UUID (Decision 8), cook → `EVENT_ASSET_ADDED`
+  - **Source modified**: re-cook → `EVENT_ASSET_UPDATED`
+  - **Known source gone and not seen elsewhere this poll**: → `EVENT_ASSET_REMOVED`. Moves are detected *before* removals within one poll, so a move is never reported as remove + add.
+- [ ] Refactor the poll body into `ScanOnce()`, callable synchronously, so tests can drive the watcher deterministically without sleeping on the thread
+- [ ] Update `asset_events.hpp`: `AssetUpdatedEvent { AssetID id; AssetType type; }` replaces the path payload; add `AssetAddedEvent`, `AssetRemovedEvent`, and `AssetMovedEvent { AssetID id; char newSourcePath[256]; }` in the 16–31 range
+- [ ] Add `tests/test_asset_database.cpp` (temp directories, `ScanOnce()` only, no thread):
+  - Scan generates `.meta` files for sources without one and leaves existing ones byte-identical
+  - Duplicate `.meta` → exactly one of the pair keeps the original UUID, and it's the older one
+  - An orphaned `.meta` is reported and not deleted
+  - Moving a source + `.meta` into a subfolder produces one `MOVED` event, zero `REMOVED`/`ADDED`, and the cooked file is untouched (same last-write time)
+  - Deleting a source produces one `REMOVED` event, and the cooked file remains
+
+**Step 4 — Registries and runtime**
+- [ ] Key `MeshRegistry` and `TextureRegistry` (via `ResourceRegistry<AssetID, …>`) by `AssetID`. Each registry gets `Init(const char* cookedRoot)` and builds file paths with `MakeCookedPath`. The API becomes `Load(AssetID, IRenderer*)`, `Get(AssetID)`, `MarkStale(AssetID)`, `Unload(AssetID, IRenderer*)`, `ForEach(fn)`.
+- [ ] `GameModule::OnAssetUpdated` marks only the registry matching `evt->type` stale (today it marks the same path stale in *both* registries)
+- [ ] Temporary: `GameModule` replaces its four path constants with four `AssetID` constants copied from the committed `.meta` files of `cube.obj`, `floor.obj`, `checkerboard.png` and `grid.png`. Phase 14 removes these entirely, because the scene file becomes the thing that references assets.
+- [ ] Commit the `.meta` files for all existing source assets
+- [ ] Update the registry tests to use `AssetID` keys, and add: `Get` on an unknown ID returns the invalid handle; `MarkStale` + `FlushPending` on an ID reloads the same ID; two different IDs never alias
+
+**Step 5 — Editor Assets panel**
+- [ ] List assets from `AssetDatabase` (display name, type, folder), not by scanning `assets/`
+- [ ] Per-asset context menu: Rename, Move to Folder…, Copy UUID, Reveal Source in Explorer. Rename and Move move the source and its `.meta` together, then let the watcher detect the move (Decision 7).
+- [ ] Show database warnings (orphaned `.meta`, regenerated duplicates) at the top of the panel
+- [ ] "Clean Orphaned Cooked Files" button (Decision 9), with a confirmation that lists what will be deleted
+- [ ] "Recook All" keeps working, now through the UUID path
+
+**Step 6 — Soak and verification**
+- [ ] `engine.soak`: 500 rename / move cycles of one asset through nested folders with `ScanOnce()` after each. The UUID never changes, the cooked file is never rewritten, and no `ADDED`/`REMOVED` events are emitted.
+- [ ] Verify in the editor: rename `cube.obj` in the Assets panel while the editor is running → the cube keeps rendering, no re-cook appears in the console. Move it into a subfolder in Explorer *with* its `.meta` → same result. Edit the texture PNG → it hot-reloads under the same UUID.
+- [ ] Update the test count in the milestone below
+
+**Out of scope (future phases):** `.noxmat` material assets (the `AssetType` enum and database are designed so a new asset type is one enum value plus a cook function), entity UUIDs in scene files, importer settings in `.meta` files, asset reference counting and unloading, and dependency tracking (e.g. re-cooking a material when its texture changes).
+
+**Milestone:** Every source asset has a committed `.meta` with a permanent UUID. Cooked files are named by UUID and verified against their header. Registries and hot-reload events use `AssetID` only; no runtime code builds a path from an asset name. Renaming or moving an asset (with its `.meta`) is detected as a move and causes no re-cook and no broken reference. *N* unit tests in `engine.tests` + *M* in `engine.soak`.
+
+### Project Layout additions
+
+```
+/
+├── shared/
+│   └── include/
+│       ├── asset_id.hpp            # AssetID, AssetType, Generate/ToString/FromString, MakeCookedPath
+│       └── asset_meta.hpp          # AssetMeta, ReadMeta/WriteMeta
+│
+├── engine/
+│   └── core/
+│       └── src/
+│           └── assets/
+│               └── asset_id.cpp
+│
+├── tools/
+│   └── cooker/
+│       └── src/
+│           └── asset_meta.cpp      # in engine.cooker.objects (nlohmann-json lives here)
+│
+├── editor/
+│   ├── assets/
+│   │   ├── cube.obj
+│   │   ├── cube.obj.meta           # committed — holds the permanent UUID
+│   │   └── …
+│   └── src/
+│       └── asset_database.cpp/.hpp # main-thread UUID ↔ source path table
+│
+├── assets/                         # cooked output — <uuid>.noxmesh / <uuid>.noxtex
+│
+└── tests/
+    ├── test_asset_id.cpp
+    └── test_asset_database.cpp
+```
+
+---
+
+## Phase 14 — Scene Serialization & Play Mode
+
+Right now the scene is code, not data. `GameModule::Init` creates the floor and box, hardcodes which mesh and texture each one draws with, and destroys them again in `Shutdown`. Inspector edits are lost when the editor closes, and every `game.dll` hot reload tears the scene down and rebuilds it. The inspector can tweak things but the editor cannot *author* anything.
+
+This phase makes the scene a file. Entities, hierarchy, transforms, mesh and texture references (as Phase 13 `AssetID`s), materials and rigidbodies are saved to a `.noxscene` file and loaded back. Rendering and physics become data-driven systems that iterate components instead of `game.dll` code that knows about two specific entities. On top of that, the editor gets an Edit / Play / Stop mode. Pressing Play snapshots the scene and Stop restores it. That is also the proper fix for the physics-vs-inspector fight that `lastPhysX/Y/Z` currently works around.
+
+### Design decisions
+
+**1. Runtime handles are never written to disk.** `MeshHandle`, `TextureHandle`, `MaterialHandle`, `BodyID` and `EntityID` are slot indices that only mean something inside one process run. Texture and mesh handles even change on every hot reload, because `FlushPending` uploads a new resource and destroys the old one. The file stores *stable* references instead, and for assets that means the Phase 13 `AssetID`:
+
+| Runtime value | Stored in the file as | Resolved on load by |
+|---|---|---|
+| `EntityID` | index into the file's `entities` array | serializer builds a `fileIndex → EntityID` table |
+| `MeshHandle` | asset UUID string | `MeshRegistry::Load` / `Get(AssetID)` |
+| `TextureHandle` | asset UUID string | `TextureRegistry::Load` / `Get(AssetID)` |
+| `MaterialHandle` | index into the file's `materials` array | `MaterialRegistry::Create` per entry, index → handle table |
+| `BodyID` | not stored — rigidbody *settings* are stored, bodies are created on Play | `PhysicsSync::Begin` |
+
+Because references are UUIDs, renaming or moving an asset after a scene is saved does not break the scene. The trade-off is that a raw `.noxscene` is less readable than one full of paths; the inspector and the Assets panel show names instead.
+
+**2. Components store `AssetID`s, and handles are looked up at draw time.** The new `MeshComponent` stores the mesh's `AssetID`, not a `MeshHandle`. The same change applies to `MaterialAsset`, which stores its texture's `AssetID`, not a `TextureHandle` (see Step 1). This is the only way to survive hot reload. With the current code, a texture hot-reload gives the texture a new handle while any `MaterialAsset` still holds the old, destroyed one. The cost is a registry lookup (a 16-byte compare over ≤ 64 entries) per draw, which is irrelevant at this scale. A cached handle plus a registry generation counter is the fix if profiling ever says otherwise.
+
+**3. Text format (JSON), parsed with nlohmann-json.** A scene file is diffed and merged in Git, and read by a human when something breaks. A binary format like `.noxmesh` optimises for load speed, which does not matter yet. nlohmann-json is already in the build from Phase 13 (`.meta` files). Here it is used *only inside* `scene_serializer.cpp`, and its header is never included from `shared/include/`. It is parsed with `allow_exceptions = false` plus `contains()` / `is_*()` checks, so no exception can escape. That is DLL rule 2 applied even though the serializer is statically linked. A cooked binary `.noxscene` for shipping builds can come later, the same way `.obj` → `.noxmesh` works.
+
+**4. Parse fully, validate, then apply (transactional load).** Loading happens in two stages. First, the JSON is parsed into an intermediate `SceneData` struct (plain vectors of records) and validated completely: version, index ranges, and enum strings. Only if that succeeds is the live scene cleared and rebuilt. A corrupt or half-written file therefore can never leave the editor with half a scene. The same pattern appears later in any serious loader (level streaming, save games).
+
+**5. Parents come before children in the file.** The serializer writes entities depth-first, so every entity's `parent` index is smaller than its own index (or `-1` for roots). On load, "parent index < own index" is checked per entity. That single rule also makes cycles impossible to express, so no graph walk is needed to validate the hierarchy.
+
+**6. The serializer does not touch the GPU.** `SceneSerializer` only talks to `IScene` and `MaterialRegistry`. Loading assets referenced by the scene is a separate step, `SceneAssets::EnsureLoaded`, called outside `BeginOffscreen`/`EndOffscreen` alongside `FlushPending`. This respects the `UploadMesh` frame-safety contract, and it means the serializer can be unit-tested with no renderer at all.
+
+**7. The scene belongs to the editor, and `game.dll` only adds behaviour.** Entities are no longer created or destroyed by `game.dll`. The editor loads the scene; `RenderSystem` draws it; `PhysicsSync` simulates it during Play. `GameModule::Update` runs *only* in Play mode and finds entities it cares about by name. A `game.dll` hot reload therefore no longer destroys and recreates the scene. It only swaps behaviour code, which is what hot reload is for.
+
+**8. Play mode is a serialized snapshot.** Pressing Play serializes the scene to an in-memory string. Pressing Stop destroys all bodies and deserializes the snapshot, so nothing that happened during Play survives. This is the same idea as play mode in Unity, where changes made while playing are thrown away on exit. It reuses the serializer rather than writing a second "copy the world" path. One consequence is that `EntityID`s change after Stop, so the editor clears the selection.
+
+**9. Only root entities get simulated.** Jolt bodies live in world space, while the scene stores *local* transforms. For this phase, `PhysicsSync` only creates bodies for root entities with a `RigidBodyComponent`. A rigidbody on a parented entity is skipped with a one-time log warning. Collider sizes are explicit component values and are not derived from the entity's scale.
+
+### `.noxscene` format (version 1)
+
+```json
+{
+  "format": "noxscene",
+  "version": 1,
+  "materials": [
+    { "name": "checker", "texture": "8b1d4f60-2c3a-4e7b-9d15-0a6e3f2c7b91", "tint": "FFFFFFFF" },
+    { "name": "grid",    "texture": "c47e0a92-5f18-4b3d-a6c2-91d8e4f0b536", "tint": "FFFFFFFF" }
+  ],
+  "entities": [
+    {
+      "name": "Floor",
+      "parent": -1,
+      "order": 0,
+      "transform": { "position": [0, -1, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1] },
+      "mesh": "e2c95b07-1a4f-4d68-8b3e-7f0c2d9a6154",
+      "material": { "index": 1, "tintOverride": "FFFFFFFF" },
+      "rigidbody": { "shape": "box", "motion": "static", "halfExtents": [10, 0.5, 10] }
+    },
+    {
+      "name": "Box",
+      "parent": -1,
+      "order": 1,
+      "transform": { "position": [0, 5, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1] },
+      "mesh": "3f2a9c1e-7b4d-4e21-9a0f-5c8d2e6b1a47",
+      "material": { "index": 0, "tintOverride": "FFFFFFFF" },
+      "rigidbody": { "shape": "box", "motion": "dynamic", "halfExtents": [0.5, 0.5, 0.5], "mass": 1.0 }
+    }
+  ]
+}
+```
+
+These rules apply to every field:
+- `format` must equal `"noxscene"`, and `version` must equal `NOX_SCENE_VERSION`. Either mismatch rejects the file, the same as the magic/version check in `.noxmesh`.
+- `transform` is required. `mesh`, `material` and `rigidbody` are optional; a missing key means that component is absent.
+- Asset references (`mesh`, material `texture`) are `AssetID` strings in the Phase 13 text form. A malformed UUID string rejects the file. A well-formed UUID that no asset has is accepted: the reference is kept and simply fails to resolve at draw time, so deleting an asset never makes a scene unloadable.
+- Tints are the packed `uint32_t` written as 8 hex digits, exactly as stored in memory. They are *not* a CSS `#RRGGBB` colour, which avoids any byte-order reinterpretation.
+- The `rigidbody` shape is one of `"box"` / `"sphere"` / `"capsule"`, with fields as in `BodyDesc` (`halfExtents`, `radius`, `halfHeight`). `motion` is one of `"static"` / `"dynamic"` / `"kinematic"`. Enums are stored as strings, not integers, so reordering an enum in C++ can never silently change a saved scene.
+- An unknown top-level key or unknown entity key is ignored, so newer files still load in older builds. An out-of-range index, a bad enum string or a wrong array length rejects the whole file.
+- A float round-trips exactly. nlohmann stores numbers as `double` and prints them with enough digits to round-trip, and every `float` is exactly representable as a `double`. The round-trip tests therefore use exact `==`, not an epsilon.
+
+**Step 0 — Prerequisites**
+- [ ] Phase 13 complete: `AssetID`, `.meta` files, UUID-keyed registries, and nlohmann-json in the build
+- [ ] *(Optional)* `#ifdef` the shader debug flags and fix the CWD-relative shader path (Housekeeping). Play mode makes frame time easier to watch, so unoptimised shaders will stand out.
+
+**Step 1 — Components and `IScene` API**
+- [ ] Move `ShapeType` and `MotionType` from `i_physics.hpp` into `types.hpp` so `i_scene.hpp` can use them without including the physics interface
+- [ ] Add `RigidBodyDesc` POD to `types.hpp`: `ShapeType shape`, `MotionType motion`, `vec3 halfExtents`, `float radius`, `float halfHeight`, `float mass`. It has no position or rotation, because those come from the transform.
+- [ ] Add `MeshComponent { AssetID mesh; }` and `RigidBodyComponent { RigidBodyDesc desc; }` to `scene_manager.hpp`
+- [ ] Extend `IScene` (all POD / raw pointer + size, following the existing style):
+  - `SetMesh(EntityID, AssetID mesh)` — `INVALID_ASSET` removes the component
+  - `bool GetMesh(EntityID, AssetID* outMesh)` — returns `false` if the entity has none
+  - `SetRigidBody(EntityID, const RigidBodyDesc* desc)` — `nullptr` removes the component
+  - `bool GetRigidBody(EntityID, RigidBodyDesc* outDesc)`
+  - `SetEntityName(EntityID, const char* name)`
+  - `uint32_t GetAllEntities(EntityID* outBuffer, uint32_t maxCount)` — same contract as `GetRootEntities` (null buffer returns the count)
+  - `EntityID FindEntityByName(const char* name)` — first match, or `INVALID_ENTITY`
+  - `void Clear()` — destroys every entity
+- [ ] Change `MaterialAsset` to `{ char name[64]; AssetID texture; uint32_t tint; }` (Decision 2). Change `MaterialRegistry::Resolve` to `Resolve(MaterialHandle, const TextureRegistry*)`, which looks up the texture handle from the `AssetID` each call. A null registry or an unregistered ID falls back to `INVALID_TEXTURE` (the white fallback). Update the Phase 12 material tests and the inspector material library panel to match.
+- [ ] Add `test_scene.cpp` cases for every new `IScene` method, including removal via `nullptr`, `GetAllEntities` counting with a null buffer, and `Clear()` followed by `CreateEntity` still working
+
+**Step 2 — Scene serializer**
+- [ ] Link the Phase 13 `nlohmann-json` dependency `PRIVATE` to `engine.core.objects` as well
+- [ ] Add `shared/include/nox_scene.hpp` — `NOX_SCENE_VERSION = 1` plus a `SceneResult { bool ok; char message[256]; }` error type
+- [ ] Add `shared/include/scene_serializer.hpp` + `engine/core/src/systems/scene_serializer.cpp`. The header does not include nlohmann.
+  - `SceneResult SaveToString(std::string& out, IScene*, const MaterialRegistry*)`
+  - `SceneResult LoadFromString(const char* text, size_t len, IScene*, MaterialRegistry*)`
+  - `SaveToFile` / `LoadFromFile` — thin wrappers. `SaveToFile` writes to `<path>.tmp` then `MoveFileExW(..., MOVEFILE_REPLACE_EXISTING)`, so a crash mid-save never destroys the previous file.
+  - `SceneResult SaveSubtreeToString(std::string&, EntityID root, ...)` + `LoadAdditiveFromString(...)`, which create entities *without* clearing. Used by Duplicate in Step 4.
+- [ ] Save writes entities depth-first by sibling order (Decision 5). A material is written only if at least one entity references it, and the file's material indices are assigned in first-use order.
+- [ ] Load is transactional (Decision 4): parse → `SceneData` → validate → only then `scene->Clear()`, `materialRegistry->Shutdown()`, and rebuild. On any failure the live scene and registry are untouched and `message` says what was wrong and where (e.g. `entities[3].parent: 7 is not < 3`).
+- [ ] Add `tests/test_scene_serializer.cpp`:
+  - Round trip: names, hierarchy, sibling order, transforms (exact `==`), mesh `AssetID`s, material table and per-entity tint overrides, all three rigidbody shapes and motion types
+  - Two entities sharing one material still share one `MaterialHandle` after load (the Phase 12 sharing contract survives serialization)
+  - Rejection cases, each leaving the scene unchanged: malformed JSON, wrong `format`, wrong `version`, a malformed UUID string, parent index ≥ own index, material index out of range, unknown shape string, 2-element `position` array, and a missing `transform`
+  - An unknown extra key is ignored and the file still loads
+  - An empty scene round-trips to an empty scene
+  - A well-formed but unknown mesh UUID still loads: the entity keeps its `MeshComponent`, and resolution simply fails later (no crash)
+
+**Step 3 — Data-driven systems (render, assets, physics)**
+- [ ] Add `shared/include/scene_assets.hpp` + `engine/core/src/systems/scene_assets.cpp` — `SceneAssets::EnsureLoaded(IScene*, MaterialRegistry*, MeshRegistry*, TextureRegistry*, IRenderer*)`. It walks every `MeshComponent` and material `texture` `AssetID` and calls `Load` for anything not yet registered. Call it after a scene load and after an inspector mesh or texture change, **outside** the offscreen pass, next to `FlushPending`. Nothing is unloaded in this phase: assets stay resident until registry shutdown, and reference counting is out of scope.
+- [ ] Add `shared/include/render_system.hpp` + `engine/core/src/systems/render_system.cpp` — `RenderSystem::Draw(IScene*, MeshRegistry*, MaterialRegistry*, TextureRegistry*, IRenderer*)`. For each entity with a mesh it gets the world transform, resolves the mesh handle by `AssetID` and the material via `Resolve` + `CombineTint`, then calls `DrawMesh`. An unresolved mesh is skipped silently. The editor calls this every frame in *every* mode, so the scene is visible while editing, not only while `game.dll` runs.
+- [ ] Add `shared/include/physics_sync.hpp` + `engine/core/src/systems/physics_sync.cpp` — `class PhysicsSync`, which owns an `EntityID → BodyID` table:
+  - `Begin(IScene*, IPhysics*)` — creates one body per *root* entity with a `RigidBodyComponent`, using the entity's world position and rotation. Parented rigidbodies are skipped with a one-time warning (Decision 9).
+  - `Step(float dt)` — `physics->Step`, then writes every dynamic body's transform back into its entity
+  - `OnTransformEdited(EntityID)` — pushes the entity's transform into its body via `SetTransform`. This is the explicit replacement for the float-comparison edit detection in `GameModule::Update`, because the inspector *knows* when it made an edit.
+  - `End()` — destroys every body it created and clears the table
+- [ ] Add `tests/test_physics_sync.cpp`:
+  - After `Begin`, the body count via `GetDebugBodies` equals the number of root rigidbody entities, and parented ones are skipped
+  - A dynamic box above a static floor falls and stops on the floor after N steps, and the static floor's entity transform is unchanged
+  - `OnTransformEdited` teleports the body, and the next `Step` starts from the new position
+  - After `End`, the body count is 0, and `Begin` → `End` twice in a row works
+- [ ] Add `tests/test_render_system.cpp` with a small recording `IRenderer` fake: only entities with a mesh are drawn, an unregistered `AssetID` is skipped, the world matrix passed to `DrawMesh` matches `GetWorldTransform`, and the material tint equals `CombineTint(asset, override)`
+
+**Step 4 — Editor: files, entity editing, inspector**
+- [ ] Main menu **File**: New Scene, Open…, Save (`Ctrl+S`), Save As…. Use Win32 `GetOpenFileNameW` / `GetSaveFileNameW` filtered to `*.noxscene`.
+- [ ] Track the current scene path and a dirty flag. Any scene tree or inspector edit sets dirty. The window title shows `scene_name*` when dirty. New, Open and closing the editor show an "Unsaved changes — Save / Discard / Cancel" modal when dirty.
+- [ ] On startup, load `assets/scenes/default.noxscene` if it exists, otherwise start empty. Check in `default.noxscene` reproducing today's floor + box setup, with the same positions, meshes, textures and body settings as the current `GameModule::Init`. It references the four assets by the UUIDs in their committed `.meta` files.
+- [ ] Scene tree context menu: Create Empty, Create Child, Rename (`F2`), Duplicate (`Ctrl+D`, implemented as `SaveSubtreeToString` + `LoadAdditiveFromString`), and Delete (`Del`)
+- [ ] Inspector **Mesh** section: a combo listing mesh assets by display name from the `AssetDatabase`, plus "None". Changing it calls `SetMesh`, then `SceneAssets::EnsureLoaded` on the next safe point.
+- [ ] Inspector **Rigidbody** section: an Add / Remove button, a shape combo, shape-appropriate size fields, a motion combo, and mass (hidden for static)
+- [ ] Assets panel: list `assets/scenes/*.noxscene`, and double-click to open (subject to the unsaved-changes prompt)
+- [ ] Log every load or save result to the console panel. A failed load shows `SceneResult::message`.
+
+**Step 5 — Play mode and `game.dll` cleanup**
+- [ ] Add `editor/src/play_controller.cpp/.hpp` — an `EditorMode { Edit, Play, Paused }` state machine that owns the snapshot string and the `PhysicsSync` instance
+  - **Play**: `SaveToString(snapshot)` → `physicsSync.Begin` → mode = Play
+  - **Per frame in Play**: `physicsSync.Step(dt)` → `game->Update(dt)`. In Edit and Paused: neither runs, and `RenderSystem::Draw` always runs.
+  - **Pause / Resume**: toggle between Play and Paused, plus a "Step one frame" button while paused
+  - **Stop**: `physicsSync.End()` → `LoadFromString(snapshot)` → `SceneAssets::EnsureLoaded` → clear the selection → mode = Edit
+- [ ] Viewport toolbar with Play / Pause / Stop buttons, plus a clear visual cue while playing (e.g. a coloured viewport border), so play-time edits are never mistaken for real ones
+- [ ] While in Play: disable File > New/Open/Save and scene-tree create/delete/duplicate. Inspector transform edits are allowed and forwarded to `physicsSync.OnTransformEdited`.
+- [ ] `GameModule` cleanup:
+  - Remove the temporary `AssetID` constants added in Phase 13, entity and body creation from `Init`, remove their destruction from `Shutdown`, and remove all `DrawMesh` calls and the `physics->Step` call
+  - Remove the `posEdited` / `rotEdited` sync block and the `playerX/Y/Z` + `lastPhysRX/RY/RZ` fields from `GameState`; `GameState` keeps only real gameplay state
+  - The debug-draw demo looks up the box via `scene->FindEntityByName("Box")` and reads its transform from the scene
+- [ ] Resolve the `GameContext` ownership contradiction (Housekeeping, 2026-09-18). Update the comment in `game_context.hpp`: `game.dll` *may* store the context. The engine guarantees every pointer stays valid from `Init` until `Shutdown` returns, and passes a fresh context on every hot reload. This matches what `GameModule` already does.
+- [ ] Add a scripting test: hot-reloading `game.dll` leaves the scene's entity count and transforms unchanged
+
+**Step 6 — Soak and verification**
+- [ ] `engine.soak`: 1,000 Play → Stop cycles on the default scene. After the final Stop, the body count is 0, the entity count equals the starting count, and every transform equals the original exactly.
+- [ ] `engine.soak`: a scene of 5,000 entities (random hierarchy, meshes, materials, rigidbodies) survives save → load → save with a byte-identical second save. This also proves save order is deterministic.
+- [ ] Run the soak and ASAN nightly job and check it covers the new tests
+- [ ] Verify in the editor: author a new entity with mesh, material and rigidbody → save → restart the editor → it is identical; Play → the box falls → Stop → the box is back at its authored position
+- [ ] Update the test count in the milestone below
+
+**Out of scope (future phases):** undo/redo (serialized snapshots make a cheap first version possible later), prefabs, standalone `.noxmat` material asset files, entity UUIDs, asset reference counting and unloading, cooked binary scenes, simulated rigidbodies on parented entities, auto-fitting colliders to mesh bounds, and multiple or streamed scenes.
+
+**Milestone:** The editor opens `default.noxscene` and shows the floor and box without `game.dll` creating anything. A new entity with a mesh, material and rigidbody can be authored, saved, and restored exactly after restarting the editor. Pressing Play simulates the scene and Stop returns it to its authored state. Hot-reloading `game.dll` no longer rebuilds the scene. `GameModule` contains only gameplay code. *N* unit tests in `engine.tests` + *M* in `engine.soak`.
+
+### Project Layout additions
+
+```
+/
+├── shared/
+│   └── include/
+│       ├── nox_scene.hpp          # NOX_SCENE_VERSION, SceneResult
+│       ├── scene_serializer.hpp   # Save/Load to string or file (no nlohmann in the header)
+│       ├── scene_assets.hpp       # EnsureLoaded — loads assets a scene references
+│       ├── render_system.hpp      # Draws every entity with a MeshComponent
+│       └── physics_sync.hpp       # Entity ↔ Jolt body lifetime + transform sync
+│
+├── engine/
+│   └── core/
+│       └── src/
+│           └── systems/          # not engine.scene — engine.core.objects code that drives scenes
+│               ├── scene_serializer.cpp
+│               ├── scene_assets.cpp
+│               ├── render_system.cpp
+│               └── physics_sync.cpp
+│
+├── editor/
+│   └── src/
+│       └── play_controller.cpp/.hpp   # Edit / Play / Paused state machine + snapshot
+│
+├── assets/
+│   └── scenes/
+│       └── default.noxscene           # checked in — replaces GameModule::Init's hardcoded setup
+│
+└── tests/
+    ├── test_scene_serializer.cpp
+    ├── test_render_system.cpp
+    └── test_physics_sync.cpp
+```
 
 ---
 
