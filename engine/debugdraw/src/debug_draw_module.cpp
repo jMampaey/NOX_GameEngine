@@ -33,10 +33,14 @@ namespace {
     constexpr uint32_t kCirclePoints   = kCircleSegments * 2;
     constexpr uint32_t kSpherePoints   = 3 * kCirclePoints;
     constexpr uint32_t kCapsulePoints  = (2 * kCircleSegments + 4 * kArcSegments + 4) * 2;
-    constexpr uint32_t kCylinderPoints = (2 * kCircleSegments + 4) * 2;
+    constexpr uint32_t kCylinderSideLines = 8;
+    constexpr uint32_t kCylinderPoints = (2 * kCircleSegments + kCylinderSideLines) * 2;
     constexpr uint32_t kConePoints     = kCirclePoints + 4 * 2;
     constexpr uint32_t kArcPoints      = (kCircleSegments + 2) * 2; // worst case: full 360° + 2 radii
     constexpr uint32_t kArrowPoints    = (1 + 4) * 2;
+
+    static_assert(kCircleSegments % kCylinderSideLines == 0,
+              "side lines must land on ring vertices");
 
     // Swept capsule: segments per traced curve between the start and end pose
     constexpr uint32_t kSweepSteps     = 12;
@@ -145,21 +149,32 @@ namespace {
         }
     }
 
-    // Cylinder along local Y: two rings and four side lines
+    // Cylinder along local Y: top/bottom rings, evenly spaced side lines that sit
+    // on ring vertices, and a cross on each cap so the flat ends read as discs.
     void AppendCylinder(std::vector<vec3>& out, const mat4& xf, const float r, const float h) {
+        // Transform each ring vertex once; segments below index into these
+        vec3 top[kCircleSegments];
+        vec3 bot[kCircleSegments];
         constexpr float step = 2.f * Math::PI / static_cast<float>(kCircleSegments);
         for (uint32_t i = 0; i < kCircleSegments; ++i) {
-            const float a0 = step * static_cast<float>(i);
-            const float a1 = step * static_cast<float>(i + 1);
-            const float c0 = cosf(a0) * r, s0 = sinf(a0) * r;
-            const float c1 = cosf(a1) * r, s1 = sinf(a1) * r;
-            SegXf(out, xf, {c0,  h, s0}, {c1,  h, s1});
-            SegXf(out, xf, {c0, -h, s0}, {c1, -h, s1});
+            const float a = step * static_cast<float>(i);
+            const float c = cosf(a) * r, s = sinf(a) * r;
+            top[i] = TransformPoint(xf, {c,  h, s});
+            bot[i] = TransformPoint(xf, {c, -h, s});
         }
-        SegXf(out, xf, { r, -h, 0.f}, { r, h, 0.f});
-        SegXf(out, xf, {-r, -h, 0.f}, {-r, h, 0.f});
-        SegXf(out, xf, {0.f, -h,  r}, {0.f, h,  r});
-        SegXf(out, xf, {0.f, -h, -r}, {0.f, h, -r});
+
+        // Rings
+        for (uint32_t i = 0; i < kCircleSegments; ++i) {
+            const uint32_t n = (i + 1) % kCircleSegments;
+            Seg(out, top[i], top[n]);
+            Seg(out, bot[i], bot[n]);
+        }
+
+        // Side lines, snapped to ring vertices
+        constexpr uint32_t sideStride = kCircleSegments / kCylinderSideLines;
+        for (uint32_t i = 0; i < kCircleSegments; i += sideStride) {
+            Seg(out, bot[i], top[i]);
+        }
     }
 
     mat4 RotationOnly(const vec3& position, const vec3& eulerDegrees) {
