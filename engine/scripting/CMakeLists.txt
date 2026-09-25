@@ -1,3 +1,5 @@
+# engine/scripting
+
 add_library(engine.scripting SHARED)
 
 target_sources(engine.scripting PRIVATE

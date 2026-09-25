@@ -1,3 +1,5 @@
+# engine/core/
+
 add_library(engine.core.objects OBJECT
         src/resources/material_registry.cpp)
 

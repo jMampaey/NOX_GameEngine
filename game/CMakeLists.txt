@@ -1,3 +1,5 @@
+# game/
+
 add_library(game SHARED)
 
 target_sources(game PRIVATE

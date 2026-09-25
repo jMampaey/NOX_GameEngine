@@ -1,3 +1,5 @@
+# engine/scene/
+
 add_library(engine.scene.objects OBJECT
         src/scene_manager.cpp
         src/scene_manager.hpp

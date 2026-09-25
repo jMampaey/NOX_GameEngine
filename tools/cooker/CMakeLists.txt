@@ -1,4 +1,6 @@
-﻿add_executable(engine.cooker)
+﻿# tools/cooker/
+
+add_executable(engine.cooker)
 
 target_sources(engine.cooker PRIVATE
         src/main.cpp

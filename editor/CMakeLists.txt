@@ -1,3 +1,5 @@
+# editor/
+
 add_executable(editor)
 
 target_sources(editor PRIVATE

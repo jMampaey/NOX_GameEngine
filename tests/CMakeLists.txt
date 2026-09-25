@@ -1,4 +1,6 @@
-﻿add_executable(engine.tests)
+﻿# tests/
+
+add_executable(engine.tests)
 
 target_sources(engine.tests PRIVATE
         main.cpp
