@@ -1,26 +1,40 @@
 ﻿#include "console_panel.hpp"
 
 #include <cstdio>
+#include <iterator>
 #include <string>
 
 namespace {
+    const ImVec4 kDebugColor   = {0.55f, 0.75f, 1.00f, 1.f}; // light blue
     const ImVec4 kWarningColor = {1.00f, 0.80f, 0.30f, 1.f};
     const ImVec4 kErrorColor   = {1.00f, 0.40f, 0.40f, 1.f};
+
+    // How each level appears in the toolbar and the line list. Indexed by
+    // LogLevel, so the rows must stay in enum order.
+    struct LevelStyle {
+        const char* label;   // toolbar checkbox text
+        const char* id;      // stable ImGui id, so the changing count doesn't reset state
+        ImVec4      color;
+        bool        colored; // false = default text color
+    };
+
+    constexpr size_t kLevelCount = static_cast<size_t>(LogLevel::Count);
+
+    const LevelStyle kLevelStyles[] = {
+        {"Debug",    "debug",    kDebugColor,   true},
+        {"Info",     "info",     {},            false},
+        {"Warnings", "warnings", kWarningColor, true},
+        {"Errors",   "errors",   kErrorColor,   true},
+    };
+    static_assert(std::size(kLevelStyles) == kLevelCount, "kLevelStyles needs one row per LogLevel");
+
+    size_t LevelIndex(const LogLevel level) { return static_cast<size_t>(level); }
 
     // Fixed-width local time "HH:MM:SS.mmm" — zero-padded so every line lines up
     void FormatTimestamp(const LogTime& time, char* out, const size_t size) {
         snprintf(out, size, "[%02u:%02u:%02u.%03u]", static_cast<unsigned>(time.hour),
                  static_cast<unsigned>(time.minute), static_cast<unsigned>(time.second),
                  static_cast<unsigned>(time.millisecond));
-    }
-
-    uint32_t& CounterFor(const LogLevel level, uint32_t& info, uint32_t& warning, uint32_t& error) {
-        switch (level) {
-            case LogLevel::Warning: return warning;
-            case LogLevel::Error:   return error;
-            case LogLevel::Info:
-            default:                return info;
-        }
     }
 }
 
@@ -48,7 +62,7 @@ void ConsolePanel::Draw() {
 void ConsolePanel::Clear() {
     m_lines.clear();
     m_visible.clear();
-    m_infoCount = m_warningCount = m_errorCount = 0;
+    m_levelCount.fill(0);
     m_scrollToBottom = true;
 }
 
@@ -59,13 +73,13 @@ void ConsolePanel::DrainNewLines() {
     m_capture->Drain(m_incoming);
 
     for (LogLine& line : m_incoming) {
-        ++CounterFor(line.level, m_infoCount, m_warningCount, m_errorCount);
+        ++m_levelCount[LevelIndex(line.level)];
         m_lines.push_back(std::move(line));
     }
 
     // Keep history bounded; keep the counters in sync with what remains
     while (m_lines.size() > kMaxLines) {
-        --CounterFor(m_lines.front().level, m_infoCount, m_warningCount, m_errorCount);
+        --m_levelCount[LevelIndex(m_lines.front().level)];
         m_lines.pop_front();
     }
 }
@@ -95,23 +109,20 @@ void ConsolePanel::DrawToolbar() {
 
     ImGui::SameLine();
     ImGui::TextDisabled("|");
-    ImGui::SameLine();
 
-    char label[48];
-    snprintf(label, sizeof(label), "Info (%u)###info", m_infoCount);
-    ImGui::Checkbox(label, &m_showInfo);
-    ImGui::SameLine();
+    // One checkbox per level, in its own color, with a live line count
+    for (size_t i = 0; i < kLevelCount; ++i) {
+        const LevelStyle& style = kLevelStyles[i];
 
-    ImGui::PushStyleColor(ImGuiCol_Text, kWarningColor);
-    snprintf(label, sizeof(label), "Warnings (%u)###warnings", m_warningCount);
-    ImGui::Checkbox(label, &m_showWarnings);
-    ImGui::PopStyleColor();
-    ImGui::SameLine();
+        ImGui::SameLine();
+        if (style.colored) ImGui::PushStyleColor(ImGuiCol_Text, style.color);
 
-    ImGui::PushStyleColor(ImGuiCol_Text, kErrorColor);
-    snprintf(label, sizeof(label), "Errors (%u)###errors", m_errorCount);
-    ImGui::Checkbox(label, &m_showErrors);
-    ImGui::PopStyleColor();
+        char label[48];
+        snprintf(label, sizeof(label), "%s (%u)###%s", style.label, m_levelCount[i], style.id);
+        ImGui::Checkbox(label, &m_showLevel[i]);
+
+        if (style.colored) ImGui::PopStyleColor();
+    }
 
     ImGui::SameLine();
     ImGui::TextDisabled("|");
@@ -126,11 +137,7 @@ void ConsolePanel::DrawToolbar() {
 // ── Log lines ──────────────────────────────────────────────────────────────
 
 bool ConsolePanel::PassesFilters(const LogLine& line) const {
-    switch (line.level) {
-        case LogLevel::Info:    if (!m_showInfo)     return false; break;
-        case LogLevel::Warning: if (!m_showWarnings) return false; break;
-        case LogLevel::Error:   if (!m_showErrors)   return false; break;
-    }
+    if (!m_showLevel[LevelIndex(line.level)]) return false;
     return m_filter.PassFilter(line.text.c_str());
 }
 
@@ -163,11 +170,10 @@ void ConsolePanel::DrawLines() {
                 ImGui::SameLine();
             }
 
-            const bool colored = line.level != LogLevel::Info;
-            if (colored)
-                ImGui::PushStyleColor(ImGuiCol_Text, line.level == LogLevel::Error ? kErrorColor : kWarningColor);
+            const LevelStyle& style = kLevelStyles[LevelIndex(line.level)];
+            if (style.colored) ImGui::PushStyleColor(ImGuiCol_Text, style.color);
             ImGui::TextUnformatted(line.text.c_str(), line.text.c_str() + line.text.size());
-            if (colored) ImGui::PopStyleColor();
+            if (style.colored) ImGui::PopStyleColor();
         }
     }
     clipper.End();

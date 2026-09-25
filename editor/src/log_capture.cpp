@@ -179,6 +179,7 @@ bool LogCapture::TakeTag(std::string& text, LogLevel& level) {
         LogLevel         level;
     };
     static constexpr Tag kTags[] = {
+        {Log::detail::kDebugTag,   LogLevel::Debug},
         {Log::detail::kInfoTag,    LogLevel::Info},
         {Log::detail::kWarningTag, LogLevel::Warning},
         {Log::detail::kErrorTag,   LogLevel::Error},

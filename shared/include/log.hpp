@@ -9,12 +9,13 @@
 // ── Log ────────────────────────────────────────────────────────────────────
 // Leveled logging with std::format syntax:
 //
+//     Log::Debug("Picked entity {} at ({:.1f}, {:.1f})", id, x, y);
 //     Log::Info("Loaded {} meshes in {:.2f} ms", count, ms);
 //     Log::Warning("Texture '{}' not found, using fallback", path);
 //     Log::Error("Shader {} failed to compile", name);
 //
 // Each call writes to stdout with a level tag in front of every line
-// ("[INFO] ", "[WARN] ", "[ERROR] "). That is all it does — LogCapture already
+// ("[DEBUG] ", "[INFO] ", "[WARN] ", "[ERROR] "). That is all it does — LogCapture already
 // tees stdout into the editor's Console panel, and it reads the tag to set the
 // line's level exactly instead of guessing from the words in it. Outside the
 // editor (game, tests, cooker) the tagged lines just go to the console.
@@ -37,6 +38,7 @@ namespace Log {
 
 namespace detail {
 
+inline constexpr std::string_view kDebugTag   = "[DEBUG] ";
 inline constexpr std::string_view kInfoTag    = "[INFO] ";
 inline constexpr std::string_view kWarningTag = "[WARN] ";
 inline constexpr std::string_view kErrorTag   = "[ERROR] ";
@@ -72,6 +74,11 @@ inline void Write(const std::string_view tag, const std::string_view message) {
 }
 
 } // namespace detail
+
+template <typename... Args>
+void Debug(std::format_string<Args...> fmt, Args&&... args) {
+    detail::Write(detail::kDebugTag, std::format(fmt, std::forward<Args>(args)...));
+}
 
 template <typename... Args>
 void Info(std::format_string<Args...> fmt, Args&&... args) {

@@ -18,7 +18,7 @@
 // dynamic CRT (/MD), so printf from any module — including hot-reloaded
 // game.dll and third-party libraries — ends up here without code changes.
 //
-// Lines written with Log::Info / Log::Warning / Log::Error (log.hpp) carry a
+// Lines written with Log::Debug / Info / Warning / Error (log.hpp) carry a
 // level tag; the tag sets the level and is stripped from the panel text. Plain
 // printf lines have no tag and fall back to keyword-based classification.
 //
@@ -29,10 +29,15 @@
 // The main thread takes lines out with Drain() — the same queue-and-drain
 // pattern used for cross-thread events elsewhere in the engine.
 
+// Ordered by severity. Debug is only ever set by a Log::Debug tag; plain
+// printf lines are never guessed to be Debug. Count must stay last — the
+// Console panel sizes its per-level arrays with it.
 enum class LogLevel : uint8_t {
+    Debug,
     Info,
     Warning,
     Error,
+    Count,
 };
 
 // Local wall-clock time a line was captured. Stored broken down so the panel

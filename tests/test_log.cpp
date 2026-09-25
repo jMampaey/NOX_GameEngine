@@ -60,6 +60,10 @@ TEST_SUITE("Log formatting") {
         CHECK(Log::detail::FormatLines("[INFO] ", "a\n\nb") == "[INFO] a\n[INFO] \n[INFO] b\n");
     }
 
+    TEST_CASE("Debug tag is applied") {
+        CHECK(Log::detail::FormatLines(Log::detail::kDebugTag, "x") == "[DEBUG] x\n");
+    }
+
     TEST_CASE("Empty message produces one tagged line") {
         CHECK(Log::detail::FormatLines("[ERROR] ", "") == "[ERROR] \n");
     }
@@ -71,19 +75,22 @@ TEST_SUITE("Log capture") {
     TEST_CASE("Each Log call maps to its level and the tag is stripped") {
         std::vector<LogLine> lines;
         const bool captured = CaptureMarkedLines([] {
+            Log::Debug("{} debug", kMarker);
             Log::Info("{} info", kMarker);
             Log::Warning("{} warning", kMarker);
             Log::Error("{} error", kMarker);
         }, lines);
         if (!captured) return;
 
-        REQUIRE(lines.size() == 3);
-        CHECK(lines[0].level == LogLevel::Info);
-        CHECK(lines[0].text == std::format("{} info", kMarker));
-        CHECK(lines[1].level == LogLevel::Warning);
-        CHECK(lines[1].text == std::format("{} warning", kMarker));
-        CHECK(lines[2].level == LogLevel::Error);
-        CHECK(lines[2].text == std::format("{} error", kMarker));
+        REQUIRE(lines.size() == 4);
+        CHECK(lines[0].level == LogLevel::Debug);
+        CHECK(lines[0].text == std::format("{} debug", kMarker));
+        CHECK(lines[1].level == LogLevel::Info);
+        CHECK(lines[1].text == std::format("{} info", kMarker));
+        CHECK(lines[2].level == LogLevel::Warning);
+        CHECK(lines[2].text == std::format("{} warning", kMarker));
+        CHECK(lines[3].level == LogLevel::Error);
+        CHECK(lines[3].text == std::format("{} error", kMarker));
     }
 
     TEST_CASE("Format arguments are applied") {
@@ -125,6 +132,17 @@ TEST_SUITE("Log capture") {
         CHECK(lines[0].level == LogLevel::Info);
         CHECK(lines[1].level == LogLevel::Warning);
         CHECK(lines[2].level == LogLevel::Error);
+    }
+
+    TEST_CASE("Untagged output is never classified as Debug") {
+        std::vector<LogLine> lines;
+        const bool captured = CaptureMarkedLines([] {
+            std::fputs("nox-log-test debug draw initialized\n", stdout);
+        }, lines);
+        if (!captured) return;
+
+        REQUIRE(lines.size() == 1);
+        CHECK(lines[0].level == LogLevel::Info);
     }
 
     TEST_CASE("Tag text in the middle of a line is not treated as a tag") {

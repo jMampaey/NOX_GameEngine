@@ -25,6 +25,8 @@ namespace {
 
     // Log:: API — level comes from the tag, text is shown without it
     void PrintLogApiTests() {
+        Log::Debug("[Test] Log::Debug plain message");
+        Log::Debug("[Test] Log::Debug formatted values entity={} pos=({:.1f}, {:.1f}, {:.1f})", 7, 1.f, 2.5f, -3.f);
         Log::Info("[Test] Log::Info plain message");
         Log::Info("[Test] Log::Info formatted values int={} float={:.2f} string='{}'", 42, 3.14159f, "hello");
         Log::Warning("[Test] Log::Warning texture '{}' not found, using fallback", "missing.png");
@@ -44,6 +46,7 @@ namespace {
         Log::Info("[Test] Info despite keywords: 0 errors, 0 failures, no asserts hit");
         Log::Warning("[Test] Warning without the keyword: asset reload took 120 ms");
         Log::Error("[Test] Error without a keyword: scene file is truncated");
+        Log::Debug("[Test] Debug despite keywords: assert and error paths checked");
         Log::Info("[Test] Info with [WARN] in the middle of the line (only a leading tag counts)");
     }
 
@@ -85,6 +88,8 @@ namespace {
                 for (int i = 0; i < kLinesPerThread; ++i) {
                     if (i == kLinesPerThread - 1)
                         Log::Warning("[Test] worker {} line {} (last line is a warning)", t, i);
+                    else if (i == 0)
+                        Log::Debug("[Test] worker {} line {} (first line is debug)", t, i);
                     else
                         Log::Info("[Test] worker {} line {}", t, i);
                 }
