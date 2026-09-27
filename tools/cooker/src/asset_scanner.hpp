@@ -1,0 +1,116 @@
+#pragma once
+
+#include "asset_id.hpp"
+#include "asset_meta.hpp"
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+// ── AssetScanner ───────────────────────────────────────────────────────────
+//
+// The single implementation of "what changed in the source tree since last
+// time" (Phase 13, Step 3). AssetDatabase::Scan runs it once at startup and
+// the AssetWatcher runs it on every poll, so both always agree on what counts
+// as a move, a duplicate or a removal.
+//
+// Scan() compares the file system against the table from the previous scan
+// and returns a list of changes. It writes .meta files where the rules say so
+// (a missing meta, or the newer copy of a duplicated UUID) but it never cooks
+// and never publishes events — the caller decides what to do with the changes
+// (Cook() is provided for that). No threads, no sleeping: tests call Scan()
+// directly and deterministically.
+//
+// Rules, applied in this order within one scan:
+//   1. Every supported source (.obj .png .jpg .jpeg .tga) under the root is
+//      matched with "<source>.meta".
+//        - no meta          → generate a UUID and write the meta
+//        - broken meta      → warning; the asset is skipped, and an entry the
+//                             table already had for that path is KEPT (never
+//                             reported as removed, never re-UUIDed)
+//        - meta from a newer engine version → same as broken, never rewritten
+//   2. Duplicate UUIDs (a source copied together with its meta): the copy
+//      with the OLDEST creation time keeps the UUID, every other copy gets a
+//      new UUID written to its meta (Decision 8). Creation time, because
+//      Windows keeps the last-write time on copy but sets a new creation time.
+//   3. Each remaining (UUID, path) is compared with the table:
+//        - UUID unknown                  → Added
+//        - UUID known at another path    → Moved (moves never need a re-cook:
+//                                          the cooked file name is the UUID)
+//        - UUID known at the same path   → Modified, only if it needs a cook
+//   4. Table entries whose UUID was not seen anywhere → Removed. Because moves
+//      are matched by UUID first, a move is never reported as remove + add.
+//   5. A .meta whose source file doesn't exist is reported as an orphan
+//      warning and left on disk — the user may be halfway through a move.
+//
+// A cook is needed when the cooked file "<cookedDir>/<uuid>.<ext>" is
+// missing, older than the source or its .meta, or written in an older format
+// version. needsCook is set on Added / Moved / Modified changes accordingly.
+//
+// Paths in the table and in changes are relative to the source root, with
+// forward slashes ("props/crate.obj").
+//
+// Thread safety: an AssetScanner instance and its table must only be used
+// from one thread at a time. The startup scan and the watcher each own theirs.
+
+struct AssetRecord {
+    AssetID     id;
+    AssetType   type = AssetType::Mesh;
+    std::string sourcePath; // relative to the source root, '/' separators
+};
+
+using AssetTable = std::vector<AssetRecord>;
+
+enum class AssetChangeKind : uint8_t {
+    Added,
+    Moved,
+    Modified,
+    Removed,
+};
+
+struct AssetChange {
+    AssetChangeKind kind      = AssetChangeKind::Added;
+    AssetID         id;
+    AssetType       type      = AssetType::Mesh;
+    std::string     sourcePath;   // current path (for Removed: the last known path)
+    std::string     previousPath; // Moved only
+    bool            needsCook = false;
+};
+
+struct AssetScanResult {
+    std::vector<AssetChange> changes;
+    std::vector<std::string> warnings; // orphaned / broken metas, regenerated duplicates, unreadable files
+};
+
+class AssetScanner {
+public:
+    AssetScanner(std::string sourceRoot, std::string cookedDir);
+
+    // Compare the file system with `table`, update `table` to match, and return
+    // what changed. A missing source root is reported as a warning and treated
+    // as "nothing seen", so every known asset is reported Removed.
+    AssetScanResult Scan(AssetTable& table) const;
+
+    // Cook the source of an Added / Moved / Modified change to its UUID-named
+    // cooked file. Returns false (logged) on failure.
+    bool Cook(const AssetChange& change) const;
+
+    // "<cookedDir>/<uuid>.noxmesh|.noxtex"
+    [[nodiscard]] std::string CookedPath(AssetID id, AssetType type) const;
+
+    // Absolute-ish path of a table/change path: "<sourceRoot>/<relative>"
+    [[nodiscard]] std::string SourcePath(const std::string& relative) const;
+
+    [[nodiscard]] const std::string& SourceRoot() const { return m_sourceRoot; }
+    [[nodiscard]] const std::string& CookedDir() const { return m_cookedDir; }
+
+private:
+    [[nodiscard]] bool NeedsCook(const std::string& relativeSource, AssetID id, AssetType type) const;
+
+    std::string m_sourceRoot;
+    std::string m_cookedDir;
+};
+
+// Finds an entry by UUID, or nullptr
+AssetRecord* FindRecord(AssetTable& table, AssetID id);
+const AssetRecord* FindRecord(const AssetTable& table, AssetID id);

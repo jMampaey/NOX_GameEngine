@@ -10,6 +10,8 @@
 # stb_image gets it through this library.
 add_library(engine.cooker.objects OBJECT
         src/asset_meta.cpp
+        src/asset_scanner.cpp
+        src/asset_scanner.hpp
         src/cooker.cpp
         src/cooker.hpp
         src/obj_parser.cpp

@@ -6,6 +6,8 @@ target_sources(editor PRIVATE
         src/main.cpp
         src/editor_ui.cpp
         src/editor_camera.cpp
+        src/asset_database.cpp
+        src/asset_database.hpp
         src/asset_watcher.cpp
         src/crash_handler.cpp
         src/crash_handler.hpp
@@ -29,8 +31,8 @@ target_include_directories(editor PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/src/panels"
 )
 
-# engine.cooker.objects brings cooker.cpp, obj_parser.cpp and the stb_image
-# implementation, plus their include directories
+# engine.cooker.objects brings cooker.cpp, obj_parser.cpp, asset_meta.cpp,
+# asset_scanner.cpp and the stb_image implementation, plus their include directories
 target_link_libraries(editor PRIVATE
         engine.interfaces
         engine.core.objects

@@ -24,10 +24,12 @@ target_sources(engine.tests PRIVATE
         test_asset_id.cpp
         test_asset_meta.cpp
         test_cooked_assets.cpp
+        test_asset_scanner.cpp
         test_texture.cpp
         test_material_registry.cpp
         test_log.cpp
         "${CMAKE_SOURCE_DIR}/editor/src/log_capture.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/asset_database.cpp"
 )
 
 target_include_directories(engine.tests PRIVATE

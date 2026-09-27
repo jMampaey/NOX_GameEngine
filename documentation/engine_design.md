@@ -713,7 +713,8 @@ Test count after these fixes: 286 in `engine.tests` + 14 in `engine.soak` = 300 
 All done before starting Phase 13. Every item compiles, `engine.tests` passes, and each was verified in the editor.
 
 - [x] **W1 — Phase 12 material rendering had regressed.** `game_module.cpp` and `inspector_panel.cpp` had both rolled back to their Phase 11 versions (the headers and every engine-side Phase 12 piece survived, so it compiled and every test passed). Restored: `GameModule::Init` creates the `Checker` and `Grid` materials and assigns them; `Update` draws through `ResolveEntityMaterial` (`MaterialRegistry::Resolve` + `CombineTint`); `Shutdown` destroys only the materials it created. The review's claim that the inspector picker "still exists" was wrong — it had to be rewritten too.
-  - *Temporary:* `TextureRegistry::FlushPending` gives a hot-reloaded texture a **new** handle, so a `MaterialAsset` holding the old one would render white. `GameModule::SyncTextureHandle` / `RemapMaterialTexture` patch every material still pointing at the old handle. Removed in Phase 14, when `MaterialAsset` stores an `AssetID`.
+  - *Temporary:* `TextureRegistry::FlushPending` gives a hot-reloaded texture a **new** handle, so a `MaterialAsset` holding the old one would render white. `GameModule::SyncMaterialTextures` patches every material still pointing at an old handle. Removed in Phase 14, when `MaterialAsset` stores an `AssetID`.
+  - *Fixed later (2026-09-27):* the first version remapped one texture at a time. Because the renderer **reuses freed slots**, one texture's new handle can equal another's old handle (seen in practice: grid's new handle was checkerboard's old one), so a sequential remap could move a material twice. It now collects every change first and applies them in one pass against the old handles. Lesson for Phase 14: a stored GPU handle is unsafe as soon as slots are reused.
   - *Lesson:* nothing tests the `game.dll` draw path, which is why the regression was invisible. Phase 14's recording `IRenderer` fake (`test_render_system.cpp`) closes that gap.
 - [x] **W2 — Dead `DrawDebugBox` removed** from `IRenderer`, `D3D12Renderer` and the three `StubRenderer`s (`test_mesh_registry.cpp`, `test_mesh_loader.cpp`, `test_cooker.cpp`), along with its leftover `printf` counter and the unit-cube VB/IB it alone used. `m_debugPSO` (depth off) stays — `DrawDebugLines(..., depthTest = false)` uses it. Third time all stubs needed the same edit; merge them into one shared stub when Phase 14 adds the recording fake.
 - [x] **Shader compile flags** — one `kShaderCompileFlags` constant at the top of `d3d12_renderer.cpp`, used by all four `D3DCompile*` calls: `D3DCOMPILE_DEBUG | D3DCOMPILE_SKIP_OPTIMIZATION` under `_DEBUG`, `D3DCOMPILE_OPTIMIZATION_LEVEL3` otherwise. Previously the mesh shader was always unoptimised and the debug-line shader never had debug info. Closes the long-standing Housekeeping item (flags part only — see below).
@@ -727,6 +728,10 @@ All done before starting Phase 13. Every item compiles, `engine.tests` passes, a
 - [x] **All panels can be closed and reopened** — `IPanel` is now a small base class owning the panel's name and open flag. Every panel calls `ImGui::Begin(GetName(), OpenFlag())`; the Window menu is generated from the panel list; `EditorUI` calls `Draw()` only on open panels and a new `Tick()` on every panel every frame (the Console drains `LogCapture` there so nothing is lost while it's closed). The dockspace layout uses `GetName()` so each title is defined once. `IPanel` now holds state, so a rename to `EditorPanel` would suit the `I` prefix convention better.
 - [x] **`panel_utils.hpp`** — header-only, editor-private ImGui helpers shared by the Inspector and Materials panel (`UnpackTint` / `PackTint` using ImGui's rounding converters, `FileName`).
 - [x] ImGui ID conflict in the Inspector: the "Material" header and combo shared a label; the combo is now `"Material##picker"`.
+
+**Found while verifying the fixes (2026-09-27):**
+- [x] **Asset hot-reload never worked since the queue-and-drain change.** `EditorUI::m_eventBus` was never assigned, and `EventQueue::FlushTo` silently discards events when the bus is null, so no `AssetUpdatedEvent` ever reached a registry. `EditorUI::Init` now stores the bus and warns when the watcher can't start. `AssetWatcher::Init` ignoring its `eventBus` parameter is what made the mistake easy — Phase 13 Step 3b removes that parameter.
+- [x] **Textures rendered mirrored.** `cube.obj` / `floor.obj` were authored with left-handed UVs (and the floor also wound against its normal). The assets were corrected, and the OBJ importer now detects handedness itself: an area-weighted vote over every triangle's UV frame (U × V against the normal). Winding-vs-normal can't detect handedness, because a mirror flips positions and normals together. A left-handed file is converted by negating Z and reversing every triangle; any triangle still wound against its normals gets the old per-triangle fix and a warning. `ObjParser::Parse(path, ObjHandedness)` can force a convention (the hook for a future `.meta` import setting). Tests: `test_obj_handedness.cpp` uses the original files as fixtures and checks they cook to the same mesh as the corrected ones.
 
 **Carried from the review, not done here:**
 - [ ] **Static analysis in CI** — still the top stability item (Priority 5).
@@ -976,73 +981,62 @@ The registry is the bridge: `Load(AssetID)` / `Get(AssetID)` → handle.
 
 **7. One writer for `.meta` files: the watcher thread.** At startup, before the watcher thread starts, `AssetDatabase::Scan` runs on the main thread. It walks the source tree, generates missing `.meta` files, and resolves duplicates. It then hands a snapshot of the UUID → path table to the watcher, which owns its private copy from then on and is the *only* code that creates or edits `.meta` files. The main-thread `AssetDatabase` mirrors changes through the existing queue-and-drain events. There is no shared mutable table and no lock, following the same model the watcher already uses for `AssetUpdatedEvent`. Editor-initiated renames in the Assets panel simply move both files on disk and let the watcher detect the move, so there is exactly one code path for moves.
 
+*Implementation note (Step 3a):* the startup scan and the per-poll watcher logic are one class, `AssetScanner`, which compares the file system with the previous table and returns a list of changes. It never cooks or publishes; the database and the watcher each own an instance and a table, so the "one writer, no shared table" rule holds and both always classify changes identically.
+
 **8. Explicit rules for the two classic failure cases.**
 - **Duplicate UUID** (a source file copied together with its `.meta`): the file with the *newer creation time* keeps the source bytes but gets a freshly generated UUID. Creation time is used rather than write time because Windows preserves the last-write time on copy but sets a new creation time. A warning is logged either way.
 - **Source moved without its `.meta`** (or `.meta` deleted): the watcher sees a source with no `.meta` and generates a new UUID. References to the old UUID break. This cannot be detected automatically, so the Assets panel is the supported way to rename and move files, and an orphaned `.meta` (a `.meta` with no source next to it) is reported as a warning so the user can put things back. Orphaned `.meta` files are never deleted automatically, because the user may be halfway through a manual move.
 
 **9. Deleting a source keeps the cooked file until an explicit clean.** When a source disappears, the watcher emits `AssetRemovedEvent`. The registries keep the loaded resource, and the cooked file stays on disk. A "Clean Orphaned Cooked Files" action in the Assets panel deletes any `assets/<uuid>.*` whose UUID no longer has a `.meta`.
 
-**Step 0 — Prerequisites (from Housekeeping)**
-- [ ] Physically delete the orphaned `engine/core/src/events/event_bus.hpp` and `sandbox/` from disk
-- [ ] Extract cooker sources into an `engine.cooker.objects` OBJECT library (Housekeeping, 2026-09-18). This phase adds `.meta` reading and writing to the cooker, so the extraction prevents a third duplicate compile of the same sources into `editor.exe` and `engine.cooker.exe`.
-- [ ] Consolidate the three registries into `ResourceRegistry<Key, Value>` (Housekeeping, 2026-09-18), with the key type ready to become `AssetID`. Rekeying three near-identical registries would mean writing the same change three times.
+**Step 0 — Prerequisites (from Housekeeping)** ✅
+- [x] Physically delete the orphaned `engine/core/src/events/event_bus.hpp` and `sandbox/` from disk (confirmed by the 2026-09-25 review)
+- [x] Extract cooker sources into an `engine.cooker.objects` OBJECT library. The stb implementation moved into it as the only copy (`editor/src/stb_impl.cpp` deleted); `editor` and `engine.tests` link the library instead of compiling cooker sources themselves.
+- [x] Consolidate the registries into `ResourceRegistry<Key, Traits>` (`shared/include/resource_registry.hpp`). **Deviation:** only `MeshRegistry` and `TextureRegistry` became aliases of the template. `MaterialRegistry` creates named assets in memory, is looked up by handle and has no loading or hot reload, so it stays its own class. Also:
+  - The key is `ResourcePath` (normalised, case-insensitive; null / empty / too-long paths are invalid instead of silently truncated). Switching to `AssetID` means two overloads (`IsValidKey`, `DescribeKey`) plus the traits' `Load`.
+  - **Failed loads are remembered and retried** (pulled forward from Step 4): the key stays registered with an invalid handle and loads on `MarkStale` + `FlushPending` or a repeated `Load`. `ForEach` skips entries that aren't loaded.
+  - The old headers claimed `MarkStale` was safe from any thread; it never was (`Find` races with `Load`). The contract is now main thread only.
+  - Tests: `test_resource_registry.cpp` (fake traits and context — the texture registry previously had no tests at all).
 
-**Step 1 — `AssetID` type**
-- [ ] Add `shared/include/asset_id.hpp` — `AssetID`, `INVALID_ASSET`, `enum class AssetType : uint32_t { Mesh, Texture }`, and declarations for `Generate()`, `ToString(AssetID, char* out, uint32_t size)` (needs 37 bytes), `bool FromString(const char*, AssetID* out)`, and `MakeCookedPath(char* out, uint32_t size, const char* cookedRoot, AssetID, AssetType)`
-- [ ] Include it from `types.hpp` so components and `MaterialAsset` can hold an `AssetID` in Phase 14
-- [ ] Implement in `engine/core/src/assets/asset_id.cpp`, with version and variant bits set as in Decision 3
-- [ ] Add `tests/test_asset_id.cpp`:
-  - 10,000 generated IDs contain no duplicates and no `INVALID_ASSET`
-  - Every generated ID has version nibble `4` and variant bits `10`
-  - `ToString` → `FromString` round-trips exactly, and the output is lowercase `8-4-4-4-12`
-  - `FromString` rejects an empty string, the wrong length, a missing hyphen and a non-hex character, but accepts uppercase hex (be liberal in what you read, strict in what you write)
-  - `MakeCookedPath` produces `<root>/<uuid>.noxmesh` / `.noxtex`, and returns failure (not a truncated path) when the buffer is too small
+**Step 1 — `AssetID` type** ✅
+- [x] `shared/include/asset_id.hpp`, included from `types.hpp`; implemented in `engine/core/src/assets/asset_id.cpp`. **Deviation:** `Generate`, `ToString` and `FromString` are members (`AssetID::Generate()`, `id.ToString(...)`, `AssetID::FromString(...)`) rather than global free functions, to avoid clashes with generic names; the struct is still a 16-byte POD (`static_assert`). `MakeCookedPath` stays a free function. The generator is seeded with eight `random_device` words through a `seed_seq`.
+- [x] `tests/test_asset_id.cpp` — everything listed originally, plus a fixed sample checked against known `hi`/`lo` values (a round trip alone can't catch a bit-order mistake made the same way in both directions) and leading zeros in every group.
 
-**Step 2 — `.meta` files and cooked formats**
-- [ ] Add `nlohmann-json` to `vcpkg.json`. Link it `PRIVATE` to `engine.cooker.objects` only, and never include it from `shared/include/`. Parse with `allow_exceptions = false`.
-- [ ] Add `shared/include/asset_meta.hpp` + `tools/cooker/src/asset_meta.cpp` — `struct AssetMeta { AssetID id; AssetType type; }`, `bool ReadMeta(const char* metaPath, AssetMeta* out)`, `bool WriteMeta(const char* metaPath, const AssetMeta&)`. Writes go to `<path>.tmp` then `MoveFileExW(..., MOVEFILE_REPLACE_EXISTING)` so a crash never leaves a half-written `.meta`.
-- [ ] Add `AssetID id` to `NoxMeshHeader` (→ 32 bytes, `NOX_MESH_VERSION` = 3) and to `NoxTexHeader` (→ 32 bytes, `NOX_TEX_VERSION` = 2). Keep the `static_assert` on header size.
-- [ ] Change `MeshLoader::Load` and `TextureLoader::Load` to take the expected `AssetID` and reject a file whose header ID differs
-- [ ] Change `CookMesh` / `CookTexture` to `(const char* src, AssetID id, const char* dst)`, writing the ID into the header
-- [ ] Change the `engine.cooker.exe` CLI:
-  - `engine.cooker.exe <source> <cookedDir>` — reads or creates the `.meta`, writes `<cookedDir>/<uuid>.<ext>`
-  - `engine.cooker.exe --all <sourceRoot> <cookedDir>` — recursive batch cook, used by CI
-- [ ] Update the CI pre-cook step to `--all`, and delete the old path-named `assets/cube.noxmesh`, `floor.noxmesh`, and texture `.noxtex` files
-- [ ] Add tests (extend `test_cooker.cpp`, `test_mesh_loader.cpp`, `test_texture.cpp`):
-  - `.meta` round trip, plus rejection of malformed JSON, a bad UUID string, and an unknown `type`
-  - A cooked mesh and texture carry the expected ID in their header
-  - Loading with a mismatched ID fails, as does loading an old-version file
-  - `--all` on a temp tree with nested folders cooks every source to a UUID-named file and creates missing `.meta` files
+**Step 2 — `.meta` files and cooked formats** ✅
+- [x] nlohmann-json in `vcpkg.json` and `find_package` in the root; linked `PRIVATE` to `engine.cooker.objects` only.
+- [x] `shared/include/asset_meta.hpp` + `tools/cooker/src/asset_meta.cpp`. **Deviations:**
+  - `ReadMeta` returns `MetaReadResult { Ok, NotFound, Malformed, UnsupportedVersion }` instead of `bool`. A meta from a newer engine must never be treated as broken and regenerated — that would give the asset a new UUID.
+  - `MoveFileExA` (+ `MOVEFILE_WRITE_THROUGH`) instead of `MoveFileExW`: every path in the pipeline comes from the ANSI Win32 functions, so converting to UTF-16 could only introduce encoding mismatches.
+  - Output is deterministic (`ordered_json`, fixed key order, 2-space indent), so re-writing an unchanged meta never shows up in Git. Unknown extra fields are ignored for forward compatibility.
+  - `MakeMetaPath` added.
+- [x] `AssetID id` at the **end** of `NoxMeshHeader` / `NoxTexHeader` (32 bytes each; `NOX_MESH_VERSION` 3, `NOX_TEX_VERSION` 2), so existing field offsets didn't move.
+- [x] Loaders take the expected `AssetID` and reject a mismatch before uploading anything. *Transitional:* the parameter defaults to `INVALID_ASSET` (no check) until Step 3b.
+- [x] `CookMesh` / `CookTexture` take `(src, id, dst)`. New in the cooker library: `AssetTypeFromSourcePath`, `ResolveSourceMeta` (read or create; never overwrites a malformed, newer-version or wrong-type meta), `CookSourceFile`, and `CookAll`, which resolves every meta *before* cooking so a duplicated UUID can't overwrite another asset's cooked file. Duplicates fail the batch but are never fixed by it (Decision 8 is the editor's job).
+- [x] `engine.cooker.exe <source> <cookedDir>` and `--all <sourceRoot> <cookedDir>`; exceptions from `std::filesystem` are caught and reported.
+- [ ] Update the CI pre-cook step to `--all` and delete the old path-named cooked files — moved to Step 3b, when the editor stops loading path-named files.
+- [x] Tests: `test_asset_meta.cpp` (exact bytes written, 13 malformed variants, newer version) and `test_cooked_assets.cpp` (headers, loaders, old formats rejected, meta creation/reuse, `--all` on nested folders, duplicates).
 
-**Step 3 — Asset database and watcher**
-- [ ] Add `editor/src/asset_database.cpp/.hpp` — a main-thread table of `{ AssetID, AssetType, sourcePath, displayName }`:
-  - `Scan(const char* sourceRoot)` — recursive walk; reads every `.meta`, generates missing ones, resolves duplicate UUIDs (Decision 8), and records orphaned `.meta` files and warnings
-  - `Find(AssetID)`, `FindBySourcePath(const char*)` (tooling only, not for gameplay), `ForEach(AssetType, fn)`, `Warnings()`
-  - Subscribes to the watcher events below to stay in sync after startup
-- [ ] Make `AssetWatcher` scan recursively (today's `ScanPattern` only looks at the top-level folder, so moving an asset into a subfolder would currently make it vanish)
-- [ ] Give `AssetWatcher::Init` the UUID → source path snapshot from `AssetDatabase::Scan`. From then on the watcher owns that table privately (Decision 7).
-- [ ] Watcher behaviour per poll:
-  - **New source with no `.meta`**: generate a UUID, write the `.meta`, cook → `EVENT_ASSET_ADDED`
-  - **Source with a `.meta` whose UUID is known at a path that no longer exists**: it's a move → update the table, no re-cook → `EVENT_ASSET_MOVED`
-  - **Source with a `.meta` whose UUID is known at a path that still exists**: it's a duplicate → give the newer copy a new UUID (Decision 8), cook → `EVENT_ASSET_ADDED`
-  - **Source modified**: re-cook → `EVENT_ASSET_UPDATED`
-  - **Known source gone and not seen elsewhere this poll**: → `EVENT_ASSET_REMOVED`. Moves are detected *before* removals within one poll, so a move is never reported as remove + add.
-- [ ] Refactor the poll body into `ScanOnce()`, callable synchronously, so tests can drive the watcher deterministically without sleeping on the thread
-- [ ] Update `asset_events.hpp`: `AssetUpdatedEvent { AssetID id; AssetType type; }` replaces the path payload; add `AssetAddedEvent`, `AssetRemovedEvent`, and `AssetMovedEvent { AssetID id; char newSourcePath[256]; }` in the 16–31 range
-- [ ] Add `tests/test_asset_database.cpp` (temp directories, `ScanOnce()` only, no thread):
-  - Scan generates `.meta` files for sources without one and leaves existing ones byte-identical
-  - Duplicate `.meta` → exactly one of the pair keeps the original UUID, and it's the older one
-  - An orphaned `.meta` is reported and not deleted
-  - Moving a source + `.meta` into a subfolder produces one `MOVED` event, zero `REMOVED`/`ADDED`, and the cooked file is untouched (same last-write time)
-  - Deleting a source produces one `REMOVED` event, and the cooked file remains
+**Step 3a — `AssetScanner` and `AssetDatabase`** (split from the original Step 3 so every delivery leaves a working editor)
+- [ ] `tools/cooker/src/asset_scanner.cpp/.hpp` (in `engine.cooker.objects`) — `AssetScanner::Scan(AssetTable&)` compares the source tree with the previous table and returns `AssetChange`s (`Added`, `Moved`, `Modified`, `Removed`, each with `needsCook`) plus warnings. It writes `.meta` files where the rules say so but never cooks or publishes; `Cook(change)` is a separate call. Rules, in order within one scan:
+  - A source without a meta gets one. A broken, newer-version or wrong-type meta skips the asset with a warning — and an entry the table already had for that path is **kept**, never reported as removed.
+  - Duplicate UUIDs: the copy with the **oldest creation time** (Win32 `GetFileAttributesExA`, because `std::filesystem` has no creation time) keeps the UUID; ties go to the path the table knows, then to the smaller path.
+  - Unknown UUID → `Added`; known at another path → `Moved` (no re-cook); known at the same path → `Modified` only if a cook is needed.
+  - Table entries not seen → `Removed`. Orphaned metas → warning, never deleted.
+  - **A cook is needed** when the cooked file is missing, older than the source **or its `.meta`**, or written in an older format version. This also fixes two earlier gaps: a deleted cooked file was never re-cooked, and a format bump needed the cooked folder deleted by hand.
+- [ ] `editor/src/asset_database.cpp/.hpp` — `Scan(sourceRoot, cookedDir)` (never cooks), `Find`, `FindBySourcePath` (tooling only; case- and slash-insensitive), `ForEach(AssetType, fn)`, `Warnings()`, `Snapshot()` for the watcher, `DisplayName()`.
+- [ ] `tests/test_asset_scanner.cpp` — everything the original Step 3 listed (metas generated and existing ones byte-identical, the older duplicate keeps the UUID, orphaned meta reported and kept, a move is exactly one `Moved` with the cooked file untouched, a deletion is one `Removed` with the cooked file kept), plus: an idle rescan reports nothing, a duplicate of an already-known asset, deleting only the source, each re-cook trigger (missing, stale source, stale meta, old format version), a broken meta on a known asset, a wrong-type meta, 40 new sources in one scan, and a missing source root.
 
-**Step 4 — Registries and runtime**
-- [ ] Key `MeshRegistry` and `TextureRegistry` (via `ResourceRegistry<AssetID, …>`) by `AssetID`. Each registry gets `Init(const char* cookedRoot)` and builds file paths with `MakeCookedPath`. The API becomes `Load(AssetID, IRenderer*)`, `Get(AssetID)`, `MarkStale(AssetID)`, `Unload(AssetID, IRenderer*)`, `ForEach(fn)`.
-- [ ] `GameModule::OnAssetUpdated` marks only the registry matching `evt->type` stale (today it marks the same path stale in *both* registries)
+**Step 3b — Switch the editor to UUIDs** (the rest of the original Step 3 plus Step 4, delivered together)
+- [ ] **Event queue loses data silently — fix first.** `EventQueue` truncates payloads to `MAX_PAYLOAD` (256 bytes) and drops events when its 32 slots are full, both without a warning. Recook All on more than 32 assets already loses events today. Add a `static_assert(sizeof(Payload) <= MAX_PAYLOAD)` for every asset event, make `Enqueue` return `bool`, and give the watcher an **unbounded** queue (a `std::vector` behind the existing lock) — events per poll are bounded only by the asset count.
+- [ ] `asset_events.hpp`: `AssetUpdatedEvent { AssetID id; AssetType type; }` replaces the path payload; add `AssetAddedEvent`, `AssetRemovedEvent` and `AssetMovedEvent { AssetID id; AssetType type; char newSourcePath[232]; }` (232 so the whole payload fits in 256 bytes) in the 16–31 range
+- [ ] `AssetWatcher`: `Init(sourceRoot, cookedDir, const AssetTable& snapshot)` — the unused `eventBus` parameter is removed. Each poll runs its own `AssetScanner`, cooks every change with `needsCook`, and turns changes into events (`Added` → `EVENT_ASSET_ADDED`, `Moved` → `MOVED`, `Modified` → `UPDATED` after a successful cook, `Removed` → `REMOVED`). Scanning becomes recursive automatically. `ScanOnce()` stays callable synchronously for tests. Recook All forces `needsCook` for every known asset.
+- [ ] `AssetDatabase` subscribes to the four events to stay in sync after startup
+- [ ] Key `MeshRegistry` and `TextureRegistry` by `AssetID`: `ResourceRegistry<AssetID, …>` with `IsValidKey` / `DescribeKey` overloads for `AssetID`, `Init(const char* cookedRoot)`, and traits that build the path with `MakeCookedPath` and pass the ID to the loader. Remove the loaders' transitional `INVALID_ASSET` default.
+- [ ] `GameModule::OnAssetUpdated` marks only the registry matching `evt->type` stale (today it marks the same path stale in *both* registries). `EVENT_ASSET_ADDED` also marks stale, so an asset requested before it was cooked loads as soon as it exists (the retry path from Step 0).
 - [ ] Temporary: `GameModule` replaces its four path constants with four `AssetID` constants copied from the committed `.meta` files of `cube.obj`, `floor.obj`, `checkerboard.png` and `grid.png`. Phase 14 removes these entirely, because the scene file becomes the thing that references assets.
-- [ ] Commit the `.meta` files for all existing source assets
-- [ ] Assets that become available after startup must load. Today a registry forgets a path whose first `Load` failed, so `MarkStale` ignores it and the asset stays missing until restart (found 2026-09-25 via the startup cook-order bug). With the database, a requested-but-not-yet-cooked `AssetID` stays registered as pending, and `EVENT_ASSET_ADDED` / `EVENT_ASSET_UPDATED` for it trigger the load in `FlushPending`.
-- [ ] Update the registry tests to use `AssetID` keys, and add: `Get` on an unknown ID returns the invalid handle; `MarkStale` + `FlushPending` on an ID reloads the same ID; two different IDs never alias; a `Load` that fails because the cooked file is missing succeeds after the file appears and the ID is marked stale
+- [ ] Commit the `.meta` files for all existing source assets; switch the CI pre-cook step to `--all`; delete the old path-named cooked files
+- [ ] Update the registry tests to use `AssetID` keys, and add: `Get` on an unknown ID returns the invalid handle; `MarkStale` + `FlushPending` on an ID reloads the same ID; two different IDs never alias
+- [ ] Watcher tests (`ScanOnce()`, no thread): each change kind produces exactly its event, a `Modified` change is cooked before its `UPDATED` event, and a burst of more than 32 changes arrives complete
 
 **Step 5 — Editor Assets panel**
 - [ ] List assets from `AssetDatabase` (display name, type, folder), not by scanning `assets/`
@@ -1056,7 +1050,7 @@ The registry is the bridge: `Load(AssetID)` / `Get(AssetID)` → handle.
 - [ ] Verify in the editor: rename `cube.obj` in the Assets panel while the editor is running → the cube keeps rendering, no re-cook appears in the console. Move it into a subfolder in Explorer *with* its `.meta` → same result. Edit the texture PNG → it hot-reloads under the same UUID.
 - [ ] Update the test count in the milestone below
 
-**Out of scope (future phases):** `.noxmat` material assets (the `AssetType` enum and database are designed so a new asset type is one enum value plus a cook function), entity UUIDs in scene files, importer settings in `.meta` files, asset reference counting and unloading, and dependency tracking (e.g. re-cooking a material when its texture changes).
+**Out of scope (future phases):** `.noxmat` material assets (the `AssetType` enum and database are designed so a new asset type is one enum value plus a cook function), entity UUIDs in scene files, importer settings in `.meta` files (the OBJ handedness override has its parser hook already, `ObjParser::Parse(path, ObjHandedness)`), asset reference counting and unloading, and dependency tracking (e.g. re-cooking a material when its texture changes).
 
 **Milestone:** Every source asset has a committed `.meta` with a permanent UUID. Cooked files are named by UUID and verified against their header. Registries and hot-reload events use `AssetID` only; no runtime code builds a path from an asset name. Renaming or moving an asset (with its `.meta`) is detected as a move and causes no re-cook and no broken reference. *N* unit tests in `engine.tests` + *M* in `engine.soak`.
 
@@ -1067,7 +1061,8 @@ The registry is the bridge: `Load(AssetID)` / `Get(AssetID)` → handle.
 ├── shared/
 │   └── include/
 │       ├── asset_id.hpp            # AssetID, AssetType, Generate/ToString/FromString, MakeCookedPath
-│       └── asset_meta.hpp          # AssetMeta, ReadMeta/WriteMeta
+│       ├── asset_meta.hpp          # AssetMeta, ReadMeta/WriteMeta, MetaReadResult
+│       └── resource_registry.hpp   # ResourceRegistry<Key, Traits>, ResourcePath
 │
 ├── engine/
 │   └── core/
@@ -1078,7 +1073,8 @@ The registry is the bridge: `Load(AssetID)` / `Get(AssetID)` → handle.
 ├── tools/
 │   └── cooker/
 │       └── src/
-│           └── asset_meta.cpp      # in engine.cooker.objects (nlohmann-json lives here)
+│           ├── asset_meta.cpp      # in engine.cooker.objects (nlohmann-json lives here)
+│           └── asset_scanner.cpp/.hpp # change detection shared by the database and the watcher
 │
 ├── editor/
 │   ├── assets/
@@ -1091,8 +1087,12 @@ The registry is the bridge: `Load(AssetID)` / `Get(AssetID)` → handle.
 ├── assets/                         # cooked output — <uuid>.noxmesh / <uuid>.noxtex
 │
 └── tests/
+    ├── test_resource_registry.cpp
+    ├── test_obj_handedness.cpp
     ├── test_asset_id.cpp
-    └── test_asset_database.cpp
+    ├── test_asset_meta.cpp
+    ├── test_cooked_assets.cpp
+    └── test_asset_scanner.cpp      # scanner + database
 ```
 
 ---
@@ -1192,7 +1192,7 @@ These rules apply to every field:
   - `uint32_t GetAllEntities(EntityID* outBuffer, uint32_t maxCount)` — same contract as `GetRootEntities` (null buffer returns the count)
   - `EntityID FindEntityByName(const char* name)` — first match, or `INVALID_ENTITY`
   - `void Clear()` — destroys every entity
-- [ ] Change `MaterialAsset` to `{ char name[64]; AssetID texture; uint32_t tint; }` (Decision 2). Change `MaterialRegistry::Resolve` to `Resolve(MaterialHandle, const TextureRegistry*)`, which looks up the texture handle from the `AssetID` each call. A null registry or an unregistered ID falls back to `INVALID_TEXTURE` (the white fallback). Update the Phase 12 material tests and the Materials panel to match, and delete the temporary `GameModule::SyncTextureHandle` / `RemapMaterialTexture` hot-reload workaround (2026-09-25), which this change makes unnecessary.
+- [ ] Change `MaterialAsset` to `{ char name[64]; AssetID texture; uint32_t tint; }` (Decision 2). Change `MaterialRegistry::Resolve` to `Resolve(MaterialHandle, const TextureRegistry*)`, which looks up the texture handle from the `AssetID` each call. A null registry or an unregistered ID falls back to `INVALID_TEXTURE` (the white fallback). Update the Phase 12 material tests and the Materials panel to match, and delete the temporary `GameModule::SyncMaterialTextures` hot-reload workaround (2026-09-25), which this change makes unnecessary. (Its history is the argument for this step: the renderer reuses freed slots, so a stored handle can silently start naming a different texture.)
 - [ ] Add `test_scene.cpp` cases for every new `IScene` method, including removal via `nullptr`, `GetAllEntities` counting with a null buffer, and `Clear()` followed by `CreateEntity` still working
 
 **Step 2 — Scene serializer**
