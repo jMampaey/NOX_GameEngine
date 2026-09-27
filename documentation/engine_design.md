@@ -37,6 +37,7 @@ Editor.exe
     ├── engine.physics.dll    (rigidbodies, collision)
     ├── engine.audio.dll      (mixer, 3D spatializer)
     ├── engine.scripting.dll  (hot-reload host)
+    ├── engine.debugdraw.dll  (collider overlays, immediate-mode debug shapes — optional)
     │
     ├── engine.platform.dll   (window, input, file I/O)
     └── game.dll              (gameplay code — hot-reloadable)
@@ -45,6 +46,8 @@ Editor.exe
 > **Note:** `engine.core` (ECS, allocators, event bus) is intentionally **not** a DLL. Its primitives are low-level enough that a DLL boundary adds overhead with no benefit — `engine.core.objects` is always linked as an OBJECT library directly into targets that need it.
 
 All pure abstract interface headers live in `/shared/include` and are shared across every module with no DLL of their own.
+
+**Logging** is cross-cutting rather than a module. `shared/include/log.hpp` is header-only (`Log::Debug/Info/Warning/Error` with `std::format` syntax), so every module — including hot-reloaded `game.dll` — can use it without a link dependency. It writes tagged lines (`[INFO] `, `[WARN] `, …) to stdout. In the editor, `LogCapture` tees stdout/stderr into a queue that the Console panel drains every frame and uses the tag to set each line's level; untagged `printf` output falls back to keyword classification.
 
 ---
 
@@ -58,8 +61,9 @@ All pure abstract interface headers live in `/shared/include` and are shared acr
 | **engine.physics** | `.dll` | Wraps Jolt Physics |
 | **engine.audio** | `.dll` | Audio mixer, 3D spatializer — wraps miniaudio |
 | **engine.scripting** | `.dll` | Hot-reload host for `game.dll` |
+| **engine.debugdraw** | `.dll` | Physics collider overlay (via `IPhysics::GetDebugBodies`) and an immediate-mode debug-shape API (lines, boxes, spheres, capsules, labels, timed shapes) drawn through `IRenderer::DrawDebugLines`. Optional — the editor and game run without it |
 | **engine.platform** | `.dll` | Window creation, input, file I/O — wraps Win32 |
-| **editor** | `.exe` | Viewport, panels, scene tree, inspector |
+| **editor** | `.exe` | Viewport, dockable panels (Scene Tree, Inspector, Materials, Assets, Console, Performance), asset watcher, log capture |
 | **game** | `.dll` | Gameplay systems and components — hot-reloaded at runtime |
 | **engine.interfaces** | headers only | Pure abstract interfaces shared across all modules |
 
@@ -118,6 +122,8 @@ extern "C" __declspec(dllexport) void       DestroyRenderer(IRenderer*);
 │       ├── i_audio.hpp
 │       ├── i_game_module.hpp
 │       ├── i_scripting.hpp
+│       ├── i_debug_draw.hpp    # IDebugDraw, DebugDrawSettings, DebugDrawOptions
+│       ├── log.hpp             # Header-only leveled logging (Log::Info, …)
 │       ├── game_context.hpp    # POD of interface pointers passed to IGameModule::Init
 │       ├── module_loader.hpp   # ScopedModule<T> RAII DLL loader
 │       ├── math.hpp
@@ -135,6 +141,7 @@ extern "C" __declspec(dllexport) void       DestroyRenderer(IRenderer*);
 │   ├── physics/
 │   ├── audio/
 │   ├── scripting/
+│   ├── debugdraw/
 │   └── platform/
 │       └── src/
 │           └── win32_platform.cpp
@@ -142,15 +149,22 @@ extern "C" __declspec(dllexport) void       DestroyRenderer(IRenderer*);
 ├── editor/
 │   ├── CMakeLists.txt
 │   └── src/
-│       ├── editor_app.cpp/.hpp     # Owns module lifetime, main loop
+│       ├── main.cpp                # EditorApp — owns module lifetime, main loop
 │       ├── editor_camera.cpp/.hpp  # Free-fly WASD+mouse camera
-│       ├── editor_ui.cpp/.hpp      # Dockspace + panel draw loop
+│       ├── editor_ui.cpp/.hpp      # Dockspace, Window/Debug menus, panel loop
+│       ├── asset_watcher.cpp/.hpp  # Background cook + hot-reload events
+│       ├── log_capture.cpp/.hpp    # Tees stdout/stderr into the Console panel
+│       ├── crash_handler.cpp/.hpp
 │       └── panels/
-│           ├── i_panel.hpp
+│           ├── i_panel.hpp             # Base class: name, open flag, Tick/Draw
+│           ├── panel_utils.hpp         # Shared ImGui helpers (tint pack/unpack, FileName)
 │           ├── scene_tree_panel.cpp/.hpp
-│           ├── inspector_panel.cpp/.hpp
+│           ├── inspector_panel.cpp/.hpp  # Transform + per-entity material/tint
+│           ├── materials_panel.cpp/.hpp  # Shared material library (closed by default)
 │           ├── viewport_panel.cpp/.hpp
-│           └── performance_panel.cpp/.hpp
+│           ├── performance_panel.cpp/.hpp
+│           ├── assets_panel.cpp/.hpp
+│           └── console_panel.cpp/.hpp
 │
 ├── game/
 │   ├── CMakeLists.txt
@@ -175,7 +189,16 @@ extern "C" __declspec(dllexport) void       DestroyRenderer(IRenderer*);
 │   ├── test_physics.cpp
 │   ├── test_audio.cpp
 │   ├── test_physics_baseline.cpp   # physics regression golden values
-│   └── test_soak.cpp               # DLL lifetime soak tests (engine.soak target)
+│   ├── test_mesh_loader.cpp
+│   ├── test_cooker.cpp
+│   ├── test_mesh_registry.cpp
+│   ├── test_winding.cpp
+│   ├── test_texture.cpp
+│   ├── test_material_registry.cpp
+│   ├── test_log.cpp
+│   ├── test_soak.cpp               # DLL lifetime soak tests (engine.soak target)
+│   ├── test_integrated_soak.cpp    # engine.soak
+│   └── test_hotreload_race.cpp     # engine.soak
 │
 ├── vcpkg.json                # vcpkg manifest — declares all dependencies
 ├── vcpkg-configuration.json  # pins registry baseline for reproducible builds
@@ -429,6 +452,13 @@ target_sources(engine.tests PRIVATE
         test_physics.cpp
         test_audio.cpp
         test_physics_baseline.cpp
+        test_mesh_loader.cpp
+        test_cooker.cpp
+        test_mesh_registry.cpp
+        test_winding.cpp
+        test_texture.cpp
+        test_material_registry.cpp
+        test_log.cpp
 )
 target_link_libraries(engine.tests PRIVATE
         engine.core.objects engine.scene.objects doctest::doctest psapi)
@@ -643,7 +673,7 @@ Phases 0–9 are complete. All milestones met and verified by the test suite.
 - [x] 3D positional audio with listener transform
 - [x] Engine-managed sound instance lifetime via `SoundID`
 
-**Milestone:** Physics simulation running with Jolt, 3D audio via miniaudio. ✅ *(Test count as of Phase 8: 158 in `engine.tests`, 166 total. Current count after Phases 10–12 + housekeeping: 277 in `engine.tests` + 13 in `engine.soak` = 290 total.)*
+**Milestone:** Physics simulation running with Jolt, 3D audio via miniaudio. ✅ *(Test count as of Phase 8: 158 in `engine.tests`, 166 total. Current count as of the 2026-09-25 review fixes: 286 in `engine.tests` + 14 in `engine.soak` = 300 total.)*
 
 ---
 
@@ -672,7 +702,37 @@ Phases 0–9 are complete. All milestones met and verified by the test suite.
 
 ## Fixes & Next Steps
 
-Fifth code analysis run on 2026-09-18 at commit `fa5d8f5` (+2,734/−521 lines, 57 files since `3ced07d`). Phases 10, 11, and 12 are complete. Items below incorporate findings from that review; all open items from the fourth review (2026-07-13) are carried forward.
+Sixth code analysis run on 2026-09-25 at commit `4692a50` (14 commits, +3,147/−991 lines across 55 files since `fa5d8f5`). This cycle added `engine.debugdraw.dll`, leveled logging (`Log` / `LogCapture` / Console panel) and `IPhysics` debug readback (`GetDebugBodies`, `DebugBodyInfo`, `MotionType`). The review's findings and their fixes are recorded directly below; older items follow unchanged, with open ones carried forward. Earlier history: fifth review 2026-09-18 at `fa5d8f5`, fourth review 2026-07-13.
+
+Test count after these fixes: 286 in `engine.tests` + 14 in `engine.soak` = 300 total.
+
+---
+
+### 2026-09-25 review fixes ✅
+
+All done before starting Phase 13. Every item compiles, `engine.tests` passes, and each was verified in the editor.
+
+- [x] **W1 — Phase 12 material rendering had regressed.** `game_module.cpp` and `inspector_panel.cpp` had both rolled back to their Phase 11 versions (the headers and every engine-side Phase 12 piece survived, so it compiled and every test passed). Restored: `GameModule::Init` creates the `Checker` and `Grid` materials and assigns them; `Update` draws through `ResolveEntityMaterial` (`MaterialRegistry::Resolve` + `CombineTint`); `Shutdown` destroys only the materials it created. The review's claim that the inspector picker "still exists" was wrong — it had to be rewritten too.
+  - *Temporary:* `TextureRegistry::FlushPending` gives a hot-reloaded texture a **new** handle, so a `MaterialAsset` holding the old one would render white. `GameModule::SyncTextureHandle` / `RemapMaterialTexture` patch every material still pointing at the old handle. Removed in Phase 14, when `MaterialAsset` stores an `AssetID`.
+  - *Lesson:* nothing tests the `game.dll` draw path, which is why the regression was invisible. Phase 14's recording `IRenderer` fake (`test_render_system.cpp`) closes that gap.
+- [x] **W2 — Dead `DrawDebugBox` removed** from `IRenderer`, `D3D12Renderer` and the three `StubRenderer`s (`test_mesh_registry.cpp`, `test_mesh_loader.cpp`, `test_cooker.cpp`), along with its leftover `printf` counter and the unit-cube VB/IB it alone used. `m_debugPSO` (depth off) stays — `DrawDebugLines(..., depthTest = false)` uses it. Third time all stubs needed the same edit; merge them into one shared stub when Phase 14 adds the recording fake.
+- [x] **Shader compile flags** — one `kShaderCompileFlags` constant at the top of `d3d12_renderer.cpp`, used by all four `D3DCompile*` calls: `D3DCOMPILE_DEBUG | D3DCOMPILE_SKIP_OPTIMIZATION` under `_DEBUG`, `D3DCOMPILE_OPTIMIZATION_LEVEL3` otherwise. Previously the mesh shader was always unoptimised and the debug-line shader never had debug info. Closes the long-standing Housekeeping item (flags part only — see below).
+- [x] **W3 — Job-system thread count** (`physics_module.cpp`, `PhysicsModule::Init`): `hardwareThreads == 0 ? 1 : hardwareThreads - 1`. The review's suggested `std::max(1u, hardware_concurrency() - 1)` would not have worked: the unsigned `0u - 1` wraps to `UINT_MAX` before `max` runs.
+- [x] **W4 — Degree/radian constants**: the four local copies in `physics_module.cpp` replaced with `Math::TO_RAD` / `Math::TO_DEG`. Verified bit-identical as `float`, so the physics baseline is unaffected.
+- [x] **Startup cook order** *(found while verifying a fresh Release build)*: `game.dll` was loaded before `ui.Init`, which is where `AssetWatcher::Init` synchronously cooks missing assets. On a fresh build directory every asset failed to load, and because registries don't retry failed loads the scene stayed empty for the whole session. `LoadGame` now runs at the end of `InitGraphics`, after `ui.Init` (commented in `main.cpp`). The underlying "no retry" weakness is scheduled in Phase 13 Step 4.
+- [x] **Documentation drift** — `engine.debugdraw`, logging, the editor panels and the test list/count added to this document.
+
+**Editor changes made alongside the fixes:**
+- [x] **Materials panel** — the shared material library moved out of the Inspector into `MaterialsPanel` (create, rename, texture, base tint, delete). Closed by default; docked as a tab next to Assets. The Inspector keeps the per-entity material picker and tint override.
+- [x] **All panels can be closed and reopened** — `IPanel` is now a small base class owning the panel's name and open flag. Every panel calls `ImGui::Begin(GetName(), OpenFlag())`; the Window menu is generated from the panel list; `EditorUI` calls `Draw()` only on open panels and a new `Tick()` on every panel every frame (the Console drains `LogCapture` there so nothing is lost while it's closed). The dockspace layout uses `GetName()` so each title is defined once. `IPanel` now holds state, so a rename to `EditorPanel` would suit the `I` prefix convention better.
+- [x] **`panel_utils.hpp`** — header-only, editor-private ImGui helpers shared by the Inspector and Materials panel (`UnpackTint` / `PackTint` using ImGui's rounding converters, `FileName`).
+- [x] ImGui ID conflict in the Inspector: the "Material" header and combo shared a label; the combo is now `"Material##picker"`.
+
+**Carried from the review, not done here:**
+- [ ] **Static analysis in CI** — still the top stability item (Priority 5).
+- [ ] **Debug-draw render regression test** — e.g. `DrawDebugLines` clamping at `MAX_DEBUG_LINE_VERTS`, and depth vs. no-depth PSO selection. Fits naturally with Phase 14's recording `IRenderer` fake.
+- [ ] **Per-pass GPU timing for the debug-draw pass** — not urgent at the current scene size.
+- `ResourceRegistry<K,V>`, the cooker OBJECT library → Phase 13 Step 0. `GameContext` ownership comment → Phase 14.
 
 ---
 
@@ -823,7 +883,8 @@ Both exist and both are invisible to automation: the CI build step doesn't build
 *Carried items (none of these have been started):*
 - [ ] ~~Migrate `sandbox/src/main.cpp` to `ScopedModule`~~ — sandbox was **dropped** from the build (`0b795ac`); `sandbox/CMakeLists.txt` and `sandbox/src/main.cpp` are still on disk untracked. Physically delete from disk to finish the cleanup.
 - [x] Remove the debug `printf` block in `EditorCamera::Update` (Space key path) — it spams the console during normal editing
-- [ ] `#ifdef` the shader debug flags (`/Od /Zi`) and the DLL-relative shader path behind `_DEBUG` / a CMake option
+- [x] `#ifdef` the shader debug flags behind `_DEBUG` — done 2026-09-25 (`kShaderCompileFlags` in `d3d12_renderer.cpp`)
+- [ ] Load `mesh_shader.hlsl` from a DLL-relative or compile-definition path instead of the CWD-relative `L"mesh_shader.hlsl"` (split out of the item above; still open)
 
   > ⚠️ **Never done** — marked `[x]` since before the 07-13 review. `git blame` confirms `d3d12_renderer.cpp:691` (`D3DCOMPILE_DEBUG | D3DCOMPILE_SKIP_OPTIMIZATION`, unconditional) and `:693` (CWD-relative `L"mesh_shader.hlsl"`) both trace to 2026-07-09/10 and have never been touched. A good candidate to pair with the `NOX_ASSET_SOURCE_DIR`-style compile-definition pattern already used in `editor/CMakeLists.txt`.
 - [x] Delete the empty `target_compile_definitions` stub in `tests/CMakeLists.txt` (has a "remove after capturing" comment; the capture was done)
@@ -841,10 +902,10 @@ Both exist and both are invisible to automation: the CI build step doesn't build
 - [x] Update the Phase 8 milestone test count in this document — updated to 277 (`engine.tests`) + 13 (`engine.soak`) = 290 total as of 2026-09-18
 
 *New items from 2026-09-18 review:*
-- [ ] Physically delete the two orphaned untracked files — `engine/core/src/events/event_bus.hpp` and `sandbox/` — from disk (not just from git's index; see F11 and sandbox notes above)
-- [ ] Consolidate `mesh_registry.cpp` / `texture_registry.cpp` / `material_registry.cpp` into a `ResourceRegistry<Key, Value>` template — now justified by three near-identical instances (§4.5); a fourth asset type would make this unavoidable
-- [ ] Resolve the `GameContext` ownership contradiction — `game_context.hpp:12` says "game.dll must never store the context beyond Init", while `game_module.hpp:33` stores `GameContext m_ctx` as a member and reads it throughout `Shutdown`/`Update`. Either update the comment or change the code; document why
-- [ ] Extract cooker sources into an `engine.cooker.objects` OBJECT library — `obj_parser.cpp` and `cooker.cpp` are currently compiled directly into both `editor.exe` and `engine.cooker.exe`, the same pattern Priority-3b just fixed for `engine.core` resources
+- [x] Physically delete the two orphaned untracked files — `engine/core/src/events/event_bus.hpp` and `sandbox/` — from disk (confirmed gone by the 2026-09-25 review)
+- [ ] *(→ Phase 13 Step 0)* Consolidate `mesh_registry.cpp` / `texture_registry.cpp` / `material_registry.cpp` into a `ResourceRegistry<Key, Value>` template — now justified by three near-identical instances (§4.5); a fourth asset type would make this unavoidable
+- [ ] *(→ Phase 14)* Resolve the `GameContext` ownership contradiction — `game_context.hpp:12` says "game.dll must never store the context beyond Init", while `game_module.hpp:33` stores `GameContext m_ctx` as a member and reads it throughout `Shutdown`/`Update`. Either update the comment or change the code; document why
+- [ ] *(→ Phase 13 Step 0)* Extract cooker sources into an `engine.cooker.objects` OBJECT library — `obj_parser.cpp` and `cooker.cpp` are currently compiled directly into both `editor.exe` and `engine.cooker.exe`, the same pattern Priority-3b just fixed for `engine.core` resources
 
 ---
 
@@ -869,6 +930,8 @@ Both exist and both are invisible to automation: the CI build step doesn't build
 - [x] Add round-trip and override tests to `test_scene.cpp` and `test_math.cpp`
 
 **Milestone:** ✅ Each entity in the scene can have an independently assigned material (texture + tint) editable in the inspector. The material registry follows the same handle/slot contract as mesh and texture registries. 277 unit tests in `engine.tests` + 13 in `engine.soak` = 290 total.
+
+> **2026-09-25:** the `game.dll` draw path and inspector UI of this phase regressed during the debug-draw/logging cycle and were restored (see *2026-09-25 review fixes*). The material library now lives in its own Materials panel; the Inspector keeps per-entity assignment and tint.
 
 ---
 
@@ -978,7 +1041,8 @@ The registry is the bridge: `Load(AssetID)` / `Get(AssetID)` → handle.
 - [ ] `GameModule::OnAssetUpdated` marks only the registry matching `evt->type` stale (today it marks the same path stale in *both* registries)
 - [ ] Temporary: `GameModule` replaces its four path constants with four `AssetID` constants copied from the committed `.meta` files of `cube.obj`, `floor.obj`, `checkerboard.png` and `grid.png`. Phase 14 removes these entirely, because the scene file becomes the thing that references assets.
 - [ ] Commit the `.meta` files for all existing source assets
-- [ ] Update the registry tests to use `AssetID` keys, and add: `Get` on an unknown ID returns the invalid handle; `MarkStale` + `FlushPending` on an ID reloads the same ID; two different IDs never alias
+- [ ] Assets that become available after startup must load. Today a registry forgets a path whose first `Load` failed, so `MarkStale` ignores it and the asset stays missing until restart (found 2026-09-25 via the startup cook-order bug). With the database, a requested-but-not-yet-cooked `AssetID` stays registered as pending, and `EVENT_ASSET_ADDED` / `EVENT_ASSET_UPDATED` for it trigger the load in `FlushPending`.
+- [ ] Update the registry tests to use `AssetID` keys, and add: `Get` on an unknown ID returns the invalid handle; `MarkStale` + `FlushPending` on an ID reloads the same ID; two different IDs never alias; a `Load` that fails because the cooked file is missing succeeds after the file appears and the ID is marked stale
 
 **Step 5 — Editor Assets panel**
 - [ ] List assets from `AssetDatabase` (display name, type, folder), not by scanning `assets/`
@@ -1128,7 +1192,7 @@ These rules apply to every field:
   - `uint32_t GetAllEntities(EntityID* outBuffer, uint32_t maxCount)` — same contract as `GetRootEntities` (null buffer returns the count)
   - `EntityID FindEntityByName(const char* name)` — first match, or `INVALID_ENTITY`
   - `void Clear()` — destroys every entity
-- [ ] Change `MaterialAsset` to `{ char name[64]; AssetID texture; uint32_t tint; }` (Decision 2). Change `MaterialRegistry::Resolve` to `Resolve(MaterialHandle, const TextureRegistry*)`, which looks up the texture handle from the `AssetID` each call. A null registry or an unregistered ID falls back to `INVALID_TEXTURE` (the white fallback). Update the Phase 12 material tests and the inspector material library panel to match.
+- [ ] Change `MaterialAsset` to `{ char name[64]; AssetID texture; uint32_t tint; }` (Decision 2). Change `MaterialRegistry::Resolve` to `Resolve(MaterialHandle, const TextureRegistry*)`, which looks up the texture handle from the `AssetID` each call. A null registry or an unregistered ID falls back to `INVALID_TEXTURE` (the white fallback). Update the Phase 12 material tests and the Materials panel to match, and delete the temporary `GameModule::SyncTextureHandle` / `RemapMaterialTexture` hot-reload workaround (2026-09-25), which this change makes unnecessary.
 - [ ] Add `test_scene.cpp` cases for every new `IScene` method, including removal via `nullptr`, `GetAllEntities` counting with a null buffer, and `Clear()` followed by `CreateEntity` still working
 
 **Step 2 — Scene serializer**
