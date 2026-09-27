@@ -87,19 +87,12 @@ struct IRenderer : IModule {
     virtual void DrawMesh(MeshHandle mesh, const mat4& worldMatrix,
                           const Material& material = {}) = 0;
 
-    // Draw a wireframe box for physics debug visualization.
-    // world encodes position + rotation + scale; set scale = halfExtents so the
-    // unit-cube vertices (±1 per axis) map to the collider surface.
-    // Depth testing is disabled — boxes always show through geometry.
-    // Must be called between BeginOffscreen and EndOffscreen.
-    virtual void DrawDebugBox(const mat4& world, const vec3& color) = 0;
-
     // Draw world-space line segments as a line list: points[0]-points[1],
     // points[2]-points[3], ... pointCount must be even (a trailing odd point is
     // ignored). Points are copied immediately, so the array only needs to live
     // for the duration of the call. Silently drops lines once the per-frame line
     // budget is exhausted.
-    // depthTest = false: always visible, drawn through geometry (like DrawDebugBox).
+    // depthTest = false: always visible, drawn through geometry (e.g. physics colliders).
     // depthTest = true:  hidden behind scene geometry; does not write depth.
     // Must be called between BeginOffscreen and EndOffscreen.
     virtual void DrawDebugLines(const vec3* points, uint32_t pointCount, const vec3& color,

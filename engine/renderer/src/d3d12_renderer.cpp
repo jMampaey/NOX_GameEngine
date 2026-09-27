@@ -1172,25 +1172,6 @@ float4 PSMain()                      : SV_TARGET    { return float4(gColor,1.f);
         return false;
     }
 
-    // Unit cube: 8 vertices at ±1 per axis (scale = halfExtents gives the right bounds)
-    static const float k_verts[8 * 3] = {
-        -1,-1,-1,   1,-1,-1,   1, 1,-1,  -1, 1,-1,
-        -1,-1, 1,   1,-1, 1,   1, 1, 1,  -1, 1, 1,
-    };
-    // 12 edges as a line list (24 indices), uint16 to keep the buffer small
-    static const uint16_t k_indices[24] = {
-        0,1, 1,2, 2,3, 3,0,   // bottom face
-        4,5, 5,6, 6,7, 7,4,   // top face
-        0,4, 1,5, 2,6, 3,7,   // vertical edges
-    };
-
-    m_debugVB = UploadToGPU(k_verts,   sizeof(k_verts),   D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER);
-    m_debugIB = UploadToGPU(k_indices, sizeof(k_indices), D3D12_RESOURCE_STATE_INDEX_BUFFER);
-    if (!m_debugVB || !m_debugIB) { printf("Renderer: debug geometry upload failed\n"); return false; }
-
-    m_debugVBV = {m_debugVB->GetGPUVirtualAddress(), sizeof(k_verts),   3 * sizeof(float)};
-    m_debugIBV = {m_debugIB->GetGPUVirtualAddress(), sizeof(k_indices), DXGI_FORMAT_R16_UINT};
-
     // ── Dynamic line buffers (DrawDebugLines) ──────────────────────────────
     // UPLOAD heap, mapped for the renderer's lifetime. The GPU reads vertices
     // straight from here — fine for debug-scale data, avoids a copy per frame.
@@ -1228,32 +1209,6 @@ float4 PSMain()                      : SV_TARGET    { return float4(gColor,1.f);
 
     printf("Renderer: debug pipeline ready\n");
     return true;
-}
-
-void D3D12Renderer::DrawDebugBox(const mat4& world, const vec3& color) {
-    static int s_callCount = 0;
-    if (++s_callCount <= 4)
-        printf("DrawDebugBox #%d: pso=%p offscreen=%p\n",
-               s_callCount, static_cast<void*>(m_debugPSO.Get()), static_cast<void*>(m_offscreenTarget.Get()));
-    if (!m_offscreenTarget || !m_debugPSO) return;
-
-    // Precompute WVP on the CPU (one matrix multiply per box, negligible at debug scale)
-    const mat4 wvp = Math::MatMul(Math::MatMul(world, m_viewMatrix), m_projMatrix);
-
-    m_offscreenList->SetPipelineState(m_debugPSO.Get());
-    m_offscreenList->SetGraphicsRootSignature(m_debugRootSig.Get());
-    m_offscreenList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_LINELIST);
-    m_offscreenList->IASetVertexBuffers(0, 1, &m_debugVBV);
-    m_offscreenList->IASetIndexBuffer(&m_debugIBV);
-
-    // Slot 0: WVP (16 root constants)
-    m_offscreenList->SetGraphicsRoot32BitConstants(0, 16, &wvp.m[0][0], 0);
-
-    // Slot 1: color + 1 pad to match cbuffer layout (4 root constants total)
-    const float colorData[4] = {color.x, color.y, color.z, 0.f};
-    m_offscreenList->SetGraphicsRoot32BitConstants(1, 4, colorData, 0);
-
-    m_offscreenList->DrawIndexedInstanced(24, 1, 0, 0, 0);
 }
 
 void D3D12Renderer::DrawDebugLines(const vec3* points, uint32_t pointCount, const vec3& color,
