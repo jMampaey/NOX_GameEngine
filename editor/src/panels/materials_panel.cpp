@@ -64,8 +64,8 @@ void MaterialsPanel::DrawMaterialEntry(const MaterialHandle handle, const Materi
         Material mat = asset.mat;
         const char* texPreview = "(none - white)";
         if (m_textureRegistry) {
-            m_textureRegistry->ForEach([&](const char* path, const TextureHandle tex) {
-                if (tex == mat.texture) texPreview = PanelUtils::FileName(path);
+            m_textureRegistry->ForEach([&](const ResourcePath& path, const TextureHandle tex) {
+                if (tex == mat.texture) texPreview = PanelUtils::FileName(path.c_str());
             });
         }
 
@@ -75,8 +75,8 @@ void MaterialsPanel::DrawMaterialEntry(const MaterialHandle handle, const Materi
                 m_materialRegistry->SetMaterial(handle, mat);
             }
             if (m_textureRegistry) {
-                m_textureRegistry->ForEach([&](const char* path, const TextureHandle tex) {
-                    if (ImGui::Selectable(PanelUtils::FileName(path), tex == mat.texture)) {
+                m_textureRegistry->ForEach([&](const ResourcePath& path, const TextureHandle tex) {
+                    if (ImGui::Selectable(PanelUtils::FileName(path.c_str()), tex == mat.texture)) {
                         mat.texture = tex;
                         m_materialRegistry->SetMaterial(handle, mat);
                     }

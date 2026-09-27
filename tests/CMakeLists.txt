@@ -20,6 +20,7 @@ target_sources(engine.tests PRIVATE
         test_mesh_registry.cpp
         test_winding.cpp
         test_obj_handedness.cpp
+        test_resource_registry.cpp
         test_texture.cpp
         test_material_registry.cpp
         test_log.cpp

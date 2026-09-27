@@ -156,8 +156,7 @@ void GameModule::Update(const float deltaTime) {
     }
 
     // Keep materials pointing at live texture handles after a texture hot-reload
-    SyncTextureHandle(CHECKER_TEXTURE_PATH, m_lastCheckerTex);
-    SyncTextureHandle(GRID_TEXTURE_PATH,    m_lastGridTex);
+    SyncMaterialTextures();
 
     // Draw meshes — material comes from the entity's MaterialComponent
     if (m_ctx.renderer && m_ctx.meshRegistry && m_ctx.scene) {
@@ -317,33 +316,55 @@ Material GameModule::ResolveEntityMaterial(const EntityID entity) const {
     return mat;
 }
 
-void GameModule::SyncTextureHandle(const char* path, TextureHandle& lastSeen) {
-    if (!m_ctx.textureRegistry) return;
+void GameModule::SyncMaterialTextures() {
+    if (!m_ctx.textureRegistry || !m_ctx.materialRegistry) return;
 
-    const TextureHandle current = m_ctx.textureRegistry->Get(path);
-    if (current == lastSeen) return;
+    // ── 1. Collect every handle change ─────────────────────────────────────
+    struct HandleChange {
+        TextureHandle from;
+        TextureHandle to;
+    };
+    HandleChange changes[2];
+    uint32_t     changeCount = 0;
 
-    // Only remap real handle swaps; a failed reload keeps the old handle anyway
-    if (lastSeen != INVALID_TEXTURE && current != INVALID_TEXTURE)
-        RemapMaterialTexture(lastSeen, current);
+    auto detect = [&](const char* path, TextureHandle& lastSeen) {
+        const TextureHandle current = m_ctx.textureRegistry->Get(path);
+        if (current == lastSeen) return;
 
-    lastSeen = current;
-}
+        // Only real handle swaps; a failed reload keeps the old handle anyway
+        if (lastSeen != INVALID_TEXTURE && current != INVALID_TEXTURE)
+            changes[changeCount++] = {lastSeen, current};
+        lastSeen = current;
+    };
+    detect(CHECKER_TEXTURE_PATH, m_lastCheckerTex);
+    detect(GRID_TEXTURE_PATH,    m_lastGridTex);
 
-void GameModule::RemapMaterialTexture(const TextureHandle oldTex, const TextureHandle newTex) {
-    if (!m_ctx.materialRegistry) return;
+    if (changeCount == 0) return;
 
-    // Collect first, patch after — never mutate the registry inside ForEach
-    MaterialHandle toPatch[MATERIAL_REGISTRY_CAPACITY];
-    uint32_t count = 0;
+    // ── 2. Decide each material's new texture against the OLD handles ──────
+    // Handles are reused (a new handle can equal another texture's old one),
+    // so every lookup must see the state from before this sync. Collect first,
+    // write after — never mutate the registry inside ForEach either.
+    struct Patch {
+        MaterialHandle material;
+        TextureHandle  texture;
+    };
+    Patch    patches[MATERIAL_REGISTRY_CAPACITY];
+    uint32_t patchCount = 0;
+
     m_ctx.materialRegistry->ForEach([&](const MaterialHandle handle, const MaterialAsset& asset) {
-        if (asset.mat.texture == oldTex) toPatch[count++] = handle;
+        for (uint32_t i = 0; i < changeCount; ++i) {
+            if (asset.mat.texture != changes[i].from) continue;
+            patches[patchCount++] = {handle, changes[i].to};
+            break; // one match per material — its old handle names one texture
+        }
     });
 
-    for (uint32_t i = 0; i < count; ++i) {
-        Material mat = m_ctx.materialRegistry->Resolve(toPatch[i]);
-        mat.texture = newTex;
-        m_ctx.materialRegistry->SetMaterial(toPatch[i], mat);
+    // ── 3. Apply ───────────────────────────────────────────────────────────
+    for (uint32_t i = 0; i < patchCount; ++i) {
+        Material mat = m_ctx.materialRegistry->Resolve(patches[i].material);
+        mat.texture  = patches[i].texture;
+        m_ctx.materialRegistry->SetMaterial(patches[i].material, mat);
     }
 }
 
