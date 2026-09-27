@@ -76,14 +76,17 @@ bool AssetWatcher::CookObj(const char* objPath, char* outNoxPath, const uint32_t
     char noxName[MAX_PATH];
     FileNameWithNewExt(objPath, ".noxmesh", noxName, sizeof(noxName));
     snprintf(outNoxPath, outBufSize, "%s\\%s", m_outputDir, noxName);
-    return CookMesh(objPath, outNoxPath);
+    // TRANSITIONAL (Phase 13): cooked files stay path-named, with no AssetID in
+    // the header, until Step 3 gives the watcher the UUID table
+    return CookMesh(objPath, INVALID_ASSET, outNoxPath);
 }
 
 bool AssetWatcher::CookTexture(const char* imgPath, char* outNoxPath, const uint32_t outBufSize) {
     char texName[MAX_PATH];
     FileNameWithNewExt(imgPath, ".noxtex", texName, sizeof(texName));
     snprintf(outNoxPath, outBufSize, "%s\\%s", m_outputDir, texName);
-    return ::CookTexture(imgPath, outNoxPath);
+    // TRANSITIONAL (Phase 13): see CookObj
+    return ::CookTexture(imgPath, INVALID_ASSET, outNoxPath);
 }
 
 // ── Scan and cook stale assets ─────────────────────────────────────────────

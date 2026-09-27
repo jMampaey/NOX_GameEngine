@@ -2,52 +2,52 @@
 
 #include <cstdio>
 #include <cstring>
+#include <exception>
 
 // ── engine.cooker.exe ─────────────────────────────────────────────────────
 //
 // Usage:
-//   engine.cooker.exe <input.obj>   <output.noxmesh>
-//   engine.cooker.exe <input.png>   <output.noxtex>
-//   engine.cooker.exe <input.jpg>   <output.noxtex>
-//   engine.cooker.exe <input.jpeg>  <output.noxtex>
-//   engine.cooker.exe <input.tga>   <output.noxtex>
+//   engine.cooker.exe <source> <cookedDir>
+//       Cooks one source file (.obj → .noxmesh; .png/.jpg/.jpeg/.tga → .noxtex)
+//       to <cookedDir>/<uuid>.<ext>. The UUID comes from "<source>.meta",
+//       which is created (with a new UUID) if it doesn't exist yet.
 //
-// Dispatches to CookMesh or CookTexture based on the source file extension.
-// Exit code 0 on success, 1 on any failure.
+//   engine.cooker.exe --all <sourceRoot> <cookedDir>
+//       Recursive batch cook of every supported source under <sourceRoot> —
+//       what CI runs. Duplicate UUIDs are reported and fail the run.
+//
+// Exit code 0 on success, 1 on any failure (including duplicate UUIDs).
 //
 // The actual cook logic lives in cooker.cpp and is shared with AssetWatcher
 // so both sites stay in sync automatically.
 
-static bool EndsWithI(const char* str, const char* suffix) {
-    const size_t slen = strlen(str);
-    const size_t xlen = strlen(suffix);
-    if (xlen > slen) return false;
-    return _stricmp(str + slen - xlen, suffix) == 0;
+namespace {
+    void PrintUsage() {
+        fprintf(stderr,
+                "Usage:\n"
+                "  engine.cooker.exe <source> <cookedDir>\n"
+                "  engine.cooker.exe --all <sourceRoot> <cookedDir>\n"
+                "\n"
+                "Supported sources: .obj  .png  .jpg  .jpeg  .tga\n"
+                "Cooked files are named <cookedDir>/<uuid>.noxmesh|.noxtex; the UUID lives in\n"
+                "<source>.meta, which is created on the first cook and should be committed.\n");
+    }
 }
 
 int main(const int argc, char* argv[]) {
-    if (argc != 3) {
-        fprintf(stderr, "Usage: engine.cooker.exe <source> <output>\n");
-        fprintf(stderr, "  Mesh:    engine.cooker.exe mesh.obj    mesh.noxmesh\n");
-        fprintf(stderr, "  Texture: engine.cooker.exe texture.png texture.noxtex\n");
+    // std::filesystem can throw (e.g. a file name that can't be represented in
+    // the ANSI code page) — report it instead of crashing the CI job
+    try {
+        if (argc == 4 && strcmp(argv[1], "--all") == 0)
+            return CookAll(argv[2], argv[3]) ? 0 : 1;
+
+        if (argc == 3 && strncmp(argv[1], "--", 2) != 0)
+            return CookSourceFile(argv[1], argv[2]) ? 0 : 1;
+    } catch (const std::exception& e) {
+        fprintf(stderr, "[cooker] error: %s\n", e.what());
         return 1;
     }
 
-    const char* src = argv[1];
-    const char* dst = argv[2];
-
-    if (EndsWithI(src, ".obj")) {
-        return CookMesh(src, dst) ? 0 : 1;
-    }
-
-    if (EndsWithI(src, ".png")  ||
-        EndsWithI(src, ".jpg")  ||
-        EndsWithI(src, ".jpeg") ||
-        EndsWithI(src, ".tga")) {
-        return CookTexture(src, dst) ? 0 : 1;
-        }
-
-    fprintf(stderr, "error: unrecognised source extension for '%s'\n", src);
-    fprintf(stderr, "  supported: .obj  .png  .jpg  .jpeg  .tga\n");
+    PrintUsage();
     return 1;
 }

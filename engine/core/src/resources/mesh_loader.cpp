@@ -1,12 +1,13 @@
 ﻿#include "mesh_loader.hpp"
 #include "nox_mesh.hpp"
 #include "types.hpp"
+#include "log.hpp"
 
 #include <cstdio>
 #include <cstdlib>
 
 namespace MeshLoader {
-    MeshHandle Load(const char* path, IRenderer* renderer) {
+    MeshHandle Load(const char* path, IRenderer* renderer, const AssetID expected) {
         if (!path || !renderer) return INVALID_MESH;
 
         // ── Open file ──────────────────────────────────────────────────────────
@@ -26,6 +27,15 @@ namespace MeshLoader {
         }
 
         if (header.version != NOX_MESH_VERSION) {
+            fclose(f);
+            return INVALID_MESH;
+        }
+
+        if (expected.IsValid() && header.id != expected) {
+            char want[AssetID::kStringSize], got[AssetID::kStringSize];
+            expected.ToString(want, sizeof(want));
+            header.id.ToString(got, sizeof(got));
+            Log::Warning("[MeshLoader] '{}' contains asset {} but {} was requested - rejected", path, got, want);
             fclose(f);
             return INVALID_MESH;
         }

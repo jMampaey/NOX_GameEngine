@@ -23,6 +23,7 @@ target_sources(engine.tests PRIVATE
         test_resource_registry.cpp
         test_asset_id.cpp
         test_asset_meta.cpp
+        test_cooked_assets.cpp
         test_texture.cpp
         test_material_registry.cpp
         test_log.cpp
