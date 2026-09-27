@@ -145,21 +145,10 @@ struct EditorApp {
         }
 
         // ── Scripting ─────────────────────────────────────────────────────
+        // game.dll itself is loaded at the end of InitGraphics, after EditorUI
+        // has cooked the source assets (see "Game" below).
         scripting = scriptingMod.Create();
         scripting->Init();
-
-        GameContext ctx;
-        ctx.scene            = scene;
-        ctx.physics          = physics;
-        ctx.audio            = audio;
-        ctx.renderer         = renderer;
-        ctx.eventBus         = &eventBus;
-        ctx.meshRegistry     = &meshRegistry;
-        ctx.textureRegistry  = &textureRegistry;
-        ctx.materialRegistry = &materialRegistry;
-        ctx.debugDraw        = debugDraw;
-
-        if (!scripting->LoadGame("game.dll", ctx)) printf("Warning: game.dll not loaded — hot reload unavailable\n");
 
         // ── D3D12 device ──────────────────────────────────────────────────
         device.Attach(static_cast<ID3D12Device*>(renderer->GetDevice()));
@@ -211,6 +200,26 @@ struct EditorApp {
         ui.SetScripting(scripting);
         ui.SetDebugDraw(debugDraw);
         ui.SetLogCapture(logCapture);
+
+        // ── Game ──────────────────────────────────────────────────────────
+        // Must come after ui.Init: AssetWatcher::Init cooks every stale or
+        // missing source asset synchronously, so GameModule::Init finds the
+        // cooked .noxmesh/.noxtex files on disk. Loading the game earlier fails
+        // on a fresh build directory (nothing cooked yet), and the registries
+        // don't retry a load that failed, so the assets would stay missing
+        // for the whole session.
+        GameContext ctx;
+        ctx.scene            = scene;
+        ctx.physics          = physics;
+        ctx.audio            = audio;
+        ctx.renderer         = renderer;
+        ctx.eventBus         = &eventBus;
+        ctx.meshRegistry     = &meshRegistry;
+        ctx.textureRegistry  = &textureRegistry;
+        ctx.materialRegistry = &materialRegistry;
+        ctx.debugDraw        = debugDraw;
+
+        if (!scripting->LoadGame("game.dll", ctx)) printf("Warning: game.dll not loaded — hot reload unavailable\n");
 
         return true;
     }

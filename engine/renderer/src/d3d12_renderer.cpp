@@ -2,6 +2,19 @@
 
 #include "math.hpp"
 
+namespace {
+    // Shader compile flags shared by every D3DCompile / D3DCompileFromFile call.
+    // Debug:   embed debug info and skip optimisation, so RenderDoc and PIX can
+    //          step through the HLSL source and inspect every variable.
+    // Release: full optimisation, no debug info.
+    // _DEBUG is set by MSVC's debug runtime (/MDd) — the same switch the D3D12
+    // debug layer uses in CreateDevice.
+#ifdef _DEBUG
+    constexpr UINT kShaderCompileFlags = D3DCOMPILE_DEBUG | D3DCOMPILE_SKIP_OPTIMIZATION;
+#else
+    constexpr UINT kShaderCompileFlags = D3DCOMPILE_OPTIMIZATION_LEVEL3;
+#endif
+}
 
 bool D3D12Renderer::Init(void* windowHandle, const uint32_t width, const uint32_t height) {
     m_hwnd = static_cast<HWND>(windowHandle);
@@ -696,16 +709,15 @@ bool D3D12Renderer::CreateMeshPipeline() {
     // mesh_shader.hlsl lives next to the renderer DLL in the bin directory.
     // D3DCompileFromFile allows editing the shader without recompiling the DLL.
     ComPtr<ID3DBlob> vs_blob, ps_blob, err_blob;
-    UINT compile_flags = D3DCOMPILE_DEBUG | D3DCOMPILE_SKIP_OPTIMIZATION;
 
     if (FAILED(D3DCompileFromFile(L"mesh_shader.hlsl", nullptr, nullptr,
-        "VSMain", "vs_5_0", compile_flags, 0, &vs_blob, &err_blob))) {
+        "VSMain", "vs_5_0", kShaderCompileFlags, 0, &vs_blob, &err_blob))) {
         if (err_blob) printf("Renderer: VS compile error: %s\n", static_cast<char*>(err_blob->GetBufferPointer()));
         else printf("Renderer: mesh_shader.hlsl not found\n");
         return false;
     }
     if (FAILED(D3DCompileFromFile(L"mesh_shader.hlsl", nullptr, nullptr,
-        "PSMain", "ps_5_0", compile_flags, 0, &ps_blob, &err_blob))) {
+        "PSMain", "ps_5_0", kShaderCompileFlags, 0, &ps_blob, &err_blob))) {
         if (err_blob) printf("Renderer: PS compile error: %s\n", static_cast<char*>(err_blob->GetBufferPointer()));
         return false;
     }
@@ -1085,16 +1097,15 @@ float4 VSMain(float3 pos : POSITION) : SV_POSITION { return mul(float4(pos,1.f),
 float4 PSMain()                      : SV_TARGET    { return float4(gColor,1.f); }
 )hlsl";
 
-    const UINT flags = 0; // D3DCOMPILE_DEBUG | D3DCOMPILE_SKIP_OPTIMIZATION in debug builds
     ComPtr<ID3DBlob> vs, ps, err;
 
     if (FAILED(D3DCompile(k_src, strlen(k_src), "debug_shader", nullptr, nullptr,
-                          "VSMain", "vs_5_0", flags, 0, &vs, &err))) {
+                          "VSMain", "vs_5_0", kShaderCompileFlags, 0, &vs, &err))) {
         if (err) printf("Renderer: debug VS error: %s\n", static_cast<char*>(err->GetBufferPointer()));
         return false;
     }
     if (FAILED(D3DCompile(k_src, strlen(k_src), "debug_shader", nullptr, nullptr,
-                          "PSMain", "ps_5_0", flags, 0, &ps, &err))) {
+                          "PSMain", "ps_5_0", kShaderCompileFlags, 0, &ps, &err))) {
         if (err) printf("Renderer: debug PS error: %s\n", static_cast<char*>(err->GetBufferPointer()));
         return false;
     }
