@@ -4,11 +4,14 @@
 
 // ── PerformancePanel ───────────────────────────────────────────────────────
 // Displays rolling CPU and GPU frame-time graphs using ImGui::PlotLines.
-// Call PushFrameTime(cpu_dt, gpu_ms) once per frame from the main loop.
+// Call PushFrameTime(cpu_dt, gpu_ms) once per frame from the main loop —
+// samples keep being recorded while the panel is closed.
 
 class PerformancePanel : public IPanel {
 public:
     static constexpr auto HISTORY = 120;
+
+    PerformancePanel() : IPanel("Performance") {}
 
     // Feed the current CPU frame delta (seconds) and GPU frame time (ms).
     // gpu_ms comes from IRenderer::GetLastGPUFrameTimeMs().

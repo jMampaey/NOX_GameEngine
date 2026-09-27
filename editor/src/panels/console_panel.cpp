@@ -41,10 +41,8 @@ namespace {
 // ── Frame ──────────────────────────────────────────────────────────────────
 
 void ConsolePanel::Draw() {
-    // Drain before Begin so lines are collected even when the window is hidden
-    DrainNewLines();
-
-    if (!ImGui::Begin("Console")) {
+    // New lines were already drained in Tick(), which also runs while closed
+    if (!ImGui::Begin(GetName(), OpenFlag())) {
         ImGui::End();
         return;
     }

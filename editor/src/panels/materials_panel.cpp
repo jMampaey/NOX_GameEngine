@@ -4,13 +4,11 @@
 #include <cstdio>
 
 void MaterialsPanel::Draw() {
-    if (!m_open) return;
-
-    // Only matters if the window ends up floating (it's docked next to the
-    // Inspector by default — see EditorUI::SetupDockspace)
+    // Only matters if the window ends up floating (it's docked next to
+    // Assets by default — see EditorUI::SetupDockspace)
     ImGui::SetNextWindowSize(ImVec2(360.f, 420.f), ImGuiCond_FirstUseEver);
 
-    if (!ImGui::Begin("Materials", &m_open)) {
+    if (!ImGui::Begin(GetName(), OpenFlag())) {
         ImGui::End();
         return;
     }

@@ -20,6 +20,8 @@
 
 class InspectorPanel : public IPanel {
 public:
+    InspectorPanel() : IPanel("Inspector") {}
+
     void SetScene(IScene* scene)                  { m_scene            = scene; }
     void SetSceneTree(SceneTreePanel* tree)       { m_treePanel        = tree; }
     void SetMaterialRegistry(MaterialRegistry* r) { m_materialRegistry = r; }

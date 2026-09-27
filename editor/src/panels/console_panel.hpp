@@ -13,8 +13,9 @@
 // Shows everything the process prints (via LogCapture), with level filters,
 // a text filter, timestamps, auto-scroll, clear and copy-to-clipboard.
 //
-// Lines are drained from LogCapture every frame, even while the window is
-// hidden or collapsed, so nothing is missed. History is capped at kMaxLines.
+// Lines are drained from LogCapture in Tick(), which runs every frame even
+// while the panel is closed or a hidden tab, so nothing is missed. History
+// is capped at kMaxLines.
 //
 // Per-level state (filter toggle, line count) lives in arrays indexed by
 // LogLevel, and each level's label and color come from one table in the .cpp,
@@ -22,8 +23,11 @@
 
 class ConsolePanel : public IPanel {
 public:
+    ConsolePanel() : IPanel("Console") {}
+
     void SetLogCapture(LogCapture* capture) { m_capture = capture; }
 
+    void Tick() override { DrainNewLines(); }
     void Draw() override;
     void Clear();
 

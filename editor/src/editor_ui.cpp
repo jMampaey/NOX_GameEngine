@@ -133,7 +133,7 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
         assets.SetAssetDir(assetOutputDir); // panel lists cooked assets
     }
 
-    // Register panels in draw order
+    // Register panels in draw order — also the order of the Window menu
     m_panels = {&sceneTree, &inspector, &materials, &viewport, &performance, &assets, &console};
 
     return true;
@@ -158,7 +158,10 @@ void EditorUI::BeginFrame() {
 
     SetupDockspace();
 
-    for (IPanel* panel: m_panels) panel->Draw();
+    for (IPanel* panel : m_panels) {
+        panel->Tick();                       // always — e.g. Console keeps draining logs
+        if (panel->IsOpen()) panel->Draw();  // only open panels submit a window
+    }
 }
 
 void EditorUI::EndFrame(ID3D12GraphicsCommandList* commandList) {
@@ -211,15 +214,15 @@ void EditorUI::SetupDockspace() {
         const ImGuiID dock_left_top = ImGui::DockBuilderSplitNode(dock_left, ImGuiDir_Up, 0.6f, nullptr,
                                                                   &dock_left_bottom);
 
-        ImGui::DockBuilderDockWindow("Scene Tree",  dock_left_top);
-        ImGui::DockBuilderDockWindow("Assets",      dock_left_bottom);
-        ImGui::DockBuilderDockWindow("Performance", dock_right_top);
-        ImGui::DockBuilderDockWindow("Inspector",   dock_right_bottom);
-        // Closed by default — this only decides where it lands when opened:
-        // as a tab next to the Inspector
-        ImGui::DockBuilderDockWindow("Materials",   dock_left_bottom);
-        ImGui::DockBuilderDockWindow("Console",     dock_bottom);
-        ImGui::DockBuilderDockWindow("Viewport",    dockspace_id);
+        // Window names come from the panels, so a title is defined in one place.
+        // Docking a closed panel only decides where it lands when it's opened.
+        ImGui::DockBuilderDockWindow(sceneTree.GetName(),   dock_left_top);
+        ImGui::DockBuilderDockWindow(assets.GetName(),      dock_left_bottom);
+        ImGui::DockBuilderDockWindow(materials.GetName(),   dock_left_bottom); // tab next to Assets
+        ImGui::DockBuilderDockWindow(performance.GetName(), dock_right_top);
+        ImGui::DockBuilderDockWindow(inspector.GetName(),   dock_right_bottom);
+        ImGui::DockBuilderDockWindow(console.GetName(),     dock_bottom);
+        ImGui::DockBuilderDockWindow(viewport.GetName(),    dockspace_id);
         ImGui::DockBuilderFinish(dockspace_id);
     }
 
@@ -243,14 +246,10 @@ void EditorUI::DrawMainMenuBar() {
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Window")) {
-            ImGui::MenuItem("Scene Tree");
-            ImGui::MenuItem("Inspector");
-            // Passing a bool* makes ImGui show a checkmark and toggle the panel
-            ImGui::MenuItem("Materials", nullptr, materials.OpenFlag());
-            ImGui::MenuItem("Viewport");
-            ImGui::MenuItem("Performance");
-            ImGui::MenuItem("Assets");
-            ImGui::MenuItem("Console");
+            // One item per registered panel. Passing the panel's open flag makes
+            // ImGui show a checkmark and toggle it on click.
+            for (IPanel* panel : m_panels)
+                ImGui::MenuItem(panel->GetName(), nullptr, panel->OpenFlag());
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Debug")) {

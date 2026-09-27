@@ -10,10 +10,11 @@
 //
 // Editor panel that lists cooked .noxmesh assets in the watched directory,
 // shows when each was last cooked, and provides a "Recook All" button.
+// Closing the panel doesn't affect the watcher — hot-reload keeps working.
 
 class AssetsPanel : public IPanel {
 public:
-    AssetsPanel() = default;
+    AssetsPanel() : IPanel("Assets") {}
 
     void SetWatcher(AssetWatcher* watcher) { m_watcher = watcher; }
 

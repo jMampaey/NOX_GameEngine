@@ -10,10 +10,13 @@
 
 // ── ViewportPanel ──────────────────────────────────────────────────────────
 // Displays the offscreen render target and drives the editor camera.
-// Camera only moves when the viewport is hovered and right-click is held.
+// Camera only moves when the viewport is open, hovered, and right-click is held.
+// While closed, the offscreen target keeps its last size.
 
 class ViewportPanel : public IPanel {
 public:
+    ViewportPanel() : IPanel("Viewport") {}
+
     void SetOffscreenHandles(const D3D12_CPU_DESCRIPTOR_HANDLE cpu, const D3D12_GPU_DESCRIPTOR_HANDLE gpu) {
         m_offscreenCpu = cpu;
         m_offscreenSrv = gpu;

@@ -16,7 +16,10 @@ void PerformancePanel::PushFrameTime(const float cpu_dt, const float gpu_ms) {
 }
 
 void PerformancePanel::Draw() {
-    ImGui::Begin("Performance");
+    if (!ImGui::Begin(GetName(), OpenFlag())) {
+        ImGui::End();
+        return;
+    }
 
     const int last = (m_offset - 1 + HISTORY) % HISTORY;
     const float cpu_ms = m_cpuSamples[last];

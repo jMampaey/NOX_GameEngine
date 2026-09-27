@@ -3,8 +3,15 @@
 
 void ViewportPanel::Draw() {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-    ImGui::Begin("Viewport");
+    const bool visible = ImGui::Begin(GetName(), OpenFlag());
     ImGui::PopStyleVar(); // only the window itself needs zero padding
+
+    if (!visible) {
+        // Collapsed or a hidden tab — can't be hovered
+        m_hovered = false;
+        ImGui::End();
+        return;
+    }
 
     ImVec2 size = ImGui::GetContentRegionAvail();
     if (size.x < 1.f) size.x = 1.f;
@@ -20,13 +27,17 @@ void ViewportPanel::Draw() {
     m_hovered = ImGui::IsWindowHovered();
 
     ImGui::End();
+
+    // Closed with the window's X this frame: the mouse was over the window,
+    // so don't leave a stale hover behind for when it is reopened
+    if (!IsOpen()) m_hovered = false;
 }
 
 void ViewportPanel::Update(const float deltaTime) {
     if (!m_platform || !m_renderer) return;
 
     const bool rmbDown = m_platform->IsMouseButtonDown(MouseButton::Right);
-    const bool active  = m_hovered && rmbDown;
+    const bool active  = IsOpen() && m_hovered && rmbDown;
 
     // ── Mouse delta for camera look ────────────────────────────────────────
     // Read absolute screen position and compute per-frame delta here so the

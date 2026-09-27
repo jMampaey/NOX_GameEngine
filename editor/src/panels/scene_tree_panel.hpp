@@ -10,6 +10,8 @@
 
 class SceneTreePanel : public IPanel {
 public:
+    SceneTreePanel() : IPanel("Scene Tree") {}
+
     void SetScene(IScene* scene) { m_scene = scene; }
 
     void Draw() override;

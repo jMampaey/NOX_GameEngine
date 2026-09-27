@@ -9,7 +9,7 @@ void AssetsPanel::SetAssetDir(const char* dir) {
 }
 
 void AssetsPanel::Draw() {
-    if (!ImGui::Begin("Assets")) {
+    if (!ImGui::Begin(GetName(), OpenFlag())) {
         ImGui::End();
         return;
     }

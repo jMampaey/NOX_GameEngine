@@ -4,7 +4,7 @@
 #include <imgui.h>
 
 void InspectorPanel::Draw() {
-    if (!ImGui::Begin("Inspector")) {
+    if (!ImGui::Begin(GetName(), OpenFlag())) {
         ImGui::End();
         return;
     }

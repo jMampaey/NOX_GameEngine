@@ -2,7 +2,10 @@
 #include <imgui.h>
 
 void SceneTreePanel::Draw() {
-    ImGui::Begin("Scene Tree");
+    if (!ImGui::Begin(GetName(), OpenFlag())) {
+        ImGui::End();
+        return;
+    }
 
     if (!m_scene) {
         ImGui::TextDisabled("No scene loaded");
