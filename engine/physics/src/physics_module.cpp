@@ -1,6 +1,8 @@
 ﻿#include "physics_module.hpp"
+#include "math.hpp"
 #include <cstdio>
 #include <ranges>
+#include <thread>
 
 // ── Jolt global init guard ─────────────────────────────────────────────────
 bool PhysicsModule::s_joltInitialised = false;
@@ -43,9 +45,16 @@ bool PhysicsModule::Init(const vec3& gravity) {
     // Temp allocator — 10 MB is Jolt's recommended starting point
     m_tempAllocator = new JPH::TempAllocatorImpl(10 * 1024 * 1024);
 
-    // Job system — use up to 4 threads (sensible default for a dev machine)
-    m_jobSystem = new JPH::JobSystemThreadPool(JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers,
-                                               static_cast<int>(std::thread::hardware_concurrency()) - 1);
+    // Job system — one worker per hardware thread, minus the main thread,
+    // which also executes jobs while it waits in Update.
+    // hardware_concurrency() may return 0 when the count can't be determined;
+    // subtracting 1 from that must not happen (unsigned 0 - 1 wraps to
+    // UINT_MAX), so fall back to a single worker instead. On a single-core
+    // machine this gives 0 workers, which is valid: the main thread does all
+    // the work.
+    const unsigned hardwareThreads = std::thread::hardware_concurrency();
+    const int      workerThreads   = hardwareThreads == 0 ? 1 : static_cast<int>(hardwareThreads - 1);
+    m_jobSystem = new JPH::JobSystemThreadPool(JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers, workerThreads);
 
     // Physics system
     // Max bodies, mutexes, body pairs, contact constraints — Jolt defaults
@@ -133,9 +142,9 @@ BodyID PhysicsModule::CreateBody(const BodyDesc& desc) {
 
     // Convert Euler degrees to a Jolt quaternion
     // Jolt uses radians; our convention is degrees
-    constexpr float k_to_rad = 3.14159265f / 180.f;
-    JPH::Quat rotation = JPH::Quat::sEulerAngles(JPH::Vec3(desc.rotation.x * k_to_rad, desc.rotation.y * k_to_rad,
-                                                           desc.rotation.z * k_to_rad));
+    JPH::Quat rotation = JPH::Quat::sEulerAngles(JPH::Vec3(desc.rotation.x * Math::TO_RAD,
+                                                           desc.rotation.y * Math::TO_RAD,
+                                                           desc.rotation.z * Math::TO_RAD));
 
     JPH::BodyCreationSettings settings(shape, JPH::RVec3(desc.position.x, desc.position.y, desc.position.z), rotation,
                                        motion, layer);
@@ -194,8 +203,7 @@ void PhysicsModule::GetTransform(const BodyID id, vec3* outPosition, vec3* outRo
         // Convert quaternion back to Euler degrees
         const JPH::Quat q = bodyInterface.GetRotation(it->second);
         const JPH::Vec3 euler = q.GetEulerAngles();
-        constexpr float k_to_deg = 180.f / 3.14159265f;
-        *outRotation = {euler.GetX() * k_to_deg, euler.GetY() * k_to_deg, euler.GetZ() * k_to_deg};
+        *outRotation = {euler.GetX() * Math::TO_DEG, euler.GetY() * Math::TO_DEG, euler.GetZ() * Math::TO_DEG};
     }
 }
 
@@ -207,11 +215,10 @@ void PhysicsModule::SetTransform(const BodyID id, const vec3& position, const ve
     const auto it = m_bodies.find(id);
     if (it == m_bodies.end()) return;
 
-    constexpr float k_to_rad = 3.14159265f / 180.f;
     const JPH::Quat rot = JPH::Quat::sEulerAngles(
-        JPH::Vec3(eulerDegrees.x * k_to_rad,
-                  eulerDegrees.y * k_to_rad,
-                  eulerDegrees.z * k_to_rad));
+        JPH::Vec3(eulerDegrees.x * Math::TO_RAD,
+                  eulerDegrees.y * Math::TO_RAD,
+                  eulerDegrees.z * Math::TO_RAD));
 
     auto& bi = m_physicsSystem->GetBodyInterface();
     bi.SetPositionAndRotation(
@@ -242,8 +249,7 @@ uint32_t PhysicsModule::GetDebugBodies(DebugBodyInfo* outBuffer, const uint32_t 
         // Rotation (quaternion → Euler degrees, same convention as GetTransform)
         const JPH::Quat  q     = bi.GetRotation(joltId);
         const JPH::Vec3  euler = q.GetEulerAngles();
-        constexpr float  k_deg = 180.f / 3.14159265f;
-        info.eulerDegrees = {euler.GetX() * k_deg, euler.GetY() * k_deg, euler.GetZ() * k_deg};
+        info.eulerDegrees = {euler.GetX() * Math::TO_DEG, euler.GetY() * Math::TO_DEG, euler.GetZ() * Math::TO_DEG};
 
         // Motion type
         switch (bi.GetMotionType(joltId)) {
