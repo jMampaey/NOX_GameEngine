@@ -2,6 +2,10 @@
 #pragma warning(disable: 4201) // nameless struct/union — used for vec swizzle aliases
 #include <cstdint>
 
+// Permanent asset identity (Phase 13) — included here so components and
+// MaterialAsset can hold an AssetID in Phase 14
+#include "asset_id.hpp"
+
 // ── Primitive types ────────────────────────────────────────────────────────
 
 using EntityID = uint32_t;

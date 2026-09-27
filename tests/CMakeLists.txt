@@ -21,6 +21,7 @@ target_sources(engine.tests PRIVATE
         test_winding.cpp
         test_obj_handedness.cpp
         test_resource_registry.cpp
+        test_asset_id.cpp
         test_texture.cpp
         test_material_registry.cpp
         test_log.cpp
