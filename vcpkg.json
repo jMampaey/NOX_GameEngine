@@ -17,7 +17,11 @@
     {
       "name": "imgui",
       "version>=": "1.91.0",
-      "features": ["docking-experimental", "dx12-binding", "win32-binding"]
+      "features": [
+        "docking-experimental",
+        "dx12-binding",
+        "win32-binding"
+      ]
     },
     {
       "name": "miniaudio",
@@ -26,6 +30,10 @@
     {
       "name": "stb",
       "version>=": "2023-04-11"
+    },
+    {
+      "name": "nlohmann-json",
+      "version>=": "3.11.3"
     }
   ]
 }

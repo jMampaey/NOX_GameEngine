@@ -37,7 +37,10 @@ add_library(engine.interfaces INTERFACE
         shared/include/event_queue.hpp
         shared/include/material_registry.hpp
         shared/include/i_debug_draw.hpp
-        shared/include/log.hpp)
+        shared/include/log.hpp
+        shared/include/resource_registry.hpp
+        shared/include/asset_id.hpp
+        shared/include/asset_meta.hpp)
 target_include_directories(engine.interfaces INTERFACE
         "${CMAKE_SOURCE_DIR}/shared/include"
 )
@@ -46,6 +49,7 @@ target_include_directories(engine.interfaces INTERFACE
 find_package(EnTT CONFIG REQUIRED)
 find_package(doctest CONFIG REQUIRED)
 find_package(imgui CONFIG REQUIRED)
+find_package(nlohmann_json CONFIG REQUIRED) # .meta files (Phase 13), scene files (Phase 14)
 
 enable_testing()
 
