@@ -2,6 +2,10 @@
 # Flat floor plane on the XZ plane, centered at origin
 # 10x10 units, sitting at Y=0, normal pointing up
 # UVs tiled 5x5 so the checkerboard pattern is visible
+#
+# Standard OBJ conventions: corners counter-clockwise as seen from above,
+# U increases toward +X, V increases toward -Z (texture top is the far side
+# from the editor's default camera, which looks down -Z).
 
 # Vertices
 v -5.0  0.0 -5.0
@@ -9,15 +13,15 @@ v  5.0  0.0 -5.0
 v  5.0  0.0  5.0
 v -5.0  0.0  5.0
 
-# UVs — tiled 5x so each checker square = 1 world unit
-vt 0.0 0.0
-vt 5.0 0.0
-vt 5.0 5.0
+# UVs — one per vertex above (same index), tiled 5x so each checker square = 1 world unit
 vt 0.0 5.0
+vt 5.0 5.0
+vt 5.0 0.0
+vt 0.0 0.0
 
 # Normals
 vn  0  1  0
 
-# Two triangles forming the quad
-f 1/1/1 2/2/1 3/3/1
-f 1/1/1 3/3/1 4/4/1
+# Two triangles forming the quad, counter-clockwise from above
+f 1/1/1 4/4/1 3/3/1
+f 1/1/1 3/3/1 2/2/1

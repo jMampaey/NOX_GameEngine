@@ -11,7 +11,6 @@ target_sources(editor PRIVATE
         src/crash_handler.hpp
         src/log_capture.cpp
         src/log_capture.hpp
-        src/stb_impl.cpp
         src/panels/i_panel.hpp
         src/panels/panel_utils.hpp
         src/panels/scene_tree_panel.cpp
@@ -23,22 +22,19 @@ target_sources(editor PRIVATE
         src/panels/assets_panel.cpp
         src/panels/console_panel.cpp
         src/panels/console_panel.hpp
-        "${CMAKE_SOURCE_DIR}/tools/cooker/src/obj_parser.cpp"
-        "${CMAKE_SOURCE_DIR}/tools/cooker/src/cooker.cpp"
 )
-
-find_path(STB_INCLUDE_DIRS "stb_image.h")
 
 target_include_directories(editor PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/src"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/panels"
-        "${CMAKE_SOURCE_DIR}/tools/cooker/src"
-        ${STB_INCLUDE_DIRS}
 )
 
+# engine.cooker.objects brings cooker.cpp, obj_parser.cpp and the stb_image
+# implementation, plus their include directories
 target_link_libraries(editor PRIVATE
         engine.interfaces
         engine.core.objects
+        engine.cooker.objects
         imgui::imgui
         d3d12
         dxgi

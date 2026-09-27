@@ -126,11 +126,20 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
     if (textureRegistry) materials.SetTextureRegistry(textureRegistry);
 
     // ── Asset watcher ──────────────────────────────────────────────────────
+    // BeginFrame drains the watcher's queue into this bus every frame. It must
+    // be stored here: AssetWatcher::Init ignores its eventBus parameter, and
+    // EventQueue::FlushTo silently discards events when the bus is null — which
+    // is exactly how asset hot-reload stayed broken without any error.
+    m_eventBus = eventBus;
+
     if (assetSourceDir && assetOutputDir && eventBus) {
         if (!m_assetWatcher.Init(assetSourceDir, assetOutputDir, eventBus))
             printf("EditorUI: AssetWatcher::Init failed — hot-reload unavailable\n");
         assets.SetWatcher(&m_assetWatcher);
         assets.SetAssetDir(assetOutputDir); // panel lists cooked assets
+    } else {
+        Log::Warning("EditorUI: asset watcher not started (missing event bus or asset directories) "
+                     "— asset hot-reload unavailable");
     }
 
     // Register panels in draw order — also the order of the Window menu

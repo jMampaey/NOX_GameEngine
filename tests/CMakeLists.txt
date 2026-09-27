@@ -19,23 +19,24 @@ target_sources(engine.tests PRIVATE
         test_cooker.cpp
         test_mesh_registry.cpp
         test_winding.cpp
+        test_obj_handedness.cpp
         test_texture.cpp
         test_material_registry.cpp
         test_log.cpp
-        "${CMAKE_SOURCE_DIR}/tools/cooker/src/obj_parser.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/log_capture.cpp"
 )
 
 target_include_directories(engine.tests PRIVATE
         "${CMAKE_SOURCE_DIR}/engine/core/src"
         "${CMAKE_SOURCE_DIR}/engine/scene/src"
-        "${CMAKE_SOURCE_DIR}/tools/cooker/src"
         "${CMAKE_SOURCE_DIR}/editor/src"
 )
 
+# engine.cooker.objects provides obj_parser/cooker and their include directory
 target_link_libraries(engine.tests PRIVATE
         engine.core.objects
         engine.scene.objects
+        engine.cooker.objects
         doctest::doctest
         psapi
 )

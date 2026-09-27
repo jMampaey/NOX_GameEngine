@@ -88,8 +88,8 @@ static constexpr const char* k_cwTriangle =
     "vn 0.0  0.0  1.0\n"
     "f  3//1 2//1 1//1\n"; // reversed order = CW
 
-// Floor plane — two triangles, normal pointing +Y.
-// Both triangles should end up CCW when viewed from above.
+// Floor plane — two triangles, normal pointing +Y, both authored clockwise
+// seen from above. Both should end up CCW when viewed from above.
 static constexpr const char* k_floorPlane =
     "v -1.0  0.0 -1.0\n"
     "v  1.0  0.0 -1.0\n"
@@ -129,6 +129,7 @@ TEST_SUITE("ObjParser winding correction") {
         REQUIRE(p.Parse(path));
         CHECK(p.indexCount == 3);
         CHECK(AllTrianglesWindedCorrectly(p));
+        CHECK(p.windingFixes == 0);
 
         remove(path);
     }
@@ -141,6 +142,10 @@ TEST_SUITE("ObjParser winding correction") {
         REQUIRE(p.Parse(path));
         CHECK(p.indexCount == 3);
         CHECK(AllTrianglesWindedCorrectly(p));
+        CHECK(p.windingFixes == 1);
+        // No UVs, so this is a winding fix, not a handedness conversion
+        CHECK(p.handedness == ObjHandedness::Right);
+        CHECK_FALSE(p.handednessFromData);
 
         remove(path);
     }
@@ -177,6 +182,7 @@ TEST_SUITE("ObjParser winding correction") {
         REQUIRE(p.Parse(path));
         CHECK(p.indexCount == 6);
         CHECK(AllTrianglesWindedCorrectly(p));
+        CHECK(p.windingFixes == 2); // both triangles are authored against the +Y normal
 
         remove(path);
     }
@@ -189,6 +195,7 @@ TEST_SUITE("ObjParser winding correction") {
         REQUIRE(p.Parse(path));
         CHECK(p.indexCount == 6);
         CHECK(AllTrianglesWindedCorrectly(p));
+        CHECK(p.windingFixes == 1); // only the second triangle
 
         remove(path);
     }
