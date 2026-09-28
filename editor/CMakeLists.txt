@@ -42,6 +42,7 @@ target_link_libraries(editor PRIVATE
         dxgi
         d3dcompiler
         DbgHelp
+        Shell32     # ShellExecuteA — "Reveal Source in Explorer" in the Assets panel
 )
 
 # ── Runtime-loaded modules ────────────────────────────────────────────────
@@ -63,15 +64,17 @@ add_dependencies(editor
 # Keep the console window for debug output (LogCapture tees it into the Console panel)
 target_link_options(editor PRIVATE /SUBSYSTEM:CONSOLE)
 
+# Cooked assets go to bin/assets — the folder the runtime loads from.
+# Source assets are NOT copied: the editor's asset watcher reads them in place
+# from NOX_ASSET_SOURCE_DIR, and the runtime only ever reads cooked files.
 add_custom_command(TARGET editor POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_directory
-        "${CMAKE_SOURCE_DIR}/editor/assets"
-        "$<TARGET_FILE_DIR:editor>/editor/assets"
         COMMAND ${CMAKE_COMMAND} -E make_directory
         "$<TARGET_FILE_DIR:editor>/assets"
 )
 
+# Source assets belong to the game, not the editor: game/assets holds the
+# .obj / .png sources, their committed .meta files, and (Phase 14) scenes.
 target_compile_definitions(editor PRIVATE
-        NOX_ASSET_SOURCE_DIR="${CMAKE_SOURCE_DIR}/editor/assets"
+        NOX_ASSET_SOURCE_DIR="${CMAKE_SOURCE_DIR}/game/assets"
         NOX_ASSET_OUTPUT_DIR="assets"
 )

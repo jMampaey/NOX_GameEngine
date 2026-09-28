@@ -304,6 +304,13 @@ void EditorUI::DrawDebugMenu() {
         return;
     }
 
+    // Master switch for every debug shape and label. The toggles below keep
+    // their state while it is off, so turning it back on restores the view.
+    ImGui::MenuItem("Show Debug Drawing", nullptr, &settings->enabled);
+    ImGui::Separator();
+
+    ImGui::BeginDisabled(!settings->enabled);
+
     // Passing a bool* makes ImGui draw a checkmark and flip the value on click.
     ImGui::MenuItem("Physics", nullptr, &settings->physics);
 
@@ -339,6 +346,8 @@ void EditorUI::DrawDebugMenu() {
     ImGui::EndDisabled();
 
     ImGui::MenuItem("Labels", nullptr, &settings->labels);
+
+    ImGui::EndDisabled(); // Show Debug Drawing
 
     ImGui::Separator();
     if (ImGui::MenuItem("Clear Timed Shapes")) m_debugDraw->Clear();

@@ -10,6 +10,12 @@
 // directly to these through IDebugDraw::GetSettings(); game code can read or
 // flip them the same way. Safe to cross the DLL boundary.
 struct DebugDrawSettings {
+    // Master switch for ALL debug output — physics overlay, custom shapes and
+    // labels. Off hides everything without touching the per-category toggles
+    // below, so switching it back on restores exactly what was visible before.
+    // Queued shapes keep ageing while hidden, so timed shapes still expire.
+    bool enabled          = false;
+
     // Physics collider overlay
     bool physics          = true; // master toggle for the physics overlay
     bool physicsDynamic   = true; // per-type filters, only used while physics is on

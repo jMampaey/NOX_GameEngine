@@ -531,14 +531,16 @@ void DebugDrawModule::DrawLabel(const vec3& position, const char* text, const ve
 // ── Frame ──────────────────────────────────────────────────────────────────
 
 void DebugDrawModule::Render(const float deltaTime) {
-    if (m_renderer) {
+    // The master switch gates every category; the category toggles keep their
+    // own state underneath it
+    if (m_renderer && m_settings.enabled) {
         if (m_settings.physics)      RenderPhysics();
         if (m_settings.customShapes) RenderShapes();
     }
 
     // Snapshot labels for the editor viewport, which draws them later this frame
     m_visibleLabels.clear();
-    if (m_settings.labels)
+    if (m_settings.enabled && m_settings.labels)
         for (const LabelRecord& record : m_labels) m_visibleLabels.push_back(record.label);
 
     // Age even when a category is hidden, so timed shapes still expire on schedule
