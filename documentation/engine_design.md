@@ -1208,7 +1208,9 @@ These rules apply to every field:
 - Tints are the packed `uint32_t` written as 8 hex digits, exactly as stored in memory. They are *not* a CSS `#RRGGBB` colour, which avoids any byte-order reinterpretation.
 - The `rigidbody` shape is one of `"box"` / `"sphere"` / `"capsule"`, with fields as in `BodyDesc` (`halfExtents`, `radius`, `halfHeight`). `motion` is one of `"static"` / `"dynamic"` / `"kinematic"`. Enums are stored as strings, not integers, so reordering an enum in C++ can never silently change a saved scene.
 - An unknown top-level key or unknown entity key is ignored, so newer files still load in older builds. An out-of-range index, a bad enum string or a wrong array length rejects the whole file.
-- A float round-trips exactly. nlohmann stores numbers as `double` and prints them with enough digits to round-trip, and every `float` is exactly representable as a `double`. The round-trip tests therefore use exact `==`, not an epsilon.
+- A float round-trips exactly. The serializer uses nlohmann-json with **`float`** as its number type, so each value is written as the *shortest* text that reads back as the same float (`0.1`, not the `0.10000000149011612` a `double`-typed document would print) and is parsed straight to `float`, avoiding double-then-float double rounding. The round-trip tests use exact `==`, not an epsilon, and check that save → load → save is byte-identical.
+- Number arrays (`position`, `rotation`, `scale`, `halfExtents`) are written on one line — `"position": [0.1, 5.0, 0.0]` — instead of one element per line.
+- Rigidbody fields are written only when they apply: `halfExtents` for boxes, `radius` for spheres, `radius` + `halfHeight` for capsules, and `mass` for everything that isn't static. Missing optional fields load as the `RigidBodyDesc` defaults.
 
 **Step 0 — Prerequisites** ✅
 - [x] Phase 13 complete: `AssetID`, `.meta` files, UUID-keyed registries, and nlohmann-json in the build
@@ -1223,40 +1225,29 @@ These rules apply to every field:
 - [x] `ResourceRegistry::Request(key)` (Revision 6)
 - [x] Tests: 8 new `test_scene.cpp` cases (names, `GetAllEntities` counting and capacity, `FindEntityByName`, mesh and rigidbody round trips and removal, components independent of each other, `Clear()` then `CreateEntity`); `test_material_registry.cpp` rewritten for the new API plus a texture-resolution suite against a real `TextureRegistry` — including **`Resolve` following a texture hot reload to the new handle**; 4 `Request` cases in `test_resource_registry.cpp`. First users of `tests/support/`.
 
-**Step 2 — Scene serializer**
-- [ ] New OBJECT library `engine.systems.objects` (`engine/core/src/systems/`), linked by the editor and the tests only, with nlohmann-json `PRIVATE` (Revision 3)
-- [ ] `WriteFileAtomic` in `engine.core`, used by `WriteMeta` and `SaveToFile` (Revision 4)
-- [ ] Add `shared/include/nox_scene.hpp` — `NOX_SCENE_VERSION = 1` plus a `SceneResult { bool ok; char message[256]; }` error type
-- [ ] Add `shared/include/scene_serializer.hpp` + `engine/core/src/systems/scene_serializer.cpp`. The header does not include nlohmann.
-  - `SceneResult SaveToString(std::string& out, IScene*, const MaterialRegistry*)`
-  - `SceneResult LoadFromString(const char* text, size_t len, IScene*, MaterialRegistry*)`
-  - `SaveToFile` / `LoadFromFile` — thin wrappers. `SaveToFile` goes through `WriteFileAtomic`, so a crash mid-save never destroys the previous file.
-  - `SceneResult SaveSubtreeToString(std::string&, EntityID root, ...)` + `LoadAdditiveFromString(...)`, which create entities *without* clearing. Used by Duplicate in Step 4.
-- [ ] Save writes entities depth-first by sibling order (Decision 5). A material is written only if at least one entity references it, and the file's material indices are assigned in first-use order.
-- [ ] Load is transactional (Decision 4): parse → `SceneData` → validate → only then `scene->Clear()`, `materialRegistry->Shutdown()`, and rebuild. On any failure the live scene and registry are untouched and `message` says what was wrong and where (e.g. `entities[3].parent: 7 is not < 3`).
-- [ ] Add `tests/systems/test_scene_serializer.cpp`:
-  - Round trip: names, hierarchy, sibling order, transforms (exact `==`), mesh `AssetID`s, material table and per-entity tint overrides, all three rigidbody shapes and motion types
-  - Two entities sharing one material still share one `MaterialHandle` after load (the Phase 12 sharing contract survives serialization)
-  - Rejection cases, each leaving the scene unchanged: malformed JSON, wrong `format`, wrong `version`, a malformed UUID string, parent index ≥ own index, material index out of range, unknown shape string, 2-element `position` array, and a missing `transform`
-  - An unknown extra key is ignored and the file still loads
-  - An empty scene round-trips to an empty scene
-  - A well-formed but unknown mesh UUID still loads: the entity keeps its `MeshComponent`, and resolution simply fails later (no crash)
+**Step 2 — Scene serializer** ✅ *(Delivery 2)*
+- [x] OBJECT library `engine.systems.objects` in `engine/core/CMakeLists.txt` (`engine/core/src/systems/`), linked by the tests (and the editor from Delivery 3) only, with nlohmann-json `PRIVATE` (Revision 3)
+- [x] `shared/include/file_utils.hpp` + `engine/core/src/io/file_utils.cpp`: `WriteFileAtomic` and `ReadWholeFile(path, out, maxSize)`. `WriteMeta` / `ReadMeta` now use them too, so there is one atomic-write implementation (Revision 4).
+- [x] `shared/include/nox_scene.hpp` — `NOX_SCENE_VERSION = 1` and `SceneResult { bool ok; char message[256]; }`
+- [x] `shared/include/scene_serializer.hpp` + `engine/core/src/systems/scene_serializer.cpp`, namespace `SceneSerializer`: `SaveToString`, `LoadFromString`, `SaveToFile`, `LoadFromFile` (errors are prefixed with the file path), `SaveSubtreeToString`, `LoadAdditiveFromString`. The header doesn't include nlohmann.
+  - **Additive load, as built:** file roots become children of a given parent (or roots) and are placed *after* the existing siblings; `outFirstRoot` returns the first created root. A file material identical to an existing one (same name, texture and tint) **reuses** that material instead of creating a copy, so Duplicate doesn't multiply materials.
+  - A material whose handle was deleted is not saved; the entity is saved without a material (it drew white anyway).
+  - Names with invalid UTF-8 are written with U+FFFD instead of throwing; the serializer never throws.
+- [x] Save writes entities depth-first by sibling order (Decision 5); sibling `order` values are written as positions 0…n−1. A material is written only if an entity references it, indices in first-use order.
+- [x] Load is transactional (Decision 4): parse → `SceneData` → validate → only then `Clear()` + `MaterialRegistry::Shutdown()` + rebuild. Messages say where the problem is (`entities[1].parent: 1 is not < 1`, `entities[0].material.index: 5 is out of range (1 materials)`).
+- [x] `tests/systems/test_scene_serializer.cpp` (31 cases): a rich scene (every shape and motion type, reordered siblings, a nested hierarchy, a shared and an unused material, awkward floats) compared field by field after a round trip; **save → load → save byte-identical**; the shared material still shares one handle; loading replaces the previous scene; an empty scene; a deleted material; an unknown mesh UUID; unknown keys; the example from this document; 14 rejection cases that each leave the scene untouched; Duplicate of a subtree (placement, hierarchy, material reuse); additive roots; a failed additive load; file round trip, missing file and broken-file messages. `tests/core/test_file_utils.cpp` (3 cases) covers the file helpers.
 
-**Step 3 — Data-driven systems (render, assets, physics)**
-- [ ] Add `shared/include/scene_assets.hpp` + `engine/core/src/systems/scene_assets.cpp` — `SceneAssets::EnsureLoaded(IScene*, MaterialRegistry*, MeshRegistry*, TextureRegistry*, IRenderer*)`. It walks every `MeshComponent` and material `texture` `AssetID` and calls `Load` for anything not yet registered. Call it after a scene load and after an inspector mesh or texture change, **outside** the offscreen pass, next to `FlushPending`. Nothing is unloaded in this phase: assets stay resident until registry shutdown, and reference counting is out of scope.
-- [ ] Add `shared/include/render_system.hpp` + `engine/core/src/systems/render_system.cpp` — `RenderSystem::Draw(IScene*, MeshRegistry*, MaterialRegistry*, TextureRegistry*, IRenderer*)`. For each entity with a mesh it gets the world transform, resolves the mesh handle by `AssetID` and the material via `Resolve` + `CombineTint`, then calls `DrawMesh`. An unresolved mesh is skipped silently. The editor calls this every frame in *every* mode, so the scene is visible while editing, not only while `game.dll` runs.
-- [ ] Add `shared/include/physics_sync.hpp` + `engine/core/src/systems/physics_sync.cpp` — `class PhysicsSync`, which owns an `EntityID → BodyID` table:
-  - `Begin(IScene*, IPhysics*)` — creates one body per *root* entity with a `RigidBodyComponent`, using the entity's world position and rotation. Parented rigidbodies are skipped with a one-time warning (Decision 9).
-  - `Step(float dt)` — `physics->Step`, then writes every dynamic body's transform back into its entity
-  - `OnTransformEdited(EntityID)` — pushes the entity's transform into its body via `SetTransform`. This is the explicit replacement for the float-comparison edit detection in `GameModule::Update`, because the inspector *knows* when it made an edit.
-  - `End()` — destroys every body it created and clears the table
-- [ ] Add an editor-side `AssetReloader` that subscribes to `EVENT_ASSET_UPDATED` / `ADDED` and marks the matching registry stale; remove that subscription from `GameModule` (Revision 2)
-- [ ] Add `tests/systems/test_physics_sync.cpp`:
-  - After `Begin`, the body count via `GetDebugBodies` equals the number of root rigidbody entities, and parented ones are skipped
-  - A dynamic box above a static floor falls and stops on the floor after N steps, and the static floor's entity transform is unchanged
-  - `OnTransformEdited` teleports the body, and the next `Step` starts from the new position
-  - After `End`, the body count is 0, and `Begin` → `End` twice in a row works
-- [ ] Add `tests/systems/test_render_system.cpp` using the shared `RecordingRenderer` (and move the remaining hand-written stubs over to it): only entities with a mesh are drawn, an unregistered `AssetID` is skipped, the world matrix passed to `DrawMesh` matches `GetWorldTransform`, and the material tint equals `CombineTint(asset, override)`
+**Step 3 — Data-driven systems (render, assets, physics)** ✅ *(Delivery 3 — the switch-over)*
+- [x] `SceneAssets::EnsureLoaded(IScene*, const MaterialRegistry*, MeshRegistry*, TextureRegistry*)`. **Deviation:** no `IRenderer` parameter — it doesn't load, it **`Request`s** every mesh and material texture, and the registries load them at their next `FlushPending`. All GPU uploads therefore stay at the one safe point in the frame, and `EnsureLoaded` can be called from anywhere on the main thread. Already-loaded IDs are left alone. Nothing is unloaded in this phase.
+- [x] `RenderSystem::Draw(IScene*, const MeshRegistry*, const MaterialRegistry*, const TextureRegistry*, IRenderer*)` — mesh by `AssetID`, `Resolve` + `CombineTint`, world transform; an unloaded mesh is skipped silently, no material draws the white fallback. The editor calls it every frame between `BeginOffscreen` and `EndOffscreen`, before `game->Update`.
+- [x] `class PhysicsSync` — `Begin` / `Step` / `OnTransformEdited` / `End`, plus `IsActive`, `BodyCount`, `BodyOf`. Bodies for root rigidbody entities only (parented ones are skipped with a warning per `Begin`); only **dynamic** bodies write back into their entities. Collider sizes come from the component, not the entity scale. *Wired into the editor in Delivery 4 (Play mode) — until then the scene is static.*
+- [x] Editor-side `AssetReloader` (`editor/src/asset_reloader.cpp/.hpp`) subscribes to `EVENT_ASSET_UPDATED` / `ADDED` and marks the matching registry stale; `GameModule` no longer subscribes (Revision 2)
+- [x] **The switch-over:** the editor loads `game/assets/scenes/default.noxscene` (`NOX_DEFAULT_SCENE`) after the registries are initialised, calls `EnsureLoaded`, draws with `RenderSystem` every frame, and releases the registries itself at shutdown. A missing or broken scene file logs a warning and starts empty. `default.noxscene` was written by the serializer and reproduces the old `GameModule::Init` setup (floor + box, same meshes, textures, positions and body settings, materials "Grid" and "Checker").
+- [x] **`GameModule` cleanup (moved here from Step 5):** no asset constants, entities, bodies, materials, draws, physics step, edit-detection block or asset subscriptions any more; `GameState` is `{ score, levelIndex }`. The debug-draw demo finds the box with `FindEntityByName("Box")`. A hot reload therefore no longer touches the scene. (The first reload after this change logs a `LoadState size mismatch` once — the old blob no longer matches the smaller `GameState`.)
+- [x] `tests/systems/test_physics_sync.cpp` (5 cases, real `engine.physics.dll`): body count after `Begin` with a parented rigidbody and a plain entity skipped; the default-scene box falls and rests at y ≈ 0 while the static floor doesn't move; `OnTransformEdited` teleports; `Begin` → `End` twice; calls without `Begin` or with null arguments are harmless.
+- [x] `tests/systems/test_render_system.cpp` (9 cases) with the shared `RecordingRenderer`: only mesh entities draw; an unloaded mesh is skipped; the world matrix equals `GetWorldTransform` (through a rotated, scaled parent); the texture's current handle and `CombineTint(asset, override)`; no / deleted material → white; null arguments. `SceneAssets`: requests load only at `FlushPending`, already-loaded assets aren't reloaded, a missing asset loads once it exists.
+- [x] `tests/systems/test_asset_reloader.cpp` (3 cases): `UPDATED` reloads a mesh (a texture-typed event with the same ID doesn't), `ADDED` loads a texture requested before it existed, nothing after `Shutdown`.
+- [ ] Move the remaining hand-written `IRenderer` stubs (`test_mesh_registry`, `test_mesh_loader`, `test_cooker`, `test_cooked_assets`) to `RecordingRenderer` — deferred: they work, and each file will move over the next time it is touched
 
 **Step 4 — Editor: files, entity editing, inspector**
 - [ ] Main menu **File**: New Scene, Open…, Save (`Ctrl+S`), Save As…. Use Win32 `GetOpenFileNameA` / `GetSaveFileNameA` filtered to `*.noxscene` (Revision 4).
@@ -1277,10 +1268,7 @@ These rules apply to every field:
   - **Stop**: `physicsSync.End()` → `LoadFromString(snapshot)` → `SceneAssets::EnsureLoaded` → clear the selection → mode = Edit
 - [ ] Viewport toolbar with Play / Pause / Stop buttons, plus a clear visual cue while playing (e.g. a coloured viewport border), so play-time edits are never mistaken for real ones
 - [ ] While in Play: disable File > New/Open/Save and scene-tree create/delete/duplicate. Inspector transform edits are allowed and forwarded to `physicsSync.OnTransformEdited`.
-- [ ] `GameModule` cleanup:
-  - Remove the temporary `AssetID` constants added in Phase 13, entity and body creation from `Init`, remove their destruction from `Shutdown`, and remove all `DrawMesh` calls and the `physics->Step` call
-  - Remove the `posEdited` / `rotEdited` sync block and the `playerX/Y/Z` + `lastPhysRX/RY/RZ` fields from `GameState`; `GameState` keeps only real gameplay state
-  - The debug-draw demo looks up the box via `scene->FindEntityByName("Box")` and reads its transform from the scene
+- [x] `GameModule` cleanup — done in Delivery 3 (see Step 3)
 - [ ] Resolve the `GameContext` ownership contradiction (Housekeeping, 2026-09-18). Update the comment in `game_context.hpp`: `game.dll` *may* store the context. The engine guarantees every pointer stays valid from `Init` until `Shutdown` returns, and passes a fresh context on every hot reload. This matches what `GameModule` already does.
 - [ ] Add a scripting test: hot-reloading `game.dll` leaves the scene's entity count and transforms unchanged
 

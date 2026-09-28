@@ -8,6 +8,8 @@ target_sources(editor PRIVATE
         src/editor_camera.cpp
         src/asset_database.cpp
         src/asset_database.hpp
+        src/asset_reloader.cpp
+        src/asset_reloader.hpp
         src/asset_watcher.cpp
         src/crash_handler.cpp
         src/crash_handler.hpp
@@ -32,10 +34,13 @@ target_include_directories(editor PRIVATE
 )
 
 # engine.cooker.objects brings cooker.cpp, obj_parser.cpp, asset_meta.cpp,
-# asset_scanner.cpp and the stb_image implementation, plus their include directories
+# asset_scanner.cpp and the stb_image implementation, plus their include directories.
+# engine.systems.objects brings the scene serializer, SceneAssets, RenderSystem
+# and PhysicsSync — the editor owns the scene (Phase 14).
 target_link_libraries(editor PRIVATE
         engine.interfaces
         engine.core.objects
+        engine.systems.objects
         engine.cooker.objects
         imgui::imgui
         d3d12
@@ -73,8 +78,9 @@ add_custom_command(TARGET editor POST_BUILD
 )
 
 # Source assets belong to the game, not the editor: game/assets holds the
-# .obj / .png sources, their committed .meta files, and (Phase 14) scenes.
+# .obj / .png sources, their committed .meta files, and the scenes.
 target_compile_definitions(editor PRIVATE
         NOX_ASSET_SOURCE_DIR="${CMAKE_SOURCE_DIR}/game/assets"
         NOX_ASSET_OUTPUT_DIR="assets"
+        NOX_DEFAULT_SCENE="${CMAKE_SOURCE_DIR}/game/assets/scenes/default.noxscene"
 )

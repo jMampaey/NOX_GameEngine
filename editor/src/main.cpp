@@ -21,7 +21,12 @@
 #include "mesh_registry.hpp"
 #include "texture_registry.hpp"
 #include "material_registry.hpp"
+#include "asset_reloader.hpp"
+#include "scene_serializer.hpp"
+#include "scene_assets.hpp"
+#include "render_system.hpp"
 #include "math.hpp"
+#include "log.hpp"
 
 using Microsoft::WRL::ComPtr;
 
@@ -71,6 +76,7 @@ struct EditorApp {
     MeshRegistry     meshRegistry;
     TextureRegistry  textureRegistry;
     MaterialRegistry materialRegistry;
+    AssetReloader    assetReloader; // registry hot reload, independent of game.dll
     EditorUI         ui;
     LogCapture*      logCapture = nullptr; // owned by main(), outlives the app
 
@@ -201,16 +207,28 @@ struct EditorApp {
         ui.SetDebugDraw(debugDraw);
         ui.SetLogCapture(logCapture);
 
-        // ── Game ──────────────────────────────────────────────────────────
-        // Must come after ui.Init: AssetWatcher::Init cooks every stale or
-        // missing source asset synchronously, so GameModule::Init finds the
-        // cooked .noxmesh/.noxtex files on disk. Loading the game earlier fails
-        // on a fresh build directory (nothing cooked yet), and the registries
-        // don't retry a load that failed, so the assets would stay missing
-        // for the whole session.
+        // ── Scene ─────────────────────────────────────────────────────────
+        // After ui.Init: AssetWatcher::Init cooks every stale or missing source
+        // asset synchronously, so the scene's assets exist on disk by now.
         // The asset registries resolve AssetIDs to "<cooked dir>/<uuid>.<ext>"
         meshRegistry.Init(NOX_ASSET_OUTPUT_DIR);
         textureRegistry.Init(NOX_ASSET_OUTPUT_DIR);
+        assetReloader.Init(&eventBus, &meshRegistry, &textureRegistry);
+
+        // The scene belongs to the editor (Phase 14, Decision 7): loaded from a
+        // file, drawn by RenderSystem, independent of game.dll
+        if (const SceneResult loaded = SceneSerializer::LoadFromFile(NOX_DEFAULT_SCENE, scene, &materialRegistry);
+            loaded.ok) {
+            Log::Info("Scene: loaded '{}' ({} entities)", NOX_DEFAULT_SCENE, scene->GetAllEntities(nullptr, 0));
+        } else {
+            Log::Warning("Scene: {} - starting with an empty scene", loaded.message);
+        }
+        // Requests every referenced mesh and texture; they load at the first
+        // FlushPending of the frame loop, outside the render pass
+        SceneAssets::EnsureLoaded(scene, &materialRegistry, &meshRegistry, &textureRegistry);
+
+        // ── Game ──────────────────────────────────────────────────────────
+        // game.dll only adds behaviour now — it no longer creates the scene
 
         GameContext ctx;
         ctx.scene            = scene;
@@ -292,6 +310,9 @@ struct EditorApp {
             renderer->Clear(0.1f, 0.1f, 0.15f);
             renderer->BeginOffscreen();
 
+            // The scene draws itself — with or without a game loaded
+            RenderSystem::Draw(scene, &meshRegistry, &materialRegistry, &textureRegistry, renderer);
+
             if (IGameModule* game = scripting->GetGame()) game->Update(dt);
 
             // ── Debug draw ─────────────────────────────────────────────────
@@ -328,10 +349,16 @@ struct EditorApp {
     }
 
     void Shutdown() {
-        // Scripting must shut down first — GameModule::Shutdown calls registry
-        // Unload which destroys GPU handles. Renderer must still be alive.
+        // Scripting shuts down first, while every module it may use is alive
         scripting->Shutdown();
         scriptingMod.Destroy(scripting);
+
+        // The scene's assets belong to the editor now: release them while the
+        // renderer is still alive
+        assetReloader.Shutdown();
+        meshRegistry.Shutdown(renderer);
+        textureRegistry.Shutdown(renderer);
+        materialRegistry.Shutdown();
 
         // Debug draw holds renderer/physics pointers — release it before either
         // goes away, and after game.dll can no longer queue shapes into it.

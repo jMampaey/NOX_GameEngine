@@ -29,8 +29,8 @@ target_link_libraries(engine.core.objects
 )
 
 # ── engine.systems.objects ────────────────────────────────────────────────
-# Code that drives a whole scene: the serializer now, and (Delivery 3) scene
-# asset loading, the render system and physics sync. Linked ONLY by the editor
+# Code that drives a whole scene: the serializer, scene asset loading, the
+# render system and physics sync. Linked ONLY by the editor
 # and the tests — never by game.dll. An OBJECT library puts all its object
 # files into every target that links it, so keeping these out of
 # engine.core.objects is what keeps them (and nlohmann-json) out of game.dll
@@ -40,6 +40,9 @@ add_library(engine.systems.objects OBJECT)
 
 target_sources(engine.systems.objects PRIVATE
         src/systems/scene_serializer.cpp
+        src/systems/scene_assets.cpp
+        src/systems/render_system.cpp
+        src/systems/physics_sync.cpp
 )
 
 target_link_libraries(engine.systems.objects

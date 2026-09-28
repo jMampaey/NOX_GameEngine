@@ -44,7 +44,10 @@ add_library(engine.interfaces INTERFACE
         shared/include/event_payload.hpp
         shared/include/file_utils.hpp
         shared/include/nox_scene.hpp
-        shared/include/scene_serializer.hpp)
+        shared/include/scene_serializer.hpp
+        shared/include/scene_assets.hpp
+        shared/include/render_system.hpp
+        shared/include/physics_sync.hpp)
 target_include_directories(engine.interfaces INTERFACE
         "${CMAKE_SOURCE_DIR}/shared/include"
 )

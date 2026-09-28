@@ -1,0 +1,59 @@
+﻿{
+  "format": "noxscene",
+  "version": 1,
+  "materials": [
+    {
+      "name": "Grid",
+      "texture": "e40e4eb2-b20c-41db-8bd8-ebb71a1d847d",
+      "tint": "FFFFFFFF"
+    },
+    {
+      "name": "Checker",
+      "texture": "5db91123-181f-43ba-b75a-792fa740a1b3",
+      "tint": "FFFFFFFF"
+    }
+  ],
+  "entities": [
+    {
+      "name": "Floor",
+      "parent": -1,
+      "order": 0,
+      "transform": {
+        "position": [0.0, -1.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "mesh": "0900a0ed-5798-4027-b34f-94868db7b885",
+      "material": {
+        "index": 0,
+        "tintOverride": "FFFFFFFF"
+      },
+      "rigidbody": {
+        "shape": "box",
+        "motion": "static",
+        "halfExtents": [10.0, 0.5, 10.0]
+      }
+    },
+    {
+      "name": "Box",
+      "parent": -1,
+      "order": 1,
+      "transform": {
+        "position": [0.0, 5.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+      "material": {
+        "index": 1,
+        "tintOverride": "FFFFFFFF"
+      },
+      "rigidbody": {
+        "shape": "box",
+        "motion": "dynamic",
+        "halfExtents": [0.5, 0.5, 0.5],
+        "mass": 1.0
+      }
+    }
+  ]
+}

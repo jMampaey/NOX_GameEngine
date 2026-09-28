@@ -5,7 +5,7 @@
 #   modules/    the DLL modules through their interfaces — renderer, scene, scripting, physics, audio
 #   resources/  runtime asset loading — loaders and the mesh / texture / material registries
 #   assets/     the asset pipeline — OBJ import, cooking, .meta files, AssetID, scanner, watcher
-#   systems/    code that drives a whole scene — serializer (Phase 14)
+#   systems/    code that drives a whole scene — serializer, render system, physics sync (Phase 14)
 #   soak/       long-running and concurrency tests (engine.soak target, run separately)
 #   support/    shared test helpers (RecordingRenderer, cooked-file writers) — headers only
 #
@@ -53,6 +53,9 @@ target_sources(engine.tests PRIVATE
 
         # systems
         systems/test_scene_serializer.cpp
+        systems/test_render_system.cpp
+        systems/test_physics_sync.cpp
+        systems/test_asset_reloader.cpp
 
         # shared helpers (headers — listed so they show up in the IDE)
         support/stub_renderer.hpp
@@ -62,6 +65,7 @@ target_sources(engine.tests PRIVATE
         "${CMAKE_SOURCE_DIR}/editor/src/log_capture.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/asset_database.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/asset_watcher.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/asset_reloader.cpp"
 )
 
 target_include_directories(engine.tests PRIVATE

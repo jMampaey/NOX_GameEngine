@@ -1,0 +1,41 @@
+﻿#include "asset_reloader.hpp"
+#include "asset_events.hpp"
+
+void AssetReloader::Init(EventBus* bus, MeshRegistry* meshes, TextureRegistry* textures) {
+    Shutdown();
+    if (!bus) return;
+
+    m_bus      = bus;
+    m_meshes   = meshes;
+    m_textures = textures;
+    m_bus->Subscribe(EVENT_ASSET_UPDATED, OnUpdated, this);
+    m_bus->Subscribe(EVENT_ASSET_ADDED,   OnAdded,   this);
+}
+
+void AssetReloader::Shutdown() {
+    if (!m_bus) return;
+    m_bus->Unsubscribe(EVENT_ASSET_UPDATED, OnUpdated);
+    m_bus->Unsubscribe(EVENT_ASSET_ADDED,   OnAdded);
+    m_bus = nullptr;
+}
+
+void AssetReloader::OnUpdated(const void* data, void* user) {
+    const auto* event = static_cast<const AssetUpdatedEvent*>(data);
+    static_cast<const AssetReloader*>(user)->MarkStale(event->id, event->type);
+}
+
+void AssetReloader::OnAdded(const void* data, void* user) {
+    const auto* event = static_cast<const AssetAddedEvent*>(data);
+    static_cast<const AssetReloader*>(user)->MarkStale(event->id, event->type);
+}
+
+void AssetReloader::MarkStale(const AssetID& id, const AssetType type) const {
+    switch (type) {
+        case AssetType::Mesh:
+            if (m_meshes) m_meshes->MarkStale(id);
+            break;
+        case AssetType::Texture:
+            if (m_textures) m_textures->MarkStale(id);
+            break;
+    }
+}
