@@ -1107,7 +1107,7 @@ The registry is the bridge: `Load(AssetID)` / `Get(AssetID)` → handle.
 
 ---
 
-## Phase 14 — Scene Serialization & Play Mode
+## Phase 14 — Scene Serialization & Play Mode ✅
 
 Right now the scene is code, not data. `GameModule::Init` creates the floor and box, hardcodes which mesh and texture each one draws with, and destroys them again in `Shutdown`. Inspector edits are lost when the editor closes, and every `game.dll` hot reload tears the scene down and rebuilds it. The inspector can tweak things but the editor cannot *author* anything.
 
@@ -1283,16 +1283,20 @@ These rules apply to every field:
 - [x] Scripting test: hot-reloading `game.dll` (and even unloading it) leaves the scene's entities and transforms unchanged
 - [x] `tests/systems/test_play_controller.cpp` (8 cases, real Jolt, counting fake game): Edit runs nothing; Play creates the bodies and steps physics and the game; **Stop restores the authored scene exactly** (transform `==`, a renamed entity, an entity spawned while playing, a material tint changed while playing) and destroys every body; Pause freezes both, Step advances exactly one frame; a transform edit while playing teleports the body; invalid transitions are ignored; five Play → Stop rounds in a row; Play without a game loaded still simulates.
 
-**Step 6 — Soak and verification**
-- [ ] `engine.soak`: 1,000 Play → Stop cycles on the default scene. After the final Stop, the body count is 0, the entity count equals the starting count, and every transform equals the original exactly.
-- [ ] `engine.soak`: a scene of 5,000 entities (random hierarchy, meshes, materials, rigidbodies) survives save → load → save with a byte-identical second save. This also proves save order is deterministic.
-- [ ] Run the soak and ASAN nightly job and check it covers the new tests
-- [ ] Verify in the editor: author a new entity with mesh, material and rigidbody → save → restart the editor → it is identical; Play → the box falls → Stop → the box is back at its authored position
-- [ ] Update the test count in the milestone below
+**Step 6 — Soak and verification** ✅ *(Delivery 6)*
+- [x] `tests/soak/test_scene_soak.cpp` in `engine.soak` (fixed random seeds, so every failure reproduces):
+  - **1,000 Play → Stop cycles** (real Jolt) on the default scene plus three stacked boxes, stopping after 1–45 frames so bodies are stopped while falling, colliding and resting. The scene serializes to exactly the authored text (every 100 cycles and at the end — every transform identical), the entity and material counts never change, no body is left, and the process handle count stays within 10 of its warmed-up value.
+  - **5,000 random entities** — random hierarchy (deep chains and wide fans), transforms, meshes, 40 materials with random tints, rigidbodies of every shape and motion type — survive save → load → save **byte-identically** (about 2 MB; well under a second).
+  - **2,000 random scene-tree edits** (create root, create child, duplicate, delete subtree, rename) — afterwards duplicates still share their materials, and save → load → save is still exact.
+- [ ] Run the soak and ASAN nightly job and check it covers the new tests *(CI configuration is outside this repository snapshot)*
+- [x] Verified in the editor: entities authored with mesh, material and rigidbody, saved, and identical after a restart; Play → they fall → Stop → back at their authored positions; File menu, unsaved-changes prompt, scene tree editing and hot reload all checked during Deliveries 3–5b
+- [x] Test count updated below
 
 **Out of scope (future phases):** undo/redo (serialized snapshots make a cheap first version possible later), prefabs, standalone `.noxmat` material asset files, entity UUIDs, asset reference counting and unloading, cooked binary scenes, simulated rigidbodies on parented entities, auto-fitting colliders to mesh bounds, and multiple or streamed scenes.
 
-**Milestone:** The editor opens `default.noxscene` and shows the floor and box without `game.dll` creating anything. A new entity with a mesh, material and rigidbody can be authored, saved, and restored exactly after restarting the editor. Pressing Play simulates the scene and Stop returns it to its authored state. Hot-reloading `game.dll` no longer rebuilds the scene. `GameModule` contains only gameplay code. *N* unit tests in `engine.tests` + *M* in `engine.soak`.
+**Milestone:** The editor opens `default.noxscene` and shows the floor and box without `game.dll` creating anything. A new entity with a mesh, material and rigidbody can be authored, saved, and restored exactly after restarting the editor. Pressing Play simulates the scene and Stop returns it to its authored state. Hot-reloading `game.dll` no longer rebuilds the scene. `GameModule` contains only gameplay code. ✅ Reached 2026-09-28 — 489 unit tests in `engine.tests` + 18 in `engine.soak` = 507 total.
+
+**Where Phase 14 ended up differing from the plan** (details in each step): the nine revisions after Phase 13 (scenes in `game/assets/scenes`, an editor-side `AssetReloader`, a separate `engine.systems.objects` library, one `WriteFileAtomic`, `Request`-based loading, a shared test renderer); Play mode was built before the editing tools; `SceneAssets::EnsureLoaded` requests instead of loading, so it needs no renderer; the `GameModule` cleanup moved into the switch-over; the serializer writes floats in their shortest exact form; unsaved changes are tracked by a dirty flag *and* an exact comparison; Delete removes the whole subtree; and `IScene::GetParent` was added. Found along the way: a `game.dll` hot reload that failed while the linker was still writing threw the running game and its state away, and a Windows file dialog could move the working directory the cooked assets were resolved against — both fixed and tested.
 
 ### Project Layout additions
 

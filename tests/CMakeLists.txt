@@ -101,8 +101,11 @@ target_sources(engine.soak PRIVATE
         soak/test_integrated_soak.cpp
         soak/test_hotreload_race.cpp
         soak/test_asset_soak.cpp
+        soak/test_scene_soak.cpp
         "${CMAKE_SOURCE_DIR}/editor/src/asset_database.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/asset_watcher.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/play_controller.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/scene_edit.cpp"
 )
 
 target_include_directories(engine.soak PRIVATE
@@ -112,11 +115,13 @@ target_include_directories(engine.soak PRIVATE
         "${CMAKE_SOURCE_DIR}/editor/src"
 )
 
-# engine.cooker.objects: the asset soak drives the real scanner, watcher and cooker
+# engine.cooker.objects: the asset soak drives the real scanner, watcher and cooker;
+# engine.systems.objects: the scene soak drives the serializer and PhysicsSync
 target_link_libraries(engine.soak PRIVATE
         engine.core.objects
         engine.scene.objects
         engine.cooker.objects
+        engine.systems.objects
         doctest::doctest
         psapi
 )
