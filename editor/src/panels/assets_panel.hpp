@@ -5,7 +5,9 @@
 #include "asset_watcher.hpp"
 
 #include <imgui.h>
+#include <functional>
 #include <string>
+#include <vector>
 
 // ── AssetsPanel ────────────────────────────────────────────────────────────
 //
@@ -21,6 +23,8 @@
 //     move like any other (Decision 7) and the list updates from the event.
 //   - Clean Orphaned Files lists cooked files and .meta files nothing refers
 //     to, and deletes them only after confirmation (Decision 9).
+//   - Scenes: the .noxscene files in the scene folder; double-click one to
+//     open it (through onOpenScene, which asks about unsaved changes first).
 //
 // Closing the panel doesn't affect the watcher — hot reload keeps working.
 
@@ -31,11 +35,18 @@ public:
     void SetWatcher(AssetWatcher* watcher)          { m_watcher  = watcher; }
     void SetAssetDatabase(const AssetDatabase* db)  { m_database = db; }
 
+    // Folder listed under "Scenes" (game/assets/scenes)
+    void SetSceneDirectory(const char* directory)   { m_sceneDirectory = directory ? directory : ""; }
+
+    // Double-clicked scene file (full path)
+    std::function<void(const std::string&)> onOpenScene;
+
     void Draw() override;
 
 private:
     void DrawToolbar();
     void DrawWarnings() const;
+    void DrawScenes();
     void DrawAssetTable();
     void DrawContextMenu(const AssetRecord& record);
 
@@ -52,6 +63,10 @@ private:
     const AssetDatabase* m_database = nullptr;
 
     ImGuiTextFilter m_filter;
+
+    std::string              m_sceneDirectory;
+    std::vector<std::string> m_sceneFiles;          // cached listing, full paths
+    double                   m_sceneListTime = -1.0; // ImGui time of the last scan
 
     // ── Popup state ────────────────────────────────────────────────────────
     // OpenPopup must run at the same ID-stack level as BeginPopupModal, so the

@@ -57,6 +57,7 @@ void InspectorPanel::DrawTransformSection(const EntityID selected) {
     // While playing, move the physics body along — the inspector knows it made
     // an edit, so no guessing from float comparisons (Phase 14, Step 3)
     if (edited && m_play) m_play->OnTransformEdited(selected);
+    if (edited) MarkDirty();
 }
 
 // ── Per-entity material ────────────────────────────────────────────────────
@@ -78,14 +79,18 @@ void InspectorPanel::DrawMaterialSection(const EntityID selected) {
     // different ID from the "Material" collapsing header above — same label in
     // the same ID scope hashes to the same ID and ImGui flags a conflict.
     if (ImGui::BeginCombo("Material##picker", preview)) {
-        if (ImGui::Selectable("(none)", current == INVALID_MATERIAL))
+        if (ImGui::Selectable("(none)", current == INVALID_MATERIAL)) {
             m_scene->SetMaterial(selected, INVALID_MATERIAL); // removes the component
+            MarkDirty();
+        }
 
         m_materialRegistry->ForEach([&](const MaterialHandle handle, const MaterialAsset& asset) {
             ImGui::PushID(static_cast<int>(handle)); // names are not unique; handles are
             // Keep the entity's tint override when switching material
-            if (ImGui::Selectable(asset.name, handle == current))
+            if (ImGui::Selectable(asset.name, handle == current)) {
                 m_scene->SetMaterial(selected, handle, tint);
+                MarkDirty();
+            }
             ImGui::PopID();
         });
         ImGui::EndCombo();
@@ -100,8 +105,10 @@ void InspectorPanel::DrawMaterialSection(const EntityID selected) {
 
     float tint_f[4];
     PanelUtils::UnpackTint(tint, tint_f);
-    if (ImGui::ColorEdit4("Tint override", tint_f))
+    if (ImGui::ColorEdit4("Tint override", tint_f)) {
         m_scene->SetMaterial(selected, current, PanelUtils::PackTint(tint_f));
+        MarkDirty();
+    }
 
     if (!currentAsset)
         ImGui::TextDisabled("Assigned material was deleted — using the white fallback");

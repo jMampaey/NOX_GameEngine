@@ -2,6 +2,7 @@
 
 #include "i_panel.hpp"
 #include "asset_database.hpp"
+#include "scene_document.hpp"
 #include "texture_registry.hpp"
 #include "material_registry.hpp"
 
@@ -30,6 +31,9 @@ public:
     void SetMaterialRegistry(MaterialRegistry* r)    { m_materialRegistry = r; }
     void SetAssetDatabase(const AssetDatabase* db)   { m_assetDatabase    = db; }
 
+    // Optional: materials are saved with the scene, so every edit marks it dirty
+    void SetSceneDocument(SceneDocument* document)   { m_document         = document; }
+
     void Draw() override;
 
 private:
@@ -43,4 +47,7 @@ private:
     TextureRegistry*     m_textureRegistry  = nullptr;
     MaterialRegistry*    m_materialRegistry = nullptr;
     const AssetDatabase* m_assetDatabase    = nullptr;
+    SceneDocument*       m_document         = nullptr;
+
+    void MarkDirty() const { if (m_document) m_document->MarkDirty(); }
 };

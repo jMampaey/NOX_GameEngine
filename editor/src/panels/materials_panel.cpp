@@ -21,8 +21,10 @@ void MaterialsPanel::Draw() {
         return;
     }
 
-    if (ImGui::Button("New Material"))
+    if (ImGui::Button("New Material")) {
         m_materialRegistry->Create("New Material");
+        MarkDirty();
+    }
     ImGui::SameLine();
     ImGui::TextDisabled("%u / %u", m_materialRegistry->Count(), MATERIAL_REGISTRY_CAPACITY);
     ImGui::Separator();
@@ -38,8 +40,10 @@ void MaterialsPanel::Draw() {
     });
 
     // Entities still holding this handle fall back to white via Resolve()
-    if (pendingDelete != INVALID_MATERIAL)
+    if (pendingDelete != INVALID_MATERIAL) {
         m_materialRegistry->Destroy(pendingDelete);
+        MarkDirty();
+    }
 
     ImGui::End();
 }
@@ -59,8 +63,10 @@ void MaterialsPanel::DrawMaterialEntry(const MaterialHandle handle, const Materi
         // Name
         char nameBuf[sizeof(MaterialAsset::name)];
         snprintf(nameBuf, sizeof(nameBuf), "%s", asset.name);
-        if (ImGui::InputText("Name", nameBuf, sizeof(nameBuf)))
+        if (ImGui::InputText("Name", nameBuf, sizeof(nameBuf))) {
             m_materialRegistry->Rename(handle, nameBuf);
+            MarkDirty();
+        }
 
         // Texture — any texture asset in the project, listed from the asset
         // database. The material stores the asset's ID; the registry is asked
@@ -68,8 +74,10 @@ void MaterialsPanel::DrawMaterialEntry(const MaterialHandle handle, const Materi
         // for GPU uploads — this panel runs in the middle of the UI frame.
         const std::string preview = asset.texture.IsValid() ? TextureName(asset.texture) : "(none - white)";
         if (ImGui::BeginCombo("Texture", preview.c_str())) {
-            if (ImGui::Selectable("(none - white)", !asset.texture.IsValid()))
+            if (ImGui::Selectable("(none - white)", !asset.texture.IsValid())) {
                 m_materialRegistry->SetTexture(handle, INVALID_ASSET);
+                MarkDirty();
+            }
 
             if (m_assetDatabase) {
                 // Collect first: selecting writes to the material registry,
@@ -90,6 +98,7 @@ void MaterialsPanel::DrawMaterialEntry(const MaterialHandle handle, const Materi
 
                     if (picked) {
                         m_materialRegistry->SetTexture(handle, record.id);
+                        MarkDirty();
                         if (m_textureRegistry) m_textureRegistry->Request(record.id);
                     }
                 }
@@ -100,8 +109,10 @@ void MaterialsPanel::DrawMaterialEntry(const MaterialHandle handle, const Materi
         // Base tint — shared by every entity using this material
         float tint_f[4];
         PanelUtils::UnpackTint(asset.tint, tint_f);
-        if (ImGui::ColorEdit4("Base tint", tint_f))
+        if (ImGui::ColorEdit4("Base tint", tint_f)) {
             m_materialRegistry->SetTint(handle, PanelUtils::PackTint(tint_f));
+            MarkDirty();
+        }
 
         if (ImGui::Button("Delete"))
             pendingDelete = handle;

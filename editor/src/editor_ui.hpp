@@ -4,6 +4,7 @@
 #include <imgui_impl_win32.h>
 #include <imgui_impl_dx12.h>
 #include <d3d12.h>
+#include <string>
 #include <vector>
 
 #include "i_panel.hpp"
@@ -25,6 +26,7 @@
 #include "i_scripting.hpp"
 #include "i_debug_draw.hpp"
 #include "play_controller.hpp"
+#include "scene_document.hpp"
 
 // ── EditorUI ───────────────────────────────────────────────────────────────
 // Owns ImGui lifetime, the dockspace, and the asset pipeline (AssetDatabase +
@@ -98,6 +100,16 @@ struct EditorUI {
         if (play) play->onSceneRestored = [this] { sceneTree.SetSelected(INVALID_ENTITY); };
     }
 
+    // The scene document behind the File menu. sceneDirectory is where scene
+    // files live (game/assets/scenes) — the dialogs start there and the Assets
+    // panel lists it. Edits in the inspector / materials panel mark it dirty.
+    void SetSceneDocument(SceneDocument* document, const char* sceneDirectory);
+
+    // Closing the editor (window X, File > Exit): asks about unsaved changes
+    // first. The main loop exits once ExitApproved() returns true.
+    void RequestExit();
+    [[nodiscard]] bool ExitApproved() const { return m_exitApproved; }
+
     void SetOffscreenHandles(D3D12_CPU_DESCRIPTOR_HANDLE cpu, D3D12_GPU_DESCRIPTOR_HANDLE gpu) {
         viewport.SetOffscreenHandles(cpu, gpu);
     }
@@ -117,6 +129,25 @@ private:
     void DrawMainMenuBar();
     void DrawDebugMenu();
 
+    // ── Scene files ────────────────────────────────────────────────────────
+    // Anything that would replace the scene goes through RequestSceneAction:
+    // with unsaved changes it opens the Save / Discard / Cancel prompt first.
+    enum class SceneAction { None, New, Open, OpenPath, Exit };
+    void RequestSceneAction(SceneAction action, const std::string& path = {});
+    void PerformSceneAction(SceneAction action, const std::string& path);
+    void DrawUnsavedChangesPopup();
+    void HandleFileShortcuts();
+    void UpdateWindowTitle();
+
+    bool Save();   // Save As when the scene has no file yet; false if cancelled or failed
+    bool SaveAs();
+
+    // Win32 file dialogs; empty string when cancelled
+    [[nodiscard]] std::string ShowOpenDialog() const;
+    [[nodiscard]] std::string ShowSaveDialog() const;
+
+    [[nodiscard]] bool IsEditing() const { return !m_play || m_play->IsEditing(); }
+
     // Prints a sample of every log level/format to stdout and stderr, to check
     // the Console panel's capture, colouring and filtering. Debug > Print Test Logs.
     static void PrintTestLogs();
@@ -127,5 +158,14 @@ private:
     IScripting*          m_scripting = nullptr;
     IDebugDraw*          m_debugDraw = nullptr;
     PlayController*      m_play      = nullptr;
+
+    void*          m_hwnd          = nullptr;
+    SceneDocument* m_document      = nullptr;
+    std::string    m_sceneDirectory;
+    SceneAction    m_pendingAction = SceneAction::None; // waiting for the unsaved-changes prompt
+    std::string    m_pendingPath;
+    bool           m_openUnsavedPopup = false;
+    bool           m_exitApproved     = false;
+    std::string    m_windowTitle;
     std::vector<IPanel*> m_panels;
 };

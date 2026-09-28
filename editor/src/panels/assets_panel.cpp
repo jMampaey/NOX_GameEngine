@@ -56,6 +56,7 @@ void AssetsPanel::Draw() {
 
     DrawToolbar();
     DrawWarnings();
+    DrawScenes();
     ImGui::Separator();
     DrawAssetTable();
 
@@ -113,6 +114,43 @@ void AssetsPanel::DrawWarnings() const {
     if (!startup.empty()) {
         ImGui::TextDisabled("At startup:");
         for (const std::string* warning : startup) ImGui::TextWrapped("%s", warning->c_str());
+    }
+}
+
+// ── Scenes ─────────────────────────────────────────────────────────────────
+
+void AssetsPanel::DrawScenes() {
+    if (m_sceneDirectory.empty()) return;
+
+    // Re-scan at most once a second — a folder listing every frame is wasted work
+    if (const double now = ImGui::GetTime(); m_sceneListTime < 0.0 || now - m_sceneListTime > 1.0) {
+        m_sceneListTime = now;
+        m_sceneFiles.clear();
+        std::error_code error;
+        for (auto it = fs::directory_iterator(m_sceneDirectory, error); !error && it != fs::directory_iterator();
+             it.increment(error)) {
+            if (it->path().extension() == ".noxscene") m_sceneFiles.push_back(it->path().generic_string());
+        }
+        std::sort(m_sceneFiles.begin(), m_sceneFiles.end());
+    }
+
+    char header[64];
+    snprintf(header, sizeof(header), "Scenes (%zu)###scenes", m_sceneFiles.size());
+    if (!ImGui::CollapsingHeader(header, ImGuiTreeNodeFlags_DefaultOpen)) return;
+
+    if (m_sceneFiles.empty()) ImGui::TextDisabled("No .noxscene files in the scene folder.");
+
+    for (size_t i = 0; i < m_sceneFiles.size(); ++i) {
+        const std::string& path = m_sceneFiles[i];
+        const std::string  name = fs::path(path).stem().string();
+
+        ImGui::PushID(static_cast<int>(i));
+        ImGui::Selectable(name.c_str(), false, ImGuiSelectableFlags_AllowDoubleClick);
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("%s\nDouble-click to open", path.c_str());
+            if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && onOpenScene) onOpenScene(path);
+        }
+        ImGui::PopID();
     }
 }
 

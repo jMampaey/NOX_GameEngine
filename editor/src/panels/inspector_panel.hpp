@@ -5,6 +5,7 @@
 #include "scene_tree_panel.hpp"
 #include "material_registry.hpp"
 #include "play_controller.hpp"
+#include "scene_document.hpp"
 
 // ── InspectorPanel ─────────────────────────────────────────────────────────
 // Displays transform and material data for the entity selected in the
@@ -31,6 +32,9 @@ public:
     // entity's physics body is teleported along (PlayController::OnTransformEdited)
     void SetPlayController(PlayController* play) { m_play = play; }
 
+    // Optional: every edit marks the scene document dirty
+    void SetSceneDocument(SceneDocument* document) { m_document = document; }
+
     void Draw() override;
 
 private:
@@ -41,4 +45,7 @@ private:
     SceneTreePanel*   m_treePanel        = nullptr;
     MaterialRegistry* m_materialRegistry = nullptr;
     PlayController*   m_play             = nullptr;
+    SceneDocument*    m_document         = nullptr;
+
+    void MarkDirty() const { if (m_document) m_document->MarkDirty(); }
 };

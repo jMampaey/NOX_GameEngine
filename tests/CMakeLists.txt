@@ -57,6 +57,7 @@ target_sources(engine.tests PRIVATE
         systems/test_physics_sync.cpp
         systems/test_asset_reloader.cpp
         systems/test_play_controller.cpp
+        systems/test_scene_document.cpp
 
         # shared helpers (headers — listed so they show up in the IDE)
         support/stub_renderer.hpp
@@ -68,6 +69,7 @@ target_sources(engine.tests PRIVATE
         "${CMAKE_SOURCE_DIR}/editor/src/asset_watcher.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/asset_reloader.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/play_controller.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/scene_document.cpp"
 )
 
 target_include_directories(engine.tests PRIVATE

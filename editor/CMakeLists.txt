@@ -17,6 +17,8 @@ target_sources(editor PRIVATE
         src/log_capture.hpp
         src/play_controller.cpp
         src/play_controller.hpp
+        src/scene_document.cpp
+        src/scene_document.hpp
         src/panels/i_panel.hpp
         src/panels/panel_utils.hpp
         src/panels/scene_tree_panel.cpp
@@ -50,6 +52,7 @@ target_link_libraries(editor PRIVATE
         d3dcompiler
         DbgHelp
         Shell32     # ShellExecuteA — "Reveal Source in Explorer" in the Assets panel
+        Comdlg32    # GetOpenFileNameA / GetSaveFileNameA — File > Open / Save As
 )
 
 # ── Runtime-loaded modules ────────────────────────────────────────────────
@@ -84,5 +87,6 @@ add_custom_command(TARGET editor POST_BUILD
 target_compile_definitions(editor PRIVATE
         NOX_ASSET_SOURCE_DIR="${CMAKE_SOURCE_DIR}/game/assets"
         NOX_ASSET_OUTPUT_DIR="assets"
+        NOX_SCENE_DIR="${CMAKE_SOURCE_DIR}/game/assets/scenes"
         NOX_DEFAULT_SCENE="${CMAKE_SOURCE_DIR}/game/assets/scenes/default.noxscene"
 )

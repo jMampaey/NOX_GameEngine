@@ -1,0 +1,81 @@
+﻿#pragma once
+
+#include "i_scene.hpp"
+#include "material_registry.hpp"
+#include "mesh_registry.hpp"
+#include "nox_scene.hpp"
+#include "texture_registry.hpp"
+
+#include <functional>
+#include <string>
+
+// ── SceneDocument ──────────────────────────────────────────────────────────
+//
+// The scene as a document: which file it came from, and whether it has
+// unsaved changes. New / Open / Save / Save As go through here, so the File
+// menu, the Assets panel and the startup load all behave the same way.
+//
+// Unsaved changes are tracked two ways:
+//   - MarkDirty(): editors call it after every edit. Cheap, drives the "*" in
+//     the window title every frame.
+//   - HasUnsavedChanges(): the EXACT answer — the scene serialized now vs. as
+//     it was last saved or opened. Used before anything that would discard
+//     the scene (New, Open, closing the editor), so an edit that forgot to
+//     call MarkDirty can never be lost silently, and an edit that was undone
+//     by hand doesn't cause a pointless prompt.
+//
+// Edits made while playing are thrown away by Stop, so MarkDirty ignores them
+// (isEditing returns false while playing).
+//
+// Main thread only.
+
+class SceneDocument {
+public:
+    void Init(IScene* scene, MaterialRegistry* materials, MeshRegistry* meshes, TextureRegistry* textures);
+
+    // Called after the scene was replaced (New / Open): entity IDs changed,
+    // so the editor clears its selection
+    std::function<void()> onSceneReplaced;
+
+    // Optional: returns false while the editor is playing
+    std::function<bool()> isEditing;
+
+    // Clear the scene and its materials; no file yet ("Untitled")
+    void New();
+
+    // Load a scene file. On failure the current scene, path and dirty state
+    // are untouched and the result says why.
+    SceneResult Open(const char* path);
+
+    // Save to the current file. Fails if there is none yet (use SaveAs).
+    SceneResult Save();
+
+    // Save to a new file, which becomes the current one
+    SceneResult SaveAs(const char* path);
+
+    void MarkDirty();
+    [[nodiscard]] bool IsMarkedDirty() const { return m_dirty; }
+    [[nodiscard]] bool HasUnsavedChanges() const;
+
+    [[nodiscard]] bool HasPath() const { return !m_path.empty(); }
+    [[nodiscard]] const std::string& Path() const { return m_path; }
+
+    // "default" for ".../scenes/default.noxscene", "Untitled" without a file
+    [[nodiscard]] std::string DisplayName() const;
+
+private:
+    // Serialized form of the scene as it is now
+    [[nodiscard]] std::string Serialize() const;
+
+    // The scene was just replaced, saved or opened: this is the new baseline
+    void ResetBaseline();
+
+    IScene*           m_scene     = nullptr;
+    MaterialRegistry* m_materials = nullptr;
+    MeshRegistry*     m_meshes    = nullptr;
+    TextureRegistry*  m_textures  = nullptr;
+
+    std::string m_path;
+    std::string m_savedText; // the scene as last saved / opened, serialized
+    bool        m_dirty = false;
+};

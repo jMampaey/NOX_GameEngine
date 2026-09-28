@@ -6,6 +6,11 @@
 
 #include "log.hpp"
 
+#define WIN32_LEAN_AND_MEAN
+#include <Windows.h>
+#include <commdlg.h>
+#include <filesystem>
+
 // ── Debug menu helpers ─────────────────────────────────────────────────────
 namespace {
     ImVec4 ToImVec4(const vec3& c) { return {c.x, c.y, c.z, 1.f}; }
@@ -104,6 +109,8 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
                     const D3D12_GPU_DESCRIPTOR_HANDLE srv_gpu,
                     EventBus* eventBus, const char* assetSourceDir, const char* assetOutputDir,
                     TextureRegistry* textureRegistry) {
+    m_hwnd = hwnd;
+
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
 
@@ -182,11 +189,15 @@ void EditorUI::BeginFrame() {
     ImGui::NewFrame();
 
     SetupDockspace();
+    HandleFileShortcuts();
 
     for (IPanel* panel : m_panels) {
         panel->Tick();                       // always — e.g. Console keeps draining logs
         if (panel->IsOpen()) panel->Draw();  // only open panels submit a window
     }
+
+    DrawUnsavedChangesPopup();
+    UpdateWindowTitle();
 }
 
 void EditorUI::EndFrame(ID3D12GraphicsCommandList* commandList) {
@@ -260,13 +271,15 @@ void EditorUI::DrawMainMenuBar() {
         if (ImGui::BeginMenu("File")) {
             // Scene files can't change while playing: Stop restores the
             // snapshot and would silently throw a newly opened scene away
-            ImGui::BeginDisabled(m_play && !m_play->IsEditing());
-            ImGui::MenuItem("New Scene", "Ctrl+N");
-            ImGui::MenuItem("Open Scene", "Ctrl+O");
-            ImGui::MenuItem("Save Scene", "Ctrl+S");
+            ImGui::BeginDisabled(!m_document || !IsEditing());
+            if (ImGui::MenuItem("New Scene", "Ctrl+N"))          RequestSceneAction(SceneAction::New);
+            if (ImGui::MenuItem("Open Scene...", "Ctrl+O"))      RequestSceneAction(SceneAction::Open);
+            ImGui::Separator();
+            if (ImGui::MenuItem("Save Scene", "Ctrl+S"))         Save();
+            if (ImGui::MenuItem("Save Scene As...", "Ctrl+Shift+S")) SaveAs();
             ImGui::EndDisabled();
             ImGui::Separator();
-            ImGui::MenuItem("Exit", "Alt+F4");
+            if (ImGui::MenuItem("Exit", "Alt+F4")) RequestExit();
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Edit")) {
@@ -362,4 +375,204 @@ void EditorUI::PrintTestLogs() {
     PrintTagOverrideTests();
     PrintPlainPrintfTests();
     PrintWorkerThreadTests();
+}
+
+// ── Scene files ────────────────────────────────────────────────────────────
+
+void EditorUI::SetSceneDocument(SceneDocument* document, const char* sceneDirectory) {
+    m_document       = document;
+    m_sceneDirectory = sceneDirectory ? sceneDirectory : "";
+
+    inspector.SetSceneDocument(document);
+    materials.SetSceneDocument(document);
+    assets.SetSceneDirectory(m_sceneDirectory.c_str());
+    assets.onOpenScene = [this](const std::string& path) {
+        if (IsEditing()) RequestSceneAction(SceneAction::OpenPath, path);
+    };
+
+    if (document) {
+        // Play-time edits are discarded by Stop, so they don't make the scene dirty
+        document->isEditing       = [this] { return IsEditing(); };
+        document->onSceneReplaced = [this] { sceneTree.SetSelected(INVALID_ENTITY); };
+    }
+}
+
+void EditorUI::RequestExit() {
+    // Leaving while playing: the play-time scene isn't the document, so put
+    // the authored scene back before asking about unsaved changes
+    if (m_play && !m_play->IsEditing()) m_play->Stop();
+    RequestSceneAction(SceneAction::Exit);
+}
+
+void EditorUI::RequestSceneAction(const SceneAction action, const std::string& path) {
+    // The exact check (serialized scene vs. last saved) — a missed MarkDirty
+    // can't lose work, and an edit undone by hand doesn't prompt
+    if (m_document && m_document->HasUnsavedChanges()) {
+        m_pendingAction    = action;
+        m_pendingPath      = path;
+        m_openUnsavedPopup = true;
+        return;
+    }
+    PerformSceneAction(action, path);
+}
+
+void EditorUI::PerformSceneAction(const SceneAction action, const std::string& path) {
+    switch (action) {
+        case SceneAction::None:
+            break;
+        case SceneAction::New:
+            if (m_document) m_document->New();
+            break;
+        case SceneAction::Open:
+            if (const std::string chosen = ShowOpenDialog(); !chosen.empty() && m_document)
+                m_document->Open(chosen.c_str()); // logs its own result
+            break;
+        case SceneAction::OpenPath:
+            if (m_document) m_document->Open(path.c_str());
+            break;
+        case SceneAction::Exit:
+            m_exitApproved = true;
+            break;
+    }
+}
+
+void EditorUI::DrawUnsavedChangesPopup() {
+    constexpr const char* kPopup = "Unsaved Changes";
+    if (m_openUnsavedPopup) {
+        ImGui::OpenPopup(kPopup);
+        m_openUnsavedPopup = false;
+    }
+    if (!ImGui::BeginPopupModal(kPopup, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+
+    const std::string name = m_document ? m_document->DisplayName() : "The scene";
+    ImGui::Text("'%s' has unsaved changes.", name.c_str());
+    ImGui::TextDisabled("Save them before continuing?");
+    ImGui::Spacing();
+
+    auto finish = [this](const bool perform) {
+        const SceneAction action = m_pendingAction;
+        const std::string path   = m_pendingPath;
+        m_pendingAction = SceneAction::None;
+        m_pendingPath.clear();
+        ImGui::CloseCurrentPopup();
+        if (perform) PerformSceneAction(action, path);
+    };
+
+    if (ImGui::Button("Save")) {
+        // Only continue if the save really happened (not cancelled, not failed)
+        if (Save()) finish(true);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Discard")) finish(true);
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) finish(false);
+
+    ImGui::EndPopup();
+}
+
+void EditorUI::HandleFileShortcuts() {
+    if (!m_document || !IsEditing()) return;
+    const ImGuiIO& io = ImGui::GetIO();
+    if (!io.KeyCtrl) return;
+
+    if (ImGui::IsKeyPressed(ImGuiKey_S, false)) {
+        if (io.KeyShift) SaveAs();
+        else Save();
+    } else if (ImGui::IsKeyPressed(ImGuiKey_O, false)) {
+        RequestSceneAction(SceneAction::Open);
+    } else if (ImGui::IsKeyPressed(ImGuiKey_N, false)) {
+        RequestSceneAction(SceneAction::New);
+    }
+}
+
+bool EditorUI::Save() {
+    if (!m_document) return false;
+    if (!m_document->HasPath()) return SaveAs();
+    return m_document->Save().ok; // logs its own result
+}
+
+bool EditorUI::SaveAs() {
+    if (!m_document) return false;
+    const std::string path = ShowSaveDialog();
+    if (path.empty()) return false; // cancelled
+    return m_document->SaveAs(path.c_str()).ok;
+}
+
+void EditorUI::UpdateWindowTitle() {
+    if (!m_hwnd || !m_document) return;
+
+    std::string title = "Nox Editor - " + m_document->DisplayName();
+    if (m_document->IsMarkedDirty()) title += "*";
+    if (m_play && !m_play->IsEditing()) title += "  [Playing]";
+
+    if (title != m_windowTitle) { // only touch the window when it changes
+        SetWindowTextA(static_cast<HWND>(m_hwnd), title.c_str());
+        m_windowTitle = std::move(title);
+    }
+}
+
+namespace {
+    constexpr char kSceneFilter[] = "Nox scene (*.noxscene)\0*.noxscene\0All files (*.*)\0*.*\0";
+
+    // Restores the working directory when it goes out of scope. The Open
+    // dialog changes it to wherever the user browsed — OFN_NOCHANGEDIR is
+    // documented as ineffective for GetOpenFileName — and the shader is
+    // still loaded relative to it.
+    struct WorkingDirectoryGuard {
+        char saved[MAX_PATH] = {};
+        WorkingDirectoryGuard() { GetCurrentDirectoryA(MAX_PATH, saved); }
+        ~WorkingDirectoryGuard() { if (saved[0]) SetCurrentDirectoryA(saved); }
+        WorkingDirectoryGuard(const WorkingDirectoryGuard&)            = delete;
+        WorkingDirectoryGuard& operator=(const WorkingDirectoryGuard&) = delete;
+    };
+
+    // The dialogs want an absolute, backslashed folder to start in
+    std::string DialogFolder(const std::string& folder) {
+        std::error_code error;
+        std::filesystem::path path = std::filesystem::absolute(folder, error);
+        if (error) return {};
+        path.make_preferred();
+        return path.string();
+    }
+}
+
+std::string EditorUI::ShowOpenDialog() const {
+    const WorkingDirectoryGuard keepWorkingDirectory;
+    char file[MAX_PATH] = {};
+    const std::string folder = DialogFolder(m_sceneDirectory);
+
+    OPENFILENAMEA ofn   = {};
+    ofn.lStructSize     = sizeof(ofn);
+    ofn.hwndOwner       = static_cast<HWND>(m_hwnd);
+    ofn.lpstrFilter     = kSceneFilter;
+    ofn.lpstrFile       = file;
+    ofn.nMaxFile        = sizeof(file);
+    ofn.lpstrInitialDir = folder.empty() ? nullptr : folder.c_str();
+    ofn.lpstrTitle      = "Open Scene";
+    ofn.Flags           = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+
+    return GetOpenFileNameA(&ofn) ? std::string(file) : std::string();
+}
+
+std::string EditorUI::ShowSaveDialog() const {
+    const WorkingDirectoryGuard keepWorkingDirectory;
+    char file[MAX_PATH] = {};
+    if (m_document && m_document->HasPath())
+        snprintf(file, sizeof(file), "%s", m_document->Path().c_str());
+    const std::string folder = DialogFolder(m_sceneDirectory);
+
+    OPENFILENAMEA ofn   = {};
+    ofn.lStructSize     = sizeof(ofn);
+    ofn.hwndOwner       = static_cast<HWND>(m_hwnd);
+    ofn.lpstrFilter     = kSceneFilter;
+    ofn.lpstrFile       = file;
+    ofn.nMaxFile        = sizeof(file);
+    ofn.lpstrInitialDir = folder.empty() ? nullptr : folder.c_str();
+    ofn.lpstrTitle      = "Save Scene As";
+    ofn.lpstrDefExt     = "noxscene";
+    // OFN_NOCHANGEDIR works for the save dialog (not the open one); the guard
+    // above covers both
+    ofn.Flags           = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+
+    return GetSaveFileNameA(&ofn) ? std::string(file) : std::string();
 }

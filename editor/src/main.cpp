@@ -4,6 +4,7 @@
 #include <dxgi1_6.h>
 #include <wrl/client.h>
 #include <cstdio>
+#include <string>
 
 #include "crash_handler.hpp"
 #include "i_platform.hpp"
@@ -26,6 +27,7 @@
 #include "scene_assets.hpp"
 #include "render_system.hpp"
 #include "play_controller.hpp"
+#include "scene_document.hpp"
 #include "math.hpp"
 #include "log.hpp"
 
@@ -37,9 +39,29 @@ extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hwnd, UINT msg
 static HWND g_hwnd = nullptr;
 static WNDPROC g_original_wndproc = nullptr;
 
+// Set by the window's close button (WM_CLOSE). The editor doesn't close right
+// away: EditorUI::RequestExit asks about unsaved changes first.
+static bool g_closeRequested = false;
+
 static LRESULT CALLBACK EditorWndProc(const HWND hwnd, const UINT msg, const WPARAM wp, const LPARAM lp) {
     if (ImGui_ImplWin32_WndProcHandler(hwnd, msg, wp, lp)) return true;
+    if (msg == WM_CLOSE) {
+        g_closeRequested = true; // handled in the main loop — not forwarded
+        return 0;
+    }
     return CallWindowProcW(g_original_wndproc, hwnd, msg, wp, lp);
+}
+
+// The folder editor.exe is in, with a trailing slash. Paths the editor owns
+// are resolved against this — never against the working directory, which a
+// Windows file dialog can change behind our back (File > Open did, and the
+// watcher then cooked into game/assets/scenes/assets/...).
+static std::string ExecutableDirectory() {
+    char path[MAX_PATH] = {};
+    GetModuleFileNameA(nullptr, path, MAX_PATH);
+    const std::string file  = path;
+    const size_t      slash = file.find_last_of("\\/");
+    return slash == std::string::npos ? std::string() : file.substr(0, slash + 1);
 }
 
 // ── EditorApp ─────────────────────────────────────────────────────────────
@@ -48,6 +70,9 @@ struct EditorApp {
     // ── Modules ───────────────────────────────────────────────────────────
     ScopedModule<IPlatform>  platformMod;
     ScopedModule<IRenderer>  rendererMod;
+    // Absolute cooked-asset folder: <editor.exe folder>/assets
+    std::string cookedDir = ExecutableDirectory() + NOX_ASSET_OUTPUT_DIR;
+
     ScopedModule<IScene>     sceneMod;
     ScopedModule<IScripting> scriptingMod;
     ScopedModule<IPhysics>   physicsMod;
@@ -79,6 +104,7 @@ struct EditorApp {
     MaterialRegistry materialRegistry;
     AssetReloader    assetReloader; // registry hot reload, independent of game.dll
     PlayController   playController; // Edit / Play / Paused
+    SceneDocument    sceneDocument;  // current scene file + unsaved changes
     EditorUI         ui;
     LogCapture*      logCapture = nullptr; // owned by main(), outlives the app
 
@@ -194,7 +220,7 @@ struct EditorApp {
 
         // ── EditorUI ──────────────────────────────────────────────────────
         if (!ui.Init(g_hwnd, device.Get(), 2, DXGI_FORMAT_R8G8B8A8_UNORM, srv_heap.Get(), font_cpu, font_gpu,
-                     &eventBus, NOX_ASSET_SOURCE_DIR, NOX_ASSET_OUTPUT_DIR,
+                     &eventBus, NOX_ASSET_SOURCE_DIR, cookedDir.c_str(),
                      &textureRegistry)) {
             printf("Failed to init EditorUI\n");
             return false;
@@ -213,25 +239,24 @@ struct EditorApp {
         // After ui.Init: AssetWatcher::Init cooks every stale or missing source
         // asset synchronously, so the scene's assets exist on disk by now.
         // The asset registries resolve AssetIDs to "<cooked dir>/<uuid>.<ext>"
-        meshRegistry.Init(NOX_ASSET_OUTPUT_DIR);
-        textureRegistry.Init(NOX_ASSET_OUTPUT_DIR);
+        meshRegistry.Init(cookedDir.c_str());
+        textureRegistry.Init(cookedDir.c_str());
         assetReloader.Init(&eventBus, &meshRegistry, &textureRegistry);
 
         // The scene belongs to the editor (Phase 14, Decision 7): loaded from a
         // file, drawn by RenderSystem, independent of game.dll
-        if (const SceneResult loaded = SceneSerializer::LoadFromFile(NOX_DEFAULT_SCENE, scene, &materialRegistry);
-            loaded.ok) {
-            Log::Info("Scene: loaded '{}' ({} entities)", NOX_DEFAULT_SCENE, scene->GetAllEntities(nullptr, 0));
-        } else {
-            Log::Warning("Scene: {} - starting with an empty scene", loaded.message);
+        // Opening also requests every referenced mesh and texture; they load at
+        // the first FlushPending of the frame loop, outside the render pass
+        sceneDocument.Init(scene, &materialRegistry, &meshRegistry, &textureRegistry);
+        if (!sceneDocument.Open(NOX_DEFAULT_SCENE).ok) {
+            Log::Warning("Scene: starting with an empty scene");
+            sceneDocument.New();
         }
-        // Requests every referenced mesh and texture; they load at the first
-        // FlushPending of the frame loop, outside the render pass
-        SceneAssets::EnsureLoaded(scene, &materialRegistry, &meshRegistry, &textureRegistry);
 
         // Play mode: snapshot + PhysicsSync on Play, restore on Stop
         playController.Init(scene, physics, &materialRegistry, &meshRegistry, &textureRegistry);
         ui.SetPlayController(&playController);
+        ui.SetSceneDocument(&sceneDocument, NOX_SCENE_DIR);
 
         // ── Game ──────────────────────────────────────────────────────────
         // game.dll only adds behaviour now — it no longer creates the scene
@@ -262,7 +287,7 @@ struct EditorApp {
         QueryPerformanceFrequency(&perf_freq);
         QueryPerformanceCounter(&perf_prev);
 
-        while (!platform->ShouldClose()) {
+        while (!ui.ExitApproved() && !platform->ShouldClose()) {
             // ── Delta time ─────────────────────────────────────────────────
             LARGE_INTEGER perf_now;
             QueryPerformanceCounter(&perf_now);
@@ -272,7 +297,13 @@ struct EditorApp {
             perf_prev = perf_now;
 
             platform->PollEvents();
-            if (platform->IsKeyDown(KeyCode::Escape)) break;
+
+            // Window X / Alt+F4: ask about unsaved changes before leaving.
+            // (Escape no longer quits — it cancels dialogs and popups now.)
+            if (g_closeRequested) {
+                g_closeRequested = false;
+                ui.RequestExit();
+            }
 
             // ── Hot reload check ───────────────────────────────────────────
             scripting->Tick();
