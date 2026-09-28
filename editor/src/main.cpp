@@ -140,6 +140,15 @@ struct EditorApp {
 
         g_hwnd = static_cast<HWND>(platform->GetWindowHandle());
 
+        // The editor starts maximized (the game keeps the platform's normal
+        // window). Read the new client size so the renderer is created at the
+        // maximized size instead of resizing on the first frame.
+        ShowWindow(g_hwnd, SW_MAXIMIZE);
+        if (RECT client_rect; GetClientRect(g_hwnd, &client_rect)) {
+            win_width  = static_cast<uint32_t>(client_rect.right - client_rect.left);
+            win_height = static_cast<uint32_t>(client_rect.bottom - client_rect.top);
+        }
+
         // ── Renderer ──────────────────────────────────────────────────────
         renderer = rendererMod.Create();
         if (!renderer->Init(g_hwnd, win_width, win_height)) {

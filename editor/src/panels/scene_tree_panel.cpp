@@ -1,10 +1,27 @@
 ﻿#include "scene_tree_panel.hpp"
 #include "scene_edit.hpp"
 #include "log.hpp"
+#include "editor_theme.hpp"
 
 #include <imgui.h>
 #include <cstdio>
 #include <vector>
+
+namespace {
+    // Row spacing knobs, in pixels at 100% scaling (multiplied by the DPI scale
+    // when pushed). Pushed only while the tree is drawn.
+    //   kFramePadY: vertical padding inside the rename field / label frame
+    //   kCellPadY:  extra space above and below each row
+    // Row height = font size + 2 * kFramePadY + 2 * kCellPadY
+    constexpr float kFramePadY = 1.0f;
+    constexpr float kCellPadY  = 1.0f;
+
+    // Every row, real or filler, gets this height so the stripes line up.
+    // Call while the compact style is pushed: frame height fits the rename field.
+    float RowHeight() {
+        return ImGui::GetFrameHeight() + ImGui::GetStyle().CellPadding.y * 2.0f;
+    }
+}
 
 void SceneTreePanel::Draw() {
     if (!ImGui::Begin(GetName(), OpenFlag())) {
@@ -22,9 +39,35 @@ void SceneTreePanel::Draw() {
     std::vector<EntityID> roots(m_scene->GetAllEntities(nullptr, 0));
     roots.resize(roots.empty() ? 0 : m_scene->GetRootEntities(roots.data(), static_cast<uint32_t>(roots.size())));
 
-    for (const EntityID root : roots) DrawEntityNode(root);
+    // One-column table: RowBg gives every row an alternating background
+    // (TableRowBg / TableRowBgAlt from the theme). Each node is one row;
+    // tree indentation still works inside the column. Empty filler rows
+    // continue the stripes down to the bottom of the panel.
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const float       dpi   = nox::editor::GetDpiScale();
+    ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(style.CellPadding.x, kCellPadY * dpi));
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(style.FramePadding.x, kFramePadY * dpi));
+    if (ImGui::BeginTable("##scene_tree", 1, ImGuiTableFlags_RowBg | ImGuiTableFlags_NoPadOuterX)) {
+        const float rowHeight = RowHeight();
 
-    if (roots.empty()) ImGui::TextDisabled(CanEdit() ? "Empty scene - right-click to create an entity" : "Empty scene");
+        for (const EntityID root : roots) DrawEntityNode(root);
+
+        if (roots.empty()) {
+            ImGui::TableNextRow(ImGuiTableRowFlags_None, rowHeight);
+            ImGui::TableSetColumnIndex(0);
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextDisabled(CanEdit() ? "Empty scene - right-click to create an entity" : "Empty scene");
+        }
+
+        // Filler rows are not items: clicks on them still count as empty space
+        // (deselect / background context menu). floor() so they never add a
+        // scrollbar on their own; with a long scene this is simply 0.
+        const int fillerRows = static_cast<int>(ImGui::GetContentRegionAvail().y / rowHeight);
+        for (int i = 0; i < fillerRows; ++i) ImGui::TableNextRow(ImGuiTableRowFlags_None, rowHeight);
+
+        ImGui::EndTable();
+    }
+    ImGui::PopStyleVar(2);
 
     // Click on empty space: deselect. Right-click on empty space: create a root.
     if (ImGui::IsMouseClicked(0) && ImGui::IsWindowHovered() && !ImGui::IsAnyItemHovered())
@@ -48,6 +91,9 @@ void SceneTreePanel::Draw() {
 }
 
 void SceneTreePanel::DrawEntityNode(const EntityID entity) {
+    ImGui::TableNextRow(ImGuiTableRowFlags_None, RowHeight());
+    ImGui::TableSetColumnIndex(0);
+
     char name[64] = {};
     m_scene->GetEntityName(entity, name, sizeof(name));
 
@@ -57,12 +103,13 @@ void SceneTreePanel::DrawEntityNode(const EntityID entity) {
     if (childCount > 0) m_scene->GetChildren(entity, children.data(), childCount, &childCount);
 
     ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_OpenOnDoubleClick |
-                               ImGuiTreeNodeFlags_SpanAvailWidth;
+                               ImGuiTreeNodeFlags_SpanFullWidth; // hover/selection cover the whole row
 
     if (childCount == 0) flags |= ImGuiTreeNodeFlags_Leaf;
     if (m_selected == entity) flags |= ImGuiTreeNodeFlags_Selected;
 
     const bool renaming = m_renaming == entity;
+    ImGui::AlignTextToFramePadding(); // centre the label vertically in the fixed-height row
     const bool open = ImGui::TreeNodeEx(reinterpret_cast<void*>(static_cast<uintptr_t>(entity)), flags, "%s",
                                         renaming ? "" : name);
 
