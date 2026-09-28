@@ -21,8 +21,9 @@
 13. [Phase 12 — Material Registry & Per-Entity Assignment](#phase-12--material-registry--per-entity-assignment)
 14. [Phase 13 — Asset Database & UUIDs](#phase-13--asset-database--uuids)
 15. [Phase 14 — Scene Serialization & Play Mode](#phase-14--scene-serialization--play-mode)
-16. [Editor UI — Theme & Notifications](#editor-ui--theme--notifications)
-17. [Asset Pipeline Architecture](#asset-pipeline-architecture)
+16. [Phase 15 — Scene View Tools (next)](#phase-15--scene-view-tools-next)
+17. [Editor UI — Theme & Notifications](#editor-ui--theme--notifications)
+18. [Asset Pipeline Architecture](#asset-pipeline-architecture)
 
 ---
 
@@ -1336,6 +1337,81 @@ These rules apply to every field:
         ├── test_render_system.cpp
         └── test_physics_sync.cpp
 ```
+
+---
+
+## Phase 15 — Scene View Tools (next)
+
+The editor can load, edit and save scenes, but selection and transforms only happen through the Scene Tree and Inspector. This phase turns the viewport into a real scene view: split editor and game views, select by clicking, move objects with gizmos, see the selection highlighted — and moves debug rendering into a dedicated showcase scene.
+
+**Order and why.** Picking, gizmos and the outline all build on each other and are editor-only tools that belong in the scene view. The view split therefore comes first, so those tools are built in the right panel instead of being moved later. Mouse capture is a small, isolated quick win done before everything else. The debug showcase scene is independent of the rest and goes last.
+
+### Step 1 — Hide and lock the mouse during camera fly
+- [ ] While the right mouse button is held in the viewport: hide the cursor and keep it at the position where the drag started
+- [ ] Drive the camera from raw mouse deltas (`WM_INPUT` / Raw Input), not cursor movement, so rotation doesn't stop at the screen edge
+- [ ] On release: restore the cursor at the original position and make it visible again
+- [ ] Also release on focus loss (Alt+Tab, a modal popup) so the cursor can never get stuck hidden
+- [ ] Tell ImGui not to change the cursor while flying (`ImGuiConfigFlags_NoMouseCursorChange` for the duration)
+
+**Milestone:** holding RMB flies the camera with no visible cursor and unlimited rotation; releasing puts the cursor back where it was.
+
+### Step 2 — Scene view and game view panels
+- [ ] Split `ViewportPanel` into `SceneViewPanel` (always the editor camera) and `GameViewPanel` (the gameplay camera)
+- [ ] Renderer draws two offscreen targets per frame, each with its own view/projection and its own size; a closed or hidden panel skips its render
+- [ ] Define the gameplay camera: a camera component on an entity (FOV, near/far), selected as "main camera" by the scene or `game.dll`; with none, the Game view shows a "No camera in scene" message
+- [ ] Editor-only rendering (debug draw labels, later gizmos and outline) goes to the Scene view only
+- [ ] Play/Stop toolbar stays reachable (Game view or main toolbar); consider focusing the Game view on Play
+- [ ] Camera component serialised in `.noxscene` (bump the format version) and editable in the Inspector
+
+**Milestone:** both panels are docked side by side; moving the editor camera changes only the Scene view, and the Game view shows the scene through the scene's camera entity.
+
+### Step 3 — Entity picker
+- [ ] Local-space bounding box per mesh — stored by the cooker in `.noxmesh` (bump `NOX_MESH_VERSION`) or computed by `MeshRegistry` on load
+- [ ] Click in the Scene view: build a ray from the mouse position through the editor camera (inverse view-projection)
+- [ ] Test the ray against each entity's bounds transformed by its world matrix (ray vs OBB, or ray vs AABB in local space); pick the closest hit
+- [ ] Clicking empty space clears the selection; the result drives the same selection as the Scene Tree
+- [ ] Only a click, not the end of an RMB fly or a drag, triggers a pick
+- [ ] Unit tests for the ray construction and ray-vs-box maths (hit, miss, closest of two, rotated/scaled boxes)
+
+**Milestone:** clicking an object in the Scene view selects it in the Scene Tree and Inspector.
+
+*Later refinement:* ray-vs-triangle for precise picking of overlapping or hollow meshes, or a GPU ID-buffer pick.
+
+### Step 4 — Gizmos (ImGuizmo)
+- [ ] Add ImGuizmo via vcpkg; draw it inside the Scene view over the viewport image, using the editor camera matrices
+- [ ] Translate / Rotate / Scale modes with the usual keys (W / E / R) and a small toolbar; local/world space toggle
+- [ ] Snapping (hold Ctrl, configurable step per mode)
+- [ ] Clicking a gizmo handle must not trigger a pick (`ImGuizmo::IsOver()` / `IsUsing()` checked before picking)
+- [ ] Edits go through the same path as the Inspector: mark `SceneDocument` dirty, and forward to the `PlayController` during play mode
+- [ ] Children: convert the manipulated world matrix back to the local transform relative to the parent
+
+**Milestone:** a selected object can be moved, rotated and scaled in the Scene view; the Inspector shows the new values and the scene is marked unsaved.
+
+### Step 5 — Selection outline
+- [ ] Editor tells the renderer which entity is selected ("draw this mesh outlined, Scene view only")
+- [ ] Outline technique: stencil pass (draw the selected mesh into stencil, then an inflated/edge pass where stencil is empty) or a screen-space edge pass on a selection mask
+- [ ] Outline colour from the theme accent; constant pixel width regardless of distance, scaled by DPI
+- [ ] Works for children and for meshes partly behind other objects (optionally a dimmer "hidden" outline)
+- [ ] Never drawn in the Game view
+
+**Milestone:** the selected entity has a clean accent-coloured outline in the Scene view only.
+
+### Step 6 — Debug-draw showcase scene
+- [ ] Move the debug draw demo out of the general game code, so normal scenes don't show it
+- [ ] A marker component (e.g. `DebugShowcaseComponent`) that a system in `game.dll` looks for; only runs when such an entity exists
+- [ ] New `game/assets/scenes/debug_showcase.noxscene` containing that entity and the objects the demo draws around
+- [ ] The component is serialised in `.noxscene` and addable from the Inspector, so any scene can opt in
+
+**Milestone:** opening the showcase scene shows every debug-draw primitive; other scenes show none.
+
+*Later:* this is the smallest form of per-scene behaviour. If more scene-specific logic appears, it can grow into a general "scene script" component that names which game system to run.
+
+### Notifications for this phase
+Following the [notification checklist](#checklist-for-new-features):
+- Game view with no camera → message in the panel (visible, so no toast)
+- Old `.noxscene` / `.noxmesh` versions after the format bumps → covered by the existing Load failed / Cook failed toasts
+- Gizmo edits during play mode → no toast (visible), same as the Inspector
+- ImGuizmo or outline shader failing to initialise → Warning toast, feature disabled
 
 ---
 
