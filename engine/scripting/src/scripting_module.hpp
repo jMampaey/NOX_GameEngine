@@ -7,6 +7,19 @@
 #include <atomic>
 #include <cstdint>
 
+// ── ScriptingModule ────────────────────────────────────────────────────────
+// Loads game.dll from a temp copy (so the compiler can keep writing the
+// original) and hot-reloads it when the original changes.
+//
+// Reload order — the old game only stops once the new one is ready:
+//   1. Copy the new game.dll to a temp path and LoadLibrary it (StageDLL).
+//      While the linker is still writing the file this fails (error 2: file
+//      being replaced, error 32: still locked). The CURRENT game then keeps
+//      running untouched, and the reload is retried every kRetryDelayMs, up
+//      to kMaxRetries times.
+//   2. Only then: SaveState → Shutdown → unload the old game.
+//   3. Create + Init the new game (ActivateDLL), LoadState.
+// So an early or failed reload never loses the running game or its state.
 class ScriptingModule : public IScripting {
 public:
     // Module
@@ -43,6 +56,12 @@ private:
     ReloadCallback m_reloadCallback = nullptr;
     void*          m_reloadUserData = nullptr;
 
+    // ── Reload retries ─────────────────────────────────────────────────────
+    static constexpr uint64_t kRetryDelayMs = 250;
+    static constexpr uint32_t kMaxRetries   = 20; // ≈ 5 seconds of linker time
+    uint64_t m_retryAtMs  = 0; // GetTickCount64 time of the next retry; 0 = none scheduled
+    uint32_t m_retryCount = 0;
+
     // ── File watcher ───────────────────────────────────────────────────────
     HANDLE                  m_watcherThread  = nullptr;
     std::atomic<bool>       m_reloadPending  = false;
@@ -51,8 +70,24 @@ private:
 
     // ── Helpers ────────────────────────────────────────────────────────────
 
-    // Load the DLL at path (already copied to temp). Resolves factory fns.
-    bool LoadDLL(const char* path);
+    // A new game.dll copied to a temp path and loaded, factory functions
+    // resolved — but no game module created yet
+    struct StagedDLL {
+        HMODULE   lib     = nullptr;
+        FnCreate  create  = nullptr;
+        FnDestroy destroy = nullptr;
+        char      path[MAX_PATH] = {};
+    };
+
+    // Copy m_sourcePath to a new temp path, LoadLibrary it and resolve
+    // CreateGame / DestroyGame. On failure everything is cleaned up (library
+    // freed, temp copy deleted), *outError holds the Win32 error of the step
+    // that failed, and the running game is not touched.
+    bool StageDLL(StagedDLL* out, DWORD* outError) const;
+
+    // Make a staged DLL the live game: create the module and Init it with the
+    // stored context. On failure the staged DLL is unloaded and deleted.
+    bool ActivateDLL(const StagedDLL& staged);
 
     // Unload without touching state — raw DLL teardown only
     void UnloadDLL();

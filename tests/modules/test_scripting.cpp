@@ -3,6 +3,7 @@
 #include "game_context.hpp"
 #include "module_loader.hpp"
 
+#include <cstring>
 #include <string>
 
 // ── Helpers ────────────────────────────────────────────────────────────────
@@ -19,6 +20,16 @@ static std::string ExeDir() {
 }
 
 static std::string GameDllPath() { return ExeDir() + "game.dll"; }
+
+// The game's score, read through its own SaveState. GameModule's GameState
+// starts with `int score` (game/src/game_module.hpp); Update adds 1 per call.
+static int Score(IGameModule* game) {
+    StateBlob blob;
+    game->SaveState(blob);
+    int score = -1;
+    if (blob.size >= sizeof(int)) memcpy(&score, blob.data, sizeof(int));
+    return score;
+}
 
 // ── Fixture ────────────────────────────────────────────────────────────────
 
@@ -249,10 +260,83 @@ TEST_SUITE("Scripting - state preservation") {
         IGameModule* game = s->GetGame();
         REQUIRE(game != nullptr);
         for (auto i = 0; i < 10; ++i) game->Update(0.016f);
+        CHECK(Score(game) == 10);
 
         // Reload - SaveState runs on the old module, LoadState on the new one
         s->ReloadGame();
 
+        REQUIRE(s->GetGame() != nullptr);
+        CHECK(Score(s->GetGame()) == 10); // the state really arrived
+
+        s->Shutdown();
+        f.mod.Destroy(s);
+    }
+}
+
+// ── Reload while game.dll is being written ─────────────────────────────────
+
+TEST_SUITE("Scripting - reload of a game.dll that isn't ready") {
+    TEST_CASE("A reload that can't copy game.dll keeps the running game and its state, then retries") {
+        ScriptingFixture f;
+        REQUIRE(f.Valid());
+
+        IScripting* s = f.mod.Create();
+        REQUIRE(s != nullptr);
+        s->Init();
+        REQUIRE(s->LoadGame(GameDllPath().c_str(), GameContext{}));
+
+        IGameModule* original = s->GetGame();
+        REQUIRE(original != nullptr);
+        for (auto i = 0; i < 7; ++i) original->Update(0.016f);
+
+        auto reloads = 0;
+        s->SetReloadCallback([](void* ud) { ++*static_cast<int*>(ud); }, &reloads);
+
+        // Hold game.dll open exclusively, like the linker does while writing it:
+        // CopyFile fails with a sharing violation (error 32)
+        HANDLE lock = CreateFileA(GameDllPath().c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING,
+                                  FILE_ATTRIBUTE_NORMAL, nullptr);
+        REQUIRE(lock != INVALID_HANDLE_VALUE);
+
+        s->ReloadGame();
+        CHECK(s->GetGame() == original); // untouched: not shut down, not replaced
+        CHECK(Score(original) == 7);
+        CHECK(reloads == 0);
+
+        s->Tick(); // too early for the retry — still the original
+        CHECK(s->GetGame() == original);
+
+        CloseHandle(lock); // "the linker finished"
+        Sleep(400);        // past the retry delay
+        s->Tick();         // the scheduled retry
+
+        // (A pointer comparison can't prove the module changed — the new one may
+        // be allocated at the old one's address — so the callback does)
+        REQUIRE(s->GetGame() != nullptr);
+        CHECK(reloads == 1);               // the reload completed...
+        CHECK(Score(s->GetGame()) == 7);   // ...with the state carried over
+
+        s->Shutdown();
+        f.mod.Destroy(s);
+    }
+
+    TEST_CASE("Two reloads in a row within the same millisecond don't collide on the temp copy") {
+        ScriptingFixture f;
+        REQUIRE(f.Valid());
+
+        IScripting* s = f.mod.Create();
+        REQUIRE(s != nullptr);
+        s->Init();
+        REQUIRE(s->LoadGame(GameDllPath().c_str(), GameContext{}));
+
+        auto reloads = 0;
+        s->SetReloadCallback([](void* ud) { ++*static_cast<int*>(ud); }, &reloads);
+
+        // Each reload stages a new copy while the previous copy is still
+        // loaded; identical temp names would make the copy fail (and retry)
+        s->ReloadGame();
+        s->ReloadGame();
+        CHECK(reloads == 2);
         CHECK(s->GetGame() != nullptr);
 
         s->Shutdown();
