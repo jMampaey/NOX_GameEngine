@@ -26,6 +26,16 @@ enum class ErrorCode : uint32_t {
 using MeshHandle = uint32_t;
 constexpr auto INVALID_MESH = UINT32_MAX;
 
+// ── View types ─────────────────────────────────────────────────────────────
+// Opaque handle returned by IRenderer::CreateView: one offscreen render target
+// (colour + depth) that a panel samples, e.g. the Scene view and the Game view.
+// UINT32_MAX means invalid. The renderer creates DEFAULT_VIEW itself in Init;
+// the legacy *Offscreen calls operate on it.
+
+using ViewHandle = uint32_t;
+constexpr auto INVALID_VIEW = UINT32_MAX;
+constexpr ViewHandle DEFAULT_VIEW = 0;
+
 // ── Texture types ──────────────────────────────────────────────────────────
 // Opaque handle returned by IRenderer::UploadTexture.
 // UINT32_MAX means invalid/unloaded.

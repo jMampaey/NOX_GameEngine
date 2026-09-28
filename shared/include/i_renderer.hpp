@@ -10,19 +10,24 @@ struct IRenderer : IModule {
     //
     //   BeginFrame()
     //     Clear(r, g, b)
-    //     BeginOffscreen()
-    //       SetCamera(view, proj)        // before any DrawMesh
+    //     BeginView(view)                // once per view per frame, any number of views
+    //       SetCamera(view, proj)        // after BeginView, before any DrawMesh
     //       DrawMesh(...)                // zero or more
-    //     EndOffscreen()
+    //       DrawDebugLines(...)
+    //     EndView()
+    //     ...                            // next view
     //     SubmitCommandList(imguiList)   // optional, e.g. ImGui
     //   EndFrame()
+    //
+    // BeginOffscreen / EndOffscreen are BeginView(DEFAULT_VIEW) / EndView().
+    // The debug-line budget (MAX_DEBUG_LINE_VERTS) is shared by all views in a frame.
     //
     // UploadMesh / UploadTexture:
     //   Must be called OUTSIDE BeginFrame/EndFrame (e.g. before BeginFrame).
     //   The upload command list shares the command queue with frame lists;
     //   submitting mid-frame produces undefined GPU ordering.
     //
-    // Resize / ResizeOffscreen:
+    // Resize / ResizeOffscreen / CreateView / ResizeView / DestroyView:
     //   Must be called OUTSIDE BeginFrame/EndFrame.
     //   Resize triggers a full GPU flush internally.
     // ──────────────────────────────────────────────────────────────────────
@@ -36,7 +41,32 @@ struct IRenderer : IModule {
     virtual void Clear(float r, float g, float b) = 0;
     [[nodiscard]] virtual uint32_t GetFrameIndex() const = 0;
 
-    // Offscreen render target — 3D scene renders here, ImGui samples it
+    // ── Views ──────────────────────────────────────────────────────────────
+    // Each view is its own offscreen render target (colour + depth) with its
+    // own size; ImGui panels sample them. The renderer creates DEFAULT_VIEW in
+    // Init; more (e.g. a Game view) come from CreateView.
+
+    // New view of the given size (clamped to at least 1x1). INVALID_VIEW on failure.
+    virtual ViewHandle CreateView(uint32_t width, uint32_t height) = 0;
+    // Frees the view's GPU resources (waits for the GPU). Safe with INVALID_VIEW.
+    // DEFAULT_VIEW can't be destroyed.
+    virtual void DestroyView(ViewHandle view) = 0;
+    // Recreates the target at the new size; no-op if unchanged. On a real resize
+    // the view's SRV changes — call CopyViewSRVTo again (returns true either way on success).
+    virtual bool ResizeView(ViewHandle view, uint32_t width, uint32_t height) = 0;
+    // True if ResizeView(view, width, height) would recreate the target
+    [[nodiscard]] virtual bool ViewNeedsResize(ViewHandle view, uint32_t width, uint32_t height) const = 0;
+
+    // Start recording into a view: clears it and sets its viewport. Each view
+    // at most once per frame. SetCamera must follow before any draw.
+    virtual void BeginView(ViewHandle view) = 0;
+    virtual void EndView() = 0;
+
+    // Copies the view's SRV (CPU descriptor) into a slot of the caller's
+    // shader-visible heap, e.g. the ImGui SRV heap.
+    virtual void CopyViewSRVTo(ViewHandle view, void* outCpuHandle) const = 0;
+
+    // Legacy single-target API: all of these operate on DEFAULT_VIEW
     virtual void BeginOffscreen() = 0;
     virtual void EndOffscreen() = 0;
     virtual bool ResizeOffscreen(uint32_t width, uint32_t height) = 0;
@@ -58,8 +88,8 @@ struct IRenderer : IModule {
     // GPU frame time measured last frame (milliseconds). Returns 0 on first frame.
     [[nodiscard]] virtual float GetLastGPUFrameTimeMs() const = 0;
 
-    // Set the view and projection matrices used for all DrawMesh calls this frame.
-    // Must be called before any DrawMesh calls. Both matrices are row-major.
+    // Set the view and projection matrices used by DrawMesh / DrawDebugLines
+    // until the next SetCamera. Call after each BeginView. Both matrices are row-major.
     virtual void SetCamera(const mat4& view, const mat4& proj) = 0;
 
     // ── Mesh API ───────────────────────────────────────────────────────────

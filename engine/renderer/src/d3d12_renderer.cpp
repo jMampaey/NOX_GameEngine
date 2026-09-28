@@ -65,8 +65,9 @@ bool D3D12Renderer::Init(void* windowHandle, const uint32_t width, const uint32_
         printf("Renderer: CreateFence failed\n");
         return false;
     }
-    if (!CreateOffscreenTarget(width, height)) {
-        printf("Renderer: CreateOffscreenTarget failed\n");
+    // DEFAULT_VIEW — the legacy *Offscreen calls use it
+    if (CreateView(width, height) != DEFAULT_VIEW) {
+        printf("Renderer: creating the default view failed\n");
         return false;
     }
 
@@ -96,8 +97,7 @@ bool D3D12Renderer::Init(void* windowHandle, const uint32_t width, const uint32_
     m_viewMatrix = Math::Identity();
     m_projMatrix = Math::Identity();
 
-    printf("Init: offscreen target=%p width=%u height=%u\n", m_offscreenTarget.Get(), m_offscreenWidth,
-           m_offscreenHeight);
+    printf("Init: default view %ux%u\n", m_views[DEFAULT_VIEW].width, m_views[DEFAULT_VIEW].height);
 
     return true;
 }
@@ -122,6 +122,10 @@ void D3D12Renderer::BeginFrame() {
     m_pendingListData = static_cast<ID3D12CommandList**>(m_scratchAllocator.Allocate(
         sizeof(ID3D12CommandList*) * MAX_PENDING_LISTS, alignof(ID3D12CommandList*)));
     m_pendingListCount = 0;
+
+    // This frame's line buffer is free again (EndFrame waited on its fence);
+    // the budget is shared by every view drawn this frame
+    m_debugLineUsed = 0;
 
     m_commandAllocators[m_frameIndex]->Reset();
     m_commandList->Reset(m_commandAllocators[m_frameIndex].Get(), nullptr);
@@ -150,41 +154,124 @@ void D3D12Renderer::Clear(const float r, const float g, const float b) {
     m_commandList->Close();
 }
 
-void D3D12Renderer::BeginOffscreen() {
-    if (!m_offscreenTarget) return;
+// ── Views ──────────────────────────────────────────────────────────────────
 
-    m_offscreenAllocators[m_frameIndex]->Reset();
-    m_offscreenList->Reset(m_offscreenAllocators[m_frameIndex].Get(), nullptr);
+ViewHandle D3D12Renderer::CreateView(uint32_t width, uint32_t height) {
+    if (width == 0) width = 1;
+    if (height == 0) height = 1;
 
-    // This frame's line buffer is free again (EndFrame waited on its fence)
-    m_debugLineUsed = 0;
+    for (ViewHandle handle = 0; handle < MAX_VIEWS; ++handle) {
+        RenderView& view = m_views[handle];
+        if (view.alive) continue;
 
-    TransitionBarrier(m_offscreenList.Get(), m_offscreenTarget.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
-                      D3D12_RESOURCE_STATE_RENDER_TARGET);
+        char name[32];
+        snprintf(name, sizeof(name), "view %u", handle);
+        if (!CreatePerFrameAllocators(view.allocators, view.list, name) || !CreateViewTargets(view, width, height)) {
+            printf("Renderer: CreateView %ux%u failed\n", width, height);
+            view = {};
+            return INVALID_VIEW;
+        }
+        view.alive = true;
+        return handle;
+    }
 
-    D3D12_CPU_DESCRIPTOR_HANDLE rtv = m_offscreenRtvHeap->GetCPUDescriptorHandleForHeapStart();
-    D3D12_CPU_DESCRIPTOR_HANDLE dsv = m_offscreenDsvHeap->GetCPUDescriptorHandleForHeapStart();
-
-    const float clear_color[4] = {0.1f, 0.1f, 0.15f, 1.0f};
-    m_offscreenList->OMSetRenderTargets(1, &rtv, FALSE, &dsv);
-    m_offscreenList->ClearRenderTargetView(rtv, clear_color, 0, nullptr);
-    m_offscreenList->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
-
-    D3D12_VIEWPORT vp = {0, 0, (float) m_offscreenWidth, (float) m_offscreenHeight, 0, 1};
-    D3D12_RECT scissor = {0, 0, (LONG) m_offscreenWidth, (LONG) m_offscreenHeight};
-    m_offscreenList->RSSetViewports(1, &vp);
-    m_offscreenList->RSSetScissorRects(1, &scissor);
+    printf("Renderer: CreateView failed - all %u views in use\n", MAX_VIEWS);
+    return INVALID_VIEW;
 }
 
-void D3D12Renderer::EndOffscreen() {
-    if (!m_offscreenTarget) return;
+void D3D12Renderer::DestroyView(const ViewHandle view) {
+    if (!IsLiveView(view) || view == DEFAULT_VIEW) return;
+    WaitForGPU(); // its list may still be executing
+    m_views[view] = {};
+}
 
-    TransitionBarrier(m_offscreenList.Get(), m_offscreenTarget.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET,
+bool D3D12Renderer::ViewNeedsResize(const ViewHandle view, uint32_t width, uint32_t height) const {
+    if (!IsLiveView(view)) return false;
+    if (width == 0) width = 1;
+    if (height == 0) height = 1;
+    const RenderView& v = m_views[view];
+    return !v.target || v.width != width || v.height != height;
+}
+
+bool D3D12Renderer::ResizeView(const ViewHandle view, uint32_t width, uint32_t height) {
+    if (!IsLiveView(view)) return false;
+    if (!ViewNeedsResize(view, width, height)) return true;
+    if (width == 0) width = 1;
+    if (height == 0) height = 1;
+
+    WaitForGPU(); // the old target may still be sampled by an in-flight frame
+    RenderView& v = m_views[view];
+    v.target.Reset();
+    v.rtvHeap.Reset();
+    v.srvHeap.Reset();
+    v.depth.Reset();
+    v.dsvHeap.Reset();
+    return CreateViewTargets(v, width, height);
+}
+
+void D3D12Renderer::BeginView(const ViewHandle view) {
+    if (m_currentList) {
+        printf("Renderer: BeginView(%u) while view %u is still open - call EndView first\n", view, m_currentView);
+        return;
+    }
+    if (!IsLiveView(view) || !m_views[view].target) return;
+
+    RenderView& v = m_views[view];
+
+    // Its allocator is reset below: a second BeginView in the same frame would
+    // reset it while the first recording is still waiting to execute
+    if (v.lastBegunFrame == m_fenceValue) {
+        printf("Renderer: BeginView(%u) called twice in one frame - ignored\n", view);
+        return;
+    }
+    v.lastBegunFrame = m_fenceValue;
+
+    v.allocators[m_frameIndex]->Reset();
+    v.list->Reset(v.allocators[m_frameIndex].Get(), nullptr);
+
+    TransitionBarrier(v.list.Get(), v.target.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+                      D3D12_RESOURCE_STATE_RENDER_TARGET);
+
+    D3D12_CPU_DESCRIPTOR_HANDLE rtv = v.rtvHeap->GetCPUDescriptorHandleForHeapStart();
+    D3D12_CPU_DESCRIPTOR_HANDLE dsv = v.dsvHeap->GetCPUDescriptorHandleForHeapStart();
+
+    const float clear_color[4] = {0.1f, 0.1f, 0.15f, 1.0f};
+    v.list->OMSetRenderTargets(1, &rtv, FALSE, &dsv);
+    v.list->ClearRenderTargetView(rtv, clear_color, 0, nullptr);
+    v.list->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
+
+    D3D12_VIEWPORT vp = {0, 0, (float) v.width, (float) v.height, 0, 1};
+    D3D12_RECT scissor = {0, 0, (LONG) v.width, (LONG) v.height};
+    v.list->RSSetViewports(1, &vp);
+    v.list->RSSetScissorRects(1, &scissor);
+
+    m_currentList = v.list.Get();
+    m_currentView = view;
+}
+
+void D3D12Renderer::EndView() {
+    if (!m_currentList) return;
+    RenderView& v = m_views[m_currentView];
+
+    TransitionBarrier(m_currentList, v.target.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET,
                       D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-    m_offscreenList->Close();
+    m_currentList->Close();
 
     // Inserted after the back buffer clear list, before ImGui
-    m_pendingListData[m_pendingListCount++] = m_offscreenList.Get();
+    if (m_pendingListCount < MAX_PENDING_LISTS) m_pendingListData[m_pendingListCount++] = m_currentList;
+    else printf("Renderer: too many command lists this frame - view %u dropped\n", m_currentView);
+
+    m_currentList = nullptr;
+    m_currentView = INVALID_VIEW;
+}
+
+void D3D12Renderer::CopyViewSRVTo(const ViewHandle view, void* outCpuHandle) const {
+    if (!IsLiveView(view) || !m_views[view].srvHeap || !outCpuHandle) return;
+    // The view's SRV heap is NOT shader-visible, so it is CPU-readable and valid as a copy source
+    const auto src = m_views[view].srvHeap->GetCPUDescriptorHandleForHeapStart();
+    D3D12_CPU_DESCRIPTOR_HANDLE dst;
+    memcpy(&dst, outCpuHandle, sizeof(D3D12_CPU_DESCRIPTOR_HANDLE));
+    m_device->CopyDescriptorsSimple(1, dst, src, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
 }
 
 void D3D12Renderer::SubmitCommandList(void* commandList) {
@@ -275,17 +362,6 @@ void D3D12Renderer::Resize(const uint32_t width, const uint32_t height) {
     for (uint64_t& v: m_frameFenceValues) v = 0;
 }
 
-bool D3D12Renderer::ResizeOffscreen(uint32_t width, uint32_t height) {
-    if (width == m_offscreenWidth && height == m_offscreenHeight) return true;
-    WaitForGPU();
-    m_offscreenTarget.Reset();
-    m_offscreenRtvHeap.Reset();
-    m_offscreenSrvHeap.Reset();
-    m_offscreenDepth.Reset();
-    m_offscreenDsvHeap.Reset();
-    return CreateOffscreenTarget(width, height);
-}
-
 void* D3D12Renderer::GetDevice() const { return m_device.Get(); }
 
 void D3D12Renderer::GetCurrentRTV(void* outCpuHandle) const {
@@ -294,18 +370,14 @@ void D3D12Renderer::GetCurrentRTV(void* outCpuHandle) const {
 }
 
 void D3D12Renderer::GetOffscreenSRV(void* outCpuHandle, void* outGpuHandle) const {
-    auto cpu = m_offscreenSrvHeap->GetCPUDescriptorHandleForHeapStart();
-    auto gpu = m_offscreenSrvHeap->GetGPUDescriptorHandleForHeapStart();
+    if (!IsLiveView(DEFAULT_VIEW) || !m_views[DEFAULT_VIEW].srvHeap) return;
+    auto cpu = m_views[DEFAULT_VIEW].srvHeap->GetCPUDescriptorHandleForHeapStart();
+    auto gpu = m_views[DEFAULT_VIEW].srvHeap->GetGPUDescriptorHandleForHeapStart();
     memcpy(outCpuHandle, &cpu, sizeof(D3D12_CPU_DESCRIPTOR_HANDLE));
     memcpy(outGpuHandle, &gpu, sizeof(D3D12_GPU_DESCRIPTOR_HANDLE));
 }
 
-void D3D12Renderer::CopyOffscreenSRVTo(void* outCpuHandle) const {
-    // m_offscreenSrvHeap is NOT shader-visible, so it is CPU-readable and valid as a copy source
-    auto src = m_offscreenSrvHeap->GetCPUDescriptorHandleForHeapStart();
-    auto dst = *static_cast<D3D12_CPU_DESCRIPTOR_HANDLE*>(outCpuHandle);
-    m_device->CopyDescriptorsSimple(1, dst, src, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-}
+void D3D12Renderer::CopyOffscreenSRVTo(void* outCpuHandle) const { CopyViewSRVTo(DEFAULT_VIEW, outCpuHandle); }
 
 void D3D12Renderer::Shutdown() {
     if (!m_commandQueue) return;
@@ -329,14 +401,10 @@ void D3D12Renderer::Shutdown() {
     m_timestampReadback.Reset();
     m_timestampHeap.Reset();
 
-    // Release offscreen resources
-    m_offscreenList.Reset();
-    for (auto& a: m_offscreenAllocators) a.Reset();
-    m_offscreenDsvHeap.Reset();
-    m_offscreenDepth.Reset();
-    m_offscreenSrvHeap.Reset();
-    m_offscreenRtvHeap.Reset();
-    m_offscreenTarget.Reset();
+    // Release every view (targets, descriptors, command lists)
+    m_currentList = nullptr;
+    m_currentView = INVALID_VIEW;
+    for (auto& view: m_views) view = {};
 
     // Release frame resources
     m_transitionList.Reset();
@@ -430,7 +498,6 @@ bool D3D12Renderer::CreateRTVHeap() {
 bool D3D12Renderer::CreateCommandAllocatorAndList() {
     if (!CreatePerFrameAllocators(m_commandAllocators, m_commandList, "main")) return false;
     if (!CreatePerFrameAllocators(m_transitionAllocators, m_transitionList, "transition")) return false;
-    if (!CreatePerFrameAllocators(m_offscreenAllocators, m_offscreenList, "offscreen")) return false;
 
     // ── Dedicated upload allocator ─────────────────────────────────────────
     if (FAILED(m_device->CreateCommandAllocator(
@@ -453,7 +520,7 @@ bool D3D12Renderer::CreateFence() {
     return m_fenceEvent != nullptr;
 }
 
-bool D3D12Renderer::CreateOffscreenTarget(uint32_t width, uint32_t height) {
+bool D3D12Renderer::CreateViewTargets(RenderView& view, const uint32_t width, const uint32_t height) const {
     // ── Texture ────────────────────────────────────────────────────────────
     D3D12_RESOURCE_DESC desc = {};
     desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
@@ -477,29 +544,29 @@ bool D3D12Renderer::CreateOffscreenTarget(uint32_t width, uint32_t height) {
 
     HRESULT hr = m_device->CreateCommittedResource(&heap_props, D3D12_HEAP_FLAG_NONE, &desc,
                                                    D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &clear_value,
-                                                   IID_PPV_ARGS(&m_offscreenTarget));
+                                                   IID_PPV_ARGS(&view.target));
 
     if (FAILED(hr)) {
-        printf("CreateOffscreenTarget: CreateCommittedResource failed 0x%08lX for %ux%u\n", hr, width, height);
-        // Reset dimensions so ResizeOffscreen's early-out doesn't block a future retry
-        m_offscreenWidth = 0;
-        m_offscreenHeight = 0;
+        printf("CreateViewTargets: CreateCommittedResource failed 0x%08lX for %ux%u\n", hr, width, height);
+        // Reset dimensions so ResizeView's early-out doesn't block a future retry
+        view.width  = 0;
+        view.height = 0;
         return false;
     }
 
     // Only record the dimensions after the resource is confirmed alive
-    m_offscreenWidth = width;
-    m_offscreenHeight = height;
+    view.width  = width;
+    view.height = height;
 
     // ── RTV heap — for rendering into the texture ──────────────────────────
     D3D12_DESCRIPTOR_HEAP_DESC rtv_desc = {};
     rtv_desc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
     rtv_desc.NumDescriptors = 1;
     rtv_desc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
-    if (FAILED(m_device->CreateDescriptorHeap(&rtv_desc, IID_PPV_ARGS(&m_offscreenRtvHeap)))) return false;
+    if (FAILED(m_device->CreateDescriptorHeap(&rtv_desc, IID_PPV_ARGS(&view.rtvHeap)))) return false;
 
-    m_device->CreateRenderTargetView(m_offscreenTarget.Get(), nullptr,
-                                     m_offscreenRtvHeap->GetCPUDescriptorHandleForHeapStart());
+    m_device->CreateRenderTargetView(view.target.Get(), nullptr,
+                                     view.rtvHeap->GetCPUDescriptorHandleForHeapStart());
 
     // ── SRV heap — CPU-readable staging heap, used as CopyDescriptorsSimple source.
     //    Must NOT be shader-visible: shader-visible heaps are CPU write-only,
@@ -509,10 +576,10 @@ bool D3D12Renderer::CreateOffscreenTarget(uint32_t width, uint32_t height) {
     srv_desc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
     srv_desc.NumDescriptors = 1;
     srv_desc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_NONE; // NOT shader-visible
-    if (FAILED(m_device->CreateDescriptorHeap(&srv_desc, IID_PPV_ARGS(&m_offscreenSrvHeap)))) return false;
+    if (FAILED(m_device->CreateDescriptorHeap(&srv_desc, IID_PPV_ARGS(&view.srvHeap)))) return false;
 
-    m_device->CreateShaderResourceView(m_offscreenTarget.Get(), nullptr,
-                                       m_offscreenSrvHeap->GetCPUDescriptorHandleForHeapStart());
+    m_device->CreateShaderResourceView(view.target.Get(), nullptr,
+                                       view.srvHeap->GetCPUDescriptorHandleForHeapStart());
 
     // ── Depth buffer ───────────────────────────────────────────────────────
     D3D12_RESOURCE_DESC depth_desc = {};
@@ -531,10 +598,10 @@ bool D3D12Renderer::CreateOffscreenTarget(uint32_t width, uint32_t height) {
 
     hr = m_device->CreateCommittedResource(&heap_props, D3D12_HEAP_FLAG_NONE, &depth_desc,
                                            D3D12_RESOURCE_STATE_DEPTH_WRITE, &depth_clear,
-                                           IID_PPV_ARGS(&m_offscreenDepth));
+                                           IID_PPV_ARGS(&view.depth));
 
     if (FAILED(hr)) {
-        printf("CreateOffscreenTarget: depth buffer creation failed 0x%08lX\n", hr);
+        printf("CreateViewTargets: depth buffer creation failed 0x%08lX\n", hr);
         return false;
     }
 
@@ -543,13 +610,13 @@ bool D3D12Renderer::CreateOffscreenTarget(uint32_t width, uint32_t height) {
     dsv_desc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
     dsv_desc.NumDescriptors = 1;
     dsv_desc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
-    if (FAILED(m_device->CreateDescriptorHeap(&dsv_desc, IID_PPV_ARGS(&m_offscreenDsvHeap)))) return false;
+    if (FAILED(m_device->CreateDescriptorHeap(&dsv_desc, IID_PPV_ARGS(&view.dsvHeap)))) return false;
 
     D3D12_DEPTH_STENCIL_VIEW_DESC dsv_view = {};
     dsv_view.Format = DXGI_FORMAT_D32_FLOAT;
     dsv_view.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
-    m_device->CreateDepthStencilView(m_offscreenDepth.Get(), &dsv_view,
-                                     m_offscreenDsvHeap->GetCPUDescriptorHandleForHeapStart());
+    m_device->CreateDepthStencilView(view.depth.Get(), &dsv_view,
+                                     view.dsvHeap->GetCPUDescriptorHandleForHeapStart());
 
     return true;
 }
@@ -908,7 +975,7 @@ void D3D12Renderer::SetCamera(const mat4& view, const mat4& proj) {
 
 void D3D12Renderer::DrawMesh(MeshHandle mesh, const mat4& worldMatrix, const Material& material) {
     if (mesh == INVALID_MESH || mesh >= MAX_MESHES || !m_meshes[mesh].alive) return;
-    if (!m_rootSignature || !m_meshPSO) return;
+    if (!m_rootSignature || !m_meshPSO || !m_currentList) return; // outside BeginView/EndView
 
     const GPUMesh& gm = m_meshes[mesh];
 
@@ -918,26 +985,26 @@ void D3D12Renderer::DrawMesh(MeshHandle mesh, const mat4& worldMatrix, const Mat
         && m_textures[material.texture].alive)
         texSlot = material.texture;
 
-    m_offscreenList->SetPipelineState(m_meshPSO.Get());
-    m_offscreenList->SetGraphicsRootSignature(m_rootSignature.Get());
+    m_currentList->SetPipelineState(m_meshPSO.Get());
+    m_currentList->SetGraphicsRootSignature(m_rootSignature.Get());
 
     // Slot 1: bind texture SRV descriptor table
     ID3D12DescriptorHeap* heaps[] = {m_srvHeap.Get()};
-    m_offscreenList->SetDescriptorHeaps(1, heaps);
+    m_currentList->SetDescriptorHeaps(1, heaps);
     if (texSlot != INVALID_TEXTURE && texSlot < MAX_TEXTURES)
-        m_offscreenList->SetGraphicsRootDescriptorTable(1, m_textures[texSlot].gpuHandle);
+        m_currentList->SetGraphicsRootDescriptorTable(1, m_textures[texSlot].gpuHandle);
 
     // Slot 2: bind packed RGBA tint as a single root constant
-    m_offscreenList->SetGraphicsRoot32BitConstants(2, 1, &material.tint, 0);
+    m_currentList->SetGraphicsRoot32BitConstants(2, 1, &material.tint, 0);
 
-    m_offscreenList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    m_offscreenList->IASetVertexBuffers(0, 1, &gm.vbv);
-    m_offscreenList->IASetIndexBuffer(&gm.ibv);
+    m_currentList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    m_currentList->IASetVertexBuffers(0, 1, &gm.vbv);
+    m_currentList->IASetIndexBuffer(&gm.ibv);
 
     // Slot 0: pack world + view + proj into first 48 root constants
-    m_offscreenList->SetGraphicsRoot32BitConstants(0, 16, &worldMatrix.m[0][0], 0);
-    m_offscreenList->SetGraphicsRoot32BitConstants(0, 16, &m_viewMatrix.m[0][0], 16);
-    m_offscreenList->SetGraphicsRoot32BitConstants(0, 16, &m_projMatrix.m[0][0], 32);
+    m_currentList->SetGraphicsRoot32BitConstants(0, 16, &worldMatrix.m[0][0], 0);
+    m_currentList->SetGraphicsRoot32BitConstants(0, 16, &m_viewMatrix.m[0][0], 16);
+    m_currentList->SetGraphicsRoot32BitConstants(0, 16, &m_projMatrix.m[0][0], 32);
 
     // Slot 0 [48..59]: normal matrix — inverse-transpose of worldMatrix's upper 3x3,
     // precomputed here (one matrix inverse per draw, cheap on CPU vs. in the shader).
@@ -948,9 +1015,9 @@ void D3D12Renderer::DrawMesh(MeshHandle mesh, const mat4& worldMatrix, const Mat
         invTransWorld.m[1][0], invTransWorld.m[1][1], invTransWorld.m[1][2], 0.f,
         invTransWorld.m[2][0], invTransWorld.m[2][1], invTransWorld.m[2][2], 0.f,
     };
-    m_offscreenList->SetGraphicsRoot32BitConstants(0, 12, normalData, 48);
+    m_currentList->SetGraphicsRoot32BitConstants(0, 12, normalData, 48);
 
-    m_offscreenList->DrawIndexedInstanced(gm.indexCount, 1, 0, 0, 0);
+    m_currentList->DrawIndexedInstanced(gm.indexCount, 1, 0, 0, 0);
 }
 
 
@@ -1247,7 +1314,7 @@ float4 PSMain()                      : SV_TARGET    { return float4(gColor,1.f);
 void D3D12Renderer::DrawDebugLines(const vec3* points, uint32_t pointCount, const vec3& color,
                                    const bool depthTest) {
     ID3D12PipelineState* pso = depthTest ? m_debugPSODepth.Get() : m_debugPSO.Get();
-    if (!m_offscreenTarget || !pso || !points) return;
+    if (!m_currentList || !pso || !points) return; // outside BeginView/EndView
     vec3* dst = m_debugLineMapped[m_frameIndex];
     if (!dst) return;
 
@@ -1272,14 +1339,14 @@ void D3D12Renderer::DrawDebugLines(const vec3* points, uint32_t pointCount, cons
     // Points are already in world space, so WVP is just view * projection
     const mat4 vp = Math::MatMul(m_viewMatrix, m_projMatrix);
 
-    m_offscreenList->SetPipelineState(pso);
-    m_offscreenList->SetGraphicsRootSignature(m_debugRootSig.Get());
-    m_offscreenList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_LINELIST);
-    m_offscreenList->IASetVertexBuffers(0, 1, &vbv);
+    m_currentList->SetPipelineState(pso);
+    m_currentList->SetGraphicsRootSignature(m_debugRootSig.Get());
+    m_currentList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_LINELIST);
+    m_currentList->IASetVertexBuffers(0, 1, &vbv);
 
-    m_offscreenList->SetGraphicsRoot32BitConstants(0, 16, &vp.m[0][0], 0);
+    m_currentList->SetGraphicsRoot32BitConstants(0, 16, &vp.m[0][0], 0);
     const float colorData[4] = {color.x, color.y, color.z, 0.f};
-    m_offscreenList->SetGraphicsRoot32BitConstants(1, 4, colorData, 0);
+    m_currentList->SetGraphicsRoot32BitConstants(1, 4, colorData, 0);
 
-    m_offscreenList->DrawInstanced(pointCount, 1, 0, 0);
+    m_currentList->DrawInstanced(pointCount, 1, 0, 0);
 }

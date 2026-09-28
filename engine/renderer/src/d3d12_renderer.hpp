@@ -17,7 +17,25 @@ static constexpr uint32_t FRAME_COUNT = 2;
 static constexpr uint32_t TIMESTAMPS_PER_FRAME = 2;
 static constexpr uint32_t MAX_PENDING_LISTS = 16;
 static constexpr uint32_t MAX_MESHES = 1024;
-static constexpr uint32_t MAX_DEBUG_LINE_VERTS = 1u << 18; // per frame (262144 points, 3 MB)
+static constexpr uint32_t MAX_DEBUG_LINE_VERTS = 1u << 18; // per frame, all views (262144 points, 3 MB)
+static constexpr uint32_t MAX_VIEWS = 4; // Scene view, Game view, room to spare
+
+// ── Offscreen view ─────────────────────────────────────────────────────────
+// One render target (colour + depth) with its own command list. Panels sample
+// the colour target through a copy of srvHeap's descriptor.
+struct RenderView {
+    ComPtr<ID3D12Resource>            target;
+    ComPtr<ID3D12DescriptorHeap>      rtvHeap;
+    ComPtr<ID3D12DescriptorHeap>      srvHeap; // CPU-only: copy source for the caller's shader-visible heap
+    ComPtr<ID3D12Resource>            depth;
+    ComPtr<ID3D12DescriptorHeap>      dsvHeap;
+    ComPtr<ID3D12CommandAllocator>    allocators[FRAME_COUNT];
+    ComPtr<ID3D12GraphicsCommandList> list;
+    uint32_t width  = 0;
+    uint32_t height = 0;
+    uint64_t lastBegunFrame = UINT64_MAX; // m_fenceValue at the last BeginView — once per frame
+    bool     alive  = false;
+};
 
 // ── GPU mesh storage ───────────────────────────────────────────────────────
 struct GPUMesh {
@@ -46,13 +64,21 @@ public:
 
     void BeginFrame() override;
     void Clear(float r, float g, float b) override;
-    void BeginOffscreen() override;
-    void EndOffscreen() override;
+    ViewHandle CreateView(uint32_t width, uint32_t height) override;
+    void DestroyView(ViewHandle view) override;
+    bool ResizeView(ViewHandle view, uint32_t width, uint32_t height) override;
+    [[nodiscard]] bool ViewNeedsResize(ViewHandle view, uint32_t width, uint32_t height) const override;
+    void BeginView(ViewHandle view) override;
+    void EndView() override;
+    void CopyViewSRVTo(ViewHandle view, void* outCpuHandle) const override;
+
+    void BeginOffscreen() override { BeginView(DEFAULT_VIEW); }
+    void EndOffscreen() override { EndView(); }
     void SubmitCommandList(void* commandList) override;
     void EndFrame() override;
 
     void Resize(uint32_t width, uint32_t height) override;
-    bool ResizeOffscreen(uint32_t width, uint32_t height) override;
+    bool ResizeOffscreen(uint32_t width, uint32_t height) override { return ResizeView(DEFAULT_VIEW, width, height); }
 
     [[nodiscard]] void* GetDevice() const override;
     [[nodiscard]] uint32_t GetFrameIndex() const override { return m_frameIndex; }
@@ -93,16 +119,13 @@ private:
     // ── Swap chain back buffers ────────────────────────────────────────────
     ComPtr<ID3D12Resource> m_renderTargets[FRAME_COUNT];
 
-    // ── Offscreen render target ────────────────────────────────────────────
-    ComPtr<ID3D12Resource> m_offscreenTarget;
-    ComPtr<ID3D12DescriptorHeap> m_offscreenRtvHeap;
-    ComPtr<ID3D12DescriptorHeap> m_offscreenSrvHeap;
-    ComPtr<ID3D12Resource> m_offscreenDepth;
-    ComPtr<ID3D12DescriptorHeap> m_offscreenDsvHeap;
-    ComPtr<ID3D12CommandAllocator> m_offscreenAllocators[FRAME_COUNT];
-    ComPtr<ID3D12GraphicsCommandList> m_offscreenList;
-    uint32_t m_offscreenWidth = 0;
-    uint32_t m_offscreenHeight = 0;
+    // ── Offscreen views ────────────────────────────────────────────────────
+    // m_views[DEFAULT_VIEW] is created in Init. m_currentList is the list of
+    // the view between BeginView and EndView (nullptr outside): DrawMesh and
+    // DrawDebugLines record into it.
+    RenderView                 m_views[MAX_VIEWS];
+    ID3D12GraphicsCommandList* m_currentList = nullptr;
+    ViewHandle                 m_currentView = INVALID_VIEW;
 
     // ── Synchronization ────────────────────────────────────────────────────
     ComPtr<ID3D12Fence> m_fence;
@@ -136,7 +159,7 @@ private:
     // safe to overwrite once EndFrame has waited on that frame's fence.
     ComPtr<ID3D12Resource> m_debugLineBuffers[FRAME_COUNT];
     vec3*                  m_debugLineMapped[FRAME_COUNT] = {};
-    uint32_t               m_debugLineUsed = 0; // points written this frame
+    uint32_t               m_debugLineUsed = 0; // points written this frame, by all views
 
     // ── Upload resources (dedicated — never shared with frame rendering) ────
     ComPtr<ID3D12CommandAllocator>    m_uploadAllocator;
@@ -172,7 +195,11 @@ private:
     bool CreateRTVHeap();
     bool CreateCommandAllocatorAndList();
     bool CreateFence();
-    bool CreateOffscreenTarget(uint32_t width, uint32_t height);
+    // (Re)creates the colour/depth targets and their descriptors for a view
+    bool CreateViewTargets(RenderView& view, uint32_t width, uint32_t height) const;
+    [[nodiscard]] bool IsLiveView(ViewHandle view) const {
+        return view < MAX_VIEWS && m_views[view].alive;
+    }
     bool CreateTimestampQueryHeap();
     bool CreateMeshPipeline();
     bool CreateDebugPipeline();

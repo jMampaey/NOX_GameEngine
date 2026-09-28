@@ -73,6 +73,13 @@ struct RecordingRenderer : IRenderer {
     void Shutdown() override {}
     void BeginFrame() override {}
     void Clear(float, float, float) override {}
+    ViewHandle CreateView(uint32_t, uint32_t) override { return m_nextView++; }
+    void DestroyView(ViewHandle) override {}
+    bool ResizeView(ViewHandle, uint32_t, uint32_t) override { return true; }
+    [[nodiscard]] bool ViewNeedsResize(ViewHandle, uint32_t, uint32_t) const override { return false; }
+    void BeginView(ViewHandle) override {}
+    void EndView() override {}
+    void CopyViewSRVTo(ViewHandle, void*) const override {}
     void BeginOffscreen() override {}
     void EndOffscreen() override {}
     bool ResizeOffscreen(uint32_t, uint32_t) override { return true; }
@@ -85,4 +92,7 @@ struct RecordingRenderer : IRenderer {
     void GetOffscreenSRV(void*, void*) const override {}
     void CopyOffscreenSRVTo(void*) const override {}
     [[nodiscard]] float GetLastGPUFrameTimeMs() const override { return 0.f; }
+
+private:
+    ViewHandle m_nextView = DEFAULT_VIEW + 1;
 };
