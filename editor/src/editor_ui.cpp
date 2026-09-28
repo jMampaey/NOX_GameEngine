@@ -145,11 +145,13 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
 
         // 3. The watcher takes over the table (Decision 7); its first poll cooks
         //    everything stale synchronously, before the game loads any asset
-        if (!m_assetWatcher.Init(assetSourceDir, assetOutputDir, m_assetDatabase.Snapshot()))
+        //    (warnings the startup scan already logged aren't logged again)
+        if (!m_assetWatcher.Init(assetSourceDir, assetOutputDir, m_assetDatabase.Snapshot(), 500, true,
+                                 m_assetDatabase.Warnings()))
             Log::Error("EditorUI: AssetWatcher::Init failed - asset hot-reload unavailable");
 
         assets.SetWatcher(&m_assetWatcher);
-        assets.SetAssetDir(assetOutputDir); // panel lists cooked assets
+        assets.SetAssetDatabase(&m_assetDatabase);
     } else {
         Log::Warning("EditorUI: asset pipeline not started (missing event bus or asset directories) "
                      "- asset hot-reload unavailable");

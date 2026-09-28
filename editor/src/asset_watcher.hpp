@@ -64,8 +64,11 @@ public:
     // background thread. startThread = false skips the thread (tests drive
     // ScanOnce() themselves). Returns false for a null path or a thread that
     // failed to start.
+    // knownWarnings: warnings the caller already reported (the startup
+    // AssetDatabase::Scan) — not logged again by the first poll.
     bool Init(const char* sourceRoot, const char* cookedDir, const AssetTable& snapshot,
-              uint32_t pollMs = 500, bool startThread = true);
+              uint32_t pollMs = 500, bool startThread = true,
+              const std::vector<std::string>& knownWarnings = {});
 
     // Stop the watcher thread and join it. Safe to call multiple times.
     void Shutdown();
@@ -82,6 +85,27 @@ public:
     void FlushEvents(EventBus* bus);
 
     [[nodiscard]] const std::string& CookedDir() const { return m_cookedDir; }
+    [[nodiscard]] const std::string& SourceRoot() const { return m_sourceRoot; }
+
+    // Warnings of the most recent poll (orphaned / broken .meta files, ...).
+    // Safe from any thread — the Assets panel shows them.
+    [[nodiscard]] std::vector<std::string> CurrentWarnings() const;
+
+    // ── File operations for the editor (Decision 7) ────────────────────────
+    // Queued from any thread and carried out by the watcher at the start of
+    // its next poll, so every change to the source tree goes through the one
+    // thread that owns the table. The poll then sees the result normally —
+    // a move becomes a MOVED event. Failures are logged.
+
+    // Move / rename a source AND its .meta. Both paths are relative to the
+    // source root. Refused if either path is unsafe, the source is missing,
+    // the target exists, or the extension (asset type) would change.
+    void RequestMove(std::string fromRelative, std::string toRelative);
+
+    // Delete the given files — but only those that are STILL orphaned when
+    // the request runs (FindOrphanedFiles against the watcher's own table),
+    // so a file that was adopted or re-used in the meantime is kept.
+    void RequestCleanOrphans(std::vector<std::string> paths);
 
 private:
     template<typename Payload>
@@ -97,6 +121,10 @@ private:
     // A problem that persists is logged once; if it clears and comes back,
     // it is logged again.
     void ReportWarnings(std::vector<std::string> warnings);
+
+    // Carries out queued RequestMove / RequestCleanOrphans (watcher thread)
+    void ProcessRequests();
+    bool MoveSource(const std::string& fromRelative, const std::string& toRelative);
 
     // uint64_t storage: 8-byte aligned without alignas (which MSVC flags
     // with C4324 under /W4 /WX) — subscribers read AssetIDs straight from it
@@ -114,13 +142,24 @@ private:
     std::unique_ptr<AssetScanner> m_scanner;
     AssetTable                    m_table;
     std::vector<FailedCook>       m_failedCooks;
-    std::vector<std::string>      m_lastWarnings;
+    std::vector<std::string>      m_lastWarnings; // written under m_warningsLock
+    std::string                   m_sourceRoot;
     std::string                   m_cookedDir;
     uint32_t                      m_pollMs = 500;
 
     // ── Cross-thread ───────────────────────────────────────────────────────
     std::mutex                m_eventsLock;
     std::vector<PendingEvent> m_events;
+
+    mutable std::mutex m_warningsLock;
+
+    struct MoveRequest {
+        std::string from;
+        std::string to;
+    };
+    std::mutex               m_requestsLock;
+    std::vector<MoveRequest> m_moveRequests;
+    std::vector<std::string> m_cleanRequests;
 
     std::thread             m_thread;
     std::mutex              m_stopLock;

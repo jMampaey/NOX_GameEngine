@@ -107,6 +107,12 @@ void TouchForward(const fs::path& path, const std::chrono::seconds delta) {
     REQUIRE_FALSE(error);
 }
 
+std::string DescribeKeyForTest(const AssetID id) {
+    char text[AssetID::kStringSize];
+    id.ToString(text, sizeof(text));
+    return text;
+}
+
 } // namespace
 
 TEST_SUITE("AssetScanner") {
@@ -494,6 +500,70 @@ TEST_SUITE("AssetScanner") {
         const AssetScanResult result = elsewhere.Scan(table);
         CHECK(CountKind(result, AssetChangeKind::Removed) == 1);
         CHECK(HasWarningContaining(result, "cannot scan"));
+    }
+}
+
+TEST_SUITE("Orphaned files and safe paths") {
+
+    TEST_CASE("FindOrphanedFiles lists unused cooked files and source-less metas only") {
+        ScratchDir dir("orphans_find");
+        REQUIRE(WriteObj(dir.SrcFile("cube.obj")));
+        REQUIRE(WriteTga(dir.SrcFile("textures/grid.tga")));
+
+        const AssetScanner scanner(dir.Src(), dir.Cooked());
+        const AssetTable table = ScanAndCookAll(scanner);
+        const AssetID cube = MetaId(dir.SrcFile("cube.obj.meta"));
+
+        // Leftovers: an unknown UUID, an old path-named file, a known UUID
+        // with the wrong extension, and a .meta whose source is gone
+        const fs::path cooked = dir.root / "cooked";
+        REQUIRE(WriteFile(cooked / (DescribeKeyForTest(AssetID::Generate()) + ".noxmesh"), "x", 1));
+        REQUIRE(WriteFile(cooked / "cube.noxmesh", "x", 1));
+        REQUIRE(WriteFile(cooked / (DescribeKeyForTest(cube) + ".noxtex"), "x", 1));
+        REQUIRE(WriteFile(cooked / "notes.txt", "x", 1)); // not a cooked extension — ignored
+        AssetMeta stray;
+        stray.id = AssetID::Generate();
+        std::error_code error;
+        fs::create_directories(dir.SrcFile("props"), error);
+        REQUIRE(WriteMeta(dir.SrcFile("props/gone.obj.meta").string().c_str(), stray));
+        REQUIRE(WriteFile(dir.SrcFile("readme.txt"), "x", 1));
+        REQUIRE(WriteFile(dir.SrcFile("readme.txt.meta"), "x", 1)); // its "source" exists — not an orphan
+
+        const OrphanedFiles orphans = FindOrphanedFiles(scanner, table);
+        CHECK(orphans.cookedFiles.size() == 3);
+        REQUIRE(orphans.metaFiles.size() == 1);
+        CHECK(orphans.metaFiles[0].find("props/gone.obj.meta") != std::string::npos);
+
+        // The two real cooked files are not listed
+        for (const std::string& path : orphans.cookedFiles) {
+            CHECK(path.find(DescribeKeyForTest(cube) + ".noxmesh") == std::string::npos);
+            CHECK(path.find("notes.txt") == std::string::npos);
+        }
+    }
+
+    TEST_CASE("FindOrphanedFiles on a clean project finds nothing") {
+        ScratchDir dir("orphans_none");
+        REQUIRE(WriteObj(dir.SrcFile("cube.obj")));
+        const AssetScanner scanner(dir.Src(), dir.Cooked());
+        const AssetTable table = ScanAndCookAll(scanner);
+        CHECK(FindOrphanedFiles(scanner, table).Empty());
+    }
+
+    TEST_CASE("IsSafeRelativePath accepts plain relative paths only") {
+        CHECK(IsSafeRelativePath("cube.obj"));
+        CHECK(IsSafeRelativePath("props/crates/crate.obj"));
+        CHECK(IsSafeRelativePath("props\\crate.obj"));
+
+        CHECK_FALSE(IsSafeRelativePath(""));
+        CHECK_FALSE(IsSafeRelativePath("/cube.obj"));
+        CHECK_FALSE(IsSafeRelativePath("C:/cube.obj"));
+        CHECK_FALSE(IsSafeRelativePath("../cube.obj"));
+        CHECK_FALSE(IsSafeRelativePath("props/../../cube.obj"));
+        CHECK_FALSE(IsSafeRelativePath("props/./cube.obj"));
+        CHECK_FALSE(IsSafeRelativePath("props//cube.obj"));
+        CHECK_FALSE(IsSafeRelativePath("props/"));
+        CHECK_FALSE(IsSafeRelativePath("cu?be.obj"));
+        CHECK_FALSE(IsSafeRelativePath("cube\tobj"));
     }
 }
 

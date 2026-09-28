@@ -1,12 +1,46 @@
 ﻿#include "assets_panel.hpp"
 
-#include <imgui.h>
+#include <algorithm>
 #include <cstdio>
-#include <cstring>
+#include <filesystem>
+#include <vector>
 
-void AssetsPanel::SetAssetDir(const char* dir) {
-    strncpy_s(m_assetDir, sizeof(m_assetDir), dir, sizeof(m_assetDir) - 1);
+#define WIN32_LEAN_AND_MEAN
+#include <Windows.h>
+#include <shellapi.h>
+
+namespace fs = std::filesystem;
+
+namespace {
+    constexpr const char* kRenamePopup = "Rename Asset";
+    constexpr const char* kMovePopup   = "Move Asset to Folder";
+    constexpr const char* kCleanPopup  = "Clean Orphaned Files";
+
+    const ImVec4 kWarningColor = {1.00f, 0.80f, 0.30f, 1.f};
+    const ImVec4 kErrorColor   = {1.00f, 0.40f, 0.40f, 1.f};
+
+    // "props/crates/crate.obj" → "props/crates"; "" for the root
+    std::string FolderOf(const std::string& relative) {
+        const size_t slash = relative.find_last_of('/');
+        return slash == std::string::npos ? std::string() : relative.substr(0, slash);
+    }
+
+    // "props/crate.obj" → "crate.obj"
+    std::string FileNameOf(const std::string& relative) {
+        const size_t slash = relative.find_last_of('/');
+        return slash == std::string::npos ? relative : relative.substr(slash + 1);
+    }
+
+    // "crate.obj" → ".obj"
+    std::string ExtensionOf(const std::string& fileName) {
+        const size_t dot = fileName.find_last_of('.');
+        return dot == std::string::npos ? std::string() : fileName.substr(dot);
+    }
+
+    const char* TypeLabel(const AssetType type) { return type == AssetType::Mesh ? "Mesh" : "Texture"; }
 }
+
+// ── Frame ──────────────────────────────────────────────────────────────────
 
 void AssetsPanel::Draw() {
     if (!ImGui::Begin(GetName(), OpenFlag())) {
@@ -14,73 +48,305 @@ void AssetsPanel::Draw() {
         return;
     }
 
-    // ── Toolbar ────────────────────────────────────────────────────────────
-    if (m_watcher) {
-        if (ImGui::Button("Recook All")) { m_watcher->RecookAll(); }
-        ImGui::SameLine();
-        ImGui::TextDisabled("(auto-cooks on change)");
-    }
-
-    ImGui::Separator();
-
-    // ── Asset list ─────────────────────────────────────────────────────────
-    if (m_assetDir[0] == '\0') {
-        ImGui::TextDisabled("No asset directory set.");
+    if (!m_database || !m_watcher) {
+        ImGui::TextDisabled("Asset pipeline not running.");
         ImGui::End();
         return;
     }
 
-    ImGui::BeginTable("assets_table", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV);
-    ImGui::TableSetupColumn("File",       ImGuiTableColumnFlags_WidthStretch);
-    ImGui::TableSetupColumn("Type",       ImGuiTableColumnFlags_WidthFixed, 60.f);
-    ImGui::TableSetupColumn("Last Cooked",ImGuiTableColumnFlags_WidthFixed, 160.f);
-    ImGui::TableHeadersRow();
+    DrawToolbar();
+    DrawWarnings();
+    ImGui::Separator();
+    DrawAssetTable();
 
-    // Show both cooked mesh and texture assets
-    const char* patterns[] = { "*.noxmesh", "*.noxtex" };
-    const char* typeLabels[] = { "Mesh", "Texture" };
+    // Opened here, outside the table's ID scope, so BeginPopupModal finds them
+    if (m_openRename) { ImGui::OpenPopup(kRenamePopup); m_openRename = false; }
+    if (m_openMove)   { ImGui::OpenPopup(kMovePopup);   m_openMove   = false; }
+    if (m_openClean)  { ImGui::OpenPopup(kCleanPopup);  m_openClean  = false; }
 
-    bool anyFound = false;
-
-    for (int p = 0; p < 2; ++p) {
-        char searchPath[MAX_PATH];
-        snprintf(searchPath, sizeof(searchPath), "%s\\%s", m_assetDir, patterns[p]);
-
-        WIN32_FIND_DATAA findData = {};
-        const HANDLE hFind = FindFirstFileA(searchPath, &findData);
-        if (hFind == INVALID_HANDLE_VALUE) continue;
-
-        do {
-            if (findData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
-
-            anyFound = true;
-            ImGui::TableNextRow();
-
-            ImGui::TableSetColumnIndex(0);
-            ImGui::TextUnformatted(findData.cFileName);
-
-            ImGui::TableSetColumnIndex(1);
-            ImGui::TextDisabled("%s", typeLabels[p]);
-
-            ImGui::TableSetColumnIndex(2);
-            SYSTEMTIME st = {};
-            FILETIME localFt = {};
-            FileTimeToLocalFileTime(&findData.ftLastWriteTime, &localFt);
-            FileTimeToSystemTime(&localFt, &st);
-
-            char timeBuf[32];
-            snprintf(timeBuf, sizeof(timeBuf), "%02d:%02d:%02d", st.wHour, st.wMinute, st.wSecond);
-            ImGui::TextUnformatted(timeBuf);
-        }
-        while (FindNextFileA(hFind, &findData));
-
-        FindClose(hFind);
-    }
-
-    ImGui::EndTable();
-
-    if (!anyFound)
-        ImGui::TextDisabled("No cooked assets found.");
+    DrawRenamePopup();
+    DrawMovePopup();
+    DrawCleanPopup();
 
     ImGui::End();
+}
+
+void AssetsPanel::DrawToolbar() {
+    if (ImGui::Button("Recook All")) m_watcher->RecookAll();
+    ImGui::SameLine();
+
+    if (ImGui::Button("Clean Orphaned Files...")) {
+        // A read-only snapshot for the confirmation; the watcher re-checks
+        // every file before deleting it
+        const AssetScanner scanner(m_watcher->SourceRoot(), m_watcher->CookedDir());
+        m_orphans   = FindOrphanedFiles(scanner, m_database->Snapshot());
+        m_openClean = true;
+    }
+    ImGui::SameLine();
+    ImGui::TextDisabled("%u assets", m_database->Count());
+
+    m_filter.Draw("Filter", -60.f);
+}
+
+void AssetsPanel::DrawWarnings() const {
+    const std::vector<std::string> current = m_watcher->CurrentWarnings();
+
+    // Startup notices that aren't current any more (e.g. a duplicate UUID that
+    // was already resolved) — still worth seeing once in the panel
+    std::vector<const std::string*> startup;
+    for (const std::string& warning : m_database->Warnings())
+        if (std::find(current.begin(), current.end(), warning) == current.end()) startup.push_back(&warning);
+
+    if (current.empty() && startup.empty()) return;
+
+    char header[64];
+    snprintf(header, sizeof(header), "Warnings (%zu)###warnings", current.size() + startup.size());
+    ImGui::PushStyleColor(ImGuiCol_Text, kWarningColor);
+    const bool open = ImGui::CollapsingHeader(header, ImGuiTreeNodeFlags_DefaultOpen);
+    ImGui::PopStyleColor();
+    if (!open) return;
+
+    ImGui::PushStyleColor(ImGuiCol_Text, kWarningColor);
+    for (const std::string& warning : current) ImGui::TextWrapped("%s", warning.c_str());
+    ImGui::PopStyleColor();
+
+    if (!startup.empty()) {
+        ImGui::TextDisabled("At startup:");
+        for (const std::string* warning : startup) ImGui::TextWrapped("%s", warning->c_str());
+    }
+}
+
+// ── Asset list ─────────────────────────────────────────────────────────────
+
+void AssetsPanel::DrawAssetTable() {
+    // Folder first, then name — assets in the same folder stay together
+    std::vector<const AssetRecord*> rows;
+    rows.reserve(m_database->Count());
+    for (const AssetType type : {AssetType::Mesh, AssetType::Texture})
+        m_database->ForEach(type, [&](const AssetRecord& record) {
+            if (m_filter.PassFilter(record.sourcePath.c_str())) rows.push_back(&record);
+        });
+    std::sort(rows.begin(), rows.end(), [](const AssetRecord* a, const AssetRecord* b) {
+        const std::string folderA = FolderOf(a->sourcePath), folderB = FolderOf(b->sourcePath);
+        if (folderA != folderB) return folderA < folderB;
+        return a->sourcePath < b->sourcePath;
+    });
+
+    if (rows.empty()) {
+        ImGui::TextDisabled(m_database->Count() == 0 ? "No source assets." : "No assets match the filter.");
+        return;
+    }
+
+    constexpr ImGuiTableFlags flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV |
+                                      ImGuiTableFlags_Resizable | ImGuiTableFlags_ScrollY;
+    if (!ImGui::BeginTable("assets_table", 3, flags)) return;
+
+    ImGui::TableSetupScrollFreeze(0, 1);
+    ImGui::TableSetupColumn("Name",   ImGuiTableColumnFlags_WidthStretch);
+    ImGui::TableSetupColumn("Type",   ImGuiTableColumnFlags_WidthFixed, 60.f);
+    ImGui::TableSetupColumn("Folder", ImGuiTableColumnFlags_WidthStretch);
+    ImGui::TableHeadersRow();
+
+    for (size_t i = 0; i < rows.size(); ++i) {
+        const AssetRecord& record = *rows[i];
+        ImGui::PushID(static_cast<int>(i));
+        ImGui::TableNextRow();
+
+        ImGui::TableSetColumnIndex(0);
+        const std::string name = AssetDatabase::DisplayName(record);
+        ImGui::Selectable(name.c_str(), false, ImGuiSelectableFlags_SpanAllColumns);
+
+        if (ImGui::IsItemHovered()) {
+            char uuid[AssetID::kStringSize];
+            record.id.ToString(uuid, sizeof(uuid));
+            ImGui::SetTooltip("%s\n%s", record.sourcePath.c_str(), uuid);
+        }
+        if (ImGui::BeginPopupContextItem("asset_context")) {
+            DrawContextMenu(record);
+            ImGui::EndPopup();
+        }
+
+        ImGui::TableSetColumnIndex(1);
+        ImGui::TextDisabled("%s", TypeLabel(record.type));
+
+        ImGui::TableSetColumnIndex(2);
+        const std::string folder = FolderOf(record.sourcePath);
+        ImGui::TextUnformatted(folder.empty() ? "/" : folder.c_str());
+
+        ImGui::PopID();
+    }
+    ImGui::EndTable();
+}
+
+void AssetsPanel::DrawContextMenu(const AssetRecord& record) {
+    if (ImGui::MenuItem("Rename...")) {
+        const std::string fileName = FileNameOf(record.sourcePath);
+        const std::string stem     = fileName.substr(0, fileName.size() - ExtensionOf(fileName).size());
+        snprintf(m_nameBuffer, sizeof(m_nameBuffer), "%s", stem.c_str());
+        m_popupAsset = record.id;
+        m_popupError.clear();
+        m_openRename = true;
+    }
+    if (ImGui::MenuItem("Move to Folder...")) {
+        snprintf(m_folderBuffer, sizeof(m_folderBuffer), "%s", FolderOf(record.sourcePath).c_str());
+        m_popupAsset = record.id;
+        m_popupError.clear();
+        m_openMove = true;
+    }
+    ImGui::Separator();
+    if (ImGui::MenuItem("Copy UUID")) {
+        char uuid[AssetID::kStringSize];
+        record.id.ToString(uuid, sizeof(uuid));
+        ImGui::SetClipboardText(uuid);
+    }
+    if (ImGui::MenuItem("Reveal Source in Explorer")) RevealInExplorer(record);
+}
+
+// ── Rename / Move ──────────────────────────────────────────────────────────
+
+bool AssetsPanel::SubmitMove(const AssetRecord& record, const std::string& newRelative) {
+    if (!IsSafeRelativePath(newRelative)) {
+        m_popupError = "Not a valid name or folder (no \"..\", drive letters or < > : \" | ? *).";
+        return false;
+    }
+    if (newRelative == record.sourcePath) return true; // nothing to do
+
+    std::error_code error;
+    const std::string target = m_watcher->SourceRoot() + "/" + newRelative;
+    if (fs::exists(target, error) || fs::exists(target + ".meta", error)) {
+        m_popupError = "A file with that name already exists.";
+        return false;
+    }
+
+    m_watcher->RequestMove(record.sourcePath, newRelative);
+    return true;
+}
+
+void AssetsPanel::DrawRenamePopup() {
+    if (!ImGui::BeginPopupModal(kRenamePopup, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+
+    const AssetRecord* record = m_database->Find(m_popupAsset);
+    if (!record) { // removed while the popup was open
+        ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+        return;
+    }
+
+    const std::string fileName  = FileNameOf(record->sourcePath);
+    const std::string extension = ExtensionOf(fileName);
+    const std::string folder    = FolderOf(record->sourcePath);
+
+    ImGui::Text("Rename '%s'", record->sourcePath.c_str());
+    if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+    const bool enter = ImGui::InputText("##name", m_nameBuffer, sizeof(m_nameBuffer),
+                                        ImGuiInputTextFlags_EnterReturnsTrue);
+    ImGui::SameLine();
+    ImGui::TextUnformatted(extension.c_str()); // the type can't change
+
+    if (!m_popupError.empty()) ImGui::TextColored(kErrorColor, "%s", m_popupError.c_str());
+
+    if (ImGui::Button("Rename") || enter) {
+        const std::string newName = std::string(m_nameBuffer) + extension;
+        const std::string newRelative = folder.empty() ? newName : folder + "/" + newName;
+        if (std::string(m_nameBuffer).find_first_of("/\\") != std::string::npos)
+            m_popupError = "Use Move to Folder to change the folder.";
+        else if (SubmitMove(*record, newRelative))
+            ImGui::CloseCurrentPopup();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+
+    ImGui::EndPopup();
+}
+
+void AssetsPanel::DrawMovePopup() {
+    if (!ImGui::BeginPopupModal(kMovePopup, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+
+    const AssetRecord* record = m_database->Find(m_popupAsset);
+    if (!record) {
+        ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+        return;
+    }
+
+    ImGui::Text("Move '%s' to folder:", record->sourcePath.c_str());
+    ImGui::TextDisabled("Relative to the source root; empty = the root. New folders are created.");
+    if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+    const bool enter = ImGui::InputText("##folder", m_folderBuffer, sizeof(m_folderBuffer),
+                                        ImGuiInputTextFlags_EnterReturnsTrue);
+
+    if (!m_popupError.empty()) ImGui::TextColored(kErrorColor, "%s", m_popupError.c_str());
+
+    if (ImGui::Button("Move") || enter) {
+        std::string folder = m_folderBuffer;
+        std::replace(folder.begin(), folder.end(), '\\', '/');
+        while (!folder.empty() && folder.back() == '/') folder.pop_back();
+
+        const std::string fileName    = FileNameOf(record->sourcePath);
+        const std::string newRelative = folder.empty() ? fileName : folder + "/" + fileName;
+        if (SubmitMove(*record, newRelative)) ImGui::CloseCurrentPopup();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+
+    ImGui::EndPopup();
+}
+
+// ── Clean up ───────────────────────────────────────────────────────────────
+
+void AssetsPanel::DrawCleanPopup() {
+    ImGui::SetNextWindowSize(ImVec2(560.f, 0.f), ImGuiCond_Appearing);
+    if (!ImGui::BeginPopupModal(kCleanPopup, nullptr)) return;
+
+    if (m_orphans.Empty()) {
+        ImGui::TextUnformatted("Nothing to clean up - every cooked file and .meta is in use.");
+        if (ImGui::Button("OK") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+        return;
+    }
+
+    ImGui::TextWrapped("These files are not used by any source asset and will be deleted. "
+                       "Files that are used again by the time the clean-up runs are kept.");
+
+    ImGui::BeginChild("orphan_list", ImVec2(0.f, 220.f), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar);
+    if (!m_orphans.cookedFiles.empty()) {
+        ImGui::TextDisabled("Cooked files (%zu)", m_orphans.cookedFiles.size());
+        for (const std::string& path : m_orphans.cookedFiles) ImGui::TextUnformatted(path.c_str());
+    }
+    if (!m_orphans.metaFiles.empty()) {
+        if (!m_orphans.cookedFiles.empty()) ImGui::Spacing();
+        ImGui::TextDisabled(".meta files without a source (%zu)", m_orphans.metaFiles.size());
+        for (const std::string& path : m_orphans.metaFiles) ImGui::TextUnformatted(path.c_str());
+    }
+    ImGui::EndChild();
+
+    char deleteLabel[48];
+    snprintf(deleteLabel, sizeof(deleteLabel), "Delete %zu file(s)", m_orphans.Count());
+    ImGui::PushStyleColor(ImGuiCol_Text, kErrorColor);
+    const bool confirmed = ImGui::Button(deleteLabel);
+    ImGui::PopStyleColor();
+    if (confirmed) {
+        std::vector<std::string> paths = m_orphans.cookedFiles;
+        paths.insert(paths.end(), m_orphans.metaFiles.begin(), m_orphans.metaFiles.end());
+        m_watcher->RequestCleanOrphans(std::move(paths));
+        m_orphans = {};
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+
+    ImGui::EndPopup();
+}
+
+// ── Explorer ───────────────────────────────────────────────────────────────
+
+void AssetsPanel::RevealInExplorer(const AssetRecord& record) const {
+    std::error_code error;
+    fs::path path = fs::absolute(m_watcher->SourceRoot() + "/" + record.sourcePath, error);
+    if (error) return;
+    path.make_preferred(); // Explorer needs backslashes
+
+    // "explorer.exe /select,<path>" opens the folder with the file selected
+    const std::string arguments = "/select,\"" + path.string() + "\"";
+    ShellExecuteA(nullptr, "open", "explorer.exe", arguments.c_str(), nullptr, SW_SHOWNORMAL);
 }

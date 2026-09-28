@@ -1,5 +1,6 @@
 ﻿#include "asset_watcher.hpp"
 #include "asset_events.hpp"
+#include "cooker.hpp"
 #include "log.hpp"
 
 #include <algorithm>
@@ -35,16 +36,26 @@ namespace {
 // ── Lifetime ───────────────────────────────────────────────────────────────
 
 bool AssetWatcher::Init(const char* sourceRoot, const char* cookedDir, const AssetTable& snapshot,
-                        const uint32_t pollMs, const bool startThread) {
+                        const uint32_t pollMs, const bool startThread,
+                        const std::vector<std::string>& knownWarnings) {
     Shutdown();
     if (!sourceRoot || !cookedDir) return false;
 
     m_scanner   = std::make_unique<AssetScanner>(sourceRoot, cookedDir);
-    m_table     = snapshot;
-    m_cookedDir = cookedDir;
+    m_table      = snapshot;
+    m_sourceRoot = sourceRoot;
+    m_cookedDir  = cookedDir;
     m_pollMs    = pollMs;
     m_failedCooks.clear();
-    m_lastWarnings.clear();
+    {
+        std::lock_guard lock(m_warningsLock);
+        m_lastWarnings = knownWarnings;
+    }
+    {
+        std::lock_guard lock(m_requestsLock);
+        m_moveRequests.clear();
+        m_cleanRequests.clear();
+    }
     m_recookAll = false;
     {
         std::lock_guard lock(m_stopLock);
@@ -109,6 +120,8 @@ bool AssetWatcher::TryCook(const AssetChange& change, const bool force) {
 
 void AssetWatcher::ScanOnce() {
     if (!m_scanner) return;
+
+    ProcessRequests(); // editor file operations first, so this scan sees their result
 
     const bool           recookAll = m_recookAll.exchange(false);
     AssetScanResult      result    = m_scanner->Scan(m_table);
@@ -176,10 +189,106 @@ void AssetWatcher::ScanOnce() {
 }
 
 void AssetWatcher::ReportWarnings(std::vector<std::string> warnings) {
+    // m_lastWarnings is only written on this thread, so reading it here
+    // without the lock is safe; the lock guards the readers on other threads
     for (const std::string& warning : warnings)
         if (std::find(m_lastWarnings.begin(), m_lastWarnings.end(), warning) == m_lastWarnings.end())
             Log::Warning("[AssetWatcher] {}", warning);
+
+    std::lock_guard lock(m_warningsLock);
     m_lastWarnings = std::move(warnings);
+}
+
+std::vector<std::string> AssetWatcher::CurrentWarnings() const {
+    std::lock_guard lock(m_warningsLock);
+    return m_lastWarnings;
+}
+
+// ── Editor file operations ─────────────────────────────────────────────────
+
+void AssetWatcher::RequestMove(std::string fromRelative, std::string toRelative) {
+    std::lock_guard lock(m_requestsLock);
+    m_moveRequests.push_back({std::move(fromRelative), std::move(toRelative)});
+}
+
+void AssetWatcher::RequestCleanOrphans(std::vector<std::string> paths) {
+    std::lock_guard lock(m_requestsLock);
+    m_cleanRequests.insert(m_cleanRequests.end(), std::make_move_iterator(paths.begin()),
+                           std::make_move_iterator(paths.end()));
+}
+
+void AssetWatcher::ProcessRequests() {
+    std::vector<MoveRequest> moves;
+    std::vector<std::string> cleans;
+    {
+        std::lock_guard lock(m_requestsLock);
+        moves.swap(m_moveRequests);
+        cleans.swap(m_cleanRequests);
+    }
+
+    for (const MoveRequest& move : moves) MoveSource(move.from, move.to);
+
+    if (cleans.empty()) return;
+
+    // Delete only what is still orphaned now, against this thread's table
+    const OrphanedFiles current = FindOrphanedFiles(*m_scanner, m_table);
+    auto stillOrphaned = [&](const std::string& path) {
+        return std::find(current.cookedFiles.begin(), current.cookedFiles.end(), path) != current.cookedFiles.end() ||
+               std::find(current.metaFiles.begin(), current.metaFiles.end(), path) != current.metaFiles.end();
+    };
+
+    uint32_t deleted = 0;
+    for (const std::string& path : cleans) {
+        if (!stillOrphaned(path)) {
+            Log::Info("[AssetWatcher] kept '{}' - it is no longer orphaned", path);
+            continue;
+        }
+        std::error_code error;
+        if (fs::remove(path, error)) ++deleted;
+        else if (error) Log::Error("[AssetWatcher] could not delete '{}': {}", path, error.message());
+    }
+    Log::Info("[AssetWatcher] cleaned up {} orphaned file(s)", deleted);
+}
+
+bool AssetWatcher::MoveSource(const std::string& fromRelative, const std::string& toRelative) {
+    auto refuse = [&](const std::string& reason) {
+        Log::Error("[AssetWatcher] cannot move '{}' to '{}': {}", fromRelative, toRelative, reason);
+        return false;
+    };
+
+    if (!IsSafeRelativePath(fromRelative) || !IsSafeRelativePath(toRelative)) return refuse("invalid path");
+    if (fromRelative == toRelative) return true;
+
+    AssetType fromType, toType;
+    if (!AssetTypeFromSourcePath(fromRelative.c_str(), &fromType) ||
+        !AssetTypeFromSourcePath(toRelative.c_str(), &toType) || fromType != toType)
+        return refuse("the file extension (asset type) must stay the same");
+
+    const fs::path from = m_scanner->SourcePath(fromRelative);
+    const fs::path to   = m_scanner->SourcePath(toRelative);
+
+    std::error_code error;
+    if (!fs::exists(from, error)) return refuse("the source file does not exist");
+    if (fs::exists(to, error) || fs::exists(fs::path(to.string() + ".meta"), error))
+        return refuse("a file with that name already exists");
+
+    fs::create_directories(to.parent_path(), error);
+    if (error) return refuse("cannot create the folder: " + error.message());
+
+    // Source first, then the .meta: if the second step failed, the next scan
+    // would still find the .meta as "moved without it" and adopt it
+    fs::rename(from, to, error);
+    if (error) return refuse(error.message());
+
+    const fs::path fromMeta = from.string() + ".meta";
+    if (fs::exists(fromMeta, error)) {
+        fs::rename(fromMeta, fs::path(to.string() + ".meta"), error);
+        if (error) Log::Warning("[AssetWatcher] moved '{}' but not its .meta ({}) - the next scan picks it up",
+                                fromRelative, error.message());
+    }
+
+    Log::Info("[AssetWatcher] moved '{}' to '{}'", fromRelative, toRelative);
+    return true;
 }
 
 // ── Events ─────────────────────────────────────────────────────────────────

@@ -1,29 +1,67 @@
 ﻿#pragma once
 
 #include "i_panel.hpp"
+#include "asset_database.hpp"
 #include "asset_watcher.hpp"
 
-#define WIN32_LEAN_AND_MEAN
-#include <Windows.h>
+#include <imgui.h>
+#include <string>
 
 // ── AssetsPanel ────────────────────────────────────────────────────────────
 //
-// Editor panel that lists cooked .noxmesh assets in the watched directory,
-// shows when each was last cooked, and provides a "Recook All" button.
-// Closing the panel doesn't affect the watcher — hot-reload keeps working.
+// Lists every source asset from the AssetDatabase (name, type, folder) —
+// not the cooked files, which are named by UUID.
+//
+//   - Toolbar: Recook All, Clean Orphaned Files…, and a text filter.
+//   - Warnings from the latest watcher poll (orphaned / broken .meta files)
+//     at the top, plus notices from the startup scan (regenerated duplicates).
+//   - Right-click an asset: Rename…, Move to Folder…, Copy UUID, Reveal Source
+//     in Explorer. Rename and Move go through AssetWatcher::RequestMove, which
+//     moves the source and its .meta together; the watcher then reports the
+//     move like any other (Decision 7) and the list updates from the event.
+//   - Clean Orphaned Files lists cooked files and .meta files nothing refers
+//     to, and deletes them only after confirmation (Decision 9).
+//
+// Closing the panel doesn't affect the watcher — hot reload keeps working.
 
 class AssetsPanel : public IPanel {
 public:
     AssetsPanel() : IPanel("Assets") {}
 
-    void SetWatcher(AssetWatcher* watcher) { m_watcher = watcher; }
-
-    // Set the directory to list assets from (same dir as AssetWatcher)
-    void SetAssetDir(const char* dir);
+    void SetWatcher(AssetWatcher* watcher)          { m_watcher  = watcher; }
+    void SetAssetDatabase(const AssetDatabase* db)  { m_database = db; }
 
     void Draw() override;
 
 private:
-    AssetWatcher* m_watcher  = nullptr;
-    char          m_assetDir[MAX_PATH] = {};
+    void DrawToolbar();
+    void DrawWarnings() const;
+    void DrawAssetTable();
+    void DrawContextMenu(const AssetRecord& record);
+
+    void DrawRenamePopup();
+    void DrawMovePopup();
+    void DrawCleanPopup();
+
+    // Validates the target and queues the move; returns false with m_popupError set
+    bool SubmitMove(const AssetRecord& record, const std::string& newRelative);
+
+    void RevealInExplorer(const AssetRecord& record) const;
+
+    AssetWatcher*        m_watcher  = nullptr;
+    const AssetDatabase* m_database = nullptr;
+
+    ImGuiTextFilter m_filter;
+
+    // ── Popup state ────────────────────────────────────────────────────────
+    // OpenPopup must run at the same ID-stack level as BeginPopupModal, so the
+    // context menu only sets these flags and Draw opens the popup afterwards.
+    AssetID       m_popupAsset;
+    bool          m_openRename = false;
+    bool          m_openMove   = false;
+    bool          m_openClean  = false;
+    char          m_nameBuffer[128]   = {};
+    char          m_folderBuffer[200] = {};
+    std::string   m_popupError;
+    OrphanedFiles m_orphans; // snapshot shown in the clean-up confirmation
 };

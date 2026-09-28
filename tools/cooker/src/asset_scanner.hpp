@@ -122,6 +122,30 @@ private:
     std::string m_cookedDir;
 };
 
+// ── Orphaned files (Decision 9) ────────────────────────────────────────────
+// Leftovers that nothing refers to any more. Never deleted automatically —
+// the Assets panel lists them and deletes only after confirmation (through
+// AssetWatcher::RequestCleanOrphans, so the watcher stays the only writer).
+//   cookedFiles — files in the cooked folder with a cooked extension whose
+//                 name is not "<uuid>.<ext>" of an asset in the table (this
+//                 includes old path-named files like "cube.noxmesh")
+//   metaFiles   — "<x>.meta" under the source root whose source "<x>" is missing
+// Paths are full paths (root + relative, '/' separators), sorted.
+struct OrphanedFiles {
+    std::vector<std::string> cookedFiles;
+    std::vector<std::string> metaFiles;
+
+    [[nodiscard]] bool   Empty() const { return cookedFiles.empty() && metaFiles.empty(); }
+    [[nodiscard]] size_t Count() const { return cookedFiles.size() + metaFiles.size(); }
+};
+
+OrphanedFiles FindOrphanedFiles(const AssetScanner& scanner, const AssetTable& table);
+
+// A path the editor may create under the source root: relative, '/' or '\'
+// separators, no "." / ".." components, no drive letter, none of < > : " | ? *
+// and no control characters. An empty string is not safe.
+bool IsSafeRelativePath(const std::string& path);
+
 // Finds an entry by UUID, or nullptr
 AssetRecord* FindRecord(AssetTable& table, AssetID id);
 const AssetRecord* FindRecord(const AssetTable& table, AssetID id);

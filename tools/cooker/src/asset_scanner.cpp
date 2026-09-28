@@ -391,3 +391,63 @@ bool AssetScanner::Cook(const AssetChange& change) const {
     return change.type == AssetType::Mesh ? CookMesh(source.c_str(), change.id, cooked.c_str())
                                           : CookTexture(source.c_str(), change.id, cooked.c_str());
 }
+
+// ── Orphaned files ─────────────────────────────────────────────────────────
+
+OrphanedFiles FindOrphanedFiles(const AssetScanner& scanner, const AssetTable& table) {
+    OrphanedFiles orphans;
+    std::error_code error;
+
+    // Cooked files nothing refers to
+    for (auto it = fs::directory_iterator(scanner.CookedDir(), error);
+         !error && it != fs::directory_iterator(); it.increment(error)) {
+        std::error_code entryError;
+        if (!it->is_regular_file(entryError)) continue;
+
+        const fs::path& path      = it->path();
+        const std::string ext     = path.extension().string();
+        const bool        isMesh  = ext == ".noxmesh";
+        if (!isMesh && ext != ".noxtex") continue;
+
+        AssetID id;
+        const std::string stem = path.stem().string();
+        const AssetRecord* record = AssetID::FromString(stem.c_str(), &id) ? FindRecord(table, id) : nullptr;
+        const bool used = record && record->type == (isMesh ? AssetType::Mesh : AssetType::Texture);
+        if (!used) orphans.cookedFiles.push_back(path.generic_string());
+    }
+
+    // .meta files without their source
+    error.clear();
+    const fs::path root(scanner.SourceRoot());
+    for (auto it = fs::recursive_directory_iterator(root, error);
+         !error && it != fs::recursive_directory_iterator(); it.increment(error)) {
+        std::error_code entryError;
+        if (!it->is_regular_file(entryError)) continue;
+
+        const std::string path = it->path().generic_string();
+        if (!EndsWith(path, kMetaExtension)) continue;
+        if (!fs::exists(path.substr(0, path.size() - strlen(kMetaExtension)), entryError))
+            orphans.metaFiles.push_back(path);
+    }
+
+    std::sort(orphans.cookedFiles.begin(), orphans.cookedFiles.end());
+    std::sort(orphans.metaFiles.begin(), orphans.metaFiles.end());
+    return orphans;
+}
+
+bool IsSafeRelativePath(const std::string& path) {
+    if (path.empty() || path.front() == '/' || path.front() == '\\') return false;
+
+    size_t componentStart = 0;
+    for (size_t i = 0; i <= path.size(); ++i) {
+        const char c = i < path.size() ? path[i] : '/';
+        if (c == '/' || c == '\\') {
+            const std::string component = path.substr(componentStart, i - componentStart);
+            if (component.empty() || component == "." || component == "..") return false;
+            componentStart = i + 1;
+            continue;
+        }
+        if (static_cast<unsigned char>(c) < 32 || strchr("<>:\"|?*", c)) return false;
+    }
+    return true;
+}

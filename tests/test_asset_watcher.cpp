@@ -296,6 +296,79 @@ TEST_SUITE("AssetWatcher") {
         CHECK(fx.recorder.events.empty()); // already gone
     }
 
+    TEST_CASE("RequestMove moves source and .meta together on the next poll") {
+        Fixture fx("watch_request_move");
+        REQUIRE(WriteText(fx.dir.SrcFile("cube.obj"), k_triangleObj));
+        fx.Start();
+        fx.watcher.FlushEvents(&fx.bus);
+        const AssetID id = MetaId(fx.dir.SrcFile("cube.obj.meta"));
+
+        fx.watcher.RequestMove("cube.obj", "props/crates/box.obj"); // new folders + new name
+        fx.Poll();
+
+        REQUIRE(fx.recorder.events.size() == 1);
+        CHECK(fx.recorder.events[0].id == EVENT_ASSET_MOVED);
+        CHECK(fx.recorder.events[0].path == "props/crates/box.obj");
+        CHECK(MetaId(fx.dir.SrcFile("props/crates/box.obj.meta")) == id);
+        CHECK_FALSE(fs::exists(fx.dir.SrcFile("cube.obj")));
+        CHECK_FALSE(fs::exists(fx.dir.SrcFile("cube.obj.meta")));
+    }
+
+    TEST_CASE("RequestMove refuses unsafe paths, a type change and an existing target") {
+        Fixture fx("watch_request_move_refused");
+        REQUIRE(WriteText(fx.dir.SrcFile("cube.obj"), k_triangleObj));
+        REQUIRE(WriteText(fx.dir.SrcFile("floor.obj"), k_triangleObj));
+        fx.Start();
+        fx.watcher.FlushEvents(&fx.bus);
+
+        fx.watcher.RequestMove("cube.obj", "../outside.obj");
+        fx.watcher.RequestMove("cube.obj", "cube.png");
+        fx.watcher.RequestMove("cube.obj", "floor.obj");
+        fx.watcher.RequestMove("missing.obj", "other.obj");
+        fx.Poll();
+
+        CHECK(fx.recorder.events.empty());
+        CHECK(fs::exists(fx.dir.SrcFile("cube.obj")));
+        CHECK(fs::exists(fx.dir.SrcFile("floor.obj")));
+    }
+
+    TEST_CASE("RequestCleanOrphans deletes only files that are still orphaned") {
+        Fixture fx("watch_clean");
+        REQUIRE(WriteText(fx.dir.SrcFile("cube.obj"), k_triangleObj));
+        fx.Start();
+        fx.watcher.FlushEvents(&fx.bus);
+
+        const std::string stray = fx.dir.Cooked() + "/cube.noxmesh"; // old path-named leftover
+        REQUIRE(WriteText(stray, "x"));
+        char used[512];
+        REQUIRE(MakeCookedPath(used, sizeof(used), fx.dir.Cooked().c_str(),
+                               MetaId(fx.dir.SrcFile("cube.obj.meta")), AssetType::Mesh));
+
+        fx.watcher.RequestCleanOrphans({stray, used}); // the second one is in use
+        fx.Poll();
+
+        CHECK_FALSE(fs::exists(stray));
+        CHECK(fs::exists(used));
+    }
+
+    TEST_CASE("CurrentWarnings reflects the latest poll; known warnings aren't repeated") {
+        Fixture fx("watch_warnings");
+        AssetMeta meta;
+        meta.id   = AssetID::Generate();
+        meta.type = AssetType::Mesh;
+        REQUIRE(WriteMeta(fx.dir.SrcFile("gone.obj.meta").string().c_str(), meta));
+        fx.Start();
+
+        std::vector<std::string> warnings = fx.watcher.CurrentWarnings();
+        REQUIRE(warnings.size() == 1);
+        CHECK(warnings[0].find("orphaned 'gone.obj.meta'") != std::string::npos);
+
+        std::error_code error;
+        fs::remove(fx.dir.SrcFile("gone.obj.meta"), error);
+        fx.Poll();
+        CHECK(fx.watcher.CurrentWarnings().empty());
+    }
+
     TEST_CASE("The database follows the watcher's events") {
         Fixture fx("watch_database");
         REQUIRE(WriteText(fx.dir.SrcFile("cube.obj"), k_triangleObj));
