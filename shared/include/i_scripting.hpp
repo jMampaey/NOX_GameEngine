@@ -7,6 +7,12 @@
 // userData is whatever pointer you passed to SetReloadCallback
 using ReloadCallback = void(*)(void* userData);
 
+// Callback fired on the main thread when a hot reload fails for good: the new
+// game.dll could not be loaded after all retries (the old game keeps running),
+// or it loaded but did not start (no game runs until the next change).
+// reason is a short human-readable description, valid only during the call.
+using ReloadFailedCallback = void(*)(void* userData, const char* reason);
+
 // ── IScripting ─────────────────────────────────────────────────────────────
 // Implemented by engine.scripting.dll.
 // Owns the file watcher thread and the game DLL lifetime.
@@ -33,6 +39,10 @@ struct IScripting : IModule {
     // Register a callback to be fired on the main thread after each reload.
     // Only one callback is supported. Pass nullptr to clear it
     virtual void SetReloadCallback(ReloadCallback callback, void* userData) = 0;
+
+    // Register a callback for failed reloads (see ReloadFailedCallback).
+    // Only one callback is supported. Pass nullptr to clear it
+    virtual void SetReloadFailedCallback(ReloadFailedCallback callback, void* userData) = 0;
 
     // Call this once per frame from the main thread.
     // Checks the watcher flag and triggers a reload if game.dll has changed

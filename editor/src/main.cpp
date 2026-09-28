@@ -249,8 +249,12 @@ struct EditorApp {
         // Opening also requests every referenced mesh and texture; they load at
         // the first FlushPending of the frame loop, outside the render pass
         sceneDocument.Init(scene, &materialRegistry, &meshRegistry, &textureRegistry);
-        if (!sceneDocument.Open(NOX_DEFAULT_SCENE).ok) {
+        if (const SceneResult opened = sceneDocument.Open(NOX_DEFAULT_SCENE); opened.ok) {
+            ui.ReportMissingAssets(sceneDocument.DisplayName()); // toast only if something is missing
+        } else {
             Log::Warning("Scene: starting with an empty scene");
+            ui.notifications.Push(ToastType::Warning, "Default scene not loaded",
+                                  std::string(opened.message) + " - starting with an empty scene");
             sceneDocument.New();
         }
 
@@ -273,7 +277,13 @@ struct EditorApp {
         ctx.materialRegistry = &materialRegistry;
         ctx.debugDraw        = debugDraw;
 
-        if (!scripting->LoadGame("game.dll", ctx)) printf("Warning: game.dll not loaded — hot reload unavailable\n");
+        if (scripting->LoadGame("game.dll", ctx)) {
+            ui.notifications.Push(ToastType::Success, "Game module loaded", "game.dll");
+        } else {
+            printf("Warning: game.dll not loaded — hot reload unavailable\n");
+            ui.notifications.Push(ToastType::Error, "Game module not loaded",
+                                  "game.dll could not be loaded - game code and hot reload are unavailable");
+        }
 
         return true;
     }

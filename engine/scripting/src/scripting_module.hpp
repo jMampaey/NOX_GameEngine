@@ -32,6 +32,7 @@ public:
     void ReloadGame() override;
     IGameModule* GetGame() override;
     void SetReloadCallback(ReloadCallback callback, void* userData) override;
+    void SetReloadFailedCallback(ReloadFailedCallback callback, void* userData) override;
     void Tick() override;
 
 private:
@@ -55,6 +56,9 @@ private:
     // ── Reload callback ────────────────────────────────────────────────────
     ReloadCallback m_reloadCallback = nullptr;
     void*          m_reloadUserData = nullptr;
+
+    ReloadFailedCallback m_reloadFailedCallback = nullptr;
+    void*                m_reloadFailedUserData = nullptr;
 
     // ── Reload retries ─────────────────────────────────────────────────────
     static constexpr uint64_t kRetryDelayMs = 250;

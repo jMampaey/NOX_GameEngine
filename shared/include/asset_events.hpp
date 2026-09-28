@@ -9,7 +9,7 @@
 // Central header for asset-pipeline EventIDs and their payload structs.
 // Include this wherever you Subscribe or Publish asset events.
 //
-// All four are produced by the AssetWatcher (on its thread, queued) and
+// All five are produced by the AssetWatcher (on its thread, queued) and
 // published on the main thread by AssetWatcher::FlushEvents. Assets are
 // identified by AssetID only; source paths are display metadata (Phase 13).
 //
@@ -39,6 +39,11 @@ constexpr auto EVENT_ASSET_REMOVED = EVENT_ID(18);
 // by UUID. Only the display path changes.
 constexpr auto EVENT_ASSET_MOVED = EVENT_ID(19);
 
+// A cook failed (bad source file, unsupported data, ...). The previous cooked
+// file, if any, stays in use. Sent once per failure: the watcher retries only
+// after the source or .meta changes (or on Recook All).
+constexpr auto EVENT_ASSET_COOK_FAILED = EVENT_ID(20);
+
 struct AssetUpdatedEvent {
     AssetID   id;
     AssetType type = AssetType::Mesh;
@@ -53,6 +58,7 @@ struct AssetAddedEvent {
 struct AssetRemovedEvent {
     AssetID   id;
     AssetType type = AssetType::Mesh;
+    char      sourcePath[ASSET_EVENT_PATH_SIZE] = {}; // last known path, relative to the source root
 };
 
 struct AssetMovedEvent {
@@ -61,8 +67,15 @@ struct AssetMovedEvent {
     char      newSourcePath[ASSET_EVENT_PATH_SIZE] = {}; // relative to the source root, '/' separators
 };
 
+struct AssetCookFailedEvent {
+    AssetID   id;
+    AssetType type = AssetType::Mesh;
+    char      sourcePath[ASSET_EVENT_PATH_SIZE] = {}; // relative to the source root, '/' separators
+};
+
 // Every payload must fit a queue slot — EventQueue refuses anything larger
 static_assert(sizeof(AssetUpdatedEvent) <= EVENT_QUEUE_MAX_PAYLOAD, "AssetUpdatedEvent too large");
 static_assert(sizeof(AssetAddedEvent)   <= EVENT_QUEUE_MAX_PAYLOAD, "AssetAddedEvent too large");
 static_assert(sizeof(AssetRemovedEvent) <= EVENT_QUEUE_MAX_PAYLOAD, "AssetRemovedEvent too large");
 static_assert(sizeof(AssetMovedEvent)   <= EVENT_QUEUE_MAX_PAYLOAD, "AssetMovedEvent too large");
+static_assert(sizeof(AssetCookFailedEvent) <= EVENT_QUEUE_MAX_PAYLOAD, "AssetCookFailedEvent too large");

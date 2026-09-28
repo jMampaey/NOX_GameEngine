@@ -104,6 +104,12 @@ void ScriptingModule::ReloadGame() {
             m_retryCount = 0;
             printf("Scripting: giving up on reloading %s after %u attempts (error %lu) - the current game keeps "
                    "running; rebuild to try again\n", m_sourcePath, kMaxRetries, error);
+            if (m_reloadFailedCallback) {
+                char reason[128];
+                snprintf(reason, sizeof(reason), "Could not load the new DLL (error %lu). The old game keeps running.",
+                         error);
+                m_reloadFailedCallback(m_reloadFailedUserData, reason);
+            }
         }
         return;
     }
@@ -127,6 +133,9 @@ void ScriptingModule::ReloadGame() {
     // ── 3. Start the new game and hand it the state ───────────────────────
     if (!ActivateDLL(staged)) {
         printf("Scripting: reload failed - the new game did not start; no game runs until the next change\n");
+        if (m_reloadFailedCallback)
+            m_reloadFailedCallback(m_reloadFailedUserData,
+                                   "The new game did not start. No game runs until the next rebuild.");
         return;
     }
     if (blob.size > 0) m_gameModule->LoadState(blob);
@@ -140,6 +149,11 @@ void ScriptingModule::ReloadGame() {
 }
 
 IGameModule* ScriptingModule::GetGame() { return m_gameModule; }
+
+void ScriptingModule::SetReloadFailedCallback(const ReloadFailedCallback callback, void* userData) {
+    m_reloadFailedCallback = callback;
+    m_reloadFailedUserData = userData;
+}
 
 void ScriptingModule::SetReloadCallback(const ReloadCallback callback, void* userData) {
     m_reloadCallback = callback;

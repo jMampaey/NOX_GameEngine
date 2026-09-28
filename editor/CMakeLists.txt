@@ -8,6 +8,8 @@ target_sources(editor PRIVATE
         src/editor_camera.cpp
         src/editor_theme.cpp
         src/editor_theme.hpp
+        src/notifications.cpp
+        src/notifications.hpp
         src/asset_database.cpp
         src/asset_database.hpp
         src/asset_reloader.cpp

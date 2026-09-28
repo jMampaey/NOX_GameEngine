@@ -115,6 +115,12 @@ bool AssetWatcher::TryCook(const AssetChange& change, const bool force) {
     if (failed != m_failedCooks.end()) failed->stamp = stamp;
     else m_failedCooks.push_back({change.id, stamp});
     Log::Warning("[AssetWatcher] '{}' will be cooked again after it is saved", change.sourcePath);
+
+    AssetCookFailedEvent event;
+    event.id   = change.id;
+    event.type = change.type;
+    CopyEventPath(event.sourcePath, change.sourcePath);
+    Enqueue(EVENT_ASSET_COOK_FAILED, event);
     return false;
 }
 
@@ -167,7 +173,11 @@ void AssetWatcher::ScanOnce() {
                 m_failedCooks.erase(std::remove_if(m_failedCooks.begin(), m_failedCooks.end(),
                                                    [&](const FailedCook& f) { return f.id == change.id; }),
                                     m_failedCooks.end());
-                Enqueue(EVENT_ASSET_REMOVED, AssetRemovedEvent{change.id, change.type});
+                AssetRemovedEvent event;
+                event.id   = change.id;
+                event.type = change.type;
+                CopyEventPath(event.sourcePath, change.sourcePath); // the last known path
+                Enqueue(EVENT_ASSET_REMOVED, event);
                 break;
         }
     }

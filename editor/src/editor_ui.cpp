@@ -1,9 +1,11 @@
 ﻿#include "editor_ui.hpp"
 #include <imgui_internal.h>
+#include <algorithm>
 #include <cstdio>
 #include <thread>
 #include <vector>
 
+#include "editor_theme.hpp"
 #include "log.hpp"
 
 #define WIN32_LEAN_AND_MEAN
@@ -11,10 +13,87 @@
 #include <commdlg.h>
 #include <filesystem>
 
-#include "editor_theme.hpp"
+// ── Notification helpers ───────────────────────────────────────────────────
+namespace {
+    // Success toast with the scene name, or an error toast with the reason
+    void NotifySceneResult(Notifications& n, const SceneResult& r, const char* okTitle,
+                           const char* failTitle, const std::string& name) {
+        if (r.ok) n.Push(ToastType::Success, okTitle, name);
+        else      n.Push(ToastType::Error, failTitle, r.message);
+    }
+}
 
 // ── Debug menu helpers ─────────────────────────────────────────────────────
 namespace {
+    // ── Test toasts ────────────────────────────────────────────────────────
+    // Debug > Test Toasts: every type and edge case of the Notifications
+    // widget, plus look-alikes of each real editor notification, for checking
+    // layout, colours, wrapping, merging and stacking by eye.
+    void DrawToastTestMenu(Notifications& n) {
+        // One of each type
+        if (ImGui::MenuItem("Info"))    n.Push(ToastType::Info,    "Info toast",    "Something happened in the background.");
+        if (ImGui::MenuItem("Success")) n.Push(ToastType::Success, "Success toast", "The operation completed.");
+        if (ImGui::MenuItem("Warning")) n.Push(ToastType::Warning, "Warning toast", "Something might need your attention.");
+        if (ImGui::MenuItem("Error"))   n.Push(ToastType::Error,   "Error toast",   "Something went wrong.");
+        if (ImGui::MenuItem("All Types")) {
+            n.Push(ToastType::Info,    "Info toast",    "Something happened in the background.");
+            n.Push(ToastType::Success, "Success toast", "The operation completed.");
+            n.Push(ToastType::Warning, "Warning toast", "Something might need your attention.");
+            n.Push(ToastType::Error,   "Error toast",   "Something went wrong.");
+        }
+        ImGui::Separator();
+
+        // Layout edge cases
+        if (ImGui::MenuItem("Title Only")) n.Push(ToastType::Info, "Toast without a message");
+        if (ImGui::MenuItem("Long Message (Wrapping)"))
+            n.Push(ToastType::Warning, "Long message",
+                   "This message is deliberately long so it has to wrap over several lines. It checks that the "
+                   "toast grows in height, that the stripe covers the full height, and that the stack above it "
+                   "moves up to make room. game/assets/meshes/props/very_long_folder_name/really_long_file_name.obj");
+        if (ImGui::MenuItem("Long Title"))
+            n.Push(ToastType::Error, "A very long title that is much wider than a normal toast title would be",
+                   "Checks what happens when the title is wider than the toast.");
+        ImGui::Separator();
+
+        // Behaviour
+        if (ImGui::MenuItem("Merge (Same Toast x3)"))
+            for (int i = 0; i < 3; ++i) n.Push(ToastType::Info, "Asset updated"); // one toast, "x3"
+        if (ImGui::MenuItem("Overflow (8 Toasts)")) // only the newest 5 stay
+            for (int i = 1; i <= 8; ++i) {
+                char title[32];
+                std::snprintf(title, sizeof(title), "Toast %d of 8", i);
+                n.Push(static_cast<ToastType>(i % 4), title, "Oldest ones are dropped past the limit.");
+            }
+        if (ImGui::MenuItem("Clear All")) n.Clear();
+        ImGui::Separator();
+
+        // Look-alikes of the real notifications (no side effects)
+        if (ImGui::BeginMenu("Editor Events")) {
+            if (ImGui::MenuItem("Scene Saved"))    n.Push(ToastType::Success, "Scene saved", "default.noxscene");
+            if (ImGui::MenuItem("Save Failed"))    n.Push(ToastType::Error, "Save failed", "could not open 'C:/scenes/test.noxscene' for writing");
+            if (ImGui::MenuItem("Scene Loaded"))   n.Push(ToastType::Success, "Scene loaded", "default.noxscene");
+            if (ImGui::MenuItem("Load Failed"))    n.Push(ToastType::Error, "Load failed", "entities[3].parent: 7 is not < 3");
+            if (ImGui::MenuItem("New Scene"))      n.Push(ToastType::Info, "New scene");
+            if (ImGui::MenuItem("Missing Assets")) n.Push(ToastType::Warning, "Missing assets",
+                                                          "default.noxscene references 2 assets that no longer exist. "
+                                                          "Select entities in the Inspector to see which.");
+            ImGui::Separator();
+            if (ImGui::MenuItem("Asset Updated"))  n.Push(ToastType::Info, "Asset updated");
+            if (ImGui::MenuItem("Asset Added"))    n.Push(ToastType::Info, "Asset added", "meshes/crate.obj");
+            if (ImGui::MenuItem("Asset Removed"))  n.Push(ToastType::Warning, "Asset removed", "textures/old_brick.png");
+            if (ImGui::MenuItem("Asset Moved"))    n.Push(ToastType::Info, "Asset moved", "meshes/props/crate.obj");
+            if (ImGui::MenuItem("Cook Failed"))    n.Push(ToastType::Error, "Cook failed",
+                                                          "meshes/broken.obj - fix and save the file to retry. "
+                                                          "See the Console for details.");
+            ImGui::Separator();
+            if (ImGui::MenuItem("Game Loaded"))    n.Push(ToastType::Success, "Game module loaded", "game.dll");
+            if (ImGui::MenuItem("Game Reloaded"))  n.Push(ToastType::Success, "Game module reloaded", "game.dll");
+            if (ImGui::MenuItem("Reload Failed"))  n.Push(ToastType::Error, "Game module reload failed",
+                                                          "Could not load the new DLL (error 32). The old game keeps running.");
+            ImGui::EndMenu();
+        }
+    }
+
     ImVec4 ToImVec4(const vec3& c) { return {c.x, c.y, c.z, 1.f}; }
 
     // One legend row: a small swatch followed by a label
@@ -120,7 +199,8 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
 
-    nox::editor::ApplyEditorTheme();
+    // Match the monitor's Windows scaling (1.0 at 100%, 1.5 at 150%, ...)
+    nox::editor::ApplyEditorTheme(ImGui_ImplWin32_GetDpiScaleForHwnd(hwnd));
     io.Fonts->Build();
 
     if (!ImGui_ImplWin32_Init(hwnd)) return false;
@@ -145,8 +225,10 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
     if (assetSourceDir && assetOutputDir && eventBus) {
         // 1. Startup scan on the main thread: creates missing .meta files and
         //    resolves duplicate UUIDs, before the watcher thread exists
-        if (!m_assetDatabase.Scan(assetSourceDir, assetOutputDir))
+        if (!m_assetDatabase.Scan(assetSourceDir, assetOutputDir)) {
             Log::Error("EditorUI: asset scan of '{}' failed", assetSourceDir);
+            notifications.Push(ToastType::Error, "Asset scan failed", assetSourceDir);
+        }
         Log::Info("EditorUI: {} assets in '{}' ({} warnings)", m_assetDatabase.Count(), assetSourceDir,
                   m_assetDatabase.Warnings().size());
 
@@ -157,14 +239,28 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
         //    everything stale synchronously, before the game loads any asset
         //    (warnings the startup scan already logged aren't logged again)
         if (!m_assetWatcher.Init(assetSourceDir, assetOutputDir, m_assetDatabase.Snapshot(), 500, true,
-                                 m_assetDatabase.Warnings()))
+                                 m_assetDatabase.Warnings())) {
             Log::Error("EditorUI: AssetWatcher::Init failed - asset hot-reload unavailable");
+            notifications.Push(ToastType::Warning, "Asset hot-reload unavailable",
+                               "The asset watcher failed to start. See the Console for details.");
+        }
 
         assets.SetWatcher(&m_assetWatcher);
         assets.SetAssetDatabase(&m_assetDatabase);
+
+        // 4. Toasts for asset changes. The watcher's synchronous first poll has
+        //    already queued its events; they are flushed (and toasted) in the
+        //    first BeginFrame, so startup cook failures show up too.
+        eventBus->Subscribe(EVENT_ASSET_UPDATED,     &EditorUI::OnAssetUpdated,    this);
+        eventBus->Subscribe(EVENT_ASSET_ADDED,       &EditorUI::OnAssetAdded,      this);
+        eventBus->Subscribe(EVENT_ASSET_REMOVED,     &EditorUI::OnAssetRemoved,    this);
+        eventBus->Subscribe(EVENT_ASSET_MOVED,       &EditorUI::OnAssetMoved,      this);
+        eventBus->Subscribe(EVENT_ASSET_COOK_FAILED, &EditorUI::OnAssetCookFailed, this);
     } else {
         Log::Warning("EditorUI: asset pipeline not started (missing event bus or asset directories) "
                      "- asset hot-reload unavailable");
+        notifications.Push(ToastType::Warning, "Asset pipeline not started",
+                           "Missing event bus or asset directories - asset hot-reload is unavailable.");
     }
 
     // Register panels in draw order — also the order of the Window menu
@@ -174,6 +270,14 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
 }
 
 void EditorUI::Shutdown() {
+    if (m_eventBus) {
+        m_eventBus->Unsubscribe(EVENT_ASSET_UPDATED,     &EditorUI::OnAssetUpdated);
+        m_eventBus->Unsubscribe(EVENT_ASSET_ADDED,       &EditorUI::OnAssetAdded);
+        m_eventBus->Unsubscribe(EVENT_ASSET_REMOVED,     &EditorUI::OnAssetRemoved);
+        m_eventBus->Unsubscribe(EVENT_ASSET_MOVED,       &EditorUI::OnAssetMoved);
+        m_eventBus->Unsubscribe(EVENT_ASSET_COOK_FAILED, &EditorUI::OnAssetCookFailed);
+    }
+
     m_assetWatcher.Shutdown();
     m_assetDatabase.Unsubscribe();
 
@@ -200,6 +304,7 @@ void EditorUI::BeginFrame() {
     }
 
     DrawUnsavedChangesPopup();
+    notifications.Draw(); // last, so toasts sit on top of every panel
     UpdateWindowTitle();
 }
 
@@ -316,6 +421,10 @@ void EditorUI::DrawDebugMenu() {
         if (ImGui::MenuItem("All"))                    PrintTestLogs();
         ImGui::EndMenu();
     }
+    if (ImGui::BeginMenu("Test Toasts")) {
+        DrawToastTestMenu(notifications);
+        ImGui::EndMenu();
+    }
     ImGui::Separator();
 
     DebugDrawSettings* settings = m_debugDraw ? m_debugDraw->GetSettings() : nullptr;
@@ -425,14 +534,18 @@ void EditorUI::PerformSceneAction(const SceneAction action, const std::string& p
         case SceneAction::None:
             break;
         case SceneAction::New:
-            if (m_document) m_document->New();
+            if (m_document) {
+                m_document->New();
+                notifications.Push(ToastType::Info, "New scene");
+            }
             break;
         case SceneAction::Open:
             if (const std::string chosen = ShowOpenDialog(); !chosen.empty() && m_document)
-                m_document->Open(chosen.c_str()); // logs its own result
+                NotifySceneOpened(m_document->Open(chosen.c_str())); // Open also logs
             break;
         case SceneAction::OpenPath:
-            if (m_document) m_document->Open(path.c_str());
+            if (m_document)
+                NotifySceneOpened(m_document->Open(path.c_str()));
             break;
         case SceneAction::Exit:
             m_exitApproved = true;
@@ -492,14 +605,97 @@ void EditorUI::HandleFileShortcuts() {
 bool EditorUI::Save() {
     if (!m_document) return false;
     if (!m_document->HasPath()) return SaveAs();
-    return m_document->Save().ok; // logs its own result
+    const SceneResult result = m_document->Save(); // also logs its own result
+    NotifySceneResult(notifications, result, "Scene saved", "Save failed", m_document->DisplayName());
+    return result.ok;
 }
 
 bool EditorUI::SaveAs() {
     if (!m_document) return false;
     const std::string path = ShowSaveDialog();
     if (path.empty()) return false; // cancelled
-    return m_document->SaveAs(path.c_str()).ok;
+    const SceneResult result = m_document->SaveAs(path.c_str());
+    NotifySceneResult(notifications, result, "Scene saved", "Save failed", m_document->DisplayName());
+    return result.ok;
+}
+
+// ── Scene checks ───────────────────────────────────────────────────────────
+void EditorUI::NotifySceneOpened(const SceneResult& result) {
+    const std::string name = m_document ? m_document->DisplayName() : std::string();
+    NotifySceneResult(notifications, result, "Scene loaded", "Load failed", name);
+    if (result.ok) ReportMissingAssets(name);
+}
+
+void EditorUI::ReportMissingAssets(const std::string& sceneName) {
+    if (!m_scene || m_assetDatabase.Count() == 0) return; // no database: can't tell what's missing
+
+    std::vector<AssetID> missing; // unique IDs, so 10 entities sharing one mesh count once
+    const auto note = [&](const AssetID id) {
+        if (!id.IsValid() || m_assetDatabase.Find(id)) return;
+        if (std::find(missing.begin(), missing.end(), id) == missing.end()) missing.push_back(id);
+    };
+
+    std::vector<EntityID> entities(m_scene->GetAllEntities(nullptr, 0)); // null buffer: total count
+    const uint32_t count = m_scene->GetAllEntities(entities.data(), static_cast<uint32_t>(entities.size()));
+
+    for (uint32_t i = 0; i < count; ++i) {
+        AssetID mesh;
+        if (m_scene->GetMesh(entities[i], &mesh)) note(mesh);
+
+        if (!m_materials) continue;
+        MaterialHandle material = INVALID_MATERIAL;
+        uint32_t       tint     = 0;
+        m_scene->GetMaterial(entities[i], &material, &tint);
+        if (const MaterialAsset* asset = m_materials->Get(material)) note(asset->texture);
+    }
+
+    if (missing.empty()) return;
+    char message[160];
+    std::snprintf(message, sizeof(message), "%s references %zu asset%s that no longer exist%s. "
+                  "Select entities in the Inspector to see which.",
+                  sceneName.c_str(), missing.size(), missing.size() == 1 ? "" : "s",
+                  missing.size() == 1 ? "s" : "");
+    notifications.Push(ToastType::Warning, "Missing assets", message);
+}
+
+// ── Notification sources ───────────────────────────────────────────────────
+// All asset callbacks run on the main thread: AssetWatcher::FlushEvents in
+// BeginFrame dispatches them. Identical toasts merge into one with a counter.
+
+void EditorUI::OnAssetUpdated(const void* /*data*/, void* user) {
+    static_cast<EditorUI*>(user)->notifications.Push(ToastType::Info, "Asset updated");
+}
+
+void EditorUI::OnAssetAdded(const void* data, void* user) {
+    const auto* event = static_cast<const AssetAddedEvent*>(data);
+    static_cast<EditorUI*>(user)->notifications.Push(ToastType::Info, "Asset added", event->sourcePath);
+}
+
+void EditorUI::OnAssetRemoved(const void* data, void* user) {
+    // Warning: scene references to it now point at nothing
+    const auto* event = static_cast<const AssetRemovedEvent*>(data);
+    static_cast<EditorUI*>(user)->notifications.Push(ToastType::Warning, "Asset removed", event->sourcePath);
+}
+
+void EditorUI::OnAssetMoved(const void* data, void* user) {
+    const auto* event = static_cast<const AssetMovedEvent*>(data);
+    static_cast<EditorUI*>(user)->notifications.Push(ToastType::Info, "Asset moved", event->newSourcePath);
+}
+
+void EditorUI::OnAssetCookFailed(const void* data, void* user) {
+    const auto* event = static_cast<const AssetCookFailedEvent*>(data);
+    static_cast<EditorUI*>(user)->notifications.Push(
+        ToastType::Error, "Cook failed",
+        std::string(event->sourcePath) + " - fix and save the file to retry. See the Console for details.");
+}
+
+void EditorUI::OnGameReloaded(void* user) {
+    static_cast<EditorUI*>(user)->notifications.Push(ToastType::Success, "Game module reloaded", "game.dll");
+}
+
+void EditorUI::OnGameReloadFailed(void* user, const char* reason) {
+    static_cast<EditorUI*>(user)->notifications.Push(ToastType::Error, "Game module reload failed",
+                                                     reason ? reason : "");
 }
 
 void EditorUI::UpdateWindowTitle() {

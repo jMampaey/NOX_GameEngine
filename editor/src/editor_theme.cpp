@@ -6,29 +6,42 @@
 namespace nox::editor {
 namespace {
 
+ImFont* g_titleFont = nullptr;
+float   g_dpiScale  = 1.0f;
+
 constexpr ImVec4 Rgb(int r, int g, int b, float a = 1.0f) {
     return ImVec4(r / 255.0f, g / 255.0f, b / 255.0f, a);
 }
 
+// First existing path in the list, or nullptr
+template <size_t N>
+const char* FirstExisting(const char* (&paths)[N]) {
+    for (const char* path : paths)
+        if (std::filesystem::exists(path)) return path;
+    return nullptr;
+}
+
 void LoadFonts(float dpiScale) {
     ImGuiIO& io = ImGui::GetIO();
-    const float size = 16.0f * dpiScale;
 
     // Segoe UI ships with every Windows install, so there's no asset to manage.
-    // Swap this for a font in your repo (e.g. Inter) if you want it portable.
-    const char* candidates[] = {
-        "C:/Windows/Fonts/segoeui.ttf",
-    };
-    for (const char* path : candidates) {
-        if (std::filesystem::exists(path)) {
-            ImFontConfig cfg;
-            cfg.OversampleH = 2;
-            cfg.OversampleV = 2;
-            io.Fonts->AddFontFromFileTTF(path, size, &cfg);
-            return;
-        }
-    }
-    io.Fonts->AddFontDefault(); // fallback: ProggyClean
+    // Swap these for fonts in your repo (e.g. Inter) if you want it portable.
+    const char* regular[] = { "C:/Windows/Fonts/segoeui.ttf" };
+    const char* bold[]    = { "C:/Windows/Fonts/segoeuib.ttf", "C:/Windows/Fonts/segoeui.ttf" };
+
+    ImFontConfig cfg;
+    cfg.OversampleH = 2;
+    cfg.OversampleV = 2;
+
+    // The first font added is ImGui's default for the whole UI
+    if (const char* path = FirstExisting(regular))
+        io.Fonts->AddFontFromFileTTF(path, 16.0f * dpiScale, &cfg);
+    else
+        io.Fonts->AddFontDefault(); // fallback: ProggyClean
+
+    // Toast titles / headings
+    if (const char* path = FirstExisting(bold))
+        g_titleFont = io.Fonts->AddFontFromFileTTF(path, 20.0f * dpiScale, &cfg);
 }
 
 void ApplyMetrics(ImGuiStyle& s) {
@@ -55,9 +68,9 @@ void ApplyMetrics(ImGuiStyle& s) {
     s.GrabRounding      = 4.0f;
     s.TabRounding       = 4.0f;
 
-    s.WindowTitleAlign        = ImVec2(0.0f, 0.5f);
+    s.WindowTitleAlign         = ImVec2(0.0f, 0.5f);
     s.WindowMenuButtonPosition = ImGuiDir_None; // hides the little dock triangle
-    s.SeparatorTextBorderSize = 1.0f;
+    s.SeparatorTextBorderSize  = 1.0f;
 }
 
 void ApplyColors(ImGuiStyle& s) {
@@ -140,17 +153,22 @@ void ApplyColors(ImGuiStyle& s) {
     c[ImGuiCol_NavCursor]            = accent;
     c[ImGuiCol_ModalWindowDimBg]     = Rgb(0, 0, 0, 0.6f);
 }
+
 } // namespace
 
 void ApplyEditorTheme(float dpiScale) {
-    LoadFonts(dpiScale);
+    g_dpiScale = dpiScale > 0.0f ? dpiScale : 1.0f;
+    LoadFonts(g_dpiScale);
 
     ImGuiStyle& style = ImGui::GetStyle();
     style = ImGuiStyle();          // start from clean defaults
     ImGui::StyleColorsDark(&style);
     ApplyMetrics(style);
     ApplyColors(style);
-    style.ScaleAllSizes(dpiScale);
+    style.ScaleAllSizes(g_dpiScale);
 }
+
+ImFont* GetTitleFont() { return g_titleFont; }
+float   GetDpiScale()  { return g_dpiScale; }
 
 } // namespace nox::editor

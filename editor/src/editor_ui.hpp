@@ -25,6 +25,7 @@
 #include "i_platform.hpp"
 #include "i_scripting.hpp"
 #include "i_debug_draw.hpp"
+#include "notifications.hpp"
 #include "play_controller.hpp"
 #include "scene_document.hpp"
 
@@ -43,6 +44,10 @@ struct EditorUI {
     PerformancePanel performance;
     AssetsPanel     assets;
     ConsolePanel    console;
+
+    // Toasts in the bottom-right corner (save / load / reload feedback).
+    // Public so main.cpp and other systems can push their own.
+    Notifications   notifications;
 
     // ── Lifecycle ─────────────────────────────────────────────────────────
     // Also starts the asset pipeline: AssetDatabase::Scan over assetSourceDir
@@ -63,6 +68,7 @@ struct EditorUI {
 
     // ── Convenience forwarding setters ────────────────────────────────────
     void SetScene(IScene* scene) {
+        m_scene = scene; // ReportMissingAssets walks it
         sceneTree.SetScene(scene);
         inspector.SetScene(scene);
     }
@@ -76,7 +82,14 @@ struct EditorUI {
 
     // Wire up the scripting module so Update() can propagate debug flags to the
     // live game module each frame. Call once during setup alongside SetScene/SetRenderer.
-    void SetScripting(IScripting* scripting) { m_scripting = scripting; }
+    // Registers the editor's reload / reload-failed callbacks (toasts). The first
+    // LoadGame doesn't fire them: main.cpp pushes that toast itself.
+    void SetScripting(IScripting* scripting) {
+        m_scripting = scripting;
+        if (!scripting) return;
+        scripting->SetReloadCallback(&EditorUI::OnGameReloaded, this);
+        scripting->SetReloadFailedCallback(&EditorUI::OnGameReloadFailed, this);
+    }
 
     // The Debug menu binds to this module's settings. Optional: without it the
     // Debug menu shows as unavailable.
@@ -87,6 +100,7 @@ struct EditorUI {
 
     // Inspector uses it for the per-entity picker; Materials panel edits the library
     void SetMaterialRegistry(MaterialRegistry* materialRegistry) {
+        m_materials = materialRegistry; // ReportMissingAssets checks material textures
         inspector.SetMaterialRegistry(materialRegistry);
         materials.SetMaterialRegistry(materialRegistry);
         sceneTree.SetMaterialRegistry(materialRegistry); // Duplicate reuses materials
@@ -128,6 +142,11 @@ struct EditorUI {
     // UUID ↔ source path table for every source asset (tooling / display only)
     [[nodiscard]] const AssetDatabase& GetAssetDatabase() const { return m_assetDatabase; }
 
+    // Warning toast if the current scene references meshes or material textures
+    // that no longer exist in the asset database. Silent when everything resolves.
+    // Called after every successful Open; main.cpp calls it for the startup scene.
+    void ReportMissingAssets(const std::string& sceneName);
+
 private:
     // Non-static: the menu bar reads the debug draw module's settings.
     void SetupDockspace();
@@ -157,9 +176,25 @@ private:
     // the Console panel's capture, colouring and filtering. Debug > Print Test Logs.
     static void PrintTestLogs();
 
+    // Toasts the result of an Open, plus missing-asset warnings on success
+    void NotifySceneOpened(const SceneResult& result);
+
+    // ── Notification sources ──────────────────────────────────────────────
+    // Asset event subscribers (main thread, via AssetWatcher::FlushEvents)
+    static void OnAssetUpdated(const void* data, void* user);
+    static void OnAssetAdded(const void* data, void* user);
+    static void OnAssetRemoved(const void* data, void* user);
+    static void OnAssetMoved(const void* data, void* user);
+    static void OnAssetCookFailed(const void* data, void* user);
+    // IScripting callbacks (main thread, after a hot reload succeeds / fails)
+    static void OnGameReloaded(void* user);
+    static void OnGameReloadFailed(void* user, const char* reason);
+
     AssetDatabase        m_assetDatabase;
     AssetWatcher         m_assetWatcher;
     EventBus*            m_eventBus  = nullptr;
+    IScene*              m_scene     = nullptr;
+    MaterialRegistry*    m_materials = nullptr;
     IScripting*          m_scripting = nullptr;
     IDebugDraw*          m_debugDraw = nullptr;
     PlayController*      m_play      = nullptr;
