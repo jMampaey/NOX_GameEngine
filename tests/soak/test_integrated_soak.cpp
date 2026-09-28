@@ -35,6 +35,7 @@
 
 static constexpr auto INTEGRATED_FRAME_COUNT = 10000;
 static constexpr auto RESIZE_FRAME = 500; // resize mid-run
+static constexpr auto WARMUP_FRAMES = 1000; // after RESIZE_FRAME — handle baseline taken here
 static constexpr auto PROGRESS_INTERVAL = 100; // print every N frames
 static constexpr float FIXED_DT = 1.f / 60.f;
 
@@ -134,7 +135,14 @@ TEST_SUITE("Soak - integrated (requires GPU)") {
         REQUIRE(renderer->ResizeOffscreen(W / 2, H / 2));
 
         // ── Run frames ────────────────────────────────────────────────────
-        const DWORD handlesBefore = GetHandleCount();
+        // Handles are counted twice: at the start, and again after warm-up.
+        // The first frames legitimately create handles once and keep them
+        // (D3D12 debug layer and driver threads, the mid-run ResizeOffscreen,
+        // audio and Jolt worker threads starting on first use). A LEAK instead
+        // grows with every frame — so the check compares the end of the run
+        // against the warmed-up count, with a tight margin.
+        const DWORD handlesAtStart = GetHandleCount();
+        DWORD       handlesWarm    = 0;
 
         for (auto frame = 0; frame < INTEGRATED_FRAME_COUNT; ++frame) {
             if (frame % PROGRESS_INTERVAL == 0) printf("Soak/Integrated: frame %d / %d\n", frame,
@@ -143,6 +151,9 @@ TEST_SUITE("Soak - integrated (requires GPU)") {
             // Mid-run resize — exercises ResizeOffscreen without GPU errors
             if (frame == RESIZE_FRAME)
                 REQUIRE(renderer->ResizeOffscreen(W, H));
+
+            // Baseline once warm-up (including the resize) is over
+            if (frame == WARMUP_FRAMES) handlesWarm = GetHandleCount();
 
             // Tick subsystems
             physics->Step(FIXED_DT);
@@ -164,8 +175,11 @@ TEST_SUITE("Soak - integrated (requires GPU)") {
         }
 
         const DWORD handlesAfter = GetHandleCount();
-        printf("Soak/Integrated: complete - %d frames, handle delta %ld\n", INTEGRATED_FRAME_COUNT,
-               static_cast<long>(handlesAfter) - static_cast<long>(handlesBefore));
+        printf("Soak/Integrated: complete - %d frames, handles %lu at start, %lu after warm-up (+%ld), "
+               "%lu at the end (+%ld since warm-up)\n",
+               INTEGRATED_FRAME_COUNT, handlesAtStart, handlesWarm,
+               static_cast<long>(handlesWarm) - static_cast<long>(handlesAtStart), handlesAfter,
+               static_cast<long>(handlesAfter) - static_cast<long>(handlesWarm));
 
         // ── Teardown ──────────────────────────────────────────────────────
         scripting->Shutdown();
@@ -185,11 +199,10 @@ TEST_SUITE("Soak - integrated (requires GPU)") {
 
         DestroyWindow(hwnd);
 
-        // Allow slack for OS-level handle churn across the full module stack
-        // (swap chain, audio device, D3D12 debug layer internal handles).
-        // Isolated per-module soak tests use ≤10; the integrated test uses ≤30
-        // because it runs all five modules simultaneously.
-        CHECK(handlesAfter <= handlesBefore + 30);
+        // Compared against the warmed-up count: one-time warm-up handles don't
+        // count, a per-frame leak over the remaining 9,000 frames would.
+        // Same margin as the isolated per-module soak tests.
+        CHECK(handlesAfter <= handlesWarm + 10);
     }
 
     TEST_CASE("Renderer call sequence: BeginFrame without EndFrame asserts on next BeginFrame") {
