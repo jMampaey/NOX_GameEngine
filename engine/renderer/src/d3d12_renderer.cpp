@@ -2,6 +2,8 @@
 
 #include "math.hpp"
 
+#include <string>
+
 namespace {
     // Shader compile flags shared by every D3DCompile / D3DCompileFromFile call.
     // Debug:   embed debug info and skip optimisation, so RenderDoc and PIX can
@@ -14,6 +16,24 @@ namespace {
 #else
     constexpr UINT kShaderCompileFlags = D3DCOMPILE_OPTIMIZATION_LEVEL3;
 #endif
+
+    // Full path of a file next to THIS DLL (engine.renderer.dll). CMake copies
+    // the shaders there. Resolving against the DLL — not the working
+    // directory — means a changed working directory (a file dialog, a
+    // different launcher, a test runner) can't make the shader "not found".
+    std::wstring PathNextToRenderer(const wchar_t* fileName) {
+        HMODULE self = nullptr;
+        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           reinterpret_cast<LPCWSTR>(&PathNextToRenderer), &self);
+
+        wchar_t modulePath[MAX_PATH] = {};
+        const DWORD length = GetModuleFileNameW(self, modulePath, MAX_PATH);
+        if (length == 0 || length >= MAX_PATH) return fileName; // fall back to the working directory
+
+        std::wstring path(modulePath, length);
+        const size_t slash = path.find_last_of(L"\\/");
+        return slash == std::wstring::npos ? std::wstring(fileName) : path.substr(0, slash + 1) + fileName;
+    }
 }
 
 bool D3D12Renderer::Init(void* windowHandle, const uint32_t width, const uint32_t height) {
@@ -706,17 +726,19 @@ bool D3D12Renderer::CreateMeshPipeline() {
     }
 
     // ── Compile shaders from file ──────────────────────────────────────────
-    // mesh_shader.hlsl lives next to the renderer DLL in the bin directory.
+    // mesh_shader.hlsl lives next to the renderer DLL in the bin directory,
+    // and is looked up there by absolute path (not via the working directory).
     // D3DCompileFromFile allows editing the shader without recompiling the DLL.
+    const std::wstring shaderPath = PathNextToRenderer(L"mesh_shader.hlsl");
     ComPtr<ID3DBlob> vs_blob, ps_blob, err_blob;
 
-    if (FAILED(D3DCompileFromFile(L"mesh_shader.hlsl", nullptr, nullptr,
+    if (FAILED(D3DCompileFromFile(shaderPath.c_str(), nullptr, nullptr,
         "VSMain", "vs_5_0", kShaderCompileFlags, 0, &vs_blob, &err_blob))) {
         if (err_blob) printf("Renderer: VS compile error: %s\n", static_cast<char*>(err_blob->GetBufferPointer()));
-        else printf("Renderer: mesh_shader.hlsl not found\n");
+        else printf("Renderer: %ls not found\n", shaderPath.c_str());
         return false;
     }
-    if (FAILED(D3DCompileFromFile(L"mesh_shader.hlsl", nullptr, nullptr,
+    if (FAILED(D3DCompileFromFile(shaderPath.c_str(), nullptr, nullptr,
         "PSMain", "ps_5_0", kShaderCompileFlags, 0, &ps_blob, &err_blob))) {
         if (err_blob) printf("Renderer: PS compile error: %s\n", static_cast<char*>(err_blob->GetBufferPointer()));
         return false;

@@ -30,7 +30,7 @@ struct Reload {
 
 TEST_SUITE("AssetReloader") {
 
-    TEST_CASE("EVENT_ASSET_UPDATED reloads a mesh; a texture event leaves meshes alone") {
+    TEST_CASE("EVENT_ASSET_UPDATED reloads a mesh, a texture event leaves meshes alone") {
         Reload r;
         const AssetID mesh = AssetID::Generate();
         REQUIRE(TestFiles::WriteCookedMesh(r.dir.root, mesh));

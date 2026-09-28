@@ -1,4 +1,5 @@
 ﻿#include <doctest/doctest.h>
+#include "support/stub_renderer.hpp"
 #include "mesh_registry.hpp"
 #include "nox_mesh.hpp"
 #include "types.hpp"
@@ -14,45 +15,7 @@
 // The generic registry behaviour is covered once in test_resource_registry.cpp;
 // these tests check the mesh-specific wiring end to end with real files.
 
-// ── Stub renderer ──────────────────────────────────────────────────────────
-// Tracks UploadMesh and DestroyMesh calls so tests can verify registry
-// behaviour without a real GPU.
-
-struct RegistryStubRenderer : IRenderer {
-    uint32_t uploadCount = 0;
-    uint32_t destroyCount = 0;
-    MeshHandle nextHandle = 0; // increments each UploadMesh call
-
-    MeshHandle UploadMesh(const Vertex*, uint32_t vertexCount, const uint32_t*, uint32_t indexCount) override {
-        if (vertexCount == 0 || indexCount == 0) return INVALID_MESH;
-        ++uploadCount;
-        return nextHandle++;
-    }
-
-    void DestroyMesh(MeshHandle handle) override { if (handle != INVALID_MESH) ++destroyCount; }
-
-    bool Init(void*, uint32_t, uint32_t) override { return false; }
-    void Shutdown() override {}
-    void BeginFrame() override {}
-    void Clear(float, float, float) override {}
-    void BeginOffscreen() override {}
-    void EndOffscreen() override {}
-    bool ResizeOffscreen(uint32_t, uint32_t) override { return false; }
-    void SubmitCommandList(void*) override {}
-    void EndFrame() override {}
-    void Resize(uint32_t, uint32_t) override {}
-    [[nodiscard]] void* GetDevice() const override { return nullptr; }
-    [[nodiscard]] uint32_t GetFrameIndex() const override { return 0; }
-    void GetCurrentRTV(void*) const override {}
-    void GetOffscreenSRV(void*, void*) const override {}
-    void CopyOffscreenSRVTo(void*) const override {}
-    [[nodiscard]] float GetLastGPUFrameTimeMs() const override { return 0.f; }
-    void SetCamera(const mat4&, const mat4&) override {}
-    void DrawMesh(MeshHandle, const mat4&, const Material&) override {}
-    void DrawDebugLines(const vec3*, uint32_t, const vec3&, bool) override {}
-    TextureHandle UploadTexture(const uint8_t*, uint32_t, uint32_t) override { return INVALID_TEXTURE; }
-    void DestroyTexture(TextureHandle) override {}
-};
+// Renderer: the shared RecordingRenderer (tests/support/stub_renderer.hpp)
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -106,7 +69,7 @@ TEST_SUITE("MeshRegistry") {
 
     TEST_CASE("Load returns INVALID_MESH for INVALID_ASSET") {
         MeshRegistry reg;
-        RegistryStubRenderer r;
+        RecordingRenderer r;
         CHECK(reg.Load(INVALID_ASSET, &r) == INVALID_MESH);
         CHECK(reg.Count() == 0);
     }
@@ -120,7 +83,7 @@ TEST_SUITE("MeshRegistry") {
         CookedDir dir("reg_missing");
         MeshRegistry reg;
         reg.Init(dir.root.c_str());
-        RegistryStubRenderer r;
+        RecordingRenderer r;
 
         const AssetID id = AssetID::Generate();
         CHECK(reg.Load(id, &r) == INVALID_MESH);
@@ -139,7 +102,7 @@ TEST_SUITE("MeshRegistry") {
 
         MeshRegistry reg;
         reg.Init(dir.root.c_str());
-        RegistryStubRenderer r;
+        RecordingRenderer r;
         CHECK(reg.Load(id, &r) != INVALID_MESH);
         CHECK(reg.Root() == dir.root);
     }
@@ -151,9 +114,9 @@ TEST_SUITE("MeshRegistry") {
 
         MeshRegistry reg;
         reg.Init(dir.root.c_str());
-        RegistryStubRenderer r;
+        RecordingRenderer r;
         CHECK(reg.Load(requested, &r) == INVALID_MESH);
-        CHECK(r.uploadCount == 0); // rejected before anything reached the GPU
+        CHECK(r.meshUploads == 0); // rejected before anything reached the GPU
     }
 
     TEST_CASE("Load returns same handle on duplicate ID") {
@@ -163,13 +126,13 @@ TEST_SUITE("MeshRegistry") {
 
         MeshRegistry reg;
         reg.Init(dir.root.c_str());
-        RegistryStubRenderer r;
+        RecordingRenderer r;
         const MeshHandle h1 = reg.Load(id, &r);
         const MeshHandle h2 = reg.Load(id, &r);
 
         CHECK(h1 != INVALID_MESH);
         CHECK(h1 == h2);
-        CHECK(r.uploadCount == 1); // only one upload
+        CHECK(r.meshUploads == 1); // only one upload
     }
 
     TEST_CASE("Get returns INVALID_MESH for an unknown or invalid ID") {
@@ -185,7 +148,7 @@ TEST_SUITE("MeshRegistry") {
 
         MeshRegistry reg;
         reg.Init(dir.root.c_str());
-        RegistryStubRenderer r;
+        RecordingRenderer r;
         const MeshHandle loaded = reg.Load(id, &r);
         CHECK(reg.Get(id) != INVALID_MESH);
         CHECK(reg.Get(id) == loaded);
@@ -193,10 +156,10 @@ TEST_SUITE("MeshRegistry") {
 
     TEST_CASE("MarkStale on unknown ID does nothing") {
         MeshRegistry reg;
-        RegistryStubRenderer r;
+        RecordingRenderer r;
         reg.MarkStale(AssetID::Generate());
         reg.FlushPending(&r);
-        CHECK(r.uploadCount == 0);
+        CHECK(r.meshUploads == 0);
     }
 
     TEST_CASE("MarkStale + FlushPending reloads the same ID with a new handle") {
@@ -206,7 +169,7 @@ TEST_SUITE("MeshRegistry") {
 
         MeshRegistry reg;
         reg.Init(dir.root.c_str());
-        RegistryStubRenderer r;
+        RecordingRenderer r;
         const MeshHandle original = reg.Load(id, &r);
         REQUIRE(original != INVALID_MESH);
 
@@ -216,7 +179,7 @@ TEST_SUITE("MeshRegistry") {
         const MeshHandle reloaded = reg.Get(id);
         CHECK(reloaded != INVALID_MESH);
         CHECK(reloaded != original); // new handle issued
-        CHECK(r.destroyCount == 1);  // old handle destroyed
+        CHECK(r.meshDestroys == 1);  // old handle destroyed
         CHECK(reg.Count() == 1);     // still one entry, same ID
     }
 
@@ -227,11 +190,11 @@ TEST_SUITE("MeshRegistry") {
 
         MeshRegistry reg;
         reg.Init(dir.root.c_str());
-        RegistryStubRenderer r;
+        RecordingRenderer r;
         reg.Load(id, &r);
-        const uint32_t uploadsBefore = r.uploadCount;
+        const uint32_t uploadsBefore = r.meshUploads;
         reg.FlushPending(&r);
-        CHECK(r.uploadCount == uploadsBefore); // no extra uploads
+        CHECK(r.meshUploads == uploadsBefore); // no extra uploads
     }
 
     TEST_CASE("Shutdown destroys all handles") {
@@ -243,12 +206,12 @@ TEST_SUITE("MeshRegistry") {
 
         MeshRegistry reg;
         reg.Init(dir.root.c_str());
-        RegistryStubRenderer r;
+        RecordingRenderer r;
         reg.Load(a, &r);
         reg.Load(b, &r);
         reg.Shutdown(&r);
 
-        CHECK(r.destroyCount == 2);
+        CHECK(r.meshDestroys == 2);
         CHECK(reg.Get(a) == INVALID_MESH);
         CHECK(reg.Get(b) == INVALID_MESH);
     }
@@ -262,14 +225,14 @@ TEST_SUITE("MeshRegistry") {
 
         MeshRegistry reg;
         reg.Init(dir.root.c_str());
-        RegistryStubRenderer r;
+        RecordingRenderer r;
         const MeshHandle hA = reg.Load(a, &r);
         const MeshHandle hB = reg.Load(b, &r);
 
         CHECK(hA != INVALID_MESH);
         CHECK(hB != INVALID_MESH);
         CHECK(hA != hB);
-        CHECK(r.uploadCount == 2);
+        CHECK(r.meshUploads == 2);
 
         // Reloading one leaves the other untouched
         reg.MarkStale(a);
@@ -287,13 +250,13 @@ TEST_SUITE("MeshRegistry") {
 
         MeshRegistry reg;
         reg.Init(dir.root.c_str());
-        RegistryStubRenderer r;
+        RecordingRenderer r;
         reg.Load(a, &r);
         const MeshHandle hB = reg.Load(b, &r);
 
         reg.Unload(a, &r);
         CHECK(reg.Get(a) == INVALID_MESH);
         CHECK(reg.Get(b) == hB);
-        CHECK(r.destroyCount == 1);
+        CHECK(r.meshDestroys == 1);
     }
 }

@@ -15,11 +15,11 @@
 
 // ── Scene soak (Phase 14, Step 6) ──────────────────────────────────────────
 //
-//   1. 1,000 Play -> Stop cycles on the default scene (real Jolt): after every
+//   1. 1,000 Play → Stop cycles on the default scene (real Jolt): after every
 //      Stop the scene serializes to exactly the text it had before the first
 //      Play, and no physics body is left.
 //   2. 5,000 random entities — random hierarchy, meshes, materials, tints and
-//      rigidbodies of every kind — survive save -> load -> save byte-identically,
+//      rigidbodies of every kind — survive save → load → save byte-identically,
 //      which also proves the save order is deterministic.
 //   3. 2,000 random scene-tree edits (create, create child, duplicate, delete
 //      subtree, rename) — then the same round trip must still be exact.

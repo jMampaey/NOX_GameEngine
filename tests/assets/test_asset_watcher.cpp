@@ -351,7 +351,7 @@ TEST_SUITE("AssetWatcher") {
         CHECK(fs::exists(used));
     }
 
-    TEST_CASE("CurrentWarnings reflects the latest poll; known warnings aren't repeated") {
+    TEST_CASE("CurrentWarnings reflects the latest poll, known warnings aren't repeated") {
         Fixture fx("watch_warnings");
         AssetMeta meta;
         meta.id   = AssetID::Generate();

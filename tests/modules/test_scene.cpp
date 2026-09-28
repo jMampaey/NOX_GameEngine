@@ -637,7 +637,7 @@ TEST_SUITE("Scene - materials") {
 // ── Phase 14: names, queries, meshes, rigidbodies, Clear ───────────────────
 
 TEST_SUITE("Scene - components and queries") {
-    TEST_CASE("SetEntityName renames; null is ignored; long names are truncated") {
+    TEST_CASE("SetEntityName renames, null is ignored, long names are truncated") {
         SceneManager scene;
         const EntityID e = scene.CreateEntity("Old");
 

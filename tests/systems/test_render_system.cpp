@@ -161,7 +161,7 @@ TEST_SUITE("RenderSystem") {
 
 TEST_SUITE("SceneAssets") {
 
-    TEST_CASE("EnsureLoaded requests every mesh and material texture; they load at FlushPending") {
+    TEST_CASE("EnsureLoaded requests every mesh and material texture, they load at FlushPending") {
         World w;
         const AssetID mesh    = AssetID::Generate();
         const AssetID texture = AssetID::Generate();

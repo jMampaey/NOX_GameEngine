@@ -139,7 +139,7 @@ TEST_SUITE("SceneEdit") {
         CHECK(materials.Count() == 1);
     }
 
-    TEST_CASE("Duplicate of a root appends a root; of an unknown entity fails") {
+    TEST_CASE("Duplicate of a root appends a root, of an unknown entity fails") {
         SceneManager     scene;
         MaterialRegistry materials;
         const EntityID a = SceneEdit::CreateEntity(&scene, "A");

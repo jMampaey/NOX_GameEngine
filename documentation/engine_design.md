@@ -175,30 +175,20 @@ extern "C" __declspec(dllexport) void       DestroyRenderer(IRenderer*);
 │   └── src/
 │       └── main.cpp
 │
-├── tests/
+├── tests/                      # grouped by what they test (2026-09-28)
 │   ├── CMakeLists.txt
-│   ├── main.cpp
-│   ├── test_linear_allocator.cpp
-│   ├── test_pool_allocator.cpp
-│   ├── test_registry.cpp
-│   ├── test_event_bus.cpp
-│   ├── test_renderer.cpp
-│   ├── test_math.cpp
-│   ├── test_scene.cpp
-│   ├── test_scripting.cpp
-│   ├── test_physics.cpp
-│   ├── test_audio.cpp
-│   ├── test_physics_baseline.cpp   # physics regression golden values
-│   ├── test_mesh_loader.cpp
-│   ├── test_cooker.cpp
-│   ├── test_mesh_registry.cpp
-│   ├── test_winding.cpp
-│   ├── test_texture.cpp
-│   ├── test_material_registry.cpp
-│   ├── test_log.cpp
-│   ├── test_soak.cpp               # DLL lifetime soak tests (engine.soak target)
-│   ├── test_integrated_soak.cpp    # engine.soak
-│   └── test_hotreload_race.cpp     # engine.soak
+│   ├── main.cpp                # doctest entry point, shared by all three targets
+│   ├── support/                # shared helpers — headers only
+│   │   ├── stub_renderer.hpp   #   RecordingRenderer: the one IRenderer fake
+│   │   └── cooked_files.hpp    #   write minimal cooked files for registry tests
+│   ├── core/                   # allocators, ECS registry, events, math, log, file utils
+│   ├── modules/                # renderer, scene, scripting, physics (+ baseline), audio
+│   ├── resources/              # loaders; mesh / texture / material / resource registries
+│   ├── assets/                 # OBJ import, winding, cooker, cooked formats, AssetID, .meta, scanner, watcher
+│   ├── systems/                # serializer, render system, physics sync, asset reloader,
+│   │                           #   play controller, scene document, scene edit
+│   └── soak/                   # engine.soak: DLL lifetime, integrated, hot-reload race,
+│                               #   asset identity, scene
 │
 ├── vcpkg.json                # vcpkg manifest — declares all dependencies
 ├── vcpkg-configuration.json  # pins registry baseline for reproducible builds
@@ -437,53 +427,52 @@ There are three test executables:
 | `engine.asan` | Allocator tests compiled with `/fsanitize=address` | CMake Application run config |
 
 ```cmake
-# tests/CMakeLists.txt (abbreviated)
+# tests/CMakeLists.txt (abbreviated — the real file lists every source)
 add_executable(engine.tests)
 target_sources(engine.tests PRIVATE
         main.cpp
-        test_linear_allocator.cpp
-        test_pool_allocator.cpp
-        test_registry.cpp
-        test_event_bus.cpp
-        test_renderer.cpp
-        test_math.cpp
-        test_scene.cpp
-        test_scripting.cpp
-        test_physics.cpp
-        test_audio.cpp
-        test_physics_baseline.cpp
-        test_mesh_loader.cpp
-        test_cooker.cpp
-        test_mesh_registry.cpp
-        test_winding.cpp
-        test_texture.cpp
-        test_material_registry.cpp
-        test_log.cpp
+        core/test_linear_allocator.cpp      # … one line per test file, grouped
+        modules/test_scene.cpp              #     by folder with a comment each
+        resources/test_mesh_registry.cpp
+        assets/test_asset_scanner.cpp
+        systems/test_scene_serializer.cpp
+        # editor sources under test
+        "${CMAKE_SOURCE_DIR}/editor/src/asset_watcher.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/play_controller.cpp"
 )
+target_include_directories(engine.tests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}"       # #include "support/stub_renderer.hpp"
+        "${CMAKE_SOURCE_DIR}/engine/core/src"
+        "${CMAKE_SOURCE_DIR}/engine/scene/src"
+        "${CMAKE_SOURCE_DIR}/editor/src")
 target_link_libraries(engine.tests PRIVATE
-        engine.core.objects engine.scene.objects doctest::doctest psapi)
+        engine.core.objects engine.scene.objects engine.cooker.objects engine.systems.objects
+        doctest::doctest psapi)
 
 add_executable(engine.soak)
-target_sources(engine.soak PRIVATE main.cpp test_soak.cpp test_integrated_soak.cpp test_hotreload_race.cpp)
-target_link_libraries(engine.soak PRIVATE
-        engine.core.objects engine.scene.objects doctest::doctest psapi)
+target_sources(engine.soak PRIVATE main.cpp soak/test_soak.cpp soak/test_integrated_soak.cpp
+        soak/test_hotreload_race.cpp soak/test_asset_soak.cpp soak/test_scene_soak.cpp
+        # + the editor sources the asset and scene soaks drive)
+        target_link_libraries(engine.soak PRIVATE
+        engine.core.objects engine.scene.objects engine.cooker.objects engine.systems.objects
+        doctest::doctest psapi)
 
-# ASan variant — core objects recompiled with /fsanitize=address
-add_library(engine.core.objects.asan OBJECT)
-target_sources(engine.core.objects.asan PRIVATE
+        # ASan variant — core objects recompiled with /fsanitize=address
+        add_library(engine.core.objects.asan OBJECT)
+        target_sources(engine.core.objects.asan PRIVATE
         "${CMAKE_SOURCE_DIR}/engine/core/src/memory/linear_allocator.cpp"
         "${CMAKE_SOURCE_DIR}/engine/core/src/memory/pool_allocator.cpp"
 )
-target_compile_options(engine.core.objects.asan PRIVATE /fsanitize=address /Zi)
+        target_compile_options(engine.core.objects.asan PRIVATE /fsanitize=address /Zi)
 
-add_executable(engine.asan)
-target_sources(engine.asan PRIVATE main.cpp test_linear_allocator.cpp test_pool_allocator.cpp)
-target_link_libraries(engine.asan PRIVATE engine.core.objects.asan doctest::doctest)
-target_compile_options(engine.asan PRIVATE /fsanitize=address /Zi)
+        add_executable(engine.asan)
+        target_sources(engine.asan PRIVATE main.cpp test_linear_allocator.cpp test_pool_allocator.cpp)
+        target_link_libraries(engine.asan PRIVATE engine.core.objects.asan doctest::doctest)
+        target_compile_options(engine.asan PRIVATE /fsanitize=address /Zi)
 
-include(doctest)
-doctest_discover_tests(engine.tests)
-doctest_discover_tests(engine.soak)
+        include(doctest)
+        doctest_discover_tests(engine.tests)
+        doctest_discover_tests(engine.soak)
 ```
 
 Run unit tests from CLion by selecting the `engine.tests` target, or from the terminal:
@@ -1291,6 +1280,13 @@ These rules apply to every field:
 - [ ] Run the soak and ASAN nightly job and check it covers the new tests *(CI configuration is outside this repository snapshot)*
 - [x] Verified in the editor: entities authored with mesh, material and rigidbody, saved, and identical after a restart; Play → they fall → Stop → back at their authored positions; File menu, unsaved-changes prompt, scene tree editing and hot reload all checked during Deliveries 3–5b
 - [x] Test count updated below
+
+**Housekeeping after Phase 14** (2026-09-28)
+- [x] The last four hand-written `IRenderer` stubs (`test_mesh_loader`, `test_cooker`, `test_cooked_assets`, `test_mesh_registry`) replaced by `RecordingRenderer`, which gained last-upload capture (`lastVertexCount`, `lastIndexCount`, `firstVertex`, `firstIndex`). An `IRenderer` change now touches one test file.
+- [x] The renderer finds `mesh_shader.hlsl` next to `engine.renderer.dll` by absolute path (`GetModuleHandleExW` + `GetModuleFileNameW`) instead of the working directory — the last path in the engine that depended on it. A missing shader logs the full path it looked for.
+- [x] The project-layout tree and the abbreviated `tests/CMakeLists.txt` above updated for the grouped `tests/` folders
+- [x] CI (`.github/workflows/ci.yml`): a **Cook game assets** step runs `engine.cooker.exe --all game\assets build\Debug\bin\assets` after the build, so a broken `.meta` or a duplicate UUID in the real assets fails the run; the build now also compiles `editor`, `engine.cooker`, `engine.platform` and `engine.debugdraw` (editor-only code was never compiled by CI); the nightly job already builds `engine.physics` for the scene soak. The Discord message names the failing stage.
+- [x] **Test names must be ASCII and must not contain `;`** — a **Check test names** step enforces it before anything is built. Found while wiring CI: nine Phase 13–14 test names used `→` (the known Windows-runner code-page problem) or `;`, which CMake treats as a list separator, splitting a CTest name in two halves that each match no test and so pass *vacuously*. All renamed (`->`, `,`).
 
 **Out of scope (future phases):** undo/redo (serialized snapshots make a cheap first version possible later), prefabs, standalone `.noxmat` material asset files, entity UUIDs, asset reference counting and unloading, cooked binary scenes, simulated rigidbodies on parented entities, auto-fitting colliders to mesh bounds, and multiple or streamed scenes.
 

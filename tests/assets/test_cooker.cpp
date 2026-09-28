@@ -1,4 +1,5 @@
 ﻿#include <doctest/doctest.h>
+#include "support/stub_renderer.hpp"
 #include "obj_parser.hpp"
 #include "mesh_loader.hpp"
 #include "nox_mesh.hpp"
@@ -248,48 +249,6 @@ TEST_SUITE("ObjParser") {
 // ── Round-trip tests ───────────────────────────────────────────────────────
 // Parse an OBJ → write .noxmesh → load with MeshLoader stub → verify data.
 
-// Reuse the stub renderer from test_mesh_loader.cpp — redeclare locally
-// to keep tests self-contained.
-struct CookerStubRenderer : IRenderer {
-    uint32_t lastVertexCount = 0;
-    uint32_t lastIndexCount = 0;
-    float firstVertexX = 0.f;
-    bool uploadCalled = false;
-
-    MeshHandle UploadMesh(const Vertex* vertices, const uint32_t vertexCount, const uint32_t* indices,
-                          const uint32_t indexCount) override {
-        if (!vertices || !indices || vertexCount == 0 || indexCount == 0) return INVALID_MESH;
-        uploadCalled = true;
-        lastVertexCount = vertexCount;
-        lastIndexCount = indexCount;
-        firstVertexX = vertices[0].position[0];
-        return 0;
-    }
-
-    bool Init(void*, uint32_t, uint32_t) override { return false; }
-    void Shutdown() override {}
-    void BeginFrame() override {}
-    void Clear(float, float, float) override {}
-    void BeginOffscreen() override {}
-    void EndOffscreen() override {}
-    bool ResizeOffscreen(uint32_t, uint32_t) override { return false; }
-    void SubmitCommandList(void*) override {}
-    void EndFrame() override {}
-    void Resize(uint32_t, uint32_t) override {}
-    [[nodiscard]] void* GetDevice() const override { return nullptr; }
-    [[nodiscard]] uint32_t GetFrameIndex() const override { return 0; }
-    void GetCurrentRTV(void*) const override {}
-    void GetOffscreenSRV(void*, void*) const override {}
-    void CopyOffscreenSRVTo(void*) const override {}
-    [[nodiscard]] float GetLastGPUFrameTimeMs() const override { return 0.f; }
-    void SetCamera(const mat4&, const mat4&) override {}
-    void DestroyMesh(MeshHandle) override {}
-    void DrawMesh(MeshHandle, const mat4&, const Material&) override {}
-    void DrawDebugLines(const vec3*, uint32_t, const vec3&, bool) override {}
-    TextureHandle UploadTexture(const uint8_t*, uint32_t, uint32_t) override { return INVALID_TEXTURE; }
-    void DestroyTexture(TextureHandle) override {}
-};
-
 TEST_SUITE("Cooker round-trip") {
     TEST_CASE("Triangle OBJ round-trips to correct vertex and index counts") {
         const char* objPath = "rt_tri.obj";
@@ -300,11 +259,11 @@ TEST_SUITE("Cooker round-trip") {
         REQUIRE(parser.Parse(objPath));
         REQUIRE(WriteNoxMesh(meshPath, parser));
 
-        CookerStubRenderer r;
+        RecordingRenderer r;
         MeshHandle h = MeshLoader::Load(meshPath, &r);
 
         CHECK(h != INVALID_MESH);
-        CHECK(r.uploadCalled);
+        CHECK((r.meshUploads > 0));
         CHECK(r.lastVertexCount == 3);
         CHECK(r.lastIndexCount == 3);
 
@@ -321,7 +280,7 @@ TEST_SUITE("Cooker round-trip") {
         REQUIRE(parser.Parse(objPath));
         REQUIRE(WriteNoxMesh(meshPath, parser));
 
-        CookerStubRenderer r;
+        RecordingRenderer r;
         MeshHandle h = MeshLoader::Load(meshPath, &r);
 
         CHECK(h != INVALID_MESH);
@@ -341,10 +300,10 @@ TEST_SUITE("Cooker round-trip") {
         REQUIRE(parser.Parse(objPath));
         REQUIRE(WriteNoxMesh(meshPath, parser));
 
-        CookerStubRenderer r;
+        RecordingRenderer r;
         MeshLoader::Load(meshPath, &r);
 
-        CHECK(r.firstVertexX == doctest::Approx(1.f));
+        CHECK(r.firstVertex.position[0] == doctest::Approx(1.f));
 
         remove(objPath);
         remove(meshPath);

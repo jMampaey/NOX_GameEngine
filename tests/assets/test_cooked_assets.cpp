@@ -1,4 +1,5 @@
 #include <doctest/doctest.h>
+#include "support/stub_renderer.hpp"
 #include "cooker.hpp"
 #include "asset_meta.hpp"
 #include "mesh_loader.hpp"
@@ -19,37 +20,6 @@
 namespace fs = std::filesystem;
 
 namespace {
-
-// Counts uploads so tests can prove a rejected file never reaches the GPU
-struct CookedStubRenderer : IRenderer {
-    uint32_t meshUploads    = 0;
-    uint32_t textureUploads = 0;
-
-    MeshHandle UploadMesh(const Vertex*, uint32_t, const uint32_t*, uint32_t) override { return meshUploads++; }
-    TextureHandle UploadTexture(const uint8_t*, uint32_t, uint32_t) override { return textureUploads++; }
-    void DestroyMesh(MeshHandle) override {}
-    void DestroyTexture(TextureHandle) override {}
-
-    bool Init(void*, uint32_t, uint32_t) override { return false; }
-    void Shutdown() override {}
-    void BeginFrame() override {}
-    void Clear(float, float, float) override {}
-    void BeginOffscreen() override {}
-    void EndOffscreen() override {}
-    bool ResizeOffscreen(uint32_t, uint32_t) override { return false; }
-    void SubmitCommandList(void*) override {}
-    void EndFrame() override {}
-    void Resize(uint32_t, uint32_t) override {}
-    [[nodiscard]] void* GetDevice() const override { return nullptr; }
-    [[nodiscard]] uint32_t GetFrameIndex() const override { return 0; }
-    void GetCurrentRTV(void*) const override {}
-    void GetOffscreenSRV(void*, void*) const override {}
-    void CopyOffscreenSRVTo(void*) const override {}
-    [[nodiscard]] float GetLastGPUFrameTimeMs() const override { return 0.f; }
-    void SetCamera(const mat4&, const mat4&) override {}
-    void DrawMesh(MeshHandle, const mat4&, const Material&) override {}
-    void DrawDebugLines(const vec3*, uint32_t, const vec3&, bool) override {}
-};
 
 // A scratch folder, removed again when the test ends (also on failure)
 struct ScratchDir {
@@ -175,7 +145,7 @@ TEST_SUITE("Loaders check the AssetID") {
         const AssetID id = AssetID::Generate();
         REQUIRE(CookMesh((dir / "tri.obj").c_str(), id, (dir / "tri.noxmesh").c_str()));
 
-        CookedStubRenderer r;
+        RecordingRenderer r;
         CHECK(MeshLoader::Load((dir / "tri.noxmesh").c_str(), &r, id) != INVALID_MESH);
         CHECK(r.meshUploads == 1);
 
@@ -192,7 +162,7 @@ TEST_SUITE("Loaders check the AssetID") {
         const AssetID id = AssetID::Generate();
         REQUIRE(CookTexture((dir / "white.tga").c_str(), id, (dir / "white.noxtex").c_str()));
 
-        CookedStubRenderer r;
+        RecordingRenderer r;
         CHECK(TextureLoader::Load((dir / "white.noxtex").c_str(), &r, id) != INVALID_TEXTURE);
         CHECK(r.textureUploads == 1);
 
@@ -204,7 +174,7 @@ TEST_SUITE("Loaders check the AssetID") {
 
     TEST_CASE("Files cooked in the previous formats are rejected") {
         ScratchDir dir("loader_old_versions");
-        CookedStubRenderer r;
+        RecordingRenderer r;
 
         // v2 .noxmesh: the old 16-byte header followed by one triangle
         struct { uint32_t magic, version, vertexCount, indexCount; } oldMesh = {NOX_MESH_MAGIC, 2, 3, 3};

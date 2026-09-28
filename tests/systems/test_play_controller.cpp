@@ -139,7 +139,7 @@ TEST_SUITE("PlayController") {
         CHECK(w.materials.Get(material)->tint == 0xFF0000FF);
     }
 
-    TEST_CASE("Pause freezes physics and the game; Step advances exactly one frame") {
+    TEST_CASE("Pause freezes physics and the game, Step advances exactly one frame") {
         PlayWorld w;
         REQUIRE(w.play.Play());
         w.Frames(10);

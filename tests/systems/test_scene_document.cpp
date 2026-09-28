@@ -107,7 +107,7 @@ TEST_SUITE("SceneDocument") {
         CHECK(d.replaced == 1);
     }
 
-    TEST_CASE("MarkDirty drives the flag; Save clears it") {
+    TEST_CASE("MarkDirty drives the flag, Save clears it") {
         Doc d;
         d.SaveSample("level.noxscene");
         d.scene.SetLocalPosition(d.scene.FindEntityByName("Box"), {9.f, 9.f, 9.f});

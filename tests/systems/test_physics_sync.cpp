@@ -64,7 +64,7 @@ struct PhysicsWorld {
 
 TEST_SUITE("PhysicsSync") {
 
-    TEST_CASE("Begin creates one body per root rigidbody; parented and plain entities are skipped") {
+    TEST_CASE("Begin creates one body per root rigidbody, parented and plain entities are skipped") {
         PhysicsWorld w;
         w.AddFloor();
         const EntityID box = w.AddBox({0.f, 5.f, 0.f});
@@ -82,7 +82,7 @@ TEST_SUITE("PhysicsSync") {
         CHECK(sync.BodyOf(child) == INVALID_BODY);
     }
 
-    TEST_CASE("A dynamic box falls onto the static floor and comes to rest; the floor doesn't move") {
+    TEST_CASE("A dynamic box falls onto the static floor and comes to rest, the floor doesn't move") {
         PhysicsWorld w;
         const EntityID floor = w.AddFloor();
         const EntityID box   = w.AddBox({0.f, 5.f, 0.f});
@@ -99,7 +99,7 @@ TEST_SUITE("PhysicsSync") {
         CHECK(w.PositionOf(floor) == vec3{0.f, -1.f, 0.f}); // static entities stay as authored
     }
 
-    TEST_CASE("OnTransformEdited teleports the body; the next Step starts there") {
+    TEST_CASE("OnTransformEdited teleports the body, the next Step starts there") {
         PhysicsWorld w;
         w.AddFloor();
         const EntityID box = w.AddBox({0.f, 5.f, 0.f});
@@ -118,7 +118,7 @@ TEST_SUITE("PhysicsSync") {
         CHECK(fabsf(p.z + 2.f) < 0.01f);
     }
 
-    TEST_CASE("End destroys every body; Begin -> End works twice in a row") {
+    TEST_CASE("End destroys every body, Begin -> End works twice in a row") {
         PhysicsWorld w;
         w.AddFloor();
         w.AddBox({0.f, 5.f, 0.f});

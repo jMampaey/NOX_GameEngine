@@ -13,7 +13,7 @@
 //
 // One shared fake instead of a hand-written stub per test file: every change
 // to IRenderer used to mean editing each stub (DrawDebugBox removal, Phase 13
-// review). Existing stubs move over to this one as their files are touched.
+// review). Every renderer-free test uses this one.
 //
 // Uploads reject the same inputs the real renderer rejects (empty meshes, null
 // or zero-sized textures), so loader tests behave as they would on a GPU.
@@ -34,11 +34,21 @@ struct RecordingRenderer : IRenderer {
     TextureHandle nextTexture = 0;
     std::vector<DrawCall> draws;
 
+    // The most recent UploadMesh — what a loader actually parsed from disk
+    uint32_t lastVertexCount = 0;
+    uint32_t lastIndexCount  = 0;
+    Vertex   firstVertex     = {};
+    uint32_t firstIndex      = UINT32_MAX;
+
     // ── Resources ──────────────────────────────────────────────────────────
     MeshHandle UploadMesh(const Vertex* vertices, const uint32_t vertexCount, const uint32_t* indices,
                           const uint32_t indexCount) override {
         if (!vertices || !indices || vertexCount == 0 || indexCount == 0) return INVALID_MESH;
         ++meshUploads;
+        lastVertexCount = vertexCount;
+        lastIndexCount  = indexCount;
+        firstVertex     = vertices[0];
+        firstIndex      = indices[0];
         return nextMesh++;
     }
 
