@@ -940,7 +940,7 @@ Both exist and both are invisible to automation: the CI build step doesn't build
 
 ---
 
-## Phase 13 — Asset Database & UUIDs
+## Phase 13 — Asset Database & UUIDs ✅
 
 Every asset in the engine is currently identified by its file path. `game.dll` loads `"assets/cube.noxmesh"`, the registries are keyed by path, and `AssetUpdatedEvent` carries a `char path[256]`. That works until a file is renamed or moved: every reference to it breaks, and nothing can tell a moved asset apart from a deleted one plus an unrelated new one. Phase 14 is about to write asset references into scene files, so this is the last cheap moment to change what an asset reference *is*.
 
@@ -1049,14 +1049,16 @@ The registry is the bridge: `Load(AssetID)` / `Get(AssetID)` → handle.
 - [x] "Recook All" goes through the watcher's UUID path
 - [x] Tests: `FindOrphanedFiles` (unknown UUID, path-named leftover, wrong extension, source-less meta; a clean project finds nothing), `IsSafeRelativePath`, `RequestMove` (new folders + new name → one `MOVED`, `.meta` moved along; unsafe / type change / existing target / missing source all refused), `RequestCleanOrphans` keeps a file that is in use, `CurrentWarnings` follows the latest poll.
 
-**Step 6 — Soak and verification**
-- [ ] `engine.soak`: 500 rename / move cycles of one asset through nested folders with `ScanOnce()` after each. The UUID never changes, the cooked file is never rewritten, and no `ADDED`/`REMOVED` events are emitted.
-- [ ] Verify in the editor: rename `cube.obj` in the Assets panel while the editor is running → the cube keeps rendering, no re-cook appears in the console. Move it into a subfolder in Explorer *with* its `.meta` → same result. Edit the texture PNG → it hot-reloads under the same UUID.
-- [ ] Update the test count in the milestone below
+**Step 6 — Soak and verification** ✅
+- [x] `engine.soak`: `test_asset_soak.cpp` — 500 rename / move cycles of one asset through six nested, sibling and root folders under three names, with `ScanOnce()` after each. The cycles rotate between the three real-world paths: the Assets panel (`RequestMove`), Explorer with the `.meta`, and Explorer without it (those cycles keep the file name — a *rename* without the `.meta` can't be recognised, by design). After every step: exactly one `MOVED` for the same UUID and the new path, zero `ADDED`/`REMOVED`/`UPDATED`, the `.meta` at the new location holds the original UUID, and the `AssetDatabase` agrees. At the end the cooked file has the same last-write time and size as after the first cook, and it is still the only cooked file. Runs in well under a second (no thread, no sleeping).
+- [x] Verified in the editor: renames and moves through the Assets panel and in Explorer (with and without the `.meta`) keep the cube rendering with no re-cook; editing `checkerboard.png` hot-reloads under the same UUID; a new image gets a `.meta` and a UUID-named cooked file; Clean Orphaned Files removes leftovers after confirmation.
+- [x] Test count updated below
 
 **Out of scope (future phases):** `.noxmat` material assets (the `AssetType` enum and database are designed so a new asset type is one enum value plus a cook function), entity UUIDs in scene files, importer settings in `.meta` files (the OBJ handedness override has its parser hook already, `ObjParser::Parse(path, ObjHandedness)`), asset reference counting and unloading, and dependency tracking (e.g. re-cooking a material when its texture changes).
 
-**Milestone:** Every source asset has a committed `.meta` with a permanent UUID. Cooked files are named by UUID and verified against their header. Registries and hot-reload events use `AssetID` only; no runtime code builds a path from an asset name. Renaming or moving an asset (with its `.meta`) is detected as a move and causes no re-cook and no broken reference. *N* unit tests in `engine.tests` + *M* in `engine.soak`.
+**Milestone:** Every source asset has a committed `.meta` with a permanent UUID. Cooked files are named by UUID and verified against their header. Registries and hot-reload events use `AssetID` only; no runtime code builds a path from an asset name. Renaming or moving an asset (with its `.meta`) is detected as a move and causes no re-cook and no broken reference. ✅ Reached 2026-09-28 — 391 unit tests in `engine.tests` + 15 in `engine.soak` = 406 total.
+
+**Where Phase 13 ended up differing from the plan** (details in each step): the registry template covers meshes and textures only; `ReadMeta` distinguishes a newer-version meta from a broken one; Step 3 was split into a testable scanner (3a) and one switch-over delivery (3b, which absorbed Step 4); one `AssetScanner` serves both the startup scan and the watcher; the event queue no longer loses events silently; the watcher is the only thread that changes the source tree — including the panel's renames, moves and clean-ups; and a source moved without its `.meta` keeps its UUID. Found along the way: the OBJ importer now detects left-handed files, and asset hot reload had silently not worked since the queue-and-drain change.
 
 ### Project Layout additions
 
@@ -1097,7 +1099,8 @@ The registry is the bridge: `Load(AssetID)` / `Get(AssetID)` → handle.
     ├── test_asset_meta.cpp
     ├── test_cooked_assets.cpp
     ├── test_asset_scanner.cpp      # scanner + database
-    └── test_asset_watcher.cpp
+    ├── test_asset_watcher.cpp
+    └── test_asset_soak.cpp         # engine.soak — 500 rename / move cycles
 ```
 
 ---
@@ -1307,6 +1310,8 @@ These rules apply to every field:
 ---
 
 ## Asset Pipeline Architecture
+
+> **Updated by Phase 13:** cooked files are now named `<uuid>.noxmesh` / `<uuid>.noxtex`, each source has a committed `.meta` holding its permanent `AssetID`, both headers carry that ID (32 bytes, `NOX_MESH_VERSION` 3, `NOX_TEX_VERSION` 2), registries and events use `AssetID` instead of paths, and the watcher is built on `AssetScanner` with `UPDATED` / `ADDED` / `REMOVED` / `MOVED` events. The sections below describe the Phase 10 design and are kept for history; see Phase 13 for the current pipeline.
 
 Source assets (`.obj`, and later `.gltf`) are never loaded by the runtime engine directly. Instead, they are processed offline by a cooker into a compact binary format (`.noxmesh`). The engine only ever reads `.noxmesh` files. This mirrors how production engines like Unreal work: source files are inputs to a pipeline, not what ships or runs.
 

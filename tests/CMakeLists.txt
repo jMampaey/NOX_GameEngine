@@ -1,34 +1,54 @@
 ﻿# tests/
+#
+# Test sources are grouped by what they test:
+#   core/       engine.core building blocks — allocators, ECS registry, events, math, logging
+#   modules/    the DLL modules through their interfaces — renderer, scene, scripting, physics, audio
+#   resources/  runtime asset loading — loaders and the mesh / texture / material registries
+#   assets/     the asset pipeline — OBJ import, cooking, .meta files, AssetID, scanner, watcher
+#   soak/       long-running and concurrency tests (engine.soak target, run separately)
+#
+# main.cpp (the doctest entry point) stays here and is shared by every target.
+# A new test file goes into the folder that matches it and into the list below.
 
 add_executable(engine.tests)
 
 target_sources(engine.tests PRIVATE
         main.cpp
-        test_linear_allocator.cpp
-        test_pool_allocator.cpp
-        test_registry.cpp
-        test_event_bus.cpp
-        test_renderer.cpp
-        test_math.cpp
-        test_scene.cpp
-        test_scripting.cpp
-        test_physics.cpp
-        test_audio.cpp
-        test_physics_baseline.cpp
-        test_mesh_loader.cpp
-        test_cooker.cpp
-        test_mesh_registry.cpp
-        test_winding.cpp
-        test_obj_handedness.cpp
-        test_resource_registry.cpp
-        test_asset_id.cpp
-        test_asset_meta.cpp
-        test_cooked_assets.cpp
-        test_asset_scanner.cpp
-        test_asset_watcher.cpp
-        test_texture.cpp
-        test_material_registry.cpp
-        test_log.cpp
+
+        # core
+        core/test_linear_allocator.cpp
+        core/test_pool_allocator.cpp
+        core/test_registry.cpp
+        core/test_event_bus.cpp
+        core/test_math.cpp
+        core/test_log.cpp
+
+        # modules
+        modules/test_renderer.cpp
+        modules/test_scene.cpp
+        modules/test_scripting.cpp
+        modules/test_physics.cpp
+        modules/test_physics_baseline.cpp
+        modules/test_audio.cpp
+
+        # resources
+        resources/test_resource_registry.cpp
+        resources/test_mesh_loader.cpp
+        resources/test_mesh_registry.cpp
+        resources/test_texture.cpp
+        resources/test_material_registry.cpp
+
+        # assets
+        assets/test_obj_handedness.cpp
+        assets/test_winding.cpp
+        assets/test_cooker.cpp
+        assets/test_cooked_assets.cpp
+        assets/test_asset_id.cpp
+        assets/test_asset_meta.cpp
+        assets/test_asset_scanner.cpp
+        assets/test_asset_watcher.cpp
+
+        # editor sources under test
         "${CMAKE_SOURCE_DIR}/editor/src/log_capture.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/asset_database.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/asset_watcher.cpp"
@@ -54,19 +74,25 @@ add_executable(engine.soak)
 
 target_sources(engine.soak PRIVATE
         main.cpp
-        test_soak.cpp
-        test_integrated_soak.cpp
-        test_hotreload_race.cpp
+        soak/test_soak.cpp
+        soak/test_integrated_soak.cpp
+        soak/test_hotreload_race.cpp
+        soak/test_asset_soak.cpp
+        "${CMAKE_SOURCE_DIR}/editor/src/asset_database.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/asset_watcher.cpp"
 )
 
 target_include_directories(engine.soak PRIVATE
         "${CMAKE_SOURCE_DIR}/engine/core/src"
         "${CMAKE_SOURCE_DIR}/engine/scene/src"
+        "${CMAKE_SOURCE_DIR}/editor/src"
 )
 
+# engine.cooker.objects: the asset soak drives the real scanner, watcher and cooker
 target_link_libraries(engine.soak PRIVATE
         engine.core.objects
         engine.scene.objects
+        engine.cooker.objects
         doctest::doctest
         psapi
 )
@@ -90,8 +116,8 @@ add_executable(engine.asan)
 
 target_sources(engine.asan PRIVATE
         main.cpp
-        test_linear_allocator.cpp
-        test_pool_allocator.cpp
+        core/test_linear_allocator.cpp
+        core/test_pool_allocator.cpp
 )
 
 target_include_directories(engine.asan PRIVATE
