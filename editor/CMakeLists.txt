@@ -6,6 +6,8 @@ target_sources(editor PRIVATE
         src/main.cpp
         src/editor_ui.cpp
         src/editor_camera.cpp
+        src/editor_theme.cpp
+        src/editor_theme.hpp
         src/asset_database.cpp
         src/asset_database.hpp
         src/asset_reloader.cpp

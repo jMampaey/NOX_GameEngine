@@ -11,6 +11,8 @@
 #include <commdlg.h>
 #include <filesystem>
 
+#include "editor_theme.hpp"
+
 // ── Debug menu helpers ─────────────────────────────────────────────────────
 namespace {
     ImVec4 ToImVec4(const vec3& c) { return {c.x, c.y, c.z, 1.f}; }
@@ -118,7 +120,7 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
 
-    ImGui::StyleColorsDark();
+    nox::editor::ApplyEditorTheme();
     io.Fonts->Build();
 
     if (!ImGui_ImplWin32_Init(hwnd)) return false;
