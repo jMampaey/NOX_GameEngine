@@ -1035,14 +1035,17 @@ The registry is the bridge: `Load(AssetID)` / `Get(AssetID)` → handle.
 - [x] `GameModule` marks only the registry matching the event's type stale, on `UPDATED` and on `ADDED` (the retry path for assets requested before they existed).
 - [x] Temporary `AssetID` constants in `GameModule` for `cube.obj`, `floor.obj`, `checkerboard.png` and `grid.png`, matching the committed `.meta` files.
 - [x] The Materials panel names textures through the `AssetDatabase` (the registry only knows IDs).
-- [ ] Commit the four `.meta` files; switch the CI pre-cook step to `--all`; delete the old path-named cooked files
+- [x] **Scanner warnings are logged once, not every poll.** `AssetScanner` returns warnings without logging them; `AssetDatabase::Scan` logs its startup warnings, and the watcher logs only warnings that weren't there on the previous poll (an orphaned `.meta` used to be logged twice a second).
+- [x] **A source moved without its `.meta` keeps its UUID** (found during verification — dragging only the visible file in Explorer is an easy mistake, and it used to leave an orphaned `.meta`, a new UUID and an extra cooked file). If, in one scan, exactly one `.meta` became orphaned (the table knew its source at that path until now) for a source with the same file name and type, and exactly one meta-less source has that name, the `.meta` is moved next to the source: a normal `Moved`, reported as a warning. Ambiguous cases, an orphan from an earlier scan, and the startup scan (no previous table) never adopt.
+- [x] Commit the four `.meta` files; delete the old path-named cooked files
+- [ ] Switch the CI pre-cook step to `--all`
 - [x] Tests: `test_mesh_registry.cpp` rewritten for `AssetID` keys (unknown ID, header mismatch rejected without upload, same-ID reload, two IDs never alias, a missing cooked file that loads after `MarkStale`); `test_resource_registry.cpp` gains root pass-through and `AssetID` key checks; `test_event_bus.cpp` gains full-queue and oversized-payload checks; new `test_asset_watcher.cpp` (`ScanOnce()` only): Init cooks synchronously, idle poll is silent, the cook happens before `UPDATED`, one `MOVED` with the new path, one `REMOVED`, **40 new assets all arrive**, Recook All, a failed cook waits for an edit, a null bus, and the database following the events.
 
 **Step 5 — Editor Assets panel**
 - [ ] List assets from `AssetDatabase` (display name, type, folder), not by scanning `assets/`
 - [ ] Per-asset context menu: Rename, Move to Folder…, Copy UUID, Reveal Source in Explorer. Rename and Move move the source and its `.meta` together, then let the watcher detect the move (Decision 7).
 - [ ] Show database warnings (orphaned `.meta`, regenerated duplicates) at the top of the panel
-- [ ] "Clean Orphaned Cooked Files" button (Decision 9), with a confirmation that lists what will be deleted
+- [ ] "Clean Orphaned Files" button (Decision 9): cooked files whose UUID no source uses **and orphaned `.meta` files**, with a confirmation that lists everything that will be deleted
 - [ ] "Recook All" keeps working, now through the UUID path
 
 **Step 6 — Soak and verification**

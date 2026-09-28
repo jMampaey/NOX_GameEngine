@@ -298,6 +298,91 @@ TEST_SUITE("AssetScanner") {
         CHECK(HasWarningContaining(result, "orphaned 'cube.obj.meta'"));
     }
 
+    TEST_CASE("A source moved without its .meta takes the .meta along and keeps its UUID") {
+        ScratchDir dir("scan_adopt");
+        REQUIRE(WriteObj(dir.SrcFile("cube.obj")));
+
+        const AssetScanner scanner(dir.Src(), dir.Cooked());
+        AssetTable table = ScanAndCookAll(scanner);
+        const AssetID id = MetaId(dir.SrcFile("cube.obj.meta"));
+
+        std::error_code error;
+        fs::create_directories(dir.SrcFile("props"), error);
+        fs::rename(dir.SrcFile("cube.obj"), dir.SrcFile("props/cube.obj"), error); // .meta left behind
+        REQUIRE_FALSE(error);
+
+        const AssetScanResult result = scanner.Scan(table);
+        REQUIRE(result.changes.size() == 1);
+        CHECK(result.changes[0].kind == AssetChangeKind::Moved);
+        CHECK(result.changes[0].id == id);
+        CHECK(result.changes[0].sourcePath == "props/cube.obj");
+        CHECK_FALSE(result.changes[0].needsCook);
+
+        CHECK(MetaId(dir.SrcFile("props/cube.obj.meta")) == id);
+        CHECK_FALSE(fs::exists(dir.SrcFile("cube.obj.meta")));
+        CHECK(HasWarningContaining(result, "moved without its .meta"));
+        CHECK_FALSE(HasWarningContaining(result, "orphaned"));
+    }
+
+    TEST_CASE("Moved-without-meta is not guessed when there are two candidates") {
+        ScratchDir dir("scan_adopt_ambiguous");
+        REQUIRE(WriteObj(dir.SrcFile("cube.obj")));
+
+        const AssetScanner scanner(dir.Src(), dir.Cooked());
+        AssetTable table = ScanAndCookAll(scanner);
+        const AssetID id = MetaId(dir.SrcFile("cube.obj.meta"));
+
+        // The source goes, and two meta-less cube.obj files appear
+        std::error_code error;
+        fs::remove(dir.SrcFile("cube.obj"), error);
+        REQUIRE(WriteObj(dir.SrcFile("a/cube.obj")));
+        REQUIRE(WriteObj(dir.SrcFile("b/cube.obj")));
+
+        const AssetScanResult result = scanner.Scan(table);
+        CHECK(MetaId(dir.SrcFile("a/cube.obj.meta")) != id);
+        CHECK(MetaId(dir.SrcFile("b/cube.obj.meta")) != id);
+        CHECK(fs::exists(dir.SrcFile("cube.obj.meta"))); // left alone
+        CHECK(HasWarningContaining(result, "orphaned 'cube.obj.meta'"));
+        CHECK(CountKind(result, AssetChangeKind::Added) == 2);
+        CHECK(CountKind(result, AssetChangeKind::Removed) == 1);
+    }
+
+    TEST_CASE("An orphan from an earlier scan is never adopted") {
+        ScratchDir dir("scan_adopt_stale");
+        REQUIRE(WriteObj(dir.SrcFile("cube.obj")));
+
+        const AssetScanner scanner(dir.Src(), dir.Cooked());
+        AssetTable table = ScanAndCookAll(scanner);
+        const AssetID id = MetaId(dir.SrcFile("cube.obj.meta"));
+
+        std::error_code error;
+        fs::remove(dir.SrcFile("cube.obj"), error);
+        scanner.Scan(table); // the orphan is now old news
+
+        REQUIRE(WriteObj(dir.SrcFile("props/cube.obj")));
+        const AssetScanResult result = scanner.Scan(table);
+        CHECK(MetaId(dir.SrcFile("props/cube.obj.meta")) != id);
+        CHECK(fs::exists(dir.SrcFile("cube.obj.meta")));
+        CHECK(CountKind(result, AssetChangeKind::Added) == 1);
+    }
+
+    TEST_CASE("A different file name or type is never adopted") {
+        ScratchDir dir("scan_adopt_mismatch");
+        REQUIRE(WriteObj(dir.SrcFile("cube.obj")));
+
+        const AssetScanner scanner(dir.Src(), dir.Cooked());
+        AssetTable table = ScanAndCookAll(scanner);
+        const AssetID id = MetaId(dir.SrcFile("cube.obj.meta"));
+
+        std::error_code error;
+        fs::remove(dir.SrcFile("cube.obj"), error);
+        REQUIRE(WriteObj(dir.SrcFile("crate.obj")));
+
+        scanner.Scan(table);
+        CHECK(MetaId(dir.SrcFile("crate.obj.meta")) != id);
+        CHECK(fs::exists(dir.SrcFile("cube.obj.meta")));
+    }
+
     TEST_CASE("A cook is needed for a missing, stale or outdated cooked file") {
         ScratchDir dir("scan_recook");
         REQUIRE(WriteObj(dir.SrcFile("cube.obj")));

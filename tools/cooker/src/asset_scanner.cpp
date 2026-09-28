@@ -130,8 +130,9 @@ AssetScanResult AssetScanner::Scan(AssetTable& table) const {
 
     // ── 1. Walk the source tree ────────────────────────────────────────────
     std::vector<Found>       found;
-    std::vector<std::string> metaFiles;   // relative paths of every .meta seen
-    std::vector<std::string> brokenMetas; // relative SOURCE paths whose meta couldn't be used
+    std::vector<std::string> metaFiles;    // relative paths of every .meta seen
+    std::vector<std::string> brokenMetas;  // relative SOURCE paths whose meta couldn't be used
+    std::vector<Found>       withoutMeta;  // sources that have no .meta yet (id not assigned)
 
     const fs::path root(m_sourceRoot);
     std::error_code error;
@@ -170,16 +171,13 @@ AssetScanResult AssetScanner::Scan(AssetTable& table) const {
                     brokenMetas.push_back(relative);
                     continue;
                 }
+                found.push_back({relative, sourceType, meta.id, CreationTime(source)});
                 break;
 
             case MetaReadResult::NotFound:
-                meta.id   = AssetID::Generate();
-                meta.type = sourceType;
-                if (!WriteMeta(metaPath.c_str(), meta)) {
-                    warn("could not create '" + relative + ".meta' - asset skipped");
-                    continue;
-                }
-                Log::Info("[AssetScanner] created '{}.meta' ({})", relative, IdText(meta.id));
+                // Decided below, once every orphaned .meta is known: this may
+                // be a source that was moved without its .meta
+                withoutMeta.push_back({relative, sourceType, INVALID_ASSET, CreationTime(source)});
                 break;
 
             case MetaReadResult::Malformed:
@@ -188,12 +186,83 @@ AssetScanResult AssetScanner::Scan(AssetTable& table) const {
                 // silently get a new identity.
                 warn("'" + relative + ".meta' can't be used - asset skipped until it is fixed");
                 brokenMetas.push_back(relative);
-                continue;
+                break;
         }
-
-        found.push_back({relative, sourceType, meta.id, CreationTime(source)});
     }
     if (error) warn("scan of '" + m_sourceRoot + "' stopped early: " + error.message());
+
+    // ── 1b. Sources moved without their .meta ──────────────────────────────
+    // A .meta that became orphaned IN THIS SCAN (the table knew its source at
+    // that path until now) is adopted by a new meta-less source with the same
+    // file name and type — but only when exactly one of each exists, so the
+    // guess is never ambiguous. The .meta is moved next to the source and the
+    // asset keeps its UUID: a normal Moved change, no new cooked file, no
+    // orphan left behind.
+    struct NewOrphan {
+        std::string metaRelative;
+        AssetMeta   meta;
+    };
+    std::vector<NewOrphan> newOrphans;
+    for (const std::string& metaRelative : metaFiles) {
+        const std::string sourceRelative = metaRelative.substr(0, metaRelative.size() - strlen(kMetaExtension));
+        std::error_code existsError;
+        if (fs::exists(SourcePath(sourceRelative), existsError)) continue;
+
+        AssetMeta meta;
+        if (ReadMeta(SourcePath(metaRelative).c_str(), &meta) != MetaReadResult::Ok) continue;
+        const AssetRecord* known = FindRecord(table, meta.id);
+        if (known && known->sourcePath == sourceRelative) newOrphans.push_back({metaRelative, meta});
+    }
+
+    auto fileNameOf = [](const std::string& path) {
+        const size_t slash = path.find_last_of('/');
+        return slash == std::string::npos ? path : path.substr(slash + 1);
+    };
+
+    for (Found& source : withoutMeta) {
+        const std::string name = fileNameOf(source.relative);
+
+        const NewOrphan* candidate = nullptr;
+        uint32_t candidateCount = 0;
+        for (const NewOrphan& orphan : newOrphans) {
+            const std::string orphanSource = orphan.metaRelative.substr(0, orphan.metaRelative.size() - strlen(kMetaExtension));
+            if (fileNameOf(orphanSource) == name && orphan.meta.type == source.type) {
+                candidate = &orphan;
+                ++candidateCount;
+            }
+        }
+        const auto sameNameSources = std::count_if(withoutMeta.begin(), withoutMeta.end(), [&](const Found& other) {
+            return fileNameOf(other.relative) == name && other.type == source.type;
+        });
+
+        const std::string metaPath = SourcePath(source.relative) + kMetaExtension;
+
+        if (candidateCount == 1 && sameNameSources == 1) {
+            std::error_code moveError;
+            fs::rename(SourcePath(candidate->metaRelative), metaPath, moveError);
+            if (!moveError) {
+                source.id = candidate->meta.id;
+                warn("'" + source.relative + "' was moved without its .meta - moved '" + candidate->metaRelative +
+                     "' along, the asset keeps its UUID");
+                found.push_back(source);
+                continue;
+            }
+            warn("could not move '" + candidate->metaRelative + "' next to '" + source.relative + "': " +
+                 moveError.message() + " - the asset gets a new UUID");
+        }
+
+        // A genuinely new asset
+        AssetMeta meta;
+        meta.id   = AssetID::Generate();
+        meta.type = source.type;
+        if (!WriteMeta(metaPath.c_str(), meta)) {
+            warn("could not create '" + source.relative + ".meta' - asset skipped");
+            continue;
+        }
+        Log::Info("[AssetScanner] created '{}.meta' ({})", source.relative, IdText(meta.id));
+        source.id = meta.id;
+        found.push_back(source);
+    }
 
     // Directory order isn't guaranteed — sort so every scan is deterministic
     std::sort(found.begin(), found.end(), [](const Found& a, const Found& b) { return a.relative < b.relative; });
@@ -293,6 +362,7 @@ AssetScanResult AssetScanner::Scan(AssetTable& table) const {
     for (const std::string& meta : metaFiles) {
         const std::string sourceRelative = meta.substr(0, meta.size() - strlen(kMetaExtension));
         std::error_code existsError;
+        if (!fs::exists(SourcePath(meta), existsError)) continue; // adopted and moved in step 1b
         if (!fs::exists(SourcePath(sourceRelative), existsError))
             warn("orphaned '" + meta + "' - its source file is missing (left on disk in case it is being moved)");
     }

@@ -34,6 +34,12 @@
 //                             table already had for that path is KEPT (never
 //                             reported as removed, never re-UUIDed)
 //        - meta from a newer engine version → same as broken, never rewritten
+//        - a source moved WITHOUT its meta: if, in this scan, exactly one
+//          .meta became orphaned (the table knew its source until now) for a
+//          source with the same file name and type, and exactly one meta-less
+//          source has that name, the .meta is moved next to the source and the
+//          asset keeps its UUID (a Moved change, reported as a warning).
+//          Anything ambiguous gets a new UUID instead.
 //   2. Duplicate UUIDs (a source copied together with its meta): the copy
 //      with the OLDEST creation time keeps the UUID, every other copy gets a
 //      new UUID written to its meta (Decision 8). Creation time, because

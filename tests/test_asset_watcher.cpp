@@ -202,6 +202,24 @@ TEST_SUITE("AssetWatcher") {
         CHECK(fx.recorder.events[0].path == "props/cube.obj");
     }
 
+    TEST_CASE("Moving only the source (not its .meta) is still one MOVED under the same UUID") {
+        Fixture fx("watch_move_without_meta");
+        REQUIRE(WriteText(fx.dir.SrcFile("cube.obj"), k_triangleObj));
+        fx.Start();
+        fx.watcher.FlushEvents(&fx.bus);
+        const AssetID id = MetaId(fx.dir.SrcFile("cube.obj.meta"));
+
+        std::error_code error;
+        fs::create_directories(fx.dir.SrcFile("props"), error);
+        fs::rename(fx.dir.SrcFile("cube.obj"), fx.dir.SrcFile("props/cube.obj"), error);
+
+        fx.Poll();
+        REQUIRE(fx.recorder.events.size() == 1);
+        CHECK(fx.recorder.events[0].id == EVENT_ASSET_MOVED);
+        CHECK(fx.recorder.events[0].asset == id);
+        CHECK(MetaId(fx.dir.SrcFile("props/cube.obj.meta")) == id);
+    }
+
     TEST_CASE("Deleting a source publishes one REMOVED") {
         Fixture fx("watch_remove");
         REQUIRE(WriteText(fx.dir.SrcFile("cube.obj"), k_triangleObj));
