@@ -634,3 +634,151 @@ TEST_SUITE("Scene - materials") {
         CHECK(tintB == 0xFF00FF00);
     }
 }
+// ── Phase 14: names, queries, meshes, rigidbodies, Clear ───────────────────
+
+TEST_SUITE("Scene - components and queries") {
+    TEST_CASE("SetEntityName renames; null is ignored; long names are truncated") {
+        SceneManager scene;
+        const EntityID e = scene.CreateEntity("Old");
+
+        scene.SetEntityName(e, "New");
+        char name[64];
+        scene.GetEntityName(e, name, sizeof(name));
+        CHECK(strcmp(name, "New") == 0);
+
+        scene.SetEntityName(e, nullptr);
+        scene.GetEntityName(e, name, sizeof(name));
+        CHECK(strcmp(name, "New") == 0);
+
+        char longName[100];
+        memset(longName, 'x', sizeof(longName) - 1);
+        longName[sizeof(longName) - 1] = '\0';
+        scene.SetEntityName(e, longName);
+        scene.GetEntityName(e, name, sizeof(name));
+        CHECK(strlen(name) == 63);
+    }
+
+    TEST_CASE("GetAllEntities: null buffer returns the total, a buffer is filled up to maxCount") {
+        SceneManager scene;
+        const EntityID root  = scene.CreateEntity("Root");
+        const EntityID child = scene.CreateEntity("Child");
+        scene.CreateEntity("Other");
+        scene.SetParent(child, root); // children count too, not only roots
+
+        CHECK(scene.GetAllEntities(nullptr, 0) == 3);
+
+        EntityID all[8] = {};
+        REQUIRE(scene.GetAllEntities(all, 8) == 3);
+        bool sawChild = false;
+        for (uint32_t i = 0; i < 3; ++i) sawChild |= all[i] == child;
+        CHECK(sawChild);
+
+        EntityID two[2] = {};
+        CHECK(scene.GetAllEntities(two, 2) == 2);
+    }
+
+    TEST_CASE("FindEntityByName finds an exact match or returns INVALID_ENTITY") {
+        SceneManager scene;
+        scene.CreateEntity("Floor");
+        const EntityID box = scene.CreateEntity("Box");
+
+        CHECK(scene.FindEntityByName("Box") == box);
+        CHECK(scene.FindEntityByName("box") == INVALID_ENTITY); // case-sensitive
+        CHECK(scene.FindEntityByName("Bo") == INVALID_ENTITY);
+        CHECK(scene.FindEntityByName(nullptr) == INVALID_ENTITY);
+    }
+
+    TEST_CASE("Mesh: set, get, overwrite and remove with INVALID_ASSET") {
+        SceneManager scene;
+        const EntityID e = scene.CreateEntity("E");
+
+        AssetID mesh = AssetID::Generate();
+        CHECK_FALSE(scene.GetMesh(e, &mesh)); // no component yet — output untouched
+        CHECK(mesh.IsValid());
+
+        const AssetID first  = AssetID::Generate();
+        const AssetID second = AssetID::Generate();
+        scene.SetMesh(e, first);
+        AssetID out;
+        REQUIRE(scene.GetMesh(e, &out));
+        CHECK(out == first);
+
+        scene.SetMesh(e, second);
+        REQUIRE(scene.GetMesh(e, &out));
+        CHECK(out == second);
+
+        scene.SetMesh(e, INVALID_ASSET);
+        CHECK_FALSE(scene.GetMesh(e, nullptr));
+    }
+
+    TEST_CASE("Mesh calls on an invalid entity are safe") {
+        SceneManager scene;
+        scene.SetMesh(INVALID_ENTITY, AssetID::Generate());
+        CHECK_FALSE(scene.GetMesh(INVALID_ENTITY, nullptr));
+    }
+
+    TEST_CASE("RigidBody: every field round-trips, nullptr removes") {
+        SceneManager scene;
+        const EntityID e = scene.CreateEntity("E");
+        CHECK_FALSE(scene.GetRigidBody(e, nullptr));
+
+        RigidBodyDesc desc;
+        desc.shape       = ShapeType::Capsule;
+        desc.motion      = MotionType::Kinematic;
+        desc.halfExtents = {1.f, 2.f, 3.f};
+        desc.radius      = 0.25f;
+        desc.halfHeight  = 0.75f;
+        desc.mass        = 12.5f;
+        scene.SetRigidBody(e, &desc);
+
+        RigidBodyDesc out;
+        REQUIRE(scene.GetRigidBody(e, &out));
+        CHECK(out.shape == ShapeType::Capsule);
+        CHECK(out.motion == MotionType::Kinematic);
+        CHECK(out.halfExtents == vec3{1.f, 2.f, 3.f});
+        CHECK(out.radius == 0.25f);
+        CHECK(out.halfHeight == 0.75f);
+        CHECK(out.mass == 12.5f);
+
+        desc.motion = MotionType::Static; // overwrite in place
+        scene.SetRigidBody(e, &desc);
+        REQUIRE(scene.GetRigidBody(e, &out));
+        CHECK(out.motion == MotionType::Static);
+
+        scene.SetRigidBody(e, nullptr);
+        CHECK_FALSE(scene.GetRigidBody(e, &out));
+    }
+
+    TEST_CASE("Components are independent of each other") {
+        SceneManager scene;
+        const EntityID e = scene.CreateEntity("E");
+        const RigidBodyDesc desc;
+        scene.SetMesh(e, AssetID::Generate());
+        scene.SetRigidBody(e, &desc);
+        scene.SetMaterial(e, 3u);
+
+        scene.SetMesh(e, INVALID_ASSET); // removing the mesh keeps the rest
+        CHECK(scene.GetRigidBody(e, nullptr));
+        MaterialHandle material = INVALID_MATERIAL;
+        scene.GetMaterial(e, &material, nullptr);
+        CHECK(material == 3u);
+    }
+
+    TEST_CASE("Clear removes every entity and CreateEntity keeps working") {
+        SceneManager scene;
+        const EntityID a = scene.CreateEntity("A");
+        const EntityID b = scene.CreateEntity("B");
+        scene.SetParent(b, a);
+        scene.SetMesh(a, AssetID::Generate());
+
+        scene.Clear();
+        CHECK(scene.GetAllEntities(nullptr, 0) == 0);
+        CHECK(scene.GetRootEntities(nullptr, 16) == 0);
+        CHECK(scene.FindEntityByName("A") == INVALID_ENTITY);
+
+        const EntityID c = scene.CreateEntity("C");
+        CHECK(c != INVALID_ENTITY);
+        CHECK(scene.GetAllEntities(nullptr, 0) == 1);
+        CHECK_FALSE(scene.GetMesh(c, nullptr)); // no component carried over
+    }
+}

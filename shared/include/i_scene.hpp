@@ -3,11 +3,34 @@
 #include "i_module.hpp"
 #include "types.hpp"
 
+// ── IScene ─────────────────────────────────────────────────────────────────
+// The entity hierarchy and its components. All arguments are PODs or raw
+// pointer + size pairs, so the interface is safe across the DLL boundary.
+// Components that reference assets store AssetIDs, never runtime handles
+// (Phase 14, Decision 2) — handles are looked up when drawing.
+
 struct IScene : IModule {
     virtual bool Init() = 0;
     // Entities
     virtual EntityID CreateEntity(const char* name) = 0;
     virtual void DestroyEntity(EntityID entity) = 0;
+
+    // Destroys every entity. CreateEntity keeps working afterwards; old
+    // EntityIDs become invalid (IDs may be recycled with a new version).
+    virtual void Clear() = 0;
+
+    // Rename an entity. A null name is ignored; longer names are truncated to
+    // 63 characters.
+    virtual void SetEntityName(EntityID id, const char* name) = 0;
+
+    // Every entity, in unspecified order. Writes up to maxCount IDs and returns
+    // how many were written; with a null outBuffer, returns the total number of
+    // entities (maxCount is then ignored) — call once to size the buffer.
+    virtual uint32_t GetAllEntities(EntityID* outBuffer, uint32_t maxCount) = 0;
+
+    // An entity with this exact name, or INVALID_ENTITY. Names are not unique:
+    // with duplicates, which one is returned is unspecified.
+    virtual EntityID FindEntityByName(const char* name) = 0;
 
     // Hierarchy
     virtual void SetParent(EntityID child, EntityID parent) = 0;
@@ -34,4 +57,23 @@ struct IScene : IModule {
     // Outputs INVALID_MATERIAL / 0xFFFFFFFF if the entity has no MaterialComponent.
     // Either out-pointer may be null if the caller doesn't need that value.
     virtual void GetMaterial(EntityID id, MaterialHandle* outHandle, uint32_t* outTint) = 0;
+
+    // Meshes
+    // Assign the mesh ASSET an entity draws. INVALID_ASSET removes the
+    // MeshComponent. The ID doesn't have to be loaded (or even exist) — an
+    // unresolved mesh simply isn't drawn.
+    virtual void SetMesh(EntityID id, AssetID mesh) = 0;
+
+    // False (and *outMesh untouched) if the entity has no MeshComponent.
+    // outMesh may be null to only test for the component.
+    virtual bool GetMesh(EntityID id, AssetID* outMesh) = 0;
+
+    // Rigidbodies
+    // Store the entity's rigidbody settings; nullptr removes the component.
+    // Bodies are created from these settings in Play mode (PhysicsSync).
+    virtual void SetRigidBody(EntityID id, const RigidBodyDesc* desc) = 0;
+
+    // False (and *outDesc untouched) if the entity has no RigidBodyComponent.
+    // outDesc may be null to only test for the component.
+    virtual bool GetRigidBody(EntityID id, RigidBodyDesc* outDesc) = 0;
 };

@@ -1,9 +1,13 @@
 # engine/core/
 
+# ── engine.core.objects ───────────────────────────────────────────────────
+# Building blocks linked into everything, game.dll included: allocators, ECS,
+# events, asset IDs, file helpers, and the runtime resource registries.
 add_library(engine.core.objects OBJECT)
 
 target_sources(engine.core.objects PRIVATE
         src/assets/asset_id.cpp
+        src/io/file_utils.cpp
         src/memory/linear_allocator.cpp
         src/memory/pool_allocator.cpp
         src/ecs/registry.cpp
@@ -22,4 +26,23 @@ target_include_directories(engine.core.objects PUBLIC
 target_link_libraries(engine.core.objects
         PUBLIC engine.interfaces
         PUBLIC EnTT::EnTT
+)
+
+# ── engine.systems.objects ────────────────────────────────────────────────
+# Code that drives a whole scene: the serializer now, and (Delivery 3) scene
+# asset loading, the render system and physics sync. Linked ONLY by the editor
+# and the tests — never by game.dll. An OBJECT library puts all its object
+# files into every target that links it, so keeping these out of
+# engine.core.objects is what keeps them (and nlohmann-json) out of game.dll
+# (Phase 14, Revision 3). Consumers also link engine.core.objects, which
+# provides MaterialRegistry, WriteFileAtomic and friends.
+add_library(engine.systems.objects OBJECT)
+
+target_sources(engine.systems.objects PRIVATE
+        src/systems/scene_serializer.cpp
+)
+
+target_link_libraries(engine.systems.objects
+        PUBLIC  engine.interfaces
+        PRIVATE nlohmann_json::nlohmann_json   # only scene_serializer.cpp includes it
 )

@@ -1,0 +1,78 @@
+﻿#pragma once
+
+#include "i_renderer.hpp"
+#include "types.hpp"
+
+#include <vector>
+
+// ── RecordingRenderer ──────────────────────────────────────────────────────
+//
+// Shared IRenderer fake for tests that need a renderer but no GPU. It hands
+// out increasing handles, counts uploads and destroys, and records every
+// DrawMesh call so tests can check WHAT would have been drawn.
+//
+// One shared fake instead of a hand-written stub per test file: every change
+// to IRenderer used to mean editing each stub (DrawDebugBox removal, Phase 13
+// review). Existing stubs move over to this one as their files are touched.
+//
+// Uploads reject the same inputs the real renderer rejects (empty meshes, null
+// or zero-sized textures), so loader tests behave as they would on a GPU.
+
+struct RecordingRenderer : IRenderer {
+    struct DrawCall {
+        MeshHandle mesh;
+        mat4       world;
+        Material   material;
+    };
+
+    // ── Recorded state ─────────────────────────────────────────────────────
+    uint32_t meshUploads     = 0;
+    uint32_t textureUploads  = 0;
+    uint32_t meshDestroys    = 0;
+    uint32_t textureDestroys = 0;
+    MeshHandle    nextMesh    = 0;
+    TextureHandle nextTexture = 0;
+    std::vector<DrawCall> draws;
+
+    // ── Resources ──────────────────────────────────────────────────────────
+    MeshHandle UploadMesh(const Vertex* vertices, const uint32_t vertexCount, const uint32_t* indices,
+                          const uint32_t indexCount) override {
+        if (!vertices || !indices || vertexCount == 0 || indexCount == 0) return INVALID_MESH;
+        ++meshUploads;
+        return nextMesh++;
+    }
+
+    TextureHandle UploadTexture(const uint8_t* pixels, const uint32_t width, const uint32_t height) override {
+        if (!pixels || width == 0 || height == 0) return INVALID_TEXTURE;
+        ++textureUploads;
+        return nextTexture++;
+    }
+
+    void DestroyMesh(const MeshHandle handle) override { if (handle != INVALID_MESH) ++meshDestroys; }
+    void DestroyTexture(const TextureHandle handle) override { if (handle != INVALID_TEXTURE) ++textureDestroys; }
+
+    // ── Drawing ────────────────────────────────────────────────────────────
+    void DrawMesh(const MeshHandle mesh, const mat4& world, const Material& material) override {
+        draws.push_back({mesh, world, material});
+    }
+    void DrawDebugLines(const vec3*, uint32_t, const vec3&, bool) override {}
+    void SetCamera(const mat4&, const mat4&) override {}
+
+    // ── Lifecycle / frame — no-ops ─────────────────────────────────────────
+    bool Init(void*, uint32_t, uint32_t) override { return true; }
+    void Shutdown() override {}
+    void BeginFrame() override {}
+    void Clear(float, float, float) override {}
+    void BeginOffscreen() override {}
+    void EndOffscreen() override {}
+    bool ResizeOffscreen(uint32_t, uint32_t) override { return true; }
+    void SubmitCommandList(void*) override {}
+    void EndFrame() override {}
+    void Resize(uint32_t, uint32_t) override {}
+    [[nodiscard]] void* GetDevice() const override { return nullptr; }
+    [[nodiscard]] uint32_t GetFrameIndex() const override { return 0; }
+    void GetCurrentRTV(void*) const override {}
+    void GetOffscreenSRV(void*, void*) const override {}
+    void CopyOffscreenSRVTo(void*) const override {}
+    [[nodiscard]] float GetLastGPUFrameTimeMs() const override { return 0.f; }
+};

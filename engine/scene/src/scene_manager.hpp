@@ -20,6 +20,17 @@ struct MaterialComponent {
     uint32_t       tintOverride = 0xFFFFFFFF;
 };
 
+// The mesh asset an entity draws. An AssetID, not a MeshHandle: handles
+// change on every hot reload, the asset's identity never does.
+struct MeshComponent {
+    AssetID mesh = INVALID_ASSET;
+};
+
+// Authored rigidbody settings — the body itself only exists in Play mode
+struct RigidBodyComponent {
+    RigidBodyDesc desc;
+};
+
 // Stores name and hierarchy info - not exposes across the boundary
 struct SceneNodeComponent {
     char name[64] = {};
@@ -58,6 +69,17 @@ public:
 
     void SetMaterial(EntityID entity, MaterialHandle handle, uint32_t tintOverride = 0xFFFFFFFF) override;
     void GetMaterial(EntityID entity, MaterialHandle* outHandle, uint32_t* outTint) override;
+
+    void Clear() override { m_registry.Raw().clear(); }
+    void SetEntityName(EntityID entity, const char* name) override;
+    uint32_t GetAllEntities(EntityID* outBuffer, uint32_t maxCount) override;
+    EntityID FindEntityByName(const char* name) override;
+
+    void SetMesh(EntityID entity, AssetID mesh) override;
+    bool GetMesh(EntityID entity, AssetID* outMesh) override;
+
+    void SetRigidBody(EntityID entity, const RigidBodyDesc* desc) override;
+    bool GetRigidBody(EntityID entity, RigidBodyDesc* outDesc) override;
 
 private:
     Registry m_registry;

@@ -7,25 +7,8 @@
 using BodyID = uint32_t;
 constexpr auto INVALID_BODY = UINT32_MAX;
 
-// ── ShapeType ──────────────────────────────────────────────────────────────
-enum class ShapeType : uint32_t {
-    Box,
-    Sphere,
-    Capsule
-};
-
-// ── MotionType ─────────────────────────────────────────────────────────────
-// How a body participates in the simulation. Reported back through
-// DebugBodyInfo so the editor can tell body types apart.
-//   Static    — never moves
-//   Dynamic   — driven by forces, gravity and collisions
-//   Kinematic — moved only by SetVelocity / SetTransform, pushes dynamic
-//               bodies but is not pushed back
-enum class MotionType : uint32_t {
-    Static,
-    Dynamic,
-    Kinematic
-};
+// ShapeType and MotionType live in types.hpp (shared with IScene's
+// RigidBodyComponent since Phase 14).
 
 // ── BodyDesc ───────────────────────────────────────────────────────────────
 // POD descriptor passed to CreateBody. Safe to cross the DLL boundary.

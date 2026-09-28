@@ -1,31 +1,36 @@
 ﻿#pragma once
 
 #include "types.hpp"
+#include "texture_registry.hpp"
 
 // ── MaterialRegistry ───────────────────────────────────────────────────────
 //
 // Stores named, reusable MaterialAsset entries that any number of entities
 // can reference by MaterialHandle. Mutating an asset is immediately visible
-// to every entity that holds its handle
+// to every entity that holds its handle.
+//
+// A material refers to its texture by AssetID (Phase 14, Decision 2), and the
+// TextureHandle is looked up every time the material is resolved. A texture
+// hot reload issues a new handle and the renderer reuses freed slots, so a
+// stored handle could silently start naming a different texture; a stored
+// AssetID can't.
 //
 // This is intentionally NOT an asset cache (no file paths, no GPU handles,
 // no hot-reload). It is a runtime table of material definitions owned by
 // the editor / game layer.
 //
-// Thread safety: all methods mus be called from the main thread only.auto
+// Thread safety: all methods must be called from the main thread only.
 //
 // Usage:
 //   // Create a shared material
-//   MaterialHandle stone = registry.Create("stone_wall", {texHandle, 0xFFFFFFFF});
+//   MaterialHandle stone = registry.Create("stone_wall", stoneTextureId);
 //
 //   // Assign to entities (via IScene::SetMaterial) using the same handle
 //   // — both entities see any future mutation automatically.
+//   registry.SetTint(stone, Math::PackRGBA(0.8f, 0.8f, 0.8f, 1.f));
 //
-//   // Mutate the asset (e.g. swap texture after a hot-reload)
-//   registry.SetMaterial(stone, {newTexHandle, 0xFFFFFFFF});
-//
-//   // Resolve at draw time
-//   Material mat = registry.Resolve(handle);   // returns white fallback for INVALID_MATERIAL
+//   // Resolve at draw time — looks the texture up in the texture registry
+//   Material mat = registry.Resolve(handle, &textureRegistry);
 //   renderer->DrawMesh(mesh, world, mat);
 //
 //   // Iterate (inspector material picker)
@@ -43,26 +48,31 @@ public:
     MaterialRegistry& operator=(const MaterialRegistry&) = delete;
 
     // Create a new named material and return its handle.
-    // Duplicate names are allows - the handle is the unique identity
+    // Duplicate names are allowed — the handle is the unique identity.
+    // texture may be INVALID_ASSET (untextured) and doesn't have to be loaded.
     // Returns INVALID_MATERIAL if the registry is full.
-    MaterialHandle Create(const char* name, Material mat = {});
+    MaterialHandle Create(const char* name, AssetID texture = INVALID_ASSET, uint32_t tint = 0xFFFFFFFF);
 
     // Remove an entry. Entities still holding this handle will receive the
     // white fallback material from Resolve() next frame. No-op for
     // INVALID_MATERIAL or any already-destroyed handle.
     void Destroy(MaterialHandle handle);
 
-    // Resolve a handle to its Material for passing to DrawMesh.
-    // Returns the white 1x1 fallback (INVALID_TEXTURE, 0xFFFFFF) for
-    // INVALID_MATERIAL or any handle that has been destroyed.
-    Material Resolve(MaterialHandle handle) const;
+    // Resolve a handle to the Material DrawMesh needs: the texture's CURRENT
+    // handle from `textures`, plus the base tint.
+    //   - INVALID_MATERIAL / destroyed handle → white fallback
+    //     (INVALID_TEXTURE, 0xFFFFFFFF)
+    //   - untextured material, null registry, or a texture that isn't loaded
+    //     (yet) → INVALID_TEXTURE with the material's tint
+    Material Resolve(MaterialHandle handle, const TextureRegistry* textures) const;
 
-    // Replace the Material stored in an existing entry.
-    // All entities using this handle will reflect the change next frame.
-    // No-op for INVALID_MATERIAL or unknown handles.
-    void SetMaterial(MaterialHandle handle, Material mat);
+    // Change the texture asset / base tint of an existing entry. All entities
+    // using this handle reflect the change next frame. No-op for
+    // INVALID_MATERIAL or unknown handles.
+    void SetTexture(MaterialHandle handle, AssetID texture);
+    void SetTint(MaterialHandle handle, uint32_t tint);
 
-    // Update the display name of and existing entry.
+    // Update the display name of an existing entry.
     // No-op for INVALID_MATERIAL or unknown handles.
     void Rename(MaterialHandle handle, const char* name);
 

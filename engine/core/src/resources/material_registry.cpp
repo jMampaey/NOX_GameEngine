@@ -16,7 +16,7 @@ uint32_t MaterialRegistry::Find(const MaterialHandle handle) const {
 
 // ── Public API ─────────────────────────────────────────────────────────────
 
-MaterialHandle MaterialRegistry::Create(const char* name, const Material mat) {
+MaterialHandle MaterialRegistry::Create(const char* name, const AssetID texture, const uint32_t tint) {
     if (m_count >= MATERIAL_REGISTRY_CAPACITY) {
         fprintf(stderr, "[MaterialRegistry] capacity exceeded — cannot create '%s'\n", name ? name : "<null>");
         return INVALID_MATERIAL;
@@ -35,7 +35,8 @@ MaterialHandle MaterialRegistry::Create(const char* name, const Material mat) {
 
     auto& [currentHandle, asset, occupied] = m_slots[slot];
     currentHandle = handle;
-    asset.mat = mat;
+    asset.texture = texture;
+    asset.tint = tint;
     occupied = true;
 
     if (name) strncpy_s(asset.name, sizeof(asset.name), name, sizeof(asset.name) - 1);
@@ -55,20 +56,30 @@ void MaterialRegistry::Destroy(const MaterialHandle handle) {
     --m_count;
 }
 
-Material MaterialRegistry::Resolve(const MaterialHandle handle) const {
+Material MaterialRegistry::Resolve(const MaterialHandle handle, const TextureRegistry* textures) const {
     const uint32_t idx = Find(handle);
     if (idx >= MATERIAL_REGISTRY_CAPACITY) return {};
     // white fallback (INVALID_TEXTURE, tint=0xFFFFFFFF from Material defaults)
 
-    return m_slots[idx].asset.mat;
+    const MaterialAsset& asset = m_slots[idx].asset;
+    Material mat;
+    mat.tint = asset.tint;
+    // Looked up every time: a hot reload gives the texture a new handle, and
+    // an unregistered or not-yet-loaded texture resolves to INVALID_TEXTURE
+    if (textures && asset.texture.IsValid()) mat.texture = textures->Get(asset.texture);
+    return mat;
 }
 
-
-void MaterialRegistry::SetMaterial(const MaterialHandle handle, const Material mat) {
+void MaterialRegistry::SetTexture(const MaterialHandle handle, const AssetID texture) {
     const uint32_t idx = Find(handle);
     if (idx >= MATERIAL_REGISTRY_CAPACITY) return;
+    m_slots[idx].asset.texture = texture;
+}
 
-    m_slots[idx].asset.mat = mat;
+void MaterialRegistry::SetTint(const MaterialHandle handle, const uint32_t tint) {
+    const uint32_t idx = Find(handle);
+    if (idx >= MATERIAL_REGISTRY_CAPACITY) return;
+    m_slots[idx].asset.tint = tint;
 }
 
 void MaterialRegistry::Rename(const MaterialHandle handle, const char* name) {

@@ -2,6 +2,8 @@
 
 #include "math.hpp"
 
+#include <cstring>
+
 // Entity lifecycle
 
 EntityID SceneManager::CreateEntity(const char* entityName) {
@@ -189,6 +191,75 @@ void SceneManager::GetMaterial(const EntityID entity, MaterialHandle* outHandle,
     const auto* mat = m_registry.GetComponent<MaterialComponent>(entity);
     if (outHandle) *outHandle = mat ? mat->handle       : INVALID_MATERIAL;
     if (outTint)   *outTint   = mat ? mat->tintOverride : 0xFFFFFFFF;
+}
+
+// Names and queries
+
+void SceneManager::SetEntityName(const EntityID entity, const char* name) {
+    if (!name) return;
+    if (auto* node = m_registry.GetComponent<SceneNodeComponent>(entity))
+        strncpy_s(node->name, sizeof(node->name), name, _TRUNCATE);
+}
+
+uint32_t SceneManager::GetAllEntities(EntityID* outBuffer, const uint32_t maxCount) {
+    const auto view = m_registry.Raw().view<SceneNodeComponent>();
+    if (!outBuffer) return static_cast<uint32_t>(view.size());
+
+    uint32_t written = 0;
+    for (const auto e : view) {
+        if (written >= maxCount) break;
+        outBuffer[written++] = static_cast<EntityID>(e);
+    }
+    return written;
+}
+
+EntityID SceneManager::FindEntityByName(const char* name) {
+    if (!name) return INVALID_ENTITY;
+    for (const auto view = m_registry.Raw().view<SceneNodeComponent>(); const auto e : view)
+        if (strcmp(view.get<SceneNodeComponent>(e).name, name) == 0) return static_cast<EntityID>(e);
+    return INVALID_ENTITY;
+}
+
+// Meshes
+
+void SceneManager::SetMesh(const EntityID entity, const AssetID mesh) {
+    if (!m_registry.IsValid(entity)) return;
+
+    if (!mesh.IsValid()) {
+        m_registry.RemoveComponent<MeshComponent>(entity);
+        return;
+    }
+
+    if (auto* component = m_registry.GetComponent<MeshComponent>(entity)) component->mesh = mesh;
+    else m_registry.AddComponent<MeshComponent>(entity).mesh = mesh;
+}
+
+bool SceneManager::GetMesh(const EntityID entity, AssetID* outMesh) {
+    const auto* component = m_registry.GetComponent<MeshComponent>(entity);
+    if (!component) return false;
+    if (outMesh) *outMesh = component->mesh;
+    return true;
+}
+
+// Rigidbodies
+
+void SceneManager::SetRigidBody(const EntityID entity, const RigidBodyDesc* desc) {
+    if (!m_registry.IsValid(entity)) return;
+
+    if (!desc) {
+        m_registry.RemoveComponent<RigidBodyComponent>(entity);
+        return;
+    }
+
+    if (auto* component = m_registry.GetComponent<RigidBodyComponent>(entity)) component->desc = *desc;
+    else m_registry.AddComponent<RigidBodyComponent>(entity).desc = *desc;
+}
+
+bool SceneManager::GetRigidBody(const EntityID entity, RigidBodyDesc* outDesc) {
+    const auto* component = m_registry.GetComponent<RigidBodyComponent>(entity);
+    if (!component) return false;
+    if (outDesc) *outDesc = component->desc;
+    return true;
 }
 
 // Factory functions

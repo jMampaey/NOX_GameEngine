@@ -2,8 +2,8 @@
 #pragma warning(disable: 4201) // nameless struct/union — used for vec swizzle aliases
 #include <cstdint>
 
-// Permanent asset identity (Phase 13) — included here so components and
-// MaterialAsset can hold an AssetID in Phase 14
+// Permanent asset identity (Phase 13) — components and MaterialAsset hold
+// AssetIDs, never runtime handles (Phase 14, Decision 2)
 #include "asset_id.hpp"
 
 // ── Primitive types ────────────────────────────────────────────────────────
@@ -64,12 +64,38 @@ constexpr auto INVALID_MATERIAL = UINT32_MAX;
 // MaterialAsset — a named, reusable material stored in MaterialRegistry.
 // Multiple entities reference the same asset by handle; mutating the asset
 // affects every entity that uses it next frame with no per-entity update.
-// name — human-readable label shown in the editor (not a unique key).
-// mat  — the underlying Material (texture + base tint) resolved at draw time.
+// name    — human-readable label shown in the editor (not a unique key).
+// texture — the texture ASSET (Phase 13 AssetID), not a TextureHandle. The
+//           handle is looked up at draw time by MaterialRegistry::Resolve, so
+//           a texture hot reload (which issues a new handle) needs no fix-up.
+//           INVALID_ASSET = untextured (white fallback).
+// tint    — RGBA8 packed base tint, multiplied with any per-entity override.
 // NOTE: POD struct — safe to pass across DLL boundaries.
 struct MaterialAsset {
-    char name[64] = {};
-    Material mat = {};
+    char     name[64] = {};
+    AssetID  texture  = INVALID_ASSET;
+    uint32_t tint     = 0xFFFFFFFF;
+};
+
+// ── Physics shape types ─────────────────────────────────────────────────────
+// Shared by IPhysics (bodies) and IScene (RigidBodyComponent), so the scene
+// interface doesn't have to include the physics interface.
+
+enum class ShapeType : uint32_t {
+    Box,
+    Sphere,
+    Capsule
+};
+
+// How a body participates in the simulation.
+//   Static    — never moves
+//   Dynamic   — driven by forces, gravity and collisions
+//   Kinematic — moved only by SetVelocity / SetTransform, pushes dynamic
+//               bodies but is not pushed back
+enum class MotionType : uint32_t {
+    Static,
+    Dynamic,
+    Kinematic
 };
 
 // ── Math types ─────────────────────────────────────────────────────────────
@@ -245,4 +271,23 @@ struct mat4 {
     }
 
     bool operator!=(const mat4& o) const { return !(*this == o); }
+};
+
+// ── RigidBodyDesc ──────────────────────────────────────────────────────────
+// A rigidbody's authored settings, stored on an entity (RigidBodyComponent)
+// and in scene files. No position or rotation: those come from the entity's
+// transform when the body is created (PhysicsSync, Play mode).
+// Fill only the fields relevant to the shape:
+//   Box     — halfExtents
+//   Sphere  — radius
+//   Capsule — radius, halfHeight (half the cylinder part)
+// mass is ignored for static bodies.
+// NOTE: POD struct — safe to pass across DLL boundaries.
+struct RigidBodyDesc {
+    ShapeType  shape       = ShapeType::Box;
+    MotionType motion      = MotionType::Dynamic;
+    vec3       halfExtents = {0.5f, 0.5f, 0.5f};
+    float      radius      = 0.5f;
+    float      halfHeight  = 0.5f;
+    float      mass        = 1.f;
 };

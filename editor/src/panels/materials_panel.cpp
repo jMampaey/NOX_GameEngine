@@ -1,7 +1,9 @@
 ﻿#include "materials_panel.hpp"
 #include "panel_utils.hpp"
 #include <imgui.h>
+#include <algorithm>
 #include <cstdio>
+#include <vector>
 
 void MaterialsPanel::Draw() {
     // Only matters if the window ends up floating (it's docked next to
@@ -44,7 +46,7 @@ void MaterialsPanel::Draw() {
 
 void MaterialsPanel::DrawMaterialEntry(const MaterialHandle handle, const MaterialAsset& assetRef,
                                        MaterialHandle& pendingDelete) {
-    // Work on a copy: Rename/SetMaterial below write to the slot assetRef points at
+    // Work on a copy: Rename / SetTexture / SetTint write to the slot assetRef points at
     const MaterialAsset asset = assetRef;
 
     ImGui::PushID(static_cast<int>(handle)); // names are not unique; handles are
@@ -60,43 +62,46 @@ void MaterialsPanel::DrawMaterialEntry(const MaterialHandle handle, const Materi
         if (ImGui::InputText("Name", nameBuf, sizeof(nameBuf)))
             m_materialRegistry->Rename(handle, nameBuf);
 
-        // Texture — picked from whatever is loaded in the TextureRegistry
-        Material mat = asset.mat;
-        const char* texPreview = "(none - white)";
-        std::string texPreviewText;
-        if (m_textureRegistry) {
-            m_textureRegistry->ForEach([&](const AssetID& id, const TextureHandle tex) {
-                if (tex == mat.texture) texPreviewText = TextureName(id);
-            });
-            if (!texPreviewText.empty()) texPreview = texPreviewText.c_str();
-        }
+        // Texture — any texture asset in the project, listed from the asset
+        // database. The material stores the asset's ID; the registry is asked
+        // to load it at its next FlushPending (Request), which is a safe point
+        // for GPU uploads — this panel runs in the middle of the UI frame.
+        const std::string preview = asset.texture.IsValid() ? TextureName(asset.texture) : "(none - white)";
+        if (ImGui::BeginCombo("Texture", preview.c_str())) {
+            if (ImGui::Selectable("(none - white)", !asset.texture.IsValid()))
+                m_materialRegistry->SetTexture(handle, INVALID_ASSET);
 
-        if (ImGui::BeginCombo("Texture", texPreview)) {
-            if (ImGui::Selectable("(none - white)", mat.texture == INVALID_TEXTURE)) {
-                mat.texture = INVALID_TEXTURE;
-                m_materialRegistry->SetMaterial(handle, mat);
-            }
-            if (m_textureRegistry) {
-                m_textureRegistry->ForEach([&](const AssetID& id, const TextureHandle tex) {
-                    ImGui::PushID(static_cast<int>(tex)); // two assets may share a file name
-                    const bool picked = ImGui::Selectable(TextureName(id).c_str(), tex == mat.texture);
-                    ImGui::PopID();
-                    if (picked) {
-                        mat.texture = tex;
-                        m_materialRegistry->SetMaterial(handle, mat);
-                    }
+            if (m_assetDatabase) {
+                // Collect first: selecting writes to the material registry,
+                // never while iterating the database
+                std::vector<const AssetRecord*> textures;
+                m_assetDatabase->ForEach(AssetType::Texture, [&](const AssetRecord& r) { textures.push_back(&r); });
+                std::sort(textures.begin(), textures.end(), [](const AssetRecord* x, const AssetRecord* y) {
+                    return x->sourcePath < y->sourcePath;
                 });
+
+                for (size_t i = 0; i < textures.size(); ++i) {
+                    const AssetRecord& record = *textures[i];
+                    ImGui::PushID(static_cast<int>(i)); // two assets may share a file name
+                    const bool picked = ImGui::Selectable(AssetDatabase::DisplayName(record).c_str(),
+                                                          record.id == asset.texture);
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", record.sourcePath.c_str());
+                    ImGui::PopID();
+
+                    if (picked) {
+                        m_materialRegistry->SetTexture(handle, record.id);
+                        if (m_textureRegistry) m_textureRegistry->Request(record.id);
+                    }
+                }
             }
             ImGui::EndCombo();
         }
 
         // Base tint — shared by every entity using this material
         float tint_f[4];
-        PanelUtils::UnpackTint(mat.tint, tint_f);
-        if (ImGui::ColorEdit4("Base tint", tint_f)) {
-            mat.tint = PanelUtils::PackTint(tint_f);
-            m_materialRegistry->SetMaterial(handle, mat);
-        }
+        PanelUtils::UnpackTint(asset.tint, tint_f);
+        if (ImGui::ColorEdit4("Base tint", tint_f))
+            m_materialRegistry->SetTint(handle, PanelUtils::PackTint(tint_f));
 
         if (ImGui::Button("Delete"))
             pendingDelete = handle;

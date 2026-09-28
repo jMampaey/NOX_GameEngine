@@ -41,14 +41,6 @@ private:
     // entity has no material or the registry is unavailable.
     [[nodiscard]] Material ResolveEntityMaterial(EntityID entity) const;
 
-    // TEMPORARY (until Phase 14 stores AssetIDs in MaterialAsset):
-    // TextureRegistry::FlushPending gives a hot-reloaded texture a NEW handle,
-    // and the renderer reuses freed slots — so one texture's new handle can
-    // equal another's old one. All handle changes are therefore collected
-    // first and applied to the materials in a single pass against the OLD
-    // handles; remapping texture by texture could remap a material twice.
-    void SyncMaterialTextures();
-
     GameState m_state;
     GameContext m_ctx;
 
@@ -61,10 +53,6 @@ private:
     // Not saved across hot reloads: Init recreates them along with the entities.
     MaterialHandle m_checkerMaterial = INVALID_MATERIAL;
     MaterialHandle m_gridMaterial    = INVALID_MATERIAL;
-
-    // Last texture handles seen from the registry (see SyncMaterialTextures)
-    TextureHandle m_lastCheckerTex = INVALID_TEXTURE;
-    TextureHandle m_lastGridTex    = INVALID_TEXTURE;
 
     // Drives the free-standing debug shape demo in Update (not saved across
     // hot reloads — restarting the animation is harmless)

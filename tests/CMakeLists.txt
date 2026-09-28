@@ -5,7 +5,9 @@
 #   modules/    the DLL modules through their interfaces — renderer, scene, scripting, physics, audio
 #   resources/  runtime asset loading — loaders and the mesh / texture / material registries
 #   assets/     the asset pipeline — OBJ import, cooking, .meta files, AssetID, scanner, watcher
+#   systems/    code that drives a whole scene — serializer (Phase 14)
 #   soak/       long-running and concurrency tests (engine.soak target, run separately)
+#   support/    shared test helpers (RecordingRenderer, cooked-file writers) — headers only
 #
 # main.cpp (the doctest entry point) stays here and is shared by every target.
 # A new test file goes into the folder that matches it and into the list below.
@@ -22,6 +24,7 @@ target_sources(engine.tests PRIVATE
         core/test_event_bus.cpp
         core/test_math.cpp
         core/test_log.cpp
+        core/test_file_utils.cpp
 
         # modules
         modules/test_renderer.cpp
@@ -48,6 +51,13 @@ target_sources(engine.tests PRIVATE
         assets/test_asset_scanner.cpp
         assets/test_asset_watcher.cpp
 
+        # systems
+        systems/test_scene_serializer.cpp
+
+        # shared helpers (headers — listed so they show up in the IDE)
+        support/stub_renderer.hpp
+        support/cooked_files.hpp
+
         # editor sources under test
         "${CMAKE_SOURCE_DIR}/editor/src/log_capture.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/asset_database.cpp"
@@ -55,16 +65,19 @@ target_sources(engine.tests PRIVATE
 )
 
 target_include_directories(engine.tests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}"          # shared helpers: #include "support/stub_renderer.hpp"
         "${CMAKE_SOURCE_DIR}/engine/core/src"
         "${CMAKE_SOURCE_DIR}/engine/scene/src"
         "${CMAKE_SOURCE_DIR}/editor/src"
 )
 
-# engine.cooker.objects provides obj_parser/cooker and their include directory
+# engine.cooker.objects provides obj_parser/cooker and their include directory;
+# engine.systems.objects the scene serializer
 target_link_libraries(engine.tests PRIVATE
         engine.core.objects
         engine.scene.objects
         engine.cooker.objects
+        engine.systems.objects
         doctest::doctest
         psapi
 )
@@ -83,6 +96,7 @@ target_sources(engine.soak PRIVATE
 )
 
 target_include_directories(engine.soak PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}"
         "${CMAKE_SOURCE_DIR}/engine/core/src"
         "${CMAKE_SOURCE_DIR}/engine/scene/src"
         "${CMAKE_SOURCE_DIR}/editor/src"

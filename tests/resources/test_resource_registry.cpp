@@ -280,6 +280,59 @@ TEST_SUITE("ResourceRegistry") {
         CHECK_FALSE(sawMissing);
     }
 
+    TEST_CASE("Request loads at the next FlushPending, not immediately") {
+        FakeContext ctx;
+        ctx.AddFile("a.res");
+        FakeRegistry reg;
+
+        reg.Request("a.res");
+        CHECK(ctx.loadCalls == 0);        // nothing loaded yet
+        CHECK(reg.Get("a.res") == kInvalid);
+        CHECK(reg.Count() == 1);          // but registered
+
+        reg.FlushPending(&ctx);
+        CHECK(ctx.loadCalls == 1);
+        CHECK(reg.Get("a.res") != kInvalid);
+    }
+
+    TEST_CASE("Request of a loaded key does nothing") {
+        FakeContext ctx;
+        ctx.AddFile("a.res");
+        FakeRegistry reg;
+
+        const uint32_t h = reg.Load("a.res", &ctx);
+        reg.Request("a.res");
+        reg.FlushPending(&ctx);
+        CHECK(ctx.loadCalls == 1);        // no reload
+        CHECK(reg.Get("a.res") == h);
+    }
+
+    TEST_CASE("Request retries a key whose load failed") {
+        FakeContext ctx;
+        FakeRegistry reg;
+
+        reg.Request("late.res");
+        reg.FlushPending(&ctx);           // file doesn't exist yet
+        CHECK(reg.Get("late.res") == kInvalid);
+
+        ctx.AddFile("late.res");
+        reg.Request("late.res");
+        reg.FlushPending(&ctx);
+        CHECK(reg.Get("late.res") != kInvalid);
+    }
+
+    TEST_CASE("Request ignores invalid keys and respects capacity") {
+        FakeContext ctx;
+        FakeRegistry reg;
+
+        reg.Request(nullptr);
+        CHECK(reg.Count() == 0);
+
+        const char* files[] = {"0.res", "1.res", "2.res", "3.res", "4.res"};
+        for (const char* file : files) reg.Request(file);
+        CHECK(reg.Count() == FakeTraits::kCapacity);
+    }
+
     TEST_CASE("Init's root is passed to every load and reload") {
         FakeContext ctx;
         ctx.AddFile("a.res");

@@ -1,5 +1,6 @@
 #include "asset_meta.hpp"
 #include "log.hpp"
+#include "file_utils.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -7,42 +8,16 @@
 #include <cstring>
 #include <string>
 
-#ifdef _WIN32
-#define WIN32_LEAN_AND_MEAN
-#include <Windows.h>
-#endif
 
 namespace {
     // A .meta is a few dozen bytes; anything much larger is not one of ours
-    constexpr long kMaxMetaFileSize = 64 * 1024;
+    constexpr size_t kMaxMetaFileSize = 64 * 1024;
 
-    bool ReadWholeFile(const char* path, std::string* out, bool* outExists) {
-        *outExists = false;
+    bool FileExists(const char* path) {
         FILE* f = nullptr;
         if (fopen_s(&f, path, "rb") != 0 || !f) return false;
-        *outExists = true;
-
-        bool ok = false;
-        if (fseek(f, 0, SEEK_END) == 0) {
-            const long size = ftell(f);
-            if (size >= 0 && size <= kMaxMetaFileSize && fseek(f, 0, SEEK_SET) == 0) {
-                out->resize(static_cast<size_t>(size));
-                ok = size == 0 || fread(out->data(), 1, out->size(), f) == out->size();
-            }
-        }
         fclose(f);
-        return ok;
-    }
-
-    // Replaces `to` with `from` in one step. On Windows MoveFileExA with
-    // REPLACE_EXISTING is atomic on the same volume, and WRITE_THROUGH waits
-    // until the move has reached the disk.
-    bool MoveOverExisting(const char* from, const char* to) {
-#ifdef _WIN32
-        return MoveFileExA(from, to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
-#else
-        return std::rename(from, to) == 0;
-#endif
+        return true;
     }
 }
 
@@ -84,9 +59,8 @@ MetaReadResult ReadMeta(const char* metaPath, AssetMeta* out) {
     if (!metaPath || !out) return MetaReadResult::NotFound;
 
     std::string text;
-    bool exists = false;
-    if (!ReadWholeFile(metaPath, &text, &exists)) {
-        if (!exists) return MetaReadResult::NotFound;
+    if (!ReadWholeFile(metaPath, &text, kMaxMetaFileSize)) {
+        if (!FileExists(metaPath)) return MetaReadResult::NotFound;
         Log::Warning("[AssetMeta] '{}': could not be read (or is larger than {} bytes)", metaPath, kMaxMetaFileSize);
         return MetaReadResult::Malformed;
     }
@@ -152,18 +126,8 @@ bool WriteMeta(const char* metaPath, const AssetMeta& meta) {
     json["metaVersion"] = ASSET_META_VERSION;
     const std::string text = json.dump(2) + "\n";
 
-    const std::string tempPath = std::string(metaPath) + ".tmp";
-
-    FILE* f = nullptr;
-    if (fopen_s(&f, tempPath.c_str(), "wb") != 0 || !f) {
-        Log::Warning("[AssetMeta] '{}': cannot create temp file", tempPath);
-        return false;
-    }
-    const bool written = fwrite(text.data(), 1, text.size(), f) == text.size();
-    const bool closed  = fclose(f) == 0;
-
-    if (!written || !closed || !MoveOverExisting(tempPath.c_str(), metaPath)) {
-        remove(tempPath.c_str());
+    // Temp file + replace, so a crash never leaves a half-written .meta
+    if (!WriteFileAtomic(metaPath, text.data(), text.size())) {
         Log::Warning("[AssetMeta] '{}': write failed - the previous file is unchanged", metaPath);
         return false;
     }

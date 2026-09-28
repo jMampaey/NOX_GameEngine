@@ -41,6 +41,10 @@
 //                  the file) loads it. Loading an already-loaded key returns
 //                  the cached handle; loading a registered-but-failed key
 //                  retries immediately.
+//   Request      — register a key and load it at the next FlushPending, without
+//                  loading now. For callers that aren't at a safe point to
+//                  upload (e.g. an editor panel drawing its UI): the load
+//                  happens where FlushPending runs, outside the render pass.
 //   Get          — current handle, or kInvalid when unknown or not loaded yet.
 //   MarkStale    — schedule a (re)load of a registered key on the next
 //                  FlushPending. Unknown keys are ignored.
@@ -155,6 +159,32 @@ public:
 
         LogLoadResult(e);
         return e.handle;
+    }
+
+    void Request(const Key& key) {
+        if (!IsValidKey(key)) return;
+
+        if (const uint32_t existing = Find(key); existing < kCapacity) {
+            // Already loaded: nothing to do. Registered but not loaded (a failed
+            // or pending load): try again at the next FlushPending.
+            if (m_entries[existing].handle == kInvalid) m_entries[existing].pendingReload = true;
+            return;
+        }
+
+        if (m_count >= kCapacity) {
+            Log::Error("[{}] capacity ({}) exceeded - cannot request '{}'", Traits::kName, kCapacity, DescribeKey(key));
+            return;
+        }
+
+        uint32_t slot = 0;
+        while (m_entries[slot].occupied) ++slot;
+
+        Entry& e        = m_entries[slot];
+        e.key           = key;
+        e.handle        = kInvalid;
+        e.pendingReload = true;
+        e.occupied      = true;
+        ++m_count;
     }
 
     [[nodiscard]] Handle Get(const Key& key) const {

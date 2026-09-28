@@ -16,8 +16,9 @@
 //   - Edits affect every entity that uses the material; per-entity tint
 //     overrides stay in the Inspector.
 //
-// Textures are listed by the name of their source file, looked up through the
-// AssetDatabase (the registry itself only knows AssetIDs).
+// The texture picker lists every texture ASSET from the AssetDatabase — not
+// only the loaded ones. A material stores the texture's AssetID; picking one
+// asks the TextureRegistry to load it at the next safe point (Request).
 //
 // Closed by default — opened from Window > Materials.
 
