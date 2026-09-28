@@ -47,34 +47,28 @@ void ViewportPanel::Draw() {
 void ViewportPanel::Update(const float deltaTime) {
     if (!m_platform || !m_renderer) return;
 
-    const bool rmbDown = m_platform->IsMouseButtonDown(MouseButton::Right);
-    const bool active  = IsOpen() && m_hovered && rmbDown;
+    void* const hwnd    = m_platform->GetWindowHandle();
+    const bool  rmbDown = m_platform->IsMouseButtonDown(MouseButton::Right);
+
+    // ── Fly mode ───────────────────────────────────────────────────────────
+    // Starts on RMB over the viewport; once started, hover no longer matters
+    // (the cursor is hidden and locked), only the button. Ends on release,
+    // on focus loss (Alt+Tab, another window) or when the panel closes, so the
+    // cursor can never get stuck hidden.
+    const bool wasFlying = m_mouseCapture.IsActive();
+    const bool flying    = rmbDown && IsOpen() && MouseCapture::HasFocus(hwnd) && (wasFlying || m_hovered);
+
+    if (flying && !wasFlying) m_mouseCapture.Begin(hwnd);
+    if (!flying && wasFlying) m_mouseCapture.End();
 
     // ── Mouse delta for camera look ────────────────────────────────────────
-    // Read absolute screen position and compute per-frame delta here so the
-    // camera never touches raw coordinates.
-    // Zero the delta on the FIRST active frame (RMB just pressed or viewport
-    // just hovered) to prevent the camera from jumping from wherever the
-    // cursor was before activation. A small drag threshold also filters out
-    // the natural hand jitter that occurs the moment the button is pressed.
-    const auto [mouseX, mouseY] = m_platform->GetMousePosition();
-
+    // Measured from the lock point and warped back each frame, so there is no
+    // screen edge. Zero on the first frame (RMB just pressed), so the camera
+    // never jumps.
     float dx = 0.f, dy = 0.f;
-    if (active && m_cameraWasActive) {
-        dx = static_cast<float>(mouseX - m_lastMouseX);
-        dy = static_cast<float>(mouseY - m_lastMouseY);
+    if (flying && wasFlying) m_mouseCapture.ConsumeDelta(dx, dy);
 
-        // Dead-zone: ignore sub-pixel jitter (1 px at typical sensitivity ≈ 0.2°)
-        constexpr float kDeadZone = 1.5f;
-        if (dx > -kDeadZone && dx < kDeadZone) dx = 0.f;
-        if (dy > -kDeadZone && dy < kDeadZone) dy = 0.f;
-    }
-
-    m_lastMouseX      = mouseX;
-    m_lastMouseY      = mouseY;
-    m_cameraWasActive = active;
-
-    camera.Update(m_platform, deltaTime, active, dx, dy);
+    camera.Update(m_platform, deltaTime, flying, dx, dy);
 
     // Push camera matrices to renderer before any DrawMesh calls this frame
     const float aspect = m_lastSize.y > 0.f ? m_lastSize.x / m_lastSize.y : 1.f;

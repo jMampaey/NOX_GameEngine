@@ -4,6 +4,7 @@
 #include "i_renderer.hpp"
 #include "i_platform.hpp"
 #include "editor_camera.hpp"
+#include "mouse_capture.hpp"
 #include "i_debug_draw.hpp"
 #include "play_controller.hpp"
 #include <imgui.h>
@@ -11,8 +12,10 @@
 
 // ── ViewportPanel ──────────────────────────────────────────────────────────
 // Displays the offscreen render target and drives the editor camera.
-// Camera only moves when the viewport is open, hovered, and right-click is held.
-// While closed, the offscreen target keeps its last size.
+// Camera flying starts when right-click is pressed over the open viewport and
+// lasts until it is released: the cursor is hidden and locked meanwhile
+// (MouseCapture), so looking around is unlimited. Losing window focus or
+// closing the panel ends it too. While closed, the offscreen target keeps its last size.
 //
 // A toolbar above the image drives Play mode (PlayController): Play, Pause /
 // Resume, Step, Stop. While playing or paused the image gets a coloured border
@@ -61,8 +64,6 @@ private:
     IPlatform* m_platform = nullptr;
     IDebugDraw* m_debugDraw = nullptr;
     PlayController* m_play = nullptr;
-    bool    m_hovered           = false;
-    bool    m_cameraWasActive   = false;  // zeroes delta on the first active frame (RMB just pressed)
-    int32_t m_lastMouseX        = 0;
-    int32_t m_lastMouseY        = 0;
+    bool         m_hovered = false;
+    MouseCapture m_mouseCapture; // active while flying; hides + locks the cursor
 };
