@@ -764,6 +764,20 @@ TEST_SUITE("Scene - components and queries") {
         CHECK(material == 3u);
     }
 
+    TEST_CASE("GetParent returns the parent, INVALID_ENTITY for roots and unknown entities") {
+        SceneManager scene;
+        const EntityID root  = scene.CreateEntity("Root");
+        const EntityID child = scene.CreateEntity("Child");
+        scene.SetParent(child, root);
+
+        CHECK(scene.GetParent(child) == root);
+        CHECK(scene.GetParent(root) == INVALID_ENTITY);
+        CHECK(scene.GetParent(INVALID_ENTITY) == INVALID_ENTITY);
+
+        scene.SetParent(child, INVALID_ENTITY);
+        CHECK(scene.GetParent(child) == INVALID_ENTITY);
+    }
+
     TEST_CASE("Clear removes every entity and CreateEntity keeps working") {
         SceneManager scene;
         const EntityID a = scene.CreateEntity("A");

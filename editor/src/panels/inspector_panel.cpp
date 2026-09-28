@@ -3,6 +3,13 @@
 #include "math.hpp"
 #include <imgui.h>
 
+#include <algorithm>
+#include <vector>
+
+namespace {
+    const ImVec4 kWarning = {1.00f, 0.80f, 0.30f, 1.f};
+}
+
 void InspectorPanel::Draw() {
     if (!ImGui::Begin(GetName(), OpenFlag())) {
         ImGui::End();
@@ -20,7 +27,9 @@ void InspectorPanel::Draw() {
         ImGui::Separator();
 
         DrawTransformSection(selected);
+        DrawMeshSection(selected);
         DrawMaterialSection(selected);
+        DrawRigidBodySection(selected);
     }
 
     ImGui::End();
@@ -110,6 +119,151 @@ void InspectorPanel::DrawMaterialSection(const EntityID selected) {
         MarkDirty();
     }
 
-    if (!currentAsset)
+    if (!currentAsset) {
         ImGui::TextDisabled("Assigned material was deleted — using the white fallback");
+        return;
+    }
+
+    // The material's texture asset was deleted (Revision 9): it draws untextured
+    if (currentAsset->texture.IsValid() && m_assetDatabase && !m_assetDatabase->Find(currentAsset->texture))
+        ImGui::TextColored(kWarning, "Texture asset %s no longer exists - drawn untextured",
+                           AssetName(currentAsset->texture).c_str());
+}
+
+// ── Mesh ───────────────────────────────────────────────────────────────────
+
+void InspectorPanel::DrawMeshSection(const EntityID selected) {
+    ImGui::Spacing();
+    if (!ImGui::CollapsingHeader("Mesh", ImGuiTreeNodeFlags_DefaultOpen)) return;
+
+    AssetID current;
+    const bool hasMesh = m_scene->GetMesh(selected, &current);
+    const std::string preview = hasMesh ? AssetName(current) : "(none)";
+
+    if (ImGui::BeginCombo("Mesh##picker", preview.c_str())) {
+        if (ImGui::Selectable("(none)", !hasMesh)) {
+            m_scene->SetMesh(selected, INVALID_ASSET);
+            MarkDirty();
+        }
+
+        if (m_assetDatabase) {
+            // Collect first: selecting writes to the scene and the registry,
+            // never while iterating the database
+            std::vector<const AssetRecord*> meshes;
+            m_assetDatabase->ForEach(AssetType::Mesh, [&](const AssetRecord& r) { meshes.push_back(&r); });
+            std::sort(meshes.begin(), meshes.end(),
+                      [](const AssetRecord* a, const AssetRecord* b) { return a->sourcePath < b->sourcePath; });
+
+            for (size_t i = 0; i < meshes.size(); ++i) {
+                const AssetRecord& record = *meshes[i];
+                ImGui::PushID(static_cast<int>(i)); // two assets may share a file name
+                const bool picked = ImGui::Selectable(AssetDatabase::DisplayName(record).c_str(),
+                                                      hasMesh && record.id == current);
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", record.sourcePath.c_str());
+                ImGui::PopID();
+
+                if (picked) {
+                    m_scene->SetMesh(selected, record.id);
+                    // Loaded at the next FlushPending — this panel runs mid-frame
+                    if (m_meshRegistry) m_meshRegistry->Request(record.id);
+                    MarkDirty();
+                }
+            }
+        }
+        ImGui::EndCombo();
+    }
+
+    // A reference to an asset that was deleted (Revision 9): not drawn, no error
+    if (hasMesh && m_assetDatabase && !m_assetDatabase->Find(current))
+        ImGui::TextColored(kWarning, "Mesh asset %s no longer exists - not drawn", AssetName(current).c_str());
+}
+
+// ── Rigidbody ──────────────────────────────────────────────────────────────
+
+void InspectorPanel::DrawRigidBodySection(const EntityID selected) {
+    ImGui::Spacing();
+    if (!ImGui::CollapsingHeader("Rigidbody", ImGuiTreeNodeFlags_DefaultOpen)) return;
+
+    // Bodies are created from these settings when Play starts; changing them
+    // mid-play wouldn't reach the running body
+    const bool playing = m_play && !m_play->IsEditing();
+    ImGui::BeginDisabled(playing);
+
+    RigidBodyDesc desc;
+    if (!m_scene->GetRigidBody(selected, &desc)) {
+        if (ImGui::Button("Add Rigidbody")) {
+            const RigidBodyDesc defaults; // a dynamic 1 kg box, half-extent 0.5
+            m_scene->SetRigidBody(selected, &defaults);
+            MarkDirty();
+        }
+        ImGui::EndDisabled();
+        if (playing) ImGui::TextDisabled("Stop playing to change rigidbodies");
+        return;
+    }
+
+    bool changed = false;
+
+    static const char* kShapes[]  = {"Box", "Sphere", "Capsule"};
+    static const char* kMotions[] = {"Static", "Dynamic", "Kinematic"};
+
+    int shape = static_cast<int>(desc.shape);
+    if (ImGui::Combo("Shape", &shape, kShapes, IM_ARRAYSIZE(kShapes))) {
+        desc.shape = static_cast<ShapeType>(shape);
+        changed    = true;
+    }
+
+    // Only the sizes the shape uses; the others keep their values
+    constexpr float kMinSize = 0.001f;
+    switch (desc.shape) {
+        case ShapeType::Box: {
+            float half[3] = {desc.halfExtents.x, desc.halfExtents.y, desc.halfExtents.z};
+            if (ImGui::DragFloat3("Half extents", half, 0.01f, kMinSize, 1000.f)) {
+                desc.halfExtents = {half[0], half[1], half[2]};
+                changed          = true;
+            }
+            break;
+        }
+        case ShapeType::Sphere:
+            changed |= ImGui::DragFloat("Radius", &desc.radius, 0.01f, kMinSize, 1000.f);
+            break;
+        case ShapeType::Capsule:
+            changed |= ImGui::DragFloat("Radius", &desc.radius, 0.01f, kMinSize, 1000.f);
+            changed |= ImGui::DragFloat("Half height", &desc.halfHeight, 0.01f, kMinSize, 1000.f);
+            break;
+    }
+
+    int motion = static_cast<int>(desc.motion);
+    if (ImGui::Combo("Motion", &motion, kMotions, IM_ARRAYSIZE(kMotions))) {
+        desc.motion = static_cast<MotionType>(motion);
+        changed     = true;
+    }
+
+    if (desc.motion != MotionType::Static)
+        changed |= ImGui::DragFloat("Mass (kg)", &desc.mass, 0.05f, kMinSize, 100000.f);
+
+    if (changed) {
+        m_scene->SetRigidBody(selected, &desc);
+        MarkDirty();
+    }
+
+    if (ImGui::Button("Remove Rigidbody")) {
+        m_scene->SetRigidBody(selected, nullptr);
+        MarkDirty();
+    }
+
+    ImGui::EndDisabled();
+    if (playing) ImGui::TextDisabled("Stop playing to change rigidbodies");
+
+    // Decision 9: only root entities are simulated
+    if (m_scene->GetParent(selected) != INVALID_ENTITY)
+        ImGui::TextColored(kWarning, "Not simulated: only root entities get a physics body");
+}
+
+std::string InspectorPanel::AssetName(const AssetID& id) const {
+    if (m_assetDatabase)
+        if (const AssetRecord* record = m_assetDatabase->Find(id)) return AssetDatabase::DisplayName(*record);
+
+    char uuid[AssetID::kStringSize];
+    id.ToString(uuid, sizeof(uuid));
+    return std::string(uuid, 8) + "...";
 }

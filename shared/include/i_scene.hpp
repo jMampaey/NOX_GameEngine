@@ -37,6 +37,9 @@ struct IScene : IModule {
     virtual void GetChildren(EntityID id, EntityID* outBuffer, uint32_t capacity, uint32_t* outCount) = 0;
     virtual void SetSiblingOrder(EntityID id, uint32_t order) = 0;
 
+    // The entity's parent, or INVALID_ENTITY for a root or an unknown entity
+    virtual EntityID GetParent(EntityID id) = 0;
+
     // Transforms
     virtual void GetLocalTransform(EntityID id, vec3* outPosition, vec3* outRotation, vec3* outScale) = 0;
     virtual void GetWorldTransform(EntityID id, mat4* outTransform) = 0;

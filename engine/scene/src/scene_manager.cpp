@@ -77,6 +77,11 @@ void SceneManager::SetSiblingOrder(const EntityID entity, const uint32_t order) 
     if (auto* node = m_registry.GetComponent<SceneNodeComponent>(entity)) node->order = order;
 }
 
+EntityID SceneManager::GetParent(const EntityID entity) {
+    const auto* node = m_registry.GetComponent<SceneNodeComponent>(entity);
+    return node ? node->parent : INVALID_ENTITY;
+}
+
 uint32_t SceneManager::GetRootEntities(EntityID* outBuffer, const uint32_t maxCount) {
     uint32_t count = 0;
 

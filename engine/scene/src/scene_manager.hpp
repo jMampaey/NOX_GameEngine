@@ -53,6 +53,7 @@ public:
 
     void GetChildren(EntityID entity, EntityID* outBuffer, uint32_t capacity, uint32_t* outCount) override;
     void SetSiblingOrder(EntityID entity, uint32_t order) override;
+    EntityID GetParent(EntityID entity) override;
 
     void GetLocalTransform(EntityID entity, vec3* outPosition, vec3* outRotation, vec3* outScale) override;
     void GetWorldTransform(EntityID entity, mat4* outTransform) override;

@@ -228,6 +228,7 @@ struct EditorApp {
 
         ui.SetScene(scene);
         ui.SetMaterialRegistry(&materialRegistry);
+        ui.SetMeshRegistry(&meshRegistry);
         ui.SetRenderer(renderer);
         ui.SetPlatform(platform);
         ui.SetOffscreenHandles(offscreen_cpu, offscreen_gpu);

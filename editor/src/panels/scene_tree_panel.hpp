@@ -2,25 +2,67 @@
 
 #include "i_panel.hpp"
 #include "i_scene.hpp"
+#include "material_registry.hpp"
+#include "play_controller.hpp"
+#include "scene_document.hpp"
 #include "types.hpp"
 
 // ── SceneTreePanel ─────────────────────────────────────────────────────────
-// Displays the scene hierarchy and manages the selected entity
-// InspectorPanel reads the selection via GetSelected()
+// Displays the scene hierarchy and manages the selected entity.
+// InspectorPanel reads the selection via GetSelected().
+//
+// Editing (Phase 14, Step 4) — right-click an entity, or the empty area:
+//   Create Empty            (empty area)   a new root
+//   Create Child                           a new last child of the entity
+//   Rename            F2                   inline text field; Enter keeps, Escape cancels
+//   Duplicate         Ctrl+D               the entity and its subtree (SceneEdit::Duplicate)
+//   Delete            Del                  the entity AND its subtree
+// Shortcuts work while the Scene Tree has focus. Everything is disabled while
+// playing (Stop would throw it away), and every edit marks the scene dirty.
+// Edits are collected while the tree is drawn and applied afterwards, so the
+// hierarchy never changes in the middle of being walked.
 
 class SceneTreePanel : public IPanel {
 public:
     SceneTreePanel() : IPanel("Scene Tree") {}
 
     void SetScene(IScene* scene) { m_scene = scene; }
+    void SetMaterialRegistry(MaterialRegistry* materials) { m_materials = materials; }
+    void SetPlayController(const PlayController* play) { m_play = play; }
+    void SetSceneDocument(SceneDocument* document) { m_document = document; }
 
     void Draw() override;
     [[nodiscard]] EntityID GetSelected() const { return m_selected; }
-    void SetSelected(const EntityID& entity) { m_selected = entity; }
+    void SetSelected(const EntityID& entity) {
+        m_selected = entity;
+        m_renaming = INVALID_ENTITY;
+    }
 
 private:
-    void DrawEntityNode(EntityID entity);
+    enum class Action { None, CreateRoot, CreateChild, Rename, Duplicate, Delete };
 
-    IScene* m_scene = nullptr;
+    void DrawEntityNode(EntityID entity);
+    void DrawRenameField(EntityID entity);
+    bool DrawContextMenu(EntityID entity); // true if an item was chosen
+    void HandleShortcuts();
+    void ApplyPendingAction();
+
+    [[nodiscard]] bool CanEdit() const { return m_scene && (!m_play || m_play->IsEditing()); }
+    void MarkDirty() const { if (m_document) m_document->MarkDirty(); }
+
+    IScene*               m_scene     = nullptr;
+    MaterialRegistry*     m_materials = nullptr;
+    const PlayController* m_play      = nullptr;
+    SceneDocument*        m_document  = nullptr;
+
     EntityID m_selected = INVALID_ENTITY;
+
+    // Inline rename
+    EntityID m_renaming          = INVALID_ENTITY;
+    bool     m_renameFocusNeeded = false;
+    char     m_renameBuffer[64]  = {};
+
+    // Chosen while drawing, applied after the tree is drawn
+    Action   m_pendingAction = Action::None;
+    EntityID m_pendingTarget = INVALID_ENTITY;
 };

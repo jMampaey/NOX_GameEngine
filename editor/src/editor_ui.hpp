@@ -89,7 +89,11 @@ struct EditorUI {
     void SetMaterialRegistry(MaterialRegistry* materialRegistry) {
         inspector.SetMaterialRegistry(materialRegistry);
         materials.SetMaterialRegistry(materialRegistry);
+        sceneTree.SetMaterialRegistry(materialRegistry); // Duplicate reuses materials
     }
+
+    // The inspector's mesh picker requests the chosen mesh from it
+    void SetMeshRegistry(MeshRegistry* meshRegistry) { inspector.SetMeshRegistry(meshRegistry); }
 
     // Play mode: the viewport toolbar drives it, the inspector forwards
     // transform edits to it, and a Stop clears the selection (entity IDs change)
@@ -97,6 +101,7 @@ struct EditorUI {
         m_play = play;
         viewport.SetPlayController(play);
         inspector.SetPlayController(play);
+        sceneTree.SetPlayController(play); // no scene edits while playing
         if (play) play->onSceneRestored = [this] { sceneTree.SetSelected(INVALID_ENTITY); };
     }
 

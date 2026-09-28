@@ -133,6 +133,7 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
     // named through the asset database
     if (textureRegistry) materials.SetTextureRegistry(textureRegistry);
     materials.SetAssetDatabase(&m_assetDatabase);
+    inspector.SetAssetDatabase(&m_assetDatabase); // mesh picker, missing-asset warnings
 
     // ── Asset pipeline ─────────────────────────────────────────────────────
     // BeginFrame drains the watcher's queue into this bus every frame, so it
@@ -384,6 +385,7 @@ void EditorUI::SetSceneDocument(SceneDocument* document, const char* sceneDirect
     m_sceneDirectory = sceneDirectory ? sceneDirectory : "";
 
     inspector.SetSceneDocument(document);
+    sceneTree.SetSceneDocument(document);
     materials.SetSceneDocument(document);
     assets.SetSceneDirectory(m_sceneDirectory.c_str());
     assets.onOpenScene = [this](const std::string& path) {

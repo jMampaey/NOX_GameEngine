@@ -6,10 +6,23 @@
 #include "material_registry.hpp"
 #include "play_controller.hpp"
 #include "scene_document.hpp"
+#include "asset_database.hpp"
+#include "mesh_registry.hpp"
+
+#include <string>
 
 // ── InspectorPanel ─────────────────────────────────────────────────────────
-// Displays transform and material data for the entity selected in the
-// SceneTreePanel.
+// Displays and edits the entity selected in the SceneTreePanel: name is shown,
+// then Transform, Mesh, Material and Rigidbody sections.
+//
+// Mesh section: every mesh asset in the AssetDatabase by name, plus "None".
+// Picking one sets the MeshComponent and asks the MeshRegistry to load it at
+// the next safe point (Request). A mesh reference whose asset no longer exists
+// shows a warning (the entity simply isn't drawn).
+//
+// Rigidbody section: Add / Remove, shape, the size fields that apply to the
+// shape, motion type, and mass (not for static bodies). Disabled while
+// playing — bodies are created from these settings when Play starts.
 //
 // Material section:
 //   - Shows the material currently assigned to the selected entity.
@@ -27,6 +40,8 @@ public:
     void SetScene(IScene* scene)                  { m_scene            = scene; }
     void SetSceneTree(SceneTreePanel* tree)       { m_treePanel        = tree; }
     void SetMaterialRegistry(MaterialRegistry* r) { m_materialRegistry = r; }
+    void SetMeshRegistry(MeshRegistry* r)         { m_meshRegistry     = r; }
+    void SetAssetDatabase(const AssetDatabase* d) { m_assetDatabase    = d; }
 
     // Optional: transform edits made while playing are forwarded to it, so the
     // entity's physics body is teleported along (PlayController::OnTransformEdited)
@@ -40,10 +55,17 @@ public:
 private:
     void DrawTransformSection(EntityID selected);
     void DrawMaterialSection(EntityID selected);
+    void DrawMeshSection(EntityID selected);
+    void DrawRigidBodySection(EntityID selected);
+
+    // "Name" of an asset, or a short UUID when the database doesn't know it
+    [[nodiscard]] std::string AssetName(const AssetID& id) const;
 
     IScene*           m_scene            = nullptr;
     SceneTreePanel*   m_treePanel        = nullptr;
     MaterialRegistry* m_materialRegistry = nullptr;
+    MeshRegistry*        m_meshRegistry  = nullptr;
+    const AssetDatabase* m_assetDatabase = nullptr;
     PlayController*   m_play             = nullptr;
     SceneDocument*    m_document         = nullptr;
 

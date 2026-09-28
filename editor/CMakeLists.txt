@@ -19,6 +19,8 @@ target_sources(editor PRIVATE
         src/play_controller.hpp
         src/scene_document.cpp
         src/scene_document.hpp
+        src/scene_edit.cpp
+        src/scene_edit.hpp
         src/panels/i_panel.hpp
         src/panels/panel_utils.hpp
         src/panels/scene_tree_panel.cpp
