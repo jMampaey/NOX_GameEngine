@@ -15,6 +15,8 @@ target_sources(editor PRIVATE
         src/crash_handler.hpp
         src/log_capture.cpp
         src/log_capture.hpp
+        src/play_controller.cpp
+        src/play_controller.hpp
         src/panels/i_panel.hpp
         src/panels/panel_utils.hpp
         src/panels/scene_tree_panel.cpp

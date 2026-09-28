@@ -2,6 +2,7 @@
 #include "i_scripting.hpp"
 #include "game_context.hpp"
 #include "module_loader.hpp"
+#include "scene_manager.hpp"
 
 #include <cstring>
 #include <string>
@@ -338,6 +339,45 @@ TEST_SUITE("Scripting - reload of a game.dll that isn't ready") {
         s->ReloadGame();
         CHECK(reloads == 2);
         CHECK(s->GetGame() != nullptr);
+
+        s->Shutdown();
+        f.mod.Destroy(s);
+    }
+}
+
+// ── The scene belongs to the editor (Phase 14) ─────────────────────────────
+
+TEST_SUITE("Scripting - the scene survives game reloads") {
+    TEST_CASE("Hot-reloading game.dll leaves the scene's entities and transforms unchanged") {
+        ScriptingFixture f;
+        REQUIRE(f.Valid());
+
+        SceneManager scene;
+        const EntityID floor = scene.CreateEntity("Floor");
+        const EntityID box   = scene.CreateEntity("Box");
+        scene.SetLocalPosition(floor, {0.f, -1.f, 0.f});
+        scene.SetLocalPosition(box, {0.25f, 5.f, -0.5f});
+
+        GameContext context;
+        context.scene = &scene;
+
+        IScripting* s = f.mod.Create();
+        REQUIRE(s != nullptr);
+        s->Init();
+        REQUIRE(s->LoadGame(GameDllPath().c_str(), context));
+        for (auto i = 0; i < 5; ++i) s->GetGame()->Update(0.016f);
+
+        s->ReloadGame();
+        REQUIRE(s->GetGame() != nullptr);
+        s->GetGame()->Update(0.016f);
+        s->UnloadGame(); // even without any game, the scene stays
+
+        CHECK(scene.GetAllEntities(nullptr, 0) == 2);
+        vec3 position, rotation, scale;
+        scene.GetLocalTransform(box, &position, &rotation, &scale);
+        CHECK(position == vec3{0.25f, 5.f, -0.5f});
+        scene.GetLocalTransform(floor, &position, &rotation, &scale);
+        CHECK(position == vec3{0.f, -1.f, 0.f});
 
         s->Shutdown();
         f.mod.Destroy(s);

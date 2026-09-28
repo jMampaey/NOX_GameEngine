@@ -1261,17 +1261,18 @@ These rules apply to every field:
 - [ ] Log every load or save result to the console panel. A failed load shows `SceneResult::message`.
 - [ ] Inspector: a warning next to a mesh or texture reference whose asset no longer exists (Revision 9)
 
-**Step 5 — Play mode and `game.dll` cleanup**
-- [ ] Add `editor/src/play_controller.cpp/.hpp` — an `EditorMode { Edit, Play, Paused }` state machine that owns the snapshot string and the `PhysicsSync` instance
-  - **Play**: `SaveToString(snapshot)` → `physicsSync.Begin` → mode = Play
-  - **Per frame in Play**: `physicsSync.Step(dt)` → `game->Update(dt)`. In Edit and Paused: neither runs, and `RenderSystem::Draw` always runs.
-  - **Pause / Resume**: toggle between Play and Paused, plus a "Step one frame" button while paused
-  - **Stop**: `physicsSync.End()` → `LoadFromString(snapshot)` → `SceneAssets::EnsureLoaded` → clear the selection → mode = Edit
-- [ ] Viewport toolbar with Play / Pause / Stop buttons, plus a clear visual cue while playing (e.g. a coloured viewport border), so play-time edits are never mistaken for real ones
-- [ ] While in Play: disable File > New/Open/Save and scene-tree create/delete/duplicate. Inspector transform edits are allowed and forwarded to `physicsSync.OnTransformEdited`.
+**Step 5 — Play mode and `game.dll` cleanup** ✅ *(Delivery 4 — built before Step 4)*
+- [x] `editor/src/play_controller.cpp/.hpp` — `PlayController` with `Mode { Edit, Play, Paused }`, owning the snapshot string and the `PhysicsSync`:
+  - **Play**: `SaveToString(snapshot)` (if that fails: stay in Edit, logged) → `PhysicsSync::Begin` → Play
+  - **Per frame** (`Update(dt, game)`): Play → `PhysicsSync::Step(dt)` then `game->Update(dt)`; Paused → only a requested single step, with a fixed `1/60` s; Edit → nothing. `game` may be null. The editor calls it *before* `RenderSystem::Draw`, inside the offscreen pass, so the scene is drawn where physics left it; the scene is drawn in every mode.
+  - **Pause / Resume / StepOnce**
+  - **Stop**: `PhysicsSync::End` → `LoadFromString(snapshot)` → `SceneAssets::EnsureLoaded` → Edit → `onSceneRestored` (the editor clears the selection, because entity IDs change). Closing the editor while playing stops first, while physics and the registries are still alive.
+- [x] Viewport toolbar: Play / Pause / Resume / Step / Stop, a "PLAYING — changes are discarded on Stop" (or PAUSED) label, and an orange (playing) or blue (paused) 3 px border around the image
+- [x] While playing, File > New / Open / Save are disabled (the scene-tree actions don't exist until Step 4, which must disable them the same way). Inspector transform edits are forwarded to `PlayController::OnTransformEdited` → `PhysicsSync::OnTransformEdited`.
 - [x] `GameModule` cleanup — done in Delivery 3 (see Step 3)
-- [ ] Resolve the `GameContext` ownership contradiction (Housekeeping, 2026-09-18). Update the comment in `game_context.hpp`: `game.dll` *may* store the context. The engine guarantees every pointer stays valid from `Init` until `Shutdown` returns, and passes a fresh context on every hot reload. This matches what `GameModule` already does.
-- [ ] Add a scripting test: hot-reloading `game.dll` leaves the scene's entity count and transforms unchanged
+- [x] `game_context.hpp`: `game.dll` *may* store the context; every pointer stays valid from `Init` until `Shutdown` returns, and a fresh context is passed after every hot reload
+- [x] Scripting test: hot-reloading `game.dll` (and even unloading it) leaves the scene's entities and transforms unchanged
+- [x] `tests/systems/test_play_controller.cpp` (8 cases, real Jolt, counting fake game): Edit runs nothing; Play creates the bodies and steps physics and the game; **Stop restores the authored scene exactly** (transform `==`, a renamed entity, an entity spawned while playing, a material tint changed while playing) and destroys every body; Pause freezes both, Step advances exactly one frame; a transform edit while playing teleports the body; invalid transitions are ignored; five Play → Stop rounds in a row; Play without a game loaded still simulates.
 
 **Step 6 — Soak and verification**
 - [ ] `engine.soak`: 1,000 Play → Stop cycles on the default scene. After the final Stop, the body count is 0, the entity count equals the starting count, and every transform equals the original exactly.

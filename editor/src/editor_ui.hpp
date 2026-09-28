@@ -24,6 +24,7 @@
 #include "i_platform.hpp"
 #include "i_scripting.hpp"
 #include "i_debug_draw.hpp"
+#include "play_controller.hpp"
 
 // ── EditorUI ───────────────────────────────────────────────────────────────
 // Owns ImGui lifetime, the dockspace, and the asset pipeline (AssetDatabase +
@@ -88,6 +89,15 @@ struct EditorUI {
         materials.SetMaterialRegistry(materialRegistry);
     }
 
+    // Play mode: the viewport toolbar drives it, the inspector forwards
+    // transform edits to it, and a Stop clears the selection (entity IDs change)
+    void SetPlayController(PlayController* play) {
+        m_play = play;
+        viewport.SetPlayController(play);
+        inspector.SetPlayController(play);
+        if (play) play->onSceneRestored = [this] { sceneTree.SetSelected(INVALID_ENTITY); };
+    }
+
     void SetOffscreenHandles(D3D12_CPU_DESCRIPTOR_HANDLE cpu, D3D12_GPU_DESCRIPTOR_HANDLE gpu) {
         viewport.SetOffscreenHandles(cpu, gpu);
     }
@@ -116,5 +126,6 @@ private:
     EventBus*            m_eventBus  = nullptr;
     IScripting*          m_scripting = nullptr;
     IDebugDraw*          m_debugDraw = nullptr;
+    PlayController*      m_play      = nullptr;
     std::vector<IPanel*> m_panels;
 };

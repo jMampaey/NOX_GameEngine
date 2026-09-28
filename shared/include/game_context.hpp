@@ -7,10 +7,17 @@
 // to any concrete engine types - only the pure abstract interfaces.
 //
 // DLL boundary rules:
-//   - All members are pointers to pure abstract interfaces (stable ABI)
+//   - Members are pointers to engine-owned objects: pure abstract interfaces,
+//     plus the registries (header-only / POD-based, main thread only)
 //   - The struct itself is POD - safe to pass by const reference
-//   - game.dll must never store the context beyond the Init call lifetime
+//   - game.dll MAY store the context (GameModule does). The engine guarantees
+//     every pointer stays valid from Init until Shutdown returns, and passes a
+//     fresh context to Init after every hot reload. Don't keep it past Shutdown.
 //   - the engine owns all pointed-to objects
+//
+// Since Phase 14 the scene belongs to the editor: game code finds the
+// entities it needs (IScene::FindEntityByName) instead of creating them, and
+// its Update only runs while the editor is in Play mode.
 
 #include "i_scene.hpp"
 #include "i_physics.hpp"

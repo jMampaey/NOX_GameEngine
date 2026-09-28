@@ -258,9 +258,13 @@ void EditorUI::SetupDockspace() {
 void EditorUI::DrawMainMenuBar() {
     if (ImGui::BeginMenuBar()) {
         if (ImGui::BeginMenu("File")) {
+            // Scene files can't change while playing: Stop restores the
+            // snapshot and would silently throw a newly opened scene away
+            ImGui::BeginDisabled(m_play && !m_play->IsEditing());
             ImGui::MenuItem("New Scene", "Ctrl+N");
             ImGui::MenuItem("Open Scene", "Ctrl+O");
             ImGui::MenuItem("Save Scene", "Ctrl+S");
+            ImGui::EndDisabled();
             ImGui::Separator();
             ImGui::MenuItem("Exit", "Alt+F4");
             ImGui::EndMenu();

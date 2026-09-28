@@ -5,6 +5,7 @@
 #include "i_platform.hpp"
 #include "editor_camera.hpp"
 #include "i_debug_draw.hpp"
+#include "play_controller.hpp"
 #include <imgui.h>
 #include <d3d12.h>
 
@@ -12,6 +13,11 @@
 // Displays the offscreen render target and drives the editor camera.
 // Camera only moves when the viewport is open, hovered, and right-click is held.
 // While closed, the offscreen target keeps its last size.
+//
+// A toolbar above the image drives Play mode (PlayController): Play, Pause /
+// Resume, Step, Stop. While playing or paused the image gets a coloured border
+// and the toolbar says so, so edits made during Play — which Stop throws away —
+// are never mistaken for real ones.
 
 class ViewportPanel : public IPanel {
 public:
@@ -28,6 +34,9 @@ public:
     // Optional: when set, IDebugDraw labels are projected and drawn over the viewport image.
     void SetDebugDraw(IDebugDraw* debugDraw) { m_debugDraw = debugDraw; }
 
+    // Optional: without it the Play toolbar isn't shown
+    void SetPlayController(PlayController* play) { m_play = play; }
+
     // Returns the content region size measured last frame.
     [[nodiscard]] ImVec2 GetSize() const { return m_lastSize; }
 
@@ -42,12 +51,16 @@ private:
     // over the viewport image whose top-left is imageMin.
     void DrawDebugLabels(const ImVec2& imageMin, const ImVec2& imageSize) const;
 
+    // Play / Pause / Step / Stop row above the image
+    void DrawPlayToolbar() const;
+
     D3D12_CPU_DESCRIPTOR_HANDLE m_offscreenCpu = {};
     D3D12_GPU_DESCRIPTOR_HANDLE m_offscreenSrv = {};
     ImVec2 m_lastSize = {1.f, 1.f};
     IRenderer* m_renderer = nullptr;
     IPlatform* m_platform = nullptr;
     IDebugDraw* m_debugDraw = nullptr;
+    PlayController* m_play = nullptr;
     bool    m_hovered           = false;
     bool    m_cameraWasActive   = false;  // zeroes delta on the first active frame (RMB just pressed)
     int32_t m_lastMouseX        = 0;

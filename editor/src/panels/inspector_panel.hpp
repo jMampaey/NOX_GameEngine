@@ -4,6 +4,7 @@
 #include "i_scene.hpp"
 #include "scene_tree_panel.hpp"
 #include "material_registry.hpp"
+#include "play_controller.hpp"
 
 // ── InspectorPanel ─────────────────────────────────────────────────────────
 // Displays transform and material data for the entity selected in the
@@ -26,6 +27,10 @@ public:
     void SetSceneTree(SceneTreePanel* tree)       { m_treePanel        = tree; }
     void SetMaterialRegistry(MaterialRegistry* r) { m_materialRegistry = r; }
 
+    // Optional: transform edits made while playing are forwarded to it, so the
+    // entity's physics body is teleported along (PlayController::OnTransformEdited)
+    void SetPlayController(PlayController* play) { m_play = play; }
+
     void Draw() override;
 
 private:
@@ -35,4 +40,5 @@ private:
     IScene*           m_scene            = nullptr;
     SceneTreePanel*   m_treePanel        = nullptr;
     MaterialRegistry* m_materialRegistry = nullptr;
+    PlayController*   m_play             = nullptr;
 };

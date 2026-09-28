@@ -25,6 +25,7 @@
 #include "scene_serializer.hpp"
 #include "scene_assets.hpp"
 #include "render_system.hpp"
+#include "play_controller.hpp"
 #include "math.hpp"
 #include "log.hpp"
 
@@ -77,6 +78,7 @@ struct EditorApp {
     TextureRegistry  textureRegistry;
     MaterialRegistry materialRegistry;
     AssetReloader    assetReloader; // registry hot reload, independent of game.dll
+    PlayController   playController; // Edit / Play / Paused
     EditorUI         ui;
     LogCapture*      logCapture = nullptr; // owned by main(), outlives the app
 
@@ -227,6 +229,10 @@ struct EditorApp {
         // FlushPending of the frame loop, outside the render pass
         SceneAssets::EnsureLoaded(scene, &materialRegistry, &meshRegistry, &textureRegistry);
 
+        // Play mode: snapshot + PhysicsSync on Play, restore on Stop
+        playController.Init(scene, physics, &materialRegistry, &meshRegistry, &textureRegistry);
+        ui.SetPlayController(&playController);
+
         // ── Game ──────────────────────────────────────────────────────────
         // game.dll only adds behaviour now — it no longer creates the scene
 
@@ -310,10 +316,12 @@ struct EditorApp {
             renderer->Clear(0.1f, 0.1f, 0.15f);
             renderer->BeginOffscreen();
 
-            // The scene draws itself — with or without a game loaded
-            RenderSystem::Draw(scene, &meshRegistry, &materialRegistry, &textureRegistry, renderer);
+            // Physics and game.dll run only in Play mode (or one Step while
+            // paused); first, so the scene is drawn where physics left it
+            playController.Update(dt, scripting->GetGame());
 
-            if (IGameModule* game = scripting->GetGame()) game->Update(dt);
+            // The scene draws itself in every mode — with or without a game
+            RenderSystem::Draw(scene, &meshRegistry, &materialRegistry, &textureRegistry, renderer);
 
             // ── Debug draw ─────────────────────────────────────────────────
             // Physics overlay + any shapes queued this frame (e.g. by game.dll).
@@ -349,6 +357,10 @@ struct EditorApp {
     }
 
     void Shutdown() {
+        // Closing while playing: destroy the bodies and put the authored scene
+        // back, while physics and the registries are all still alive
+        if (!playController.IsEditing()) playController.Stop();
+
         // Scripting shuts down first, while every module it may use is alive
         scripting->Shutdown();
         scriptingMod.Destroy(scripting);

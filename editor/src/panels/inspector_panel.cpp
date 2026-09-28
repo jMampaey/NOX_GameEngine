@@ -38,14 +38,25 @@ void InspectorPanel::DrawTransformSection(const EntityID selected) {
     float rot_f[3]   = {rot.x,   rot.y,   rot.z};
     float scale_f[3] = {scale.x, scale.y, scale.z};
 
-    if (ImGui::DragFloat3("Position", pos_f, 0.1f))
+    bool edited = false;
+    if (ImGui::DragFloat3("Position", pos_f, 0.1f)) {
         m_scene->SetLocalPosition(selected, {pos_f[0], pos_f[1], pos_f[2]});
+        edited = true;
+    }
 
-    if (ImGui::DragFloat3("Rotation", rot_f, 0.1f))
+    if (ImGui::DragFloat3("Rotation", rot_f, 0.1f)) {
         m_scene->SetLocalRotation(selected, {rot_f[0], rot_f[1], rot_f[2]});
+        edited = true;
+    }
 
-    if (ImGui::DragFloat3("Scale", scale_f, 0.01f))
+    if (ImGui::DragFloat3("Scale", scale_f, 0.01f)) {
         m_scene->SetLocalScale(selected, {scale_f[0], scale_f[1], scale_f[2]});
+        edited = true;
+    }
+
+    // While playing, move the physics body along — the inspector knows it made
+    // an edit, so no guessing from float comparisons (Phase 14, Step 3)
+    if (edited && m_play) m_play->OnTransformEdited(selected);
 }
 
 // ── Per-entity material ────────────────────────────────────────────────────

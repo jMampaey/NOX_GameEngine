@@ -13,6 +13,8 @@ void ViewportPanel::Draw() {
         return;
     }
 
+    DrawPlayToolbar();
+
     ImVec2 size = ImGui::GetContentRegionAvail();
     if (size.x < 1.f) size.x = 1.f;
     if (size.y < 1.f) size.y = 1.f;
@@ -20,7 +22,16 @@ void ViewportPanel::Draw() {
 
     if (m_offscreenSrv.ptr != 0) {
         ImGui::Image(m_offscreenSrv.ptr, size);
-        DrawDebugLabels(ImGui::GetItemRectMin(), size);
+        const ImVec2 imageMin = ImGui::GetItemRectMin();
+        const ImVec2 imageMax = ImGui::GetItemRectMax();
+        DrawDebugLabels(imageMin, size);
+
+        // While playing or paused: a border that can't be missed
+        if (m_play && !m_play->IsEditing()) {
+            const bool  paused = m_play->Current() == PlayController::Mode::Paused;
+            const ImU32 color  = paused ? IM_COL32(90, 160, 255, 255) : IM_COL32(255, 150, 40, 255);
+            ImGui::GetWindowDrawList()->AddRect(imageMin, imageMax, color, 0.f, 0, 3.f);
+        }
     }
 
     // Track hover state for camera activation
@@ -107,4 +118,38 @@ void ViewportPanel::DrawDebugLabels(const ImVec2& imageMin, const ImVec2& imageS
         drawList->AddText({pos.x + 1.f, pos.y + 1.f}, IM_COL32(0, 0, 0, 200), label.text); // drop shadow
         drawList->AddText(pos, color, label.text);
     }
+}
+
+void ViewportPanel::DrawPlayToolbar() const {
+    if (!m_play) return;
+
+    // The window has no padding (the image fills it edge to edge), so the
+    // toolbar adds its own
+    ImGui::SetCursorPos(ImVec2(ImGui::GetCursorPosX() + 6.f, ImGui::GetCursorPosY() + 4.f));
+
+    switch (m_play->Current()) {
+        case PlayController::Mode::Edit:
+            if (ImGui::Button("Play")) m_play->Play();
+            break;
+
+        case PlayController::Mode::Play:
+            if (ImGui::Button("Pause")) m_play->Pause();
+            ImGui::SameLine();
+            if (ImGui::Button("Stop")) m_play->Stop();
+            ImGui::SameLine();
+            ImGui::TextColored(ImVec4(1.f, 0.6f, 0.15f, 1.f), "PLAYING - changes are discarded on Stop");
+            break;
+
+        case PlayController::Mode::Paused:
+            if (ImGui::Button("Resume")) m_play->Resume();
+            ImGui::SameLine();
+            if (ImGui::Button("Step")) m_play->StepOnce();
+            ImGui::SameLine();
+            if (ImGui::Button("Stop")) m_play->Stop();
+            ImGui::SameLine();
+            ImGui::TextColored(ImVec4(0.35f, 0.65f, 1.f, 1.f), "PAUSED - changes are discarded on Stop");
+            break;
+    }
+
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 4.f);
 }
