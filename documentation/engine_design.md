@@ -21,7 +21,8 @@
 13. [Phase 12 — Material Registry & Per-Entity Assignment](#phase-12--material-registry--per-entity-assignment)
 14. [Phase 13 — Asset Database & UUIDs](#phase-13--asset-database--uuids)
 15. [Phase 14 — Scene Serialization & Play Mode](#phase-14--scene-serialization--play-mode)
-16. [Asset Pipeline Architecture](#asset-pipeline-architecture)
+16. [Editor UI — Theme & Notifications](#editor-ui--theme--notifications)
+17. [Asset Pipeline Architecture](#asset-pipeline-architecture)
 
 ---
 
@@ -152,6 +153,8 @@ extern "C" __declspec(dllexport) void       DestroyRenderer(IRenderer*);
 │       ├── main.cpp                # EditorApp — owns module lifetime, main loop
 │       ├── editor_camera.cpp/.hpp  # Free-fly WASD+mouse camera
 │       ├── editor_ui.cpp/.hpp      # Dockspace, Window/Debug menus, panel loop
+│       ├── editor_theme.cpp/.hpp   # Fonts, colours, metrics, DPI scale
+│       ├── notifications.cpp/.hpp  # Toasts in the bottom-right corner
 │       ├── asset_watcher.cpp/.hpp  # Background cook + hot-reload events
 │       ├── log_capture.cpp/.hpp    # Tees stdout/stderr into the Console panel
 │       ├── crash_handler.cpp/.hpp
@@ -1333,6 +1336,92 @@ These rules apply to every field:
         ├── test_render_system.cpp
         └── test_physics_sync.cpp
 ```
+
+---
+
+## Editor UI — Theme & Notifications
+
+The editor's look and its user-facing feedback live in two small files. Every new editor feature should follow the rules below — **when adding a feature, decide which of its outcomes need a toast** (see the checklist at the end).
+
+### Theme (`editor/src/editor_theme.cpp/.hpp`)
+
+`nox::editor::ApplyEditorTheme(dpiScale)` is called once in `EditorUI::Init`, after `ImGui::CreateContext()` and before the font atlas is built. It:
+
+- Loads **Segoe UI 16 px** as the default font and **Segoe UI Bold 20 px** as the title font (`GetTitleFont()`, may be `nullptr` → fall back to the default font).
+- Applies the metrics (padding, rounding, borders) and the colour palette: neutral dark greys in five layers (`bg0`–`bg4`) with a single blue accent.
+- Scales everything by the monitor's DPI (`ImGui_ImplWin32_GetDpiScaleForHwnd`); `GetDpiScale()` returns it for hand-sized UI.
+
+Rules:
+- **Don't hard-code colours in panels.** Use the style colours (`ImGui::GetStyleColorVec4`) so a theme change reaches every panel. Status colours (green/amber/red) are the one exception and should match the toast colours below.
+- **Multiply hand-picked pixel sizes by `GetDpiScale()`.** Values from `ImGui::GetStyle()` are already scaled.
+- A new font is added in `LoadFonts` only; the first font added stays the UI default.
+
+### Notifications (`editor/src/notifications.cpp/.hpp`)
+
+`EditorUI::notifications` is a public `Notifications` instance drawn last in `EditorUI::BeginFrame`, so toasts sit above every panel. Anything that can reach the `EditorUI` pushes a toast with one call:
+
+```cpp
+ui.notifications.Push(ToastType::Error, "Cook failed", "meshes/rock.obj - see the Console");
+```
+
+**Main thread only**, like ImGui and the `EventBus`. Work on other threads (watcher, scripting) reports through a queued event or a main-thread callback, and the toast is pushed there.
+
+Behaviour:
+
+| | Info | Success | Warning | Error |
+|---|---|---|---|---|
+| Colour (stripe + title) | accent blue | green | amber | red |
+| Lifetime | 3.5 s | 3.5 s | 6 s | 8 s |
+
+- Stack bottom-right, newest at the bottom, max 5 (oldest dropped).
+- An identical toast (same type, title and message) pushed while the last one is visible merges into it with a counter (`Asset updated  x3`) — bursts don't flood the screen.
+- Hover pauses the timer, click dismisses.
+- **Debug > Test Toasts** shows every type, layout edge case, merge/overflow behaviour and a look-alike of every real notification. Add a look-alike there for each new notification.
+
+### When to toast
+
+Toasts are for outcomes the user **can't see otherwise** — things that happen in the background, or results that aren't visible on screen. The Console keeps the full log; a toast is the short headline.
+
+- **Always toast errors and warnings** that mean something failed or a feature is silently off.
+- **Toast success/info only** for background work (cooks, reloads, file changes) or to confirm something invisible (a file was written).
+- **Don't toast** what the user just did and can see (selection, gizmo edits, inspector tweaks, Play/Stop), or per-item startup work (summaries only).
+- **Title** is the headline (`"Scene saved"`, `"Cook failed"`); **message** is the detail — a file name, a reason, and what to do next if there's something to do.
+- Keep the `Log::` call too: the toast complements the Console, it doesn't replace it.
+
+### Current notifications
+
+| Source | Type | Title | Wired in |
+|---|---|---|---|
+| File > New | Info | New scene | `EditorUI::PerformSceneAction` |
+| Open (dialog / Assets panel) | Success / Error | Scene loaded / Load failed | `EditorUI::NotifySceneOpened` |
+| Open, scene references deleted assets | Warning | Missing assets | `EditorUI::ReportMissingAssets` (also the startup scene, from `main.cpp`) |
+| Save / Save As | Success / Error | Scene saved / Save failed | `EditorUI::Save` / `SaveAs` |
+| Default scene fails at startup | Warning | Default scene not loaded | `main.cpp` |
+| `EVENT_ASSET_UPDATED` | Info | Asset updated | `EditorUI::OnAssetUpdated` |
+| `EVENT_ASSET_ADDED` | Info | Asset added | `EditorUI::OnAssetAdded` |
+| `EVENT_ASSET_REMOVED` | Warning | Asset removed | `EditorUI::OnAssetRemoved` |
+| `EVENT_ASSET_MOVED` | Info | Asset moved | `EditorUI::OnAssetMoved` |
+| `EVENT_ASSET_COOK_FAILED` | Error | Cook failed | `EditorUI::OnAssetCookFailed` |
+| `game.dll` first load | Success / Error | Game module loaded / not loaded | `main.cpp` (`LoadGame` result) |
+| `game.dll` hot reload | Success | Game module reloaded | `IScripting::SetReloadCallback` → `EditorUI::OnGameReloaded` |
+| `game.dll` reload gives up / new game won't start | Error | Game module reload failed | `IScripting::SetReloadFailedCallback` → `EditorUI::OnGameReloadFailed` |
+| Asset scan / watcher / pipeline fails at startup | Error / Warning | Asset scan failed, Asset hot-reload unavailable, Asset pipeline not started | `EditorUI::Init` |
+
+Interface additions made for these:
+- `EVENT_ASSET_COOK_FAILED` (`EVENT_ID(20)`) + `AssetCookFailedEvent { id, type, sourcePath }` in `asset_events.hpp`, sent from `AssetWatcher::TryCook` once per failure (the watcher only retries after the source or `.meta` changes).
+- `AssetRemovedEvent` carries the last known `sourcePath` (the database has already dropped the record by the time subscribers run).
+- `IScripting::SetReloadFailedCallback(ReloadFailedCallback, void*)` — `void(*)(void* userData, const char* reason)`, fired on the main thread. `SetReloadCallback` still only fires on successful *re*loads, not the first `LoadGame`.
+
+### Checklist for new features
+
+When adding an editor feature, a module, or an asset/event type:
+
+1. List its failure modes. Each one the user wouldn't notice on screen gets a **Warning** or **Error** toast with a reason and, if possible, the fix.
+2. If it does work in the background or writes to disk, add a **Success/Info** toast for the result — unless it can fire in bursts, in which case rely on merging or push one summary.
+3. Work off the main thread reports through a queued event or main-thread callback; the toast is pushed there.
+4. Add a look-alike to **Debug > Test Toasts > Editor Events**.
+5. Add a row to the *Current notifications* table above.
+6. Use theme colours and `GetDpiScale()` for any new UI.
 
 ---
 
