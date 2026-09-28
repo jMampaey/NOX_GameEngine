@@ -123,10 +123,10 @@ bool AssetScanner::NeedsCook(const std::string& relativeSource, const AssetID id
 AssetScanResult AssetScanner::Scan(AssetTable& table) const {
     AssetScanResult result;
 
-    auto warn = [&result](std::string message) {
-        Log::Warning("[AssetScanner] {}", message);
-        result.warnings.push_back(std::move(message));
-    };
+    // Collected, not logged: a persistent problem (e.g. an orphaned .meta)
+    // is found again on every poll, so the caller decides what is new enough
+    // to log — see AssetWatcher::ReportWarnings
+    auto warn = [&result](std::string message) { result.warnings.push_back(std::move(message)); };
 
     // ── 1. Walk the source tree ────────────────────────────────────────────
     std::vector<Found>       found;

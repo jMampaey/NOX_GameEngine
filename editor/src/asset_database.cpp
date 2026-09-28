@@ -1,4 +1,5 @@
 #include "asset_database.hpp"
+#include "log.hpp"
 
 #include <cstring>
 #include <filesystem>
@@ -18,6 +19,7 @@ bool AssetDatabase::Scan(const char* sourceRoot, const char* cookedDir) {
     const AssetScanner scanner(sourceRoot, cookedDir);
     AssetScanResult result = scanner.Scan(m_table);
     m_warnings = std::move(result.warnings);
+    for (const std::string& warning : m_warnings) Log::Warning("[AssetDatabase] {}", warning);
     return true;
 }
 

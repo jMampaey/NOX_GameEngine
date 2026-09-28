@@ -21,6 +21,11 @@
 // (Cook() is provided for that). No threads, no sleeping: tests call Scan()
 // directly and deterministically.
 //
+// Warnings are returned, never logged: a lasting problem such as an orphaned
+// .meta is found again on every scan, and logging it each time would flood the
+// Console twice a second. The database logs its startup warnings once; the
+// watcher logs only warnings that weren't there on the previous poll.
+//
 // Rules, applied in this order within one scan:
 //   1. Every supported source (.obj .png .jpg .jpeg .tga) under the root is
 //      matched with "<source>.meta".

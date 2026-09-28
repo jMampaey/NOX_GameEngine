@@ -44,6 +44,7 @@ bool AssetWatcher::Init(const char* sourceRoot, const char* cookedDir, const Ass
     m_cookedDir = cookedDir;
     m_pollMs    = pollMs;
     m_failedCooks.clear();
+    m_lastWarnings.clear();
     m_recookAll = false;
     {
         std::lock_guard lock(m_stopLock);
@@ -109,9 +110,11 @@ bool AssetWatcher::TryCook(const AssetChange& change, const bool force) {
 void AssetWatcher::ScanOnce() {
     if (!m_scanner) return;
 
-    const bool            recookAll = m_recookAll.exchange(false);
-    const AssetScanResult result    = m_scanner->Scan(m_table);
-    std::vector<AssetID>  handled; // cooked (or attempted) this poll, for Recook All
+    const bool           recookAll = m_recookAll.exchange(false);
+    AssetScanResult      result    = m_scanner->Scan(m_table);
+    std::vector<AssetID> handled; // cooked (or attempted) this poll, for Recook All
+
+    ReportWarnings(std::move(result.warnings));
 
     for (const AssetChange& change : result.changes) {
         switch (change.kind) {
@@ -170,6 +173,13 @@ void AssetWatcher::ScanOnce() {
         change.needsCook  = true;
         if (TryCook(change, true)) Enqueue(EVENT_ASSET_UPDATED, AssetUpdatedEvent{record.id, record.type});
     }
+}
+
+void AssetWatcher::ReportWarnings(std::vector<std::string> warnings) {
+    for (const std::string& warning : warnings)
+        if (std::find(m_lastWarnings.begin(), m_lastWarnings.end(), warning) == m_lastWarnings.end())
+            Log::Warning("[AssetWatcher] {}", warning);
+    m_lastWarnings = std::move(warnings);
 }
 
 // ── Events ─────────────────────────────────────────────────────────────────

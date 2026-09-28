@@ -29,7 +29,8 @@
 //   Removed  → EVENT_ASSET_REMOVED (the cooked file stays on disk)
 // A cook that fails is not retried every poll: it waits until the source or
 // its .meta changes again (or Recook All), so a broken file logs one error,
-// not two per second.
+// not two per second. Scanner warnings (orphaned or broken .meta files,
+// duplicates) are likewise logged once, when they first appear.
 //
 // Ownership (Phase 13, Decision 7): Init receives the table from
 // AssetDatabase::Snapshot and owns its copy from then on. The watcher thread
@@ -92,6 +93,11 @@ private:
 
     void ThreadMain();
 
+    // Logs the warnings of this poll that weren't there on the previous one.
+    // A problem that persists is logged once; if it clears and comes back,
+    // it is logged again.
+    void ReportWarnings(std::vector<std::string> warnings);
+
     // uint64_t storage: 8-byte aligned without alignas (which MSVC flags
     // with C4324 under /W4 /WX) — subscribers read AssetIDs straight from it
     struct PendingEvent {
@@ -108,6 +114,7 @@ private:
     std::unique_ptr<AssetScanner> m_scanner;
     AssetTable                    m_table;
     std::vector<FailedCook>       m_failedCooks;
+    std::vector<std::string>      m_lastWarnings;
     std::string                   m_cookedDir;
     uint32_t                      m_pollMs = 500;
 
