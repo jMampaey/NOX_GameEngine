@@ -19,9 +19,8 @@ namespace MeshLoader {
     // Load a .noxmesh file and upload it to the GPU.
     // path     - null-terminated path to the .noxmesh file
     // renderer - must be a valid, initialised IRenderer
-    // expected - the AssetID the file must contain. TRANSITIONAL: INVALID_ASSET
-    //            skips the check, for the path-keyed registries until Phase 13
-    //            Step 4 makes the ID required.
+    // expected - the AssetID the file must contain. The registries always pass it.
+    //            INVALID_ASSET skips the identity check — for tools and format tests only.
     // returns INVALID_MESH on failure; caller owns the handle
     MeshHandle Load(const char* path, IRenderer* renderer, AssetID expected = INVALID_ASSET);
 } // namespace MeshLoader

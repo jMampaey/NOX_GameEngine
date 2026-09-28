@@ -29,8 +29,12 @@ public:
     void LoadState(const StateBlob& blob) override;
 
 private:
+    // EVENT_ASSET_UPDATED and EVENT_ASSET_ADDED both mark the matching
+    // registry entry stale: UPDATED reloads a changed asset, ADDED retries an
+    // asset that was requested before it existed.
     static void AssetUpdatedCallback(const void* data, void* userPtr);
-    void OnAssetUpdated(const void* eventData);
+    static void AssetAddedCallback(const void* data, void* userPtr);
+    void MarkAssetStale(AssetID id, AssetType type) const;
 
     // Resolves the entity's MaterialComponent through the MaterialRegistry and
     // folds in its per-entity tint override. Returns the white fallback when the
@@ -68,9 +72,11 @@ private:
     float m_debugSpawnTimer = 0.f; // spawns the timed-shape demo once per second
     float m_debugTrailTimer = 0.f; // drops a trail marker every 0.05 s
 
-    // Asset paths — registry owns the handles
-    static constexpr const char* CUBE_MESH_PATH = "assets/cube.noxmesh";
-    static constexpr const char* FLOOR_MESH_PATH = "assets/floor.noxmesh";
-    static constexpr const char* CHECKER_TEXTURE_PATH = "assets/checkerboard.noxtex";
-    static constexpr const char* GRID_TEXTURE_PATH = "assets/grid.noxtex";
+    // TEMPORARY (Phase 13 → removed in Phase 14, when the scene file references
+    // assets): the UUIDs from the committed .meta files next to the sources in
+    // editor/assets. The registries own the handles.
+    static constexpr AssetID CUBE_MESH        = {0x50f43bc6afc345a2ull, 0xb14d19633300de37ull}; // cube.obj
+    static constexpr AssetID FLOOR_MESH       = {0x0900a0ed57984027ull, 0xb34f94868db7b885ull}; // floor.obj
+    static constexpr AssetID CHECKER_TEXTURE  = {0x5db91123181f43baull, 0xb75a792fa740a1b3ull}; // checkerboard.png
+    static constexpr AssetID GRID_TEXTURE     = {0xe40e4eb2b20c41dbull, 0x8bd8ebb71a1d847dull}; // grid.png
 };

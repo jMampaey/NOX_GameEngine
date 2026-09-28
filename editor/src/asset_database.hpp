@@ -1,6 +1,7 @@
 #pragma once
 
 #include "asset_scanner.hpp"
+#include "asset_events.hpp"
 
 #include <string>
 #include <vector>
@@ -16,8 +17,9 @@
 // resolves duplicate UUIDs and records warnings (orphaned or broken metas).
 // Snapshot() then hands the resulting table to the watcher, which owns its
 // own copy from that point on and is the only writer of .meta files
-// (Decision 7). Keeping the database in sync with the watcher's events after
-// startup is part of Step 3b.
+// (Decision 7). After that the database follows the watcher through the
+// asset events (Subscribe): ADDED inserts, MOVED updates the path, REMOVED
+// erases. UPDATED needs nothing here — identity and path don't change.
 //
 // Main thread only.
 
@@ -28,6 +30,20 @@ public:
     // table and warnings. Returns false if sourceRoot can't be scanned.
     bool Scan(const char* sourceRoot, const char* cookedDir);
 
+    // Follow the watcher's events on bus. Unsubscribe (or destruction) stops it.
+    void Subscribe(EventBus* bus);
+    void Unsubscribe();
+
+    ~AssetDatabase() { Unsubscribe(); }
+    AssetDatabase() = default;
+    AssetDatabase(const AssetDatabase&)            = delete; // the bus holds a pointer to this
+    AssetDatabase& operator=(const AssetDatabase&) = delete;
+
+    // What the event callbacks do — public so tests can apply events directly
+    void Apply(const AssetAddedEvent& event);
+    void Apply(const AssetMovedEvent& event);
+    void Apply(const AssetRemovedEvent& event);
+
     [[nodiscard]] const AssetRecord* Find(AssetID id) const;
 
     // Lookup by source path relative to the scanned root ("props/crate.obj").
@@ -35,7 +51,7 @@ public:
     // style lookups) only — never for gameplay, which must use AssetID.
     [[nodiscard]] const AssetRecord* FindBySourcePath(const char* relativePath) const;
 
-    // Visits every asset of one type as fn(const AssetRecord&), in path order
+    // Visits every asset of one type as fn(const AssetRecord&)
     template<typename Fn>
     void ForEach(const AssetType type, Fn&& fn) const {
         for (const AssetRecord& record : m_table)
@@ -54,6 +70,11 @@ public:
     [[nodiscard]] static std::string DisplayName(const AssetRecord& record);
 
 private:
+    static void OnAdded(const void* data, void* user);
+    static void OnMoved(const void* data, void* user);
+    static void OnRemoved(const void* data, void* user);
+
     AssetTable               m_table;
     std::vector<std::string> m_warnings;
+    EventBus*                m_bus = nullptr;
 };

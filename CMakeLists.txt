@@ -40,7 +40,8 @@ add_library(engine.interfaces INTERFACE
         shared/include/log.hpp
         shared/include/resource_registry.hpp
         shared/include/asset_id.hpp
-        shared/include/asset_meta.hpp)
+        shared/include/asset_meta.hpp
+        shared/include/event_payload.hpp)
 target_include_directories(engine.interfaces INTERFACE
         "${CMAKE_SOURCE_DIR}/shared/include"
 )

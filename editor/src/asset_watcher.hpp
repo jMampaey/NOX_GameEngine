@@ -1,38 +1,49 @@
 ﻿#pragma once
 
+#include "asset_scanner.hpp"
 #include "event_bus.hpp"
-#include "event_queue.hpp"
-#include "obj_parser.hpp"
-#include "nox_mesh.hpp"
-#include "nox_tex.hpp"
+#include "event_payload.hpp"
 
-#define WIN32_LEAN_AND_MEAN
-#include <Windows.h>
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
 
 // ── AssetWatcher ───────────────────────────────────────────────────────────
 //
-// Background thread that polls a source asset directory for new or modified
-// source assets (.obj, .png, .jpg, .tga), cooks them to binary format
-// (.noxmesh, .noxtex), and enqueues an AssetUpdatedEvent for delivery on the
-// main thread.
+// Polls the source tree on a background thread, cooks what changed, and
+// queues asset events (asset_events.hpp) for delivery on the main thread.
+// The change detection itself is AssetScanner — the same code the startup
+// AssetDatabase::Scan uses, so both always agree on moves, duplicates and
+// removals.
 //
-// Threading model — queue-and-drain:
-//   The watcher thread NEVER calls EventBus::Publish directly because EventBus
-//   is not thread-safe. Instead it enqueues events into EventQueue<32>, a
-//   CRITICAL_SECTION-protected ring buffer in shared/include/event_queue.hpp.
-//   The main thread calls FlushEvents(EventBus*) once per frame (before
-//   BeginFrame) to drain the queue and dispatch all pending events.
-//   Subscribers are therefore always invoked on the main thread, which means
-//   Subscribe/Unsubscribe inside a callback is safe.
+// Per poll, each AssetScanner change becomes:
+//   Added    → cook (if needed), then EVENT_ASSET_ADDED
+//   Moved    → EVENT_ASSET_MOVED (no cook — the cooked file is named by UUID)
+//   Modified → cook, then EVENT_ASSET_UPDATED (only if the cook succeeded)
+//   Removed  → EVENT_ASSET_REMOVED (the cooked file stays on disk)
+// A cook that fails is not retried every poll: it waits until the source or
+// its .meta changes again (or Recook All), so a broken file logs one error,
+// not two per second.
 //
-// Mirrors the ScriptingModule file watcher pattern: FILETIME polling on a
-// dedicated thread, atomic flags for cross-thread communication.
+// Ownership (Phase 13, Decision 7): Init receives the table from
+// AssetDatabase::Snapshot and owns its copy from then on. The watcher thread
+// is the only writer of .meta files after startup.
+//
+// Threading — queue-and-drain: the watcher thread never calls
+// EventBus::Publish (EventBus is not thread-safe). Events go into an
+// UNBOUNDED queue — the number of events per poll grows with the number of
+// assets, so a fixed ring would silently drop some (e.g. Recook All on a big
+// project). The main thread calls FlushEvents(bus) once per frame.
 //
 // Usage:
 //   AssetWatcher watcher;
-//   watcher.Init("assets/", "assets/", nullptr);
+//   watcher.Init("editor/assets", "assets", database.Snapshot());
 //   // top of each frame:
 //   watcher.FlushEvents(&eventBus);
 //   // ... editor runs ...
@@ -47,39 +58,68 @@ public:
     AssetWatcher(const AssetWatcher&)            = delete;
     AssetWatcher& operator=(const AssetWatcher&) = delete;
 
-    // Start watching sourceDir for source assets, writing cooked output to outputDir.
-    // eventBus parameter is accepted for API compatibility but no longer stored —
-    // call FlushEvents(bus) each frame instead.
-    // pollMs — how often to poll, in milliseconds (default 500)
-    bool Init(const char* sourceDir, const char* outputDir, EventBus* eventBus, uint32_t pollMs = 500);
+    // Runs one ScanOnce() synchronously — so everything stale is cooked before
+    // the game loads its assets — then starts polling every pollMs on a
+    // background thread. startThread = false skips the thread (tests drive
+    // ScanOnce() themselves). Returns false for a null path or a thread that
+    // failed to start.
+    bool Init(const char* sourceRoot, const char* cookedDir, const AssetTable& snapshot,
+              uint32_t pollMs = 500, bool startThread = true);
 
     // Stop the watcher thread and join it. Safe to call multiple times.
     void Shutdown();
 
-    // Manually trigger a cook of all assets in the watched directory.
-    // Safe to call from the main thread at any time after Init.
-    void RecookAll();
+    // Re-cook every known asset on the next poll. Safe from any thread.
+    void RecookAll() { m_recookAll = true; }
 
-    // Drain the internal event queue and dispatch all pending events onto bus.
-    // Must be called from the main thread once per frame, before BeginFrame.
-    void FlushEvents(EventBus* bus) { m_queue.FlushTo(bus); }
+    // One poll: scan, cook, queue events. Called by the watcher thread; call
+    // it directly only when Init was given startThread = false.
+    void ScanOnce();
+
+    // Publish every queued event onto bus, in order. Main thread only, once
+    // per frame. A null bus is an error (logged once) and discards the events.
+    void FlushEvents(EventBus* bus);
+
+    [[nodiscard]] const std::string& CookedDir() const { return m_cookedDir; }
 
 private:
-    bool CookObj(const char* objPath, char* outPath, uint32_t outBufSize);
-    bool CookTexture(const char* imgPath, char* outPath, uint32_t outBufSize);
-    void ScanAndCook();
-    void ScanPattern(const char* ext, const char* cookedExt, bool forceAll,
-                     bool (AssetWatcher::*cookFn)(const char*, char*, uint32_t));
-    static DWORD WINAPI WatcherThreadProc(void* param);
+    template<typename Payload>
+    void Enqueue(EventID id, const Payload& payload);
 
-    // ── State ──────────────────────────────────────────────────────────────
-    char      m_sourceDir[MAX_PATH] = {};
-    char      m_outputDir[MAX_PATH] = {};
-    uint32_t  m_pollMs              = 500;
+    // Cooks unless the same source + meta already failed to cook (force skips
+    // that check). Returns true only for a successful cook.
+    bool TryCook(const AssetChange& change, bool force);
 
-    HANDLE            m_thread    = nullptr;
-    std::atomic<bool> m_stop      = false;
-    std::atomic<bool> m_recookAll = false;
+    void ThreadMain();
 
-    EventQueue<32>    m_queue;
+    // uint64_t storage: 8-byte aligned without alignas (which MSVC flags
+    // with C4324 under /W4 /WX) — subscribers read AssetIDs straight from it
+    struct PendingEvent {
+        EventID  id = 0;
+        uint64_t payload[EVENT_QUEUE_MAX_PAYLOAD / sizeof(uint64_t)] = {};
+    };
+
+    struct FailedCook {
+        AssetID                         id;
+        std::filesystem::file_time_type stamp; // newest of source and .meta at the failed cook
+    };
+
+    // ── Poll state — watcher thread only (or the test calling ScanOnce) ────
+    std::unique_ptr<AssetScanner> m_scanner;
+    AssetTable                    m_table;
+    std::vector<FailedCook>       m_failedCooks;
+    std::string                   m_cookedDir;
+    uint32_t                      m_pollMs = 500;
+
+    // ── Cross-thread ───────────────────────────────────────────────────────
+    std::mutex                m_eventsLock;
+    std::vector<PendingEvent> m_events;
+
+    std::thread             m_thread;
+    std::mutex              m_stopLock;
+    std::condition_variable m_stopSignal;
+    bool                    m_stop = false;
+
+    std::atomic<bool> m_recookAll{false};
+    bool              m_warnedNullBus = false; // main thread only
 };

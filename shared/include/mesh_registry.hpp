@@ -6,23 +6,20 @@
 
 // ── MeshRegistry ───────────────────────────────────────────────────────────
 //
-// Maps cooked .noxmesh paths to GPU handles. Centralises all mesh lifetime
-// management so game code never touches the upload/destroy calls directly.
-// The behaviour (loading, failed-load retry, hot reload, thread contract) is
-// documented on ResourceRegistry in resource_registry.hpp.
+// Maps AssetIDs to GPU mesh handles. The cooked file for an ID is
+// "<cookedRoot>/<uuid>.noxmesh" (MakeCookedPath) and must carry the same ID in
+// its header, or the load is rejected. The behaviour (loading, failed-load
+// retry, hot reload, thread contract) is documented on ResourceRegistry in
+// resource_registry.hpp.
 //
 // Usage:
-//   // Init
-//   MeshHandle cube = registry.Load("assets/cube.noxmesh", renderer);
+//   registry.Init("assets");                           // cooked folder, once
+//   MeshHandle cube = registry.Load(cubeId, renderer);
 //
-//   // Asset updated (main thread, via the event bus)
-//   registry.MarkStale("assets/cube.noxmesh");
+//   registry.MarkStale(cubeId);                        // EVENT_ASSET_UPDATED
+//   registry.FlushPending(renderer);                   // top of the frame
 //
-//   // Top of the frame — before any DrawMesh calls
-//   registry.FlushPending(renderer);
-//
-//   // Draw
-//   MeshHandle h = registry.Get("assets/cube.noxmesh");
+//   MeshHandle h = registry.Get(cubeId);
 //   if (h != INVALID_MESH) renderer->DrawMesh(h, world);
 
 constexpr uint32_t MESH_REGISTRY_CAPACITY = 64;
@@ -35,10 +32,11 @@ struct MeshTraits {
     static constexpr uint32_t    kCapacity = MESH_REGISTRY_CAPACITY;
     static constexpr const char* kName     = "MeshRegistry";
 
-    // Reads the .noxmesh through MeshLoader — defined in mesh_registry.cpp so
-    // the loader stays out of this shared header
-    static Handle Load(const ResourcePath& path, IRenderer* renderer);
+    // Builds the cooked path and loads it through MeshLoader, which checks the
+    // header's AssetID — defined in mesh_registry.cpp to keep the loader out
+    // of this shared header
+    static Handle Load(const AssetID& id, const char* cookedRoot, IRenderer* renderer);
     static void   Destroy(const Handle handle, IRenderer* renderer) { renderer->DestroyMesh(handle); }
 };
 
-using MeshRegistry = ResourceRegistry<ResourcePath, MeshTraits>;
+using MeshRegistry = ResourceRegistry<AssetID, MeshTraits>;

@@ -21,6 +21,58 @@ bool AssetDatabase::Scan(const char* sourceRoot, const char* cookedDir) {
     return true;
 }
 
+// ── Events ─────────────────────────────────────────────────────────────────
+
+void AssetDatabase::Subscribe(EventBus* bus) {
+    Unsubscribe();
+    if (!bus) return;
+    m_bus = bus;
+    m_bus->Subscribe(EVENT_ASSET_ADDED,   OnAdded,   this);
+    m_bus->Subscribe(EVENT_ASSET_MOVED,   OnMoved,   this);
+    m_bus->Subscribe(EVENT_ASSET_REMOVED, OnRemoved, this);
+}
+
+void AssetDatabase::Unsubscribe() {
+    if (!m_bus) return;
+    m_bus->Unsubscribe(EVENT_ASSET_ADDED,   OnAdded);
+    m_bus->Unsubscribe(EVENT_ASSET_MOVED,   OnMoved);
+    m_bus->Unsubscribe(EVENT_ASSET_REMOVED, OnRemoved);
+    m_bus = nullptr;
+}
+
+void AssetDatabase::OnAdded(const void* data, void* user) {
+    static_cast<AssetDatabase*>(user)->Apply(*static_cast<const AssetAddedEvent*>(data));
+}
+void AssetDatabase::OnMoved(const void* data, void* user) {
+    static_cast<AssetDatabase*>(user)->Apply(*static_cast<const AssetMovedEvent*>(data));
+}
+void AssetDatabase::OnRemoved(const void* data, void* user) {
+    static_cast<AssetDatabase*>(user)->Apply(*static_cast<const AssetRemovedEvent*>(data));
+}
+
+void AssetDatabase::Apply(const AssetAddedEvent& event) {
+    if (AssetRecord* existing = FindRecord(m_table, event.id)) {
+        existing->type       = event.type; // already known (e.g. a replayed event): just refresh
+        existing->sourcePath = event.sourcePath;
+        return;
+    }
+    m_table.push_back({event.id, event.type, event.sourcePath});
+}
+
+void AssetDatabase::Apply(const AssetMovedEvent& event) {
+    if (AssetRecord* record = FindRecord(m_table, event.id)) {
+        record->sourcePath = event.newSourcePath;
+        return;
+    }
+    m_table.push_back({event.id, event.type, event.newSourcePath}); // unknown until now: treat as added
+}
+
+void AssetDatabase::Apply(const AssetRemovedEvent& event) {
+    std::erase_if(m_table, [&](const AssetRecord& record) { return record.id == event.id; });
+}
+
+// ── Lookups ────────────────────────────────────────────────────────────────
+
 const AssetRecord* AssetDatabase::Find(const AssetID id) const { return FindRecord(m_table, id); }
 
 const AssetRecord* AssetDatabase::FindBySourcePath(const char* relativePath) const {

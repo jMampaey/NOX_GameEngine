@@ -1,156 +1,208 @@
 ﻿#include "asset_watcher.hpp"
 #include "asset_events.hpp"
-#include "cooker.hpp"
+#include "log.hpp"
 
-#include <cstdio>
+#include <algorithm>
+#include <chrono>
 #include <cstring>
+#include <system_error>
 
-// ── Helpers ────────────────────────────────────────────────────────────────
+namespace fs = std::filesystem;
 
-static uint64_t PackFiletime(const FILETIME& ft) {
-    return (static_cast<uint64_t>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
+namespace {
+    // Copies a relative source path into an event's fixed buffer. Paths that
+    // don't fit are truncated (logged) — the event is still delivered, because
+    // the ID is what matters; the path is display metadata.
+    template<size_t Size>
+    void CopyEventPath(char (&out)[Size], const std::string& path) {
+        if (path.size() >= Size)
+            Log::Warning("[AssetWatcher] source path longer than {} characters, truncated in event: '{}'", Size - 1, path);
+        const size_t length = std::min(path.size(), Size - 1);
+        memcpy(out, path.data(), length);
+        out[length] = '\0';
+    }
+
+    // Newest last-write time of a source and its .meta — what a failed cook is
+    // remembered by, so it is retried as soon as either changes
+    fs::file_time_type ChangeStamp(const std::string& source) {
+        std::error_code error;
+        const auto sourceTime = fs::last_write_time(source, error);
+        const auto metaTime   = fs::last_write_time(source + ".meta", error);
+        return std::max(sourceTime, error ? fs::file_time_type::min() : metaTime);
+    }
 }
 
-static uint64_t GetFileWriteTime(const char* path) {
-    WIN32_FILE_ATTRIBUTE_DATA data = {};
-    if (!GetFileAttributesExA(path, GetFileExInfoStandard, &data)) return 0;
-    return PackFiletime(data.ftLastWriteTime);
-}
+// ── Lifetime ───────────────────────────────────────────────────────────────
 
-static void FileNameWithNewExt(const char* src, const char* newExt, char* out, uint32_t outSize) {
-    const char* name = src;
-    for (const char* p = src; *p; ++p) if (*p == '\\' || *p == '/') name = p + 1;
-    strncpy_s(out, outSize, name, outSize - 1);
-    char* dot = strrchr(out, '.');
-    if (dot) strncpy_s(dot, outSize - static_cast<uint32_t>(dot - out), newExt, outSize - 1);
-    else strncat_s(out, outSize, newExt, outSize - 1);
-}
+bool AssetWatcher::Init(const char* sourceRoot, const char* cookedDir, const AssetTable& snapshot,
+                        const uint32_t pollMs, const bool startThread) {
+    Shutdown();
+    if (!sourceRoot || !cookedDir) return false;
 
-static bool EndsWithI(const char* str, const char* suffix) {
-    const size_t slen = strlen(str);
-    const size_t xlen = strlen(suffix);
-    if (xlen > slen) return false;
-    return _stricmp(str + slen - xlen, suffix) == 0;
-}
-
-// ── AssetWatcher ───────────────────────────────────────────────────────────
-
-bool AssetWatcher::Init(const char* sourceDir, const char* outputDir, EventBus* /*eventBus*/, const uint32_t pollMs) {
-    if (!sourceDir || !outputDir) return false;
-
-    strncpy_s(m_sourceDir, sizeof(m_sourceDir), sourceDir, sizeof(m_sourceDir) - 1);
-    strncpy_s(m_outputDir, sizeof(m_outputDir), outputDir, sizeof(m_outputDir) - 1);
+    m_scanner   = std::make_unique<AssetScanner>(sourceRoot, cookedDir);
+    m_table     = snapshot;
+    m_cookedDir = cookedDir;
     m_pollMs    = pollMs;
-    m_stop      = false;
+    m_failedCooks.clear();
     m_recookAll = false;
+    {
+        std::lock_guard lock(m_stopLock);
+        m_stop = false;
+    }
 
-    ScanAndCook();
+    // Synchronous first poll: stale or missing cooked files are written before
+    // anything tries to load them
+    ScanOnce();
 
-    m_thread = CreateThread(nullptr, 0, WatcherThreadProc, this, 0, nullptr);
-    return m_thread != nullptr;
+    if (startThread) {
+        try {
+            m_thread = std::thread(&AssetWatcher::ThreadMain, this);
+        } catch (const std::system_error& e) {
+            Log::Error("[AssetWatcher] could not start the watcher thread: {}", e.what());
+            return false;
+        }
+    }
+    return true;
 }
 
 void AssetWatcher::Shutdown() {
-    if (!m_thread) return;
-    m_stop = true;
-    const DWORD result = WaitForSingleObject(m_thread, 5000);
-    if (result == WAIT_OBJECT_0) {
-        CloseHandle(m_thread);
-    } else {
-        // Thread did not stop in time — do not close the handle.
-        // Closing a handle to a still-running thread does not stop it;
-        // it just makes the handle invalid while the thread continues
-        // executing against freed memory. Leave the handle open and warn.
-        printf("[AssetWatcher] Shutdown: watcher thread did not stop within 5s\n");
+    {
+        std::lock_guard lock(m_stopLock);
+        m_stop = true;
     }
-    m_thread = nullptr;
+    m_stopSignal.notify_all();
+    if (m_thread.joinable()) m_thread.join();
 }
 
-void AssetWatcher::RecookAll() { m_recookAll = true; }
-
-// ── Cook wrappers ──────────────────────────────────────────────────────────
-// Thin wrappers around the shared functions in cooker.cpp.
-// They build the output path from m_outputDir and delegate all cook logic.
-
-bool AssetWatcher::CookObj(const char* objPath, char* outNoxPath, const uint32_t outBufSize) {
-    char noxName[MAX_PATH];
-    FileNameWithNewExt(objPath, ".noxmesh", noxName, sizeof(noxName));
-    snprintf(outNoxPath, outBufSize, "%s\\%s", m_outputDir, noxName);
-    // TRANSITIONAL (Phase 13): cooked files stay path-named, with no AssetID in
-    // the header, until Step 3 gives the watcher the UUID table
-    return CookMesh(objPath, INVALID_ASSET, outNoxPath);
-}
-
-bool AssetWatcher::CookTexture(const char* imgPath, char* outNoxPath, const uint32_t outBufSize) {
-    char texName[MAX_PATH];
-    FileNameWithNewExt(imgPath, ".noxtex", texName, sizeof(texName));
-    snprintf(outNoxPath, outBufSize, "%s\\%s", m_outputDir, texName);
-    // TRANSITIONAL (Phase 13): see CookObj
-    return ::CookTexture(imgPath, INVALID_ASSET, outNoxPath);
-}
-
-// ── Scan and cook stale assets ─────────────────────────────────────────────
-
-void AssetWatcher::ScanPattern(const char* ext, const char* cookedExt, const bool forceAll,
-                                bool (AssetWatcher::*cookFn)(const char*, char*, uint32_t)) {
-    char searchPath[MAX_PATH];
-    snprintf(searchPath, sizeof(searchPath), "%s\\*%s", m_sourceDir, ext);
-
-    WIN32_FIND_DATAA findData = {};
-    HANDLE hFind = FindFirstFileA(searchPath, &findData);
-    if (hFind == INVALID_HANDLE_VALUE) return;
-
-    do {
-        if (findData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
-        if (!EndsWithI(findData.cFileName, ext)) continue;
-
-        char srcPath[MAX_PATH];
-        snprintf(srcPath, sizeof(srcPath), "%s\\%s", m_sourceDir, findData.cFileName);
-
-        char cookedName[MAX_PATH];
-        FileNameWithNewExt(findData.cFileName, cookedExt, cookedName, sizeof(cookedName));
-        char cookedPath[MAX_PATH];
-        snprintf(cookedPath, sizeof(cookedPath), "%s\\%s", m_outputDir, cookedName);
-
-        const uint64_t srcTime    = PackFiletime(findData.ftLastWriteTime);
-        const uint64_t cookedTime = GetFileWriteTime(cookedPath);
-        const bool stale = forceAll || (cookedTime == 0) || (srcTime > cookedTime);
-
-        if (!stale) continue;
-
-        char outPath[MAX_PATH] = {};
-        if (!(this->*cookFn)(srcPath, outPath, sizeof(outPath))) continue;
-
-        // Do NOT call EventBus::Publish here — this runs on the watcher thread
-        // and EventBus is not thread-safe. Enqueue instead; the main thread
-        // drains and dispatches via FlushEvents() at the top of each frame.
-        AssetUpdatedEvent evt = {};
-        strncpy_s(evt.path, sizeof(evt.path), outPath, sizeof(evt.path) - 1);
-        m_queue.Enqueue(EVENT_ASSET_UPDATED, &evt, sizeof(evt));
-
-    } while (FindNextFileA(hFind, &findData));
-
-    FindClose(hFind);
-}
-
-void AssetWatcher::ScanAndCook() {
-    const bool forceAll = m_recookAll.exchange(false);
-
-    ScanPattern(".obj",  ".noxmesh", forceAll, &AssetWatcher::CookObj);
-    ScanPattern(".png",  ".noxtex",  forceAll, &AssetWatcher::CookTexture);
-    ScanPattern(".jpg",  ".noxtex",  forceAll, &AssetWatcher::CookTexture);
-    ScanPattern(".jpeg", ".noxtex",  forceAll, &AssetWatcher::CookTexture);
-    ScanPattern(".tga",  ".noxtex",  forceAll, &AssetWatcher::CookTexture);
-}
-
-// ── Watcher thread ─────────────────────────────────────────────────────────
-
-DWORD WINAPI AssetWatcher::WatcherThreadProc(void* param) {
-    auto* self = static_cast<AssetWatcher*>(param);
-    while (!self->m_stop) {
-        Sleep(self->m_pollMs);
-        if (self->m_stop) break;
-        self->ScanAndCook();
+void AssetWatcher::ThreadMain() {
+    for (;;) {
+        {
+            // Wakes immediately on Shutdown instead of finishing the interval
+            std::unique_lock lock(m_stopLock);
+            if (m_stopSignal.wait_for(lock, std::chrono::milliseconds(m_pollMs), [this] { return m_stop; })) return;
+        }
+        ScanOnce();
     }
-    return 0;
+}
+
+// ── Polling ────────────────────────────────────────────────────────────────
+
+bool AssetWatcher::TryCook(const AssetChange& change, const bool force) {
+    const fs::file_time_type stamp = ChangeStamp(m_scanner->SourcePath(change.sourcePath));
+
+    auto failed = std::find_if(m_failedCooks.begin(), m_failedCooks.end(),
+                               [&](const FailedCook& f) { return f.id == change.id; });
+    if (!force && failed != m_failedCooks.end() && failed->stamp == stamp)
+        return false; // same files that failed last time — wait for an edit
+
+    if (m_scanner->Cook(change)) {
+        if (failed != m_failedCooks.end()) m_failedCooks.erase(failed);
+        return true;
+    }
+
+    if (failed != m_failedCooks.end()) failed->stamp = stamp;
+    else m_failedCooks.push_back({change.id, stamp});
+    Log::Warning("[AssetWatcher] '{}' will be cooked again after it is saved", change.sourcePath);
+    return false;
+}
+
+void AssetWatcher::ScanOnce() {
+    if (!m_scanner) return;
+
+    const bool            recookAll = m_recookAll.exchange(false);
+    const AssetScanResult result    = m_scanner->Scan(m_table);
+    std::vector<AssetID>  handled; // cooked (or attempted) this poll, for Recook All
+
+    for (const AssetChange& change : result.changes) {
+        switch (change.kind) {
+            case AssetChangeKind::Added: {
+                if (change.needsCook || recookAll) TryCook(change, recookAll);
+                handled.push_back(change.id);
+
+                // Sent even if the cook failed: the asset exists; it becomes
+                // loadable with the UPDATED event of a later successful cook
+                AssetAddedEvent event;
+                event.id   = change.id;
+                event.type = change.type;
+                CopyEventPath(event.sourcePath, change.sourcePath);
+                Enqueue(EVENT_ASSET_ADDED, event);
+                break;
+            }
+            case AssetChangeKind::Moved: {
+                AssetMovedEvent event;
+                event.id   = change.id;
+                event.type = change.type;
+                CopyEventPath(event.newSourcePath, change.sourcePath);
+                Enqueue(EVENT_ASSET_MOVED, event);
+
+                // Normally nothing to cook — unless the file was also edited
+                if ((change.needsCook || recookAll) && TryCook(change, recookAll))
+                    Enqueue(EVENT_ASSET_UPDATED, AssetUpdatedEvent{change.id, change.type});
+                handled.push_back(change.id);
+                break;
+            }
+            case AssetChangeKind::Modified:
+                if (TryCook(change, recookAll))
+                    Enqueue(EVENT_ASSET_UPDATED, AssetUpdatedEvent{change.id, change.type});
+                handled.push_back(change.id);
+                break;
+
+            case AssetChangeKind::Removed:
+                m_failedCooks.erase(std::remove_if(m_failedCooks.begin(), m_failedCooks.end(),
+                                                   [&](const FailedCook& f) { return f.id == change.id; }),
+                                    m_failedCooks.end());
+                Enqueue(EVENT_ASSET_REMOVED, AssetRemovedEvent{change.id, change.type});
+                break;
+        }
+    }
+
+    if (!recookAll) return;
+
+    // Recook All: everything the scan didn't already handle
+    for (const AssetRecord& record : m_table) {
+        if (std::find(handled.begin(), handled.end(), record.id) != handled.end()) continue;
+
+        AssetChange change;
+        change.kind       = AssetChangeKind::Modified;
+        change.id         = record.id;
+        change.type       = record.type;
+        change.sourcePath = record.sourcePath;
+        change.needsCook  = true;
+        if (TryCook(change, true)) Enqueue(EVENT_ASSET_UPDATED, AssetUpdatedEvent{record.id, record.type});
+    }
+}
+
+// ── Events ─────────────────────────────────────────────────────────────────
+
+template<typename Payload>
+void AssetWatcher::Enqueue(const EventID id, const Payload& payload) {
+    static_assert(sizeof(Payload) <= EVENT_QUEUE_MAX_PAYLOAD, "event payload does not fit a queue slot");
+
+    PendingEvent event;
+    event.id = id;
+    memcpy(event.payload, &payload, sizeof(Payload));
+
+    std::lock_guard lock(m_eventsLock);
+    m_events.push_back(event);
+}
+
+void AssetWatcher::FlushEvents(EventBus* bus) {
+    // Take the whole batch under the lock, publish without it
+    std::vector<PendingEvent> batch;
+    {
+        std::lock_guard lock(m_eventsLock);
+        batch.swap(m_events);
+    }
+    if (batch.empty()) return;
+
+    if (!bus) {
+        if (!m_warnedNullBus) {
+            Log::Error("[AssetWatcher] FlushEvents called without an EventBus - {} asset events discarded",
+                       batch.size());
+            m_warnedNullBus = true;
+        }
+        return;
+    }
+
+    for (const PendingEvent& event : batch) bus->Publish(event.id, event.payload);
 }

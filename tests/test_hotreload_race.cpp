@@ -8,6 +8,12 @@
 #include <cstdio>
 #include <cstring>
 
+// A path-carrying payload that fills a whole queue slot. These tests used to
+// borrow AssetUpdatedEvent, which no longer carries a path (Phase 13).
+struct TestPathEvent {
+    char path[EVENT_QUEUE_MAX_PAYLOAD];
+};
+
 // ── Hot-reload race regression test ────────────────────────────────────────
 //
 // Verifies the queue-and-drain threading contract introduced in F10:
@@ -38,7 +44,7 @@ static DWORD WINAPI SteadyProducer(void* param) {
     // Enqueues one event per iteration at full speed.
     auto* ctx = static_cast<ProducerCtx*>(param);
     while (!ctx->stop) {
-        AssetUpdatedEvent e{};
+        TestPathEvent e{};
         strncpy_s(e.path, sizeof(e.path), ctx->path, sizeof(e.path) - 1);
         ctx->queue->Enqueue(EVENT_ASSET_UPDATED, &e, sizeof(e));
         ctx->enqueued.fetch_add(1, std::memory_order_relaxed);
@@ -58,7 +64,7 @@ static DWORD WINAPI BurstProducer(void* param) {
     const auto* ctx = static_cast<BurstCtx*>(param);
     while (!ctx->stop) {
         for (auto i = 0; i < 40; ++i) {
-            AssetUpdatedEvent e{};
+            TestPathEvent e{};
             strncpy_s(e.path, sizeof(e.path), ctx->path, sizeof(e.path) - 1);
             ctx->queue->Enqueue(EVENT_ASSET_UPDATED, &e, sizeof(e));
         }
@@ -160,7 +166,7 @@ TEST_SUITE("Hot-reload race - EventQueue") {
 
         bus.Subscribe(EVENT_ASSET_UPDATED, [](const void* data, void* ud) {
             const auto* c = static_cast<IntCtx*>(ud);
-            const auto* e = static_cast<const AssetUpdatedEvent*>(data);
+            const auto* e = static_cast<const TestPathEvent*>(data);
             if (strcmp(e->path, "assets/integrity_check.noxmesh") == 0) ++*c->good;
             else ++*c->bad; // torn write — payload was corrupted in transit
         }, &ictx);

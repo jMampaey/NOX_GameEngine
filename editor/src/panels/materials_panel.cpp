@@ -63,10 +63,12 @@ void MaterialsPanel::DrawMaterialEntry(const MaterialHandle handle, const Materi
         // Texture — picked from whatever is loaded in the TextureRegistry
         Material mat = asset.mat;
         const char* texPreview = "(none - white)";
+        std::string texPreviewText;
         if (m_textureRegistry) {
-            m_textureRegistry->ForEach([&](const ResourcePath& path, const TextureHandle tex) {
-                if (tex == mat.texture) texPreview = PanelUtils::FileName(path.c_str());
+            m_textureRegistry->ForEach([&](const AssetID& id, const TextureHandle tex) {
+                if (tex == mat.texture) texPreviewText = TextureName(id);
             });
+            if (!texPreviewText.empty()) texPreview = texPreviewText.c_str();
         }
 
         if (ImGui::BeginCombo("Texture", texPreview)) {
@@ -75,8 +77,11 @@ void MaterialsPanel::DrawMaterialEntry(const MaterialHandle handle, const Materi
                 m_materialRegistry->SetMaterial(handle, mat);
             }
             if (m_textureRegistry) {
-                m_textureRegistry->ForEach([&](const ResourcePath& path, const TextureHandle tex) {
-                    if (ImGui::Selectable(PanelUtils::FileName(path.c_str()), tex == mat.texture)) {
+                m_textureRegistry->ForEach([&](const AssetID& id, const TextureHandle tex) {
+                    ImGui::PushID(static_cast<int>(tex)); // two assets may share a file name
+                    const bool picked = ImGui::Selectable(TextureName(id).c_str(), tex == mat.texture);
+                    ImGui::PopID();
+                    if (picked) {
                         mat.texture = tex;
                         m_materialRegistry->SetMaterial(handle, mat);
                     }
@@ -100,4 +105,13 @@ void MaterialsPanel::DrawMaterialEntry(const MaterialHandle handle, const Materi
     }
 
     ImGui::PopID();
+}
+
+std::string MaterialsPanel::TextureName(const AssetID& id) const {
+    if (m_assetDatabase)
+        if (const AssetRecord* record = m_assetDatabase->Find(id)) return AssetDatabase::DisplayName(*record);
+
+    char uuid[AssetID::kStringSize];
+    id.ToString(uuid, sizeof(uuid));
+    return std::string(uuid, 8) + "..."; // unknown to the database — show the UUID's first group
 }

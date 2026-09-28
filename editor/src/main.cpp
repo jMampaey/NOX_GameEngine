@@ -208,6 +208,10 @@ struct EditorApp {
         // on a fresh build directory (nothing cooked yet), and the registries
         // don't retry a load that failed, so the assets would stay missing
         // for the whole session.
+        // The asset registries resolve AssetIDs to "<cooked dir>/<uuid>.<ext>"
+        meshRegistry.Init(NOX_ASSET_OUTPUT_DIR);
+        textureRegistry.Init(NOX_ASSET_OUTPUT_DIR);
+
         GameContext ctx;
         ctx.scene            = scene;
         ctx.physics          = physics;

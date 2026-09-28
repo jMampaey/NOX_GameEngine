@@ -6,22 +6,24 @@
 
 // ── TextureRegistry ────────────────────────────────────────────────────────
 //
-// Maps cooked .noxtex paths to GPU handles. Centralises all texture lifetime
-// management so game code never touches the upload/destroy calls directly.
-// The behaviour (loading, failed-load retry, hot reload, thread contract) is
-// documented on ResourceRegistry in resource_registry.hpp.
+// Maps AssetIDs to GPU texture handles. The cooked file for an ID is
+// "<cookedRoot>/<uuid>.noxtex" (MakeCookedPath) and must carry the same ID in
+// its header, or the load is rejected. The behaviour (loading, failed-load
+// retry, hot reload, thread contract) is documented on ResourceRegistry in
+// resource_registry.hpp.
 //
-// Note: a hot reload issues a NEW TextureHandle. Anything that stores a
-// texture handle (e.g. a MaterialAsset) must look it up again — Phase 14
-// changes MaterialAsset to store an AssetID for exactly this reason.
+// Note: a hot reload issues a NEW TextureHandle, and freed slots are reused.
+// Anything that stores a texture handle (e.g. a MaterialAsset) must look it up
+// again — Phase 14 changes MaterialAsset to store an AssetID for this reason.
 //
 // Usage:
-//   TextureHandle brick = registry.Load("assets/brick.noxtex", renderer);
-//   registry.MarkStale("assets/brick.noxtex");   // asset updated
+//   registry.Init("assets");
+//   TextureHandle brick = registry.Load(brickId, renderer);
+//   registry.MarkStale(brickId);                 // EVENT_ASSET_UPDATED
 //   registry.FlushPending(renderer);             // top of the frame
-//   renderer->DrawMesh(mesh, world, Material{registry.Get("assets/brick.noxtex")});
+//   renderer->DrawMesh(mesh, world, Material{registry.Get(brickId)});
 //
-//   registry.ForEach([](const ResourcePath& path, TextureHandle h) { ... });
+//   registry.ForEach([](const AssetID& id, TextureHandle h) { ... });
 
 constexpr uint32_t TEXTURE_REGISTRY_CAPACITY = 256;
 
@@ -33,9 +35,10 @@ struct TextureTraits {
     static constexpr uint32_t    kCapacity = TEXTURE_REGISTRY_CAPACITY;
     static constexpr const char* kName     = "TextureRegistry";
 
-    // Reads the .noxtex through TextureLoader — defined in texture_registry.cpp
-    static Handle Load(const ResourcePath& path, IRenderer* renderer);
+    // Builds the cooked path and loads it through TextureLoader, which checks
+    // the header's AssetID — defined in texture_registry.cpp
+    static Handle Load(const AssetID& id, const char* cookedRoot, IRenderer* renderer);
     static void   Destroy(const Handle handle, IRenderer* renderer) { renderer->DestroyTexture(handle); }
 };
 
-using TextureRegistry = ResourceRegistry<ResourcePath, TextureTraits>;
+using TextureRegistry = ResourceRegistry<AssetID, TextureTraits>;

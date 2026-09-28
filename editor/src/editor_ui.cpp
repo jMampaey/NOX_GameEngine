@@ -122,24 +122,37 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
     // Wire the inspector to read selection from the scene tree
     inspector.SetSceneTree(&sceneTree);
 
-    // The Materials panel's texture picker lists what's loaded in the registry
+    // The Materials panel's texture picker lists what's loaded in the registry,
+    // named through the asset database
     if (textureRegistry) materials.SetTextureRegistry(textureRegistry);
+    materials.SetAssetDatabase(&m_assetDatabase);
 
-    // ── Asset watcher ──────────────────────────────────────────────────────
-    // BeginFrame drains the watcher's queue into this bus every frame. It must
-    // be stored here: AssetWatcher::Init ignores its eventBus parameter, and
-    // EventQueue::FlushTo silently discards events when the bus is null — which
-    // is exactly how asset hot-reload stayed broken without any error.
+    // ── Asset pipeline ─────────────────────────────────────────────────────
+    // BeginFrame drains the watcher's queue into this bus every frame, so it
+    // must be stored before anything can queue an event.
     m_eventBus = eventBus;
 
     if (assetSourceDir && assetOutputDir && eventBus) {
-        if (!m_assetWatcher.Init(assetSourceDir, assetOutputDir, eventBus))
-            printf("EditorUI: AssetWatcher::Init failed — hot-reload unavailable\n");
+        // 1. Startup scan on the main thread: creates missing .meta files and
+        //    resolves duplicate UUIDs, before the watcher thread exists
+        if (!m_assetDatabase.Scan(assetSourceDir, assetOutputDir))
+            Log::Error("EditorUI: asset scan of '{}' failed", assetSourceDir);
+        Log::Info("EditorUI: {} assets in '{}' ({} warnings)", m_assetDatabase.Count(), assetSourceDir,
+                  m_assetDatabase.Warnings().size());
+
+        // 2. The database follows the watcher's events from here on
+        m_assetDatabase.Subscribe(eventBus);
+
+        // 3. The watcher takes over the table (Decision 7); its first poll cooks
+        //    everything stale synchronously, before the game loads any asset
+        if (!m_assetWatcher.Init(assetSourceDir, assetOutputDir, m_assetDatabase.Snapshot()))
+            Log::Error("EditorUI: AssetWatcher::Init failed - asset hot-reload unavailable");
+
         assets.SetWatcher(&m_assetWatcher);
         assets.SetAssetDir(assetOutputDir); // panel lists cooked assets
     } else {
-        Log::Warning("EditorUI: asset watcher not started (missing event bus or asset directories) "
-                     "— asset hot-reload unavailable");
+        Log::Warning("EditorUI: asset pipeline not started (missing event bus or asset directories) "
+                     "- asset hot-reload unavailable");
     }
 
     // Register panels in draw order — also the order of the Window menu
@@ -150,6 +163,7 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
 
 void EditorUI::Shutdown() {
     m_assetWatcher.Shutdown();
+    m_assetDatabase.Unsubscribe();
 
     ImGui_ImplDX12_Shutdown();
     ImGui_ImplWin32_Shutdown();

@@ -115,18 +115,26 @@ TEST_SUITE("EventBus") {
 // All calls are single-threaded — sufficient to verify the data flow and
 // ring buffer semantics. The CRITICAL_SECTION is acquired but uncontended.
 
+// A path-carrying payload that fills a whole queue slot. The queue is generic;
+// these tests used to borrow AssetUpdatedEvent, which no longer carries a path
+// since Phase 13 identifies assets by AssetID.
+struct TestPathEvent {
+    char path[EVENT_QUEUE_MAX_PAYLOAD];
+};
+static_assert(sizeof(TestPathEvent) == EVENT_QUEUE_MAX_PAYLOAD, "must fill exactly one slot");
+
 TEST_SUITE("EventQueue") {
     TEST_CASE("FlushTo delivers a queued event to the bus") {
         EventQueue<32> q;
 
-        AssetUpdatedEvent sent{};
+        TestPathEvent sent{};
         strncpy_s(sent.path, sizeof(sent.path), "assets/cube.noxmesh", sizeof(sent.path) - 1);
         q.Enqueue(EVENT_ASSET_UPDATED, &sent, sizeof(sent));
 
         EventBus bus;
-        AssetUpdatedEvent received{};
+        TestPathEvent received{};
         bus.Subscribe(EVENT_ASSET_UPDATED, [](const void* data, void* ud) {
-            *static_cast<AssetUpdatedEvent*>(ud) = *static_cast<const AssetUpdatedEvent*>(data);
+            *static_cast<TestPathEvent*>(ud) = *static_cast<const TestPathEvent*>(data);
         }, &received);
 
         q.FlushTo(&bus);
@@ -138,7 +146,7 @@ TEST_SUITE("EventQueue") {
         EventQueue<32> q;
 
         for (int i = 0; i < 3; ++i) {
-            AssetUpdatedEvent e{};
+            TestPathEvent e{};
             snprintf(e.path, sizeof(e.path), "assets/mesh%d.noxmesh", i);
             q.Enqueue(EVENT_ASSET_UPDATED, &e, sizeof(e));
         }
@@ -154,17 +162,35 @@ TEST_SUITE("EventQueue") {
     TEST_CASE("FlushTo with null bus does not crash") {
         EventQueue<32> q;
 
-        AssetUpdatedEvent e{};
+        TestPathEvent e{};
         q.Enqueue(EVENT_ASSET_UPDATED, &e, sizeof(e));
         q.FlushTo(nullptr); // must not crash
     }
 
-    TEST_CASE("Queue silently drops events when full, does not overflow") {
+    TEST_CASE("Enqueue reports a full queue instead of dropping silently") {
+        EventQueue<4> q;
+        TestPathEvent e{};
+        for (int i = 0; i < 4; ++i) CHECK(q.Enqueue(EVENT_ASSET_UPDATED, &e, sizeof(e)));
+        CHECK_FALSE(q.Enqueue(EVENT_ASSET_UPDATED, &e, sizeof(e)));
+        CHECK(q.Count() == 4);
+    }
+
+    TEST_CASE("Enqueue refuses a payload larger than a slot instead of truncating it") {
+        EventQueue<4> q;
+        uint8_t tooBig[EVENT_QUEUE_MAX_PAYLOAD + 1] = {};
+        CHECK_FALSE(q.Enqueue(EVENT_ASSET_UPDATED, tooBig, sizeof(tooBig)));
+        CHECK(q.Count() == 0);
+
+        CHECK(q.Enqueue(EVENT_ASSET_UPDATED, nullptr, 0)); // an event without payload is fine
+        CHECK_FALSE(q.Enqueue(EVENT_ASSET_UPDATED, nullptr, 8)); // but no data with a size is not
+    }
+
+    TEST_CASE("Queue drops events when full, does not overflow") {
         EventQueue<32> q;
 
         // Enqueue more than capacity (32)
         for (int i = 0; i < 40; ++i) {
-            AssetUpdatedEvent e{};
+            TestPathEvent e{};
             q.Enqueue(EVENT_ASSET_UPDATED, &e, sizeof(e));
         }
 
@@ -181,7 +207,7 @@ TEST_SUITE("EventQueue") {
     TEST_CASE("Queue is empty after flush - second FlushTo dispatches nothing") {
         EventQueue<32> q;
 
-        AssetUpdatedEvent e{};
+        TestPathEvent e{};
         q.Enqueue(EVENT_ASSET_UPDATED, &e, sizeof(e));
 
         EventBus bus;
@@ -200,7 +226,7 @@ TEST_SUITE("EventQueue") {
 
         CHECK(q.Count() == 0);
 
-        AssetUpdatedEvent e{};
+        TestPathEvent e{};
         q.Enqueue(EVENT_ASSET_UPDATED, &e, sizeof(e));
         q.Enqueue(EVENT_ASSET_UPDATED, &e, sizeof(e));
         CHECK(q.Count() == 2);

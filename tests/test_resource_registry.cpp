@@ -2,6 +2,7 @@
 #include "resource_registry.hpp"
 
 #include <cstring>
+#include <string>
 
 // ── ResourceRegistry tests ─────────────────────────────────────────────────
 // Tests the shared registry logic once, against a fake resource type — no
@@ -19,6 +20,7 @@ struct FakeContext {
     uint32_t    loadCalls    = 0;
     uint32_t    destroyCount = 0;
     uint32_t    lastDestroyed = UINT32_MAX;
+    std::string lastRoot;                 // root the registry passed to the last Load
 
     void AddFile(const char* path) {
         for (const char*& slot : existing)
@@ -43,8 +45,9 @@ struct FakeTraits {
     static constexpr uint32_t    kCapacity = 4;
     static constexpr const char* kName     = "FakeRegistry";
 
-    static Handle Load(const ResourcePath& path, FakeContext* ctx) {
+    static Handle Load(const ResourcePath& path, const char* root, FakeContext* ctx) {
         ++ctx->loadCalls;
+        ctx->lastRoot = root;
         return ctx->Exists(path.c_str()) ? ctx->nextHandle++ : kInvalid;
     }
     static void Destroy(const Handle handle, FakeContext* ctx) {
@@ -275,6 +278,31 @@ TEST_SUITE("ResourceRegistry") {
         });
         CHECK(visited == 2);
         CHECK_FALSE(sawMissing);
+    }
+
+    TEST_CASE("Init's root is passed to every load and reload") {
+        FakeContext ctx;
+        ctx.AddFile("a.res");
+        FakeRegistry reg;
+
+        reg.Load("a.res", &ctx);
+        CHECK(ctx.lastRoot.empty()); // default: working directory
+
+        reg.Init("cooked/root");
+        reg.MarkStale("a.res");
+        reg.FlushPending(&ctx);
+        CHECK(ctx.lastRoot == "cooked/root");
+        CHECK(reg.Root() == "cooked/root");
+    }
+
+    TEST_CASE("AssetID keys: invalid IDs are rejected and IDs describe as UUID text") {
+        CHECK_FALSE(IsValidKey(INVALID_ASSET));
+        const AssetID id = AssetID::Generate();
+        CHECK(IsValidKey(id));
+
+        char text[AssetID::kStringSize];
+        id.ToString(text, sizeof(text));
+        CHECK(DescribeKey(id) == text);
     }
 
     TEST_CASE("Shutdown destroys every loaded handle and forgets every key") {

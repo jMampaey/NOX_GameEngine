@@ -15,6 +15,7 @@
 #include "assets_panel.hpp"
 #include "console_panel.hpp"
 #include "log_capture.hpp"
+#include "asset_database.hpp"
 #include "asset_watcher.hpp"
 #include "event_bus.hpp"
 #include "texture_registry.hpp"
@@ -25,9 +26,9 @@
 #include "i_debug_draw.hpp"
 
 // ── EditorUI ───────────────────────────────────────────────────────────────
-// Owns ImGui lifetime and the dockspace. Panels are registered via
-// AddPanel() and drawn in order each frame.
-// EditorUI itself holds concrete instances of the built-in panels so
+// Owns ImGui lifetime, the dockspace, and the asset pipeline (AssetDatabase +
+// AssetWatcher). Panels are registered via AddPanel() and drawn in order each
+// frame. EditorUI itself holds concrete instances of the built-in panels so
 // main.cpp can reach their setters directly.
 
 struct EditorUI {
@@ -41,6 +42,9 @@ struct EditorUI {
     ConsolePanel    console;
 
     // ── Lifecycle ─────────────────────────────────────────────────────────
+    // Also starts the asset pipeline: AssetDatabase::Scan over assetSourceDir
+    // (creates missing .meta files), then the AssetWatcher, whose first poll
+    // cooks everything stale into assetOutputDir before Init returns.
     bool Init(void* hwnd, ID3D12Device* device, int frame_count, DXGI_FORMAT rtv_format, ID3D12DescriptorHeap* srv_heap,
               D3D12_CPU_DESCRIPTOR_HANDLE srv_cpu, D3D12_GPU_DESCRIPTOR_HANDLE srv_gpu,
               EventBus* eventBus, const char* assetSourceDir, const char* assetOutputDir,
@@ -94,6 +98,9 @@ struct EditorUI {
     // Returns the viewport panel size from last frame.
     [[nodiscard]] ImVec2 GetViewportSize() const { return viewport.GetSize(); }
 
+    // UUID ↔ source path table for every source asset (tooling / display only)
+    [[nodiscard]] const AssetDatabase& GetAssetDatabase() const { return m_assetDatabase; }
+
 private:
     // Non-static: the menu bar reads the debug draw module's settings.
     void SetupDockspace();
@@ -104,6 +111,7 @@ private:
     // the Console panel's capture, colouring and filtering. Debug > Print Test Logs.
     static void PrintTestLogs();
 
+    AssetDatabase        m_assetDatabase;
     AssetWatcher         m_assetWatcher;
     EventBus*            m_eventBus  = nullptr;
     IScripting*          m_scripting = nullptr;

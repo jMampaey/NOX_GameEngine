@@ -1,6 +1,7 @@
 #pragma once
 
 #include "log.hpp"
+#include "asset_id.hpp"
 
 #include <cstdint>
 #include <cstring>
@@ -21,15 +22,17 @@
 //       static constexpr Handle      kInvalid  = INVALID_MESH;
 //       static constexpr uint32_t    kCapacity = 64;
 //       static constexpr const char* kName     = "MeshRegistry"; // log prefix
-//       static Handle Load(const Key& key, Context* ctx);   // kInvalid on failure
+//       static Handle Load(const Key& key, const char* root, Context* ctx); // kInvalid on failure
 //       static void   Destroy(Handle handle, Context* ctx);
 //   };
 //
 // The Key type needs: default construction, operator==, and two free
 // functions found by overload resolution — IsValidKey(const Key&) and
-// DescribeKey(const Key&) (for log lines). Today the key is ResourcePath;
-// Phase 13 switches it to AssetID by adding those two overloads for AssetID
-// and changing the Traits' Load to build the cooked path from the ID.
+// DescribeKey(const Key&) (for log lines). Overloads exist for AssetID (what
+// MeshRegistry and TextureRegistry use since Phase 13) and ResourcePath.
+//
+// Init(root) sets a root folder that is passed through to Traits::Load — for
+// the asset registries, the cooked folder that MakeCookedPath builds on.
 //
 // ── Lifetime contract ──────────────────────────────────────────────────────
 //   Load         — registers the key and loads it. If the load fails the key
@@ -89,6 +92,15 @@ private:
 inline bool        IsValidKey(const ResourcePath& key)  { return !key.IsEmpty(); }
 inline std::string DescribeKey(const ResourcePath& key) { return key.c_str(); }
 
+// ── AssetID keys ───────────────────────────────────────────────────────────
+
+inline bool IsValidKey(const AssetID& key) { return key.IsValid(); }
+inline std::string DescribeKey(const AssetID& key) {
+    char text[AssetID::kStringSize];
+    key.ToString(text, sizeof(text));
+    return text;
+}
+
 // ── ResourceRegistry ───────────────────────────────────────────────────────
 
 template<typename Key, typename Traits>
@@ -107,6 +119,11 @@ public:
     ResourceRegistry(const ResourceRegistry&)            = delete;
     ResourceRegistry& operator=(const ResourceRegistry&) = delete;
 
+    // Root folder passed to Traits::Load (for asset registries: the cooked
+    // folder). Call before the first Load; defaults to "" (working directory).
+    void Init(const char* root) { m_root = root ? root : ""; }
+    [[nodiscard]] const std::string& Root() const { return m_root; }
+
     Handle Load(const Key& key, Context* ctx) {
         if (!IsValidKey(key) || !ctx) return kInvalid;
 
@@ -115,7 +132,7 @@ public:
             if (e.handle != kInvalid) return e.handle;
 
             // Registered earlier but the load failed — retry now
-            e.handle        = Traits::Load(e.key, ctx);
+            e.handle        = Traits::Load(e.key, m_root.c_str(), ctx);
             e.pendingReload = false;
             LogLoadResult(e);
             return e.handle;
@@ -131,7 +148,7 @@ public:
 
         Entry& e        = m_entries[slot];
         e.key           = key;
-        e.handle        = Traits::Load(key, ctx);
+        e.handle        = Traits::Load(key, m_root.c_str(), ctx);
         e.pendingReload = false;
         e.occupied      = true;
         ++m_count;
@@ -162,7 +179,7 @@ public:
             if (!e.occupied || !e.pendingReload) continue;
             e.pendingReload = false;
 
-            const Handle newHandle = Traits::Load(e.key, ctx);
+            const Handle newHandle = Traits::Load(e.key, m_root.c_str(), ctx);
             if (newHandle == kInvalid) {
                 Log::Warning("[{}] reload failed for '{}' - {}", Traits::kName, DescribeKey(e.key),
                              e.handle != kInvalid ? "keeping the previous version" : "still not loaded");
@@ -235,6 +252,7 @@ private:
                          DescribeKey(e.key));
     }
 
-    Entry    m_entries[kCapacity] = {};
-    uint32_t m_count              = 0;
+    Entry       m_entries[kCapacity] = {};
+    uint32_t    m_count              = 0;
+    std::string m_root;
 };

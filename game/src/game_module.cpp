@@ -33,16 +33,17 @@ bool GameModule::Init(const GameContext& context) {
         });
     }
 
-    // Load meshes and textures via registries
+    // Load meshes and textures via registries (by AssetID — the registries
+    // know the cooked folder and check the ID in each cooked file's header)
     if (m_ctx.meshRegistry && m_ctx.renderer) {
-        m_ctx.meshRegistry->Load(CUBE_MESH_PATH,  m_ctx.renderer);
-        m_ctx.meshRegistry->Load(FLOOR_MESH_PATH, m_ctx.renderer);
+        m_ctx.meshRegistry->Load(CUBE_MESH,  m_ctx.renderer);
+        m_ctx.meshRegistry->Load(FLOOR_MESH, m_ctx.renderer);
     }
     if (m_ctx.textureRegistry && m_ctx.renderer) {
-        m_ctx.textureRegistry->Load(CHECKER_TEXTURE_PATH, m_ctx.renderer);
-        m_ctx.textureRegistry->Load(GRID_TEXTURE_PATH,    m_ctx.renderer);
-        m_lastCheckerTex = m_ctx.textureRegistry->Get(CHECKER_TEXTURE_PATH);
-        m_lastGridTex    = m_ctx.textureRegistry->Get(GRID_TEXTURE_PATH);
+        m_ctx.textureRegistry->Load(CHECKER_TEXTURE, m_ctx.renderer);
+        m_ctx.textureRegistry->Load(GRID_TEXTURE,    m_ctx.renderer);
+        m_lastCheckerTex = m_ctx.textureRegistry->Get(CHECKER_TEXTURE);
+        m_lastGridTex    = m_ctx.textureRegistry->Get(GRID_TEXTURE);
     }
 
     // Create shared materials and assign them to the demo entities.
@@ -58,16 +59,20 @@ bool GameModule::Init(const GameContext& context) {
     }
 
     // Subscribe to asset hot-reload events
-    if (m_ctx.eventBus)
+    if (m_ctx.eventBus) {
         m_ctx.eventBus->Subscribe(EVENT_ASSET_UPDATED, AssetUpdatedCallback, this);
+        m_ctx.eventBus->Subscribe(EVENT_ASSET_ADDED,   AssetAddedCallback,   this);
+    }
 
     printf("Game: Init (level %d, score %d)\n", m_state.levelIndex, m_state.score);
     return true;
 }
 
 void GameModule::Shutdown() {
-    if (m_ctx.eventBus)
+    if (m_ctx.eventBus) {
         m_ctx.eventBus->Unsubscribe(EVENT_ASSET_UPDATED, AssetUpdatedCallback);
+        m_ctx.eventBus->Unsubscribe(EVENT_ASSET_ADDED,   AssetAddedCallback);
+    }
 
     // Destroy only the materials this module created. Materials made in the
     // editor's material library belong to the editor and survive a game reload.
@@ -81,12 +86,12 @@ void GameModule::Shutdown() {
     // registry from game.dll would destroy assets the editor loaded independently
     // and is not this module's responsibility.
     if (m_ctx.meshRegistry && m_ctx.renderer) {
-        m_ctx.meshRegistry->Unload(CUBE_MESH_PATH,  m_ctx.renderer);
-        m_ctx.meshRegistry->Unload(FLOOR_MESH_PATH, m_ctx.renderer);
+        m_ctx.meshRegistry->Unload(CUBE_MESH,  m_ctx.renderer);
+        m_ctx.meshRegistry->Unload(FLOOR_MESH, m_ctx.renderer);
     }
     if (m_ctx.textureRegistry && m_ctx.renderer) {
-        m_ctx.textureRegistry->Unload(CHECKER_TEXTURE_PATH, m_ctx.renderer);
-        m_ctx.textureRegistry->Unload(GRID_TEXTURE_PATH,    m_ctx.renderer);
+        m_ctx.textureRegistry->Unload(CHECKER_TEXTURE, m_ctx.renderer);
+        m_ctx.textureRegistry->Unload(GRID_TEXTURE,    m_ctx.renderer);
     }
 
     if (m_ctx.physics) {
@@ -167,8 +172,8 @@ void GameModule::Update(const float deltaTime) {
             m_ctx.renderer->DrawMesh(mesh, world, ResolveEntityMaterial(entity));
         };
 
-        drawEntity(m_boxEntity,   m_ctx.meshRegistry->Get(CUBE_MESH_PATH));
-        drawEntity(m_floorEntity, m_ctx.meshRegistry->Get(FLOOR_MESH_PATH));
+        drawEntity(m_boxEntity,   m_ctx.meshRegistry->Get(CUBE_MESH));
+        drawEntity(m_floorEntity, m_ctx.meshRegistry->Get(FLOOR_MESH));
     }
 
     // ── Free-standing debug shapes ─────────────────────────────────────────
@@ -327,8 +332,8 @@ void GameModule::SyncMaterialTextures() {
     HandleChange changes[2];
     uint32_t     changeCount = 0;
 
-    auto detect = [&](const char* path, TextureHandle& lastSeen) {
-        const TextureHandle current = m_ctx.textureRegistry->Get(path);
+    auto detect = [&](const AssetID& texture, TextureHandle& lastSeen) {
+        const TextureHandle current = m_ctx.textureRegistry->Get(texture);
         if (current == lastSeen) return;
 
         // Only real handle swaps; a failed reload keeps the old handle anyway
@@ -336,8 +341,8 @@ void GameModule::SyncMaterialTextures() {
             changes[changeCount++] = {lastSeen, current};
         lastSeen = current;
     };
-    detect(CHECKER_TEXTURE_PATH, m_lastCheckerTex);
-    detect(GRID_TEXTURE_PATH,    m_lastGridTex);
+    detect(CHECKER_TEXTURE, m_lastCheckerTex);
+    detect(GRID_TEXTURE,    m_lastGridTex);
 
     if (changeCount == 0) return;
 
@@ -371,13 +376,26 @@ void GameModule::SyncMaterialTextures() {
 // Asset hot-reload
 
 void GameModule::AssetUpdatedCallback(const void* data, void* userPtr) {
-    static_cast<GameModule*>(userPtr)->OnAssetUpdated(data);
+    const auto* evt = static_cast<const AssetUpdatedEvent*>(data);
+    static_cast<GameModule*>(userPtr)->MarkAssetStale(evt->id, evt->type);
 }
 
-void GameModule::OnAssetUpdated(const void* eventData) {
-    const auto* evt = static_cast<const AssetUpdatedEvent*>(eventData);
-    if (m_ctx.meshRegistry)    m_ctx.meshRegistry->MarkStale(evt->path);
-    if (m_ctx.textureRegistry) m_ctx.textureRegistry->MarkStale(evt->path);
+void GameModule::AssetAddedCallback(const void* data, void* userPtr) {
+    const auto* evt = static_cast<const AssetAddedEvent*>(data);
+    static_cast<GameModule*>(userPtr)->MarkAssetStale(evt->id, evt->type);
+}
+
+void GameModule::MarkAssetStale(const AssetID id, const AssetType type) const {
+    // Only the registry of the asset's type — MarkStale ignores IDs it never
+    // registered, so assets this module doesn't use cost nothing
+    switch (type) {
+        case AssetType::Mesh:
+            if (m_ctx.meshRegistry) m_ctx.meshRegistry->MarkStale(id);
+            break;
+        case AssetType::Texture:
+            if (m_ctx.textureRegistry) m_ctx.textureRegistry->MarkStale(id);
+            break;
+    }
 }
 
 // State
