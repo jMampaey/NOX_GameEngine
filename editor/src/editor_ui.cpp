@@ -23,6 +23,47 @@ namespace {
     }
 }
 
+// ── Dialog helpers ─────────────────────────────────────────────────────────
+namespace {
+    // A "×" close button in the top-right corner of the current window,
+    // vertically centred on a line that starts at screen y `lineY` and is
+    // `lineHeight` tall (e.g. a heading). Drawn with lines, so it needs no
+    // glyph in the font. Returns true when clicked. Doesn't move the cursor.
+    bool DrawCloseButton(const float lineY, const float lineHeight) {
+        const float  dpi  = nox::editor::GetDpiScale();
+        const float  size = 28.0f * dpi;                 // hit area / hover square
+        const float  arm  = 6.0f * dpi;                  // half-length of each stroke
+        const ImVec2 windowPos  = ImGui::GetWindowPos();
+        const float  windowW    = ImGui::GetWindowWidth();
+        const float  rightInset = 12.0f * dpi;
+
+        const ImVec2 boxMin(windowPos.x + windowW - rightInset - size, lineY + (lineHeight - size) * 0.5f);
+        const ImVec2 backup = ImGui::GetCursorScreenPos();
+
+        ImGui::SetCursorScreenPos(boxMin);
+        const bool clicked = ImGui::InvisibleButton("##close", ImVec2(size, size));
+        const bool hovered = ImGui::IsItemHovered();
+        const bool held    = ImGui::IsItemActive();
+        ImGui::SetCursorScreenPos(backup);
+
+        ImDrawList*  draw   = ImGui::GetWindowDrawList();
+        const ImVec2 boxMax(boxMin.x + size, boxMin.y + size);
+        const ImVec2 center((boxMin.x + boxMax.x) * 0.5f, (boxMin.y + boxMax.y) * 0.5f);
+
+        if (hovered)
+            draw->AddRectFilled(boxMin, boxMax, ImGui::GetColorU32(held ? ImGuiCol_ButtonActive : ImGuiCol_ButtonHovered),
+                                ImGui::GetStyle().FrameRounding);
+
+        const ImU32 color = ImGui::GetColorU32(hovered ? ImGuiCol_Text : ImGuiCol_TextDisabled);
+        const float thick = 1.5f * dpi;
+        draw->AddLine(ImVec2(center.x - arm, center.y - arm), ImVec2(center.x + arm, center.y + arm), color, thick);
+        draw->AddLine(ImVec2(center.x + arm, center.y - arm), ImVec2(center.x - arm, center.y + arm), color, thick);
+
+        if (hovered) ImGui::SetTooltip("Cancel (Esc)");
+        return clicked;
+    }
+}
+
 // ── Debug menu helpers ─────────────────────────────────────────────────────
 namespace {
     // ── Test toasts ────────────────────────────────────────────────────────
@@ -555,16 +596,55 @@ void EditorUI::PerformSceneAction(const SceneAction action, const std::string& p
 
 void EditorUI::DrawUnsavedChangesPopup() {
     constexpr const char* kPopup = "Unsaved Changes";
+
+    // Sizes at 100% scaling, multiplied by the DPI scale
+    const float dpi          = nox::editor::GetDpiScale();
+    const float width        = 520.0f * dpi;
+    const float buttonWidth  = 120.0f * dpi;
+    const float buttonHeight = 36.0f * dpi;
+
     if (m_openUnsavedPopup) {
         ImGui::OpenPopup(kPopup);
         m_openUnsavedPopup = false;
     }
-    if (!ImGui::BeginPopupModal(kPopup, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+
+    // Centred on the editor window, fixed width, height fits the content
+    const ImGuiViewport* mainViewport = ImGui::GetMainViewport(); // "viewport" is the Viewport panel member
+    ImGui::SetNextWindowPos(mainViewport->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(width, 0.0f));
+
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(24.0f * dpi, 20.0f * dpi));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(10.0f * dpi, 8.0f * dpi));
+    const bool open = ImGui::BeginPopupModal(kPopup, nullptr,
+                                             ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+                                             ImGuiWindowFlags_NoSavedSettings);
+    ImGui::PopStyleVar(2);
+    if (!open) return;
+
+    // Heading in the 24px bold font (the modal has no title bar of its own)
+    ImFont* headingFont = nox::editor::GetHeadingFont();
+    ImFont* largeFont   = nox::editor::GetLargeFont();
+    if (headingFont) ImGui::PushFont(headingFont);
+    const ImVec2 headingPos    = ImGui::GetCursorScreenPos();
+    const float  headingHeight = ImGui::GetTextLineHeight();
+    ImGui::TextUnformatted(kPopup);
+    if (headingFont) ImGui::PopFont();
+
+    // Close cross in the top-right corner, level with the heading: same as Cancel
+    const bool closeClicked = DrawCloseButton(headingPos.y, headingHeight);
+    ImGui::Separator();
+    ImGui::Dummy(ImVec2(0.0f, 4.0f * dpi));
+
+    // Body text and buttons in the 18px font
+    if (largeFont) ImGui::PushFont(largeFont);
 
     const std::string name = m_document ? m_document->DisplayName() : "The scene";
+    ImGui::PushTextWrapPos(0.0f);
     ImGui::Text("'%s' has unsaved changes.", name.c_str());
-    ImGui::TextDisabled("Save them before continuing?");
-    ImGui::Spacing();
+    ImGui::TextDisabled("Do you want to save them before continuing? Discarded changes are lost.");
+    ImGui::PopTextWrapPos();
+
+    ImGui::Dummy(ImVec2(0.0f, 12.0f * dpi));
 
     auto finish = [this](const bool perform) {
         const SceneAction action = m_pendingAction;
@@ -575,15 +655,28 @@ void EditorUI::DrawUnsavedChangesPopup() {
         if (perform) PerformSceneAction(action, path);
     };
 
-    if (ImGui::Button("Save")) {
-        // Only continue if the save really happened (not cancelled, not failed)
-        if (Save()) finish(true);
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Discard")) finish(true);
-    ImGui::SameLine();
-    if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) finish(false);
+    // Close cross / Escape: cancel, nothing happens
+    if (closeClicked || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) finish(false);
 
+    // Buttons right-aligned: Discard, Save (primary, accent-coloured)
+    const ImGuiStyle& style  = ImGui::GetStyle();
+    const float       row    = buttonWidth * 2.0f + style.ItemSpacing.x;
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - row);
+
+    const ImVec2 buttonSize(buttonWidth, buttonHeight);
+    if (ImGui::Button("Discard", buttonSize)) finish(true);
+    ImGui::SameLine();
+
+    ImGui::PushStyleColor(ImGuiCol_Button,        style.Colors[ImGuiCol_SliderGrab]);        // accent
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, style.Colors[ImGuiCol_SeparatorHovered]);  // accent, lighter
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive,  style.Colors[ImGuiCol_SliderGrabActive]);  // accent, darker
+    const bool save = ImGui::Button("Save", buttonSize) ||
+                      ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
+    ImGui::PopStyleColor(3);
+    // Only continue if the save really happened (not cancelled, not failed)
+    if (save && Save()) finish(true);
+
+    if (largeFont) ImGui::PopFont();
     ImGui::EndPopup();
 }
 

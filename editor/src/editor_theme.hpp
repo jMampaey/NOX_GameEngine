@@ -12,6 +12,12 @@ namespace nox::editor {
     // (callers fall back to the default font).
     ImFont* GetTitleFont();
 
+    // Larger regular font (18px) for dialog body text; nullptr if no TTF was found.
+    ImFont* GetLargeFont();
+
+    // Larger bold font (24px) for dialog headings; nullptr if no TTF was found.
+    ImFont* GetHeadingFont();
+
     // The dpiScale passed to ApplyEditorTheme, for hand-sized UI (e.g. toasts)
     float GetDpiScale();
 }
