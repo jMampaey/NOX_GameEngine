@@ -17,7 +17,8 @@ void ViewportPanel::Draw() {
         return;
     }
 
-    PlayToolbar::Draw(m_play); // same toolbar as the Game view
+    // Same toolbar as the Game view, plus the gizmo controls on the right
+    PlayToolbar::Draw(m_play, [this] { gizmo.DrawControls(); }, SceneGizmo::ControlsWidth());
 
     // Fixed aspect ratio: black bars fill the rest; the render target (and the
     // camera's aspect) use only the image's size
@@ -125,8 +126,6 @@ void ViewportPanel::DrawGizmo(const ImVec2& imageMin, const ImVec2& imageSize) {
             onTransformEdited)
             onTransformEdited(selected);
     }
-
-    gizmo.DrawToolbar(imageMin);
 
     // W also flies the camera: switch modes only when hovered and not flying
     if (m_hovered && !flying) gizmo.HandleShortcuts();

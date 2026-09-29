@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include <imgui.h>
+#include <functional>
 
 #include "play_controller.hpp"
 
@@ -11,10 +12,14 @@
 //
 // Call right after ImGui::Begin in a window with zero padding (the view image
 // fills it edge to edge), before the letterboxed image.
+//
+// A view can add its own controls to the same row, right-aligned: pass them as
+// `trailing` with their width (e.g. the Scene view's gizmo controls). If the
+// panel is too narrow they follow the play controls instead of overlapping.
 
 namespace PlayToolbar {
 
-    inline void Draw(PlayController* play) {
+    inline void Draw(PlayController* play, const std::function<void()>& trailing = {}, const float trailingWidth = 0.f) {
         // No controller: still reserve the row, so both views keep the same layout
         const float top = ImGui::GetCursorPosY();
 
@@ -47,6 +52,15 @@ namespace PlayToolbar {
                     ImGui::TextColored(ImVec4(0.35f, 0.65f, 1.f, 1.f), "PAUSED - changes are discarded on Stop");
                     break;
             }
+        }
+
+        if (trailing) {
+            constexpr float kRightMargin = 6.f;
+            ImGui::SameLine(0.f, 16.f);
+            const ImVec2 cursor = ImGui::GetCursorScreenPos();
+            const float  right  = ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - kRightMargin - trailingWidth;
+            if (right > cursor.x) ImGui::SetCursorScreenPos(ImVec2(right, cursor.y));
+            trailing();
         }
 
         ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 4.f);

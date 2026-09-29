@@ -9,9 +9,21 @@ bool SceneGizmo::Manipulate(IScene* scene, const EntityID entity, const mat4& vi
     if (!scene || entity == INVALID_ENTITY) return false;
 
     // mat4 is row-major for row vectors: the memory layout ImGuizmo expects
-    // (translation in [12..14]). ImGuizmo takes non-const pointers
+    // (translation in [12..14]). ImGuizmo takes non-const pointers.
+    //
+    // Handedness: ImGuizmo assumes a right-handed view, where the camera looks
+    // down -Z in view space. Ours is left-handed (D3D): the camera looks down
+    // +Z. ImGuizmo reads the camera's facing from the view matrix to decide
+    // which half of each rotation ring faces the camera and which handles to
+    // hide, so with our matrices the rings' visible halves didn't match the
+    // part you could actually grab. Flip view-space Z on both matrices with
+    // D = diag(1, 1, -1, 1): view * D gives ImGuizmo a right-handed view, and
+    // D * proj undoes the flip, so view * D * D * proj == view * proj — every
+    // point still lands on the same pixel.
     mat4 viewCopy = view;
     mat4 projCopy = proj;
+    for (int r = 0; r < 4; ++r) viewCopy.m[r][2] = -viewCopy.m[r][2]; // view * D: negate column 2
+    for (int c = 0; c < 4; ++c) projCopy.m[2][c] = -projCopy.m[2][c]; // D * proj: negate row 2
     mat4 world;
     scene->GetWorldTransform(entity, &world);
 
@@ -61,14 +73,23 @@ bool SceneGizmo::Manipulate(IScene* scene, const EntityID entity, const mat4& vi
     return true;
 }
 
-void SceneGizmo::DrawToolbar(const ImVec2& imageMin) {
-    // A compact row over the image's top-left corner. The cursor is NOT put
-    // back afterwards: the old position (below the image) lies past the
-    // window's content, and ImGui asserts in End() when SetCursorScreenPos
-    // leaves the cursor there without an item. Leaving it on the toolbar row,
-    // inside the image, is safe — so call this after everything that relies
-    // on the cursor following the image.
-    ImGui::SetCursorScreenPos(ImVec2(imageMin.x + 8.f, imageMin.y + 8.f));
+namespace {
+    constexpr const char* kSpaceLabels[] = {"World", "Local"};
+    constexpr float       kButtonGap     = 2.f;  // between the three mode buttons
+    constexpr float       kGroupGap      = 10.f; // before the World / Local toggle
+}
+
+float SceneGizmo::ControlsWidth() {
+    const ImGuiStyle& style  = ImGui::GetStyle();
+    auto              button = [&](const char* label) { return ImGui::CalcTextSize(label).x + style.FramePadding.x * 2.f; };
+
+    // The toggle is sized for its wider label, so the row doesn't shift when it flips
+    const float toggle = button(kSpaceLabels[0]) > button(kSpaceLabels[1]) ? button(kSpaceLabels[0])
+                                                                            : button(kSpaceLabels[1]);
+    return button("Move") + button("Rotate") + button("Scale") + kButtonGap * 2.f + kGroupGap + toggle;
+}
+
+void SceneGizmo::DrawControls() {
     ImGui::PushID(this);
 
     auto modeButton = [this](const char* label, const Operation op, const char* tooltip) {
@@ -77,18 +98,22 @@ void SceneGizmo::DrawToolbar(const ImVec2& imageMin) {
         if (ImGui::Button(label)) m_operation = op;
         if (active) ImGui::PopStyleColor();
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tooltip);
-        ImGui::SameLine(0.f, 2.f);
     };
 
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 3.f);
     modeButton("Move", Operation::Translate, "Translate (W)");
+    ImGui::SameLine(0.f, kButtonGap);
     modeButton("Rotate", Operation::Rotate, "Rotate (E)");
+    ImGui::SameLine(0.f, kButtonGap);
     modeButton("Scale", Operation::Scale, "Scale (R) - always local");
-    ImGui::SameLine(0.f, 10.f);
-    if (ImGui::Button(m_space == Space::World ? "World" : "Local"))
+    ImGui::SameLine(0.f, kGroupGap);
+
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const float toggleWidth = ImGui::CalcTextSize(kSpaceLabels[0]).x > ImGui::CalcTextSize(kSpaceLabels[1]).x
+                                  ? ImGui::CalcTextSize(kSpaceLabels[0]).x
+                                  : ImGui::CalcTextSize(kSpaceLabels[1]).x;
+    if (ImGui::Button(kSpaceLabels[m_space == Space::World ? 0 : 1], ImVec2(toggleWidth + style.FramePadding.x * 2.f, 0.f)))
         m_space = m_space == Space::World ? Space::Local : Space::World;
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Gizmo axes: world or the entity's own. Hold Ctrl to snap");
-    ImGui::PopStyleVar();
 
     ImGui::PopID();
 }

@@ -15,7 +15,7 @@
 //   gizmo.SetEnabled(!flying);
 //   if (gizmo.Manipulate(scene, selected, view, proj, imageMin, imageSize))
 //       onTransformEdited(selected);          // dirty flag, physics body
-//   gizmo.DrawToolbar(imageMin);
+//   ... gizmo.DrawControls() in the view's toolbar row ...
 //   if (viewHovered && !flying) gizmo.HandleShortcuts();
 //   if (!gizmo.IsCapturingMouse()) ... picking ...
 //
@@ -33,10 +33,12 @@ public:
     bool Manipulate(IScene* scene, EntityID entity, const mat4& view, const mat4& proj, const ImVec2& imageMin,
                     const ImVec2& imageSize);
 
-    // Move / Rotate / Scale and World / Local buttons at the image's top-left.
-    // Leaves the ImGui cursor on the toolbar row (see the .cpp): call it after
-    // anything that lays out below the image.
-    void DrawToolbar(const ImVec2& imageMin);
+    // Move / Rotate / Scale buttons and the World / Local toggle, as one row
+    // at the current cursor position (the caller places it, e.g. in a toolbar)
+    void DrawControls();
+
+    // Width DrawControls will take, for right-aligning it in a toolbar
+    [[nodiscard]] static float ControlsWidth();
 
     // W / E / R. Call only when the view is hovered and the camera isn't
     // flying (W also flies the camera)
