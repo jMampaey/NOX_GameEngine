@@ -1,4 +1,6 @@
 ﻿#include "viewport_panel.hpp"
+#include "panel_utils.hpp"
+#include "play_toolbar.hpp"
 #include "math.hpp"
 
 void ViewportPanel::Draw() {
@@ -14,11 +16,12 @@ void ViewportPanel::Draw() {
         return;
     }
 
-    DrawPlayToolbar();
+    PlayToolbar::Draw(m_play); // same toolbar as the Game view
 
-    ImVec2 size = ImGui::GetContentRegionAvail();
-    if (size.x < 1.f) size.x = 1.f;
-    if (size.y < 1.f) size.y = 1.f;
+    // Fixed aspect ratio: black bars fill the rest; the render target (and the
+    // camera's aspect) use only the image's size
+    const PanelUtils::ViewRect rect = PanelUtils::BeginLetterbox();
+    const ImVec2               size = rect.size;
     m_lastSize = size;
 
     if (m_offscreenSrv.ptr != 0) {
@@ -116,38 +119,4 @@ void ViewportPanel::DrawDebugLabels(const ImVec2& imageMin, const ImVec2& imageS
         drawList->AddText({pos.x + 1.f, pos.y + 1.f}, IM_COL32(0, 0, 0, 200), label.text); // drop shadow
         drawList->AddText(pos, color, label.text);
     }
-}
-
-void ViewportPanel::DrawPlayToolbar() const {
-    if (!m_play) return;
-
-    // The window has no padding (the image fills it edge to edge), so the
-    // toolbar adds its own
-    ImGui::SetCursorPos(ImVec2(ImGui::GetCursorPosX() + 6.f, ImGui::GetCursorPosY() + 4.f));
-
-    switch (m_play->Current()) {
-        case PlayController::Mode::Edit:
-            if (ImGui::Button("Play")) m_play->Play();
-            break;
-
-        case PlayController::Mode::Play:
-            if (ImGui::Button("Pause")) m_play->Pause();
-            ImGui::SameLine();
-            if (ImGui::Button("Stop")) m_play->Stop();
-            ImGui::SameLine();
-            ImGui::TextColored(ImVec4(1.f, 0.6f, 0.15f, 1.f), "PLAYING - changes are discarded on Stop");
-            break;
-
-        case PlayController::Mode::Paused:
-            if (ImGui::Button("Resume")) m_play->Resume();
-            ImGui::SameLine();
-            if (ImGui::Button("Step")) m_play->StepOnce();
-            ImGui::SameLine();
-            if (ImGui::Button("Stop")) m_play->Stop();
-            ImGui::SameLine();
-            ImGui::TextColored(ImVec4(0.35f, 0.65f, 1.f, 1.f), "PAUSED - changes are discarded on Stop");
-            break;
-    }
-
-    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 4.f);
 }

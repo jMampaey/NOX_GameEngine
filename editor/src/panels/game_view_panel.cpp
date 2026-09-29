@@ -1,6 +1,8 @@
 ﻿#include "game_view_panel.hpp"
 
 #include "camera_math.hpp"
+#include "panel_utils.hpp"
+#include "play_toolbar.hpp"
 
 #include <cstdint>
 
@@ -56,10 +58,12 @@ void GameViewPanel::Draw() {
         return;
     }
 
+    // Same toolbar as the Scene view, so docked side by side the images line up
+    PlayToolbar::Draw(m_play);
+
     ImVec2 size = ImGui::GetContentRegionAvail();
     if (size.x < 1.f) size.x = 1.f;
     if (size.y < 1.f) size.y = 1.f;
-    m_lastSize = size;
 
     const bool hasCamera = m_scene && m_scene->GetPrimaryCamera() != INVALID_ENTITY;
 
@@ -76,12 +80,18 @@ void GameViewPanel::Draw() {
         ImGui::TextUnformatted(line1);
         ImGui::SetCursorPosX(origin.x + (size.x - s2.x) * 0.5f);
         ImGui::TextDisabled("%s", line2);
-    } else if (m_srvValid && m_srvGpu.ptr != 0) {
+    } else {
+        // Fixed aspect ratio, same as the Scene view: black bars fill the rest,
+        // and the render target / camera aspect use only the image's size
+        const PanelUtils::ViewRect rect = PanelUtils::BeginLetterbox();
+        m_lastSize = rect.size;
+
         // Rendered this frame only if it was visible last frame; on the very
         // first visible frame the image may be a frame old — not noticeable
-        ImGui::Image(m_srvGpu.ptr, size);
+        const bool drawn = m_srvValid && m_srvGpu.ptr != 0;
+        if (drawn) ImGui::Image(m_srvGpu.ptr, rect.size);
 
-        if (m_play && !m_play->IsEditing()) {
+        if (drawn && m_play && !m_play->IsEditing()) {
             const bool  paused = m_play->Current() == PlayController::Mode::Paused;
             const ImU32 color  = paused ? IM_COL32(90, 160, 255, 255) : IM_COL32(255, 150, 40, 255);
             ImGui::GetWindowDrawList()->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), color, 0.f, 0,

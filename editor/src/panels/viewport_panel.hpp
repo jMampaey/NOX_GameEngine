@@ -65,9 +65,6 @@ private:
     // over the viewport image whose top-left is imageMin.
     void DrawDebugLabels(const ImVec2& imageMin, const ImVec2& imageSize) const;
 
-    // Play / Pause / Step / Stop row above the image
-    void DrawPlayToolbar() const;
-
     D3D12_CPU_DESCRIPTOR_HANDLE m_offscreenCpu = {};
     D3D12_GPU_DESCRIPTOR_HANDLE m_offscreenSrv = {};
     ImVec2 m_lastSize = {1.f, 1.f};
