@@ -20,16 +20,14 @@ namespace CameraMath {
     // View matrix from a camera entity's world matrix (rows 0-2 = local X/Y/Z
     // axes in world space, row 3 = position; vec * mat convention)
     inline mat4 ViewFromWorld(const mat4& world) {
-        // Remove scale first. Math::TRS multiplies each COLUMN of the upper 3x3
-        // by one scale component (m[i][j] = R[i][j] * scale[j]), so scaling the
-        // camera entity would tilt its rows (the local axes). Normalising the
-        // columns undoes exactly that, leaving the pure rotation.
+        // Remove scale first: Math::TRS scales each ROW (local axis) of the
+        // upper 3x3, so normalising the rows leaves the pure rotation
         float rotation[3][3];
-        for (int c = 0; c < 3; ++c) {
-            const float length = sqrtf(world.m[0][c] * world.m[0][c] + world.m[1][c] * world.m[1][c] +
-                                       world.m[2][c] * world.m[2][c]);
+        for (int r = 0; r < 3; ++r) {
+            const float length = sqrtf(world.m[r][0] * world.m[r][0] + world.m[r][1] * world.m[r][1] +
+                                       world.m[r][2] * world.m[r][2]);
             const float inv = length > 1e-8f ? 1.f / length : 0.f;
-            for (int r = 0; r < 3; ++r) rotation[r][c] = world.m[r][c] * inv;
+            for (int c = 0; c < 3; ++c) rotation[r][c] = world.m[r][c] * inv;
         }
 
         const vec3 axisY    = {rotation[1][0], rotation[1][1], rotation[1][2]};

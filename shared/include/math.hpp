@@ -173,8 +173,17 @@ namespace Math {
         return m;
     }
 
-    // Combined TRS matrix using ZYX Euler rotation order (same as Unreal Engine).
-    // Angles are in degrees. Scale is applied first, then rotation, then translation.
+    // Combined TRS matrix for the engine's row-vector convention (p' = p * M,
+    // as in the shaders: mul(float4(p, 1), World)). M = S * R * T:
+    // scale along the LOCAL axes first, then rotate, then translate.
+    //   Row i of the upper 3x3 = local axis i in world space, times scale[i]
+    //   Row 3 = translation
+    //
+    // Rotation: Euler angles in degrees, applied X first, then Y, then Z
+    // (R = Rz * Ry * Rx for column vectors) — the same order as Jolt's
+    // Quat::sEulerAngles / GetEulerAngles, so rendered and simulated bodies agree.
+    // A positive angle rotates counter-clockwise looking down the axis toward
+    // the origin, e.g. +90 degrees about Z turns +X into +Y.
     inline mat4 TRS(const vec3& pos, const vec3& euler_degrees, const vec3& scale) {
         const float cx = cosf(euler_degrees.x * TO_RAD);
         const float sx = sinf(euler_degrees.x * TO_RAD);
@@ -183,16 +192,16 @@ namespace Math {
         const float cz = cosf(euler_degrees.z * TO_RAD);
         const float sz = sinf(euler_degrees.z * TO_RAD);
 
+        // Column-vector rotation R = Rz * Ry * Rx
+        const float r00 = cy * cz, r01 = sx * sy * cz - cx * sz, r02 = cx * sy * cz + sx * sz;
+        const float r10 = cy * sz, r11 = sx * sy * sz + cx * cz, r12 = cx * sy * sz - sx * cz;
+        const float r20 = -sy,     r21 = sx * cy,                r22 = cx * cy;
+
+        // Row-vector matrix: the transpose of R, each row scaled by its axis
         mat4 m = {};
-        m.m[0][0] = cy * cz * scale.x;
-        m.m[0][1] = (sx * sy * cz - cx * sz) * scale.y;
-        m.m[0][2] = (cx * sy * cz + sx * sz) * scale.z;
-        m.m[1][0] = cy * sz * scale.x;
-        m.m[1][1] = (sx * sy * sz + cx * cz) * scale.y;
-        m.m[1][2] = (cx * sy * sz - sx * cz) * scale.z;
-        m.m[2][0] = -sy * scale.x;
-        m.m[2][1] = sx * cy * scale.y;
-        m.m[2][2] = cx * cy * scale.z;
+        m.m[0][0] = r00 * scale.x; m.m[0][1] = r10 * scale.x; m.m[0][2] = r20 * scale.x;
+        m.m[1][0] = r01 * scale.y; m.m[1][1] = r11 * scale.y; m.m[1][2] = r21 * scale.y;
+        m.m[2][0] = r02 * scale.z; m.m[2][1] = r12 * scale.z; m.m[2][2] = r22 * scale.z;
         m.m[3][0] = pos.x;
         m.m[3][1] = pos.y;
         m.m[3][2] = pos.z;

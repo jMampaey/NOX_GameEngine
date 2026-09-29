@@ -206,10 +206,64 @@ TEST_SUITE("Math::mat4") {
     }
 
     TEST_CASE("TRS 90 degree Z rotation maps X axis to Y axis") {
+        // Row 0 is where local +X ends up (row-vector convention)
         auto [m] = Math::TRS(vec3(0.f, 0.f, 0.f), vec3(0.f, 0.f, 90.f), vec3(1.f, 1.f, 1.f));
         CHECK(Near(m[0][0], 0.f));
-        CHECK(Near(m[1][0], 1.f));
-        CHECK(Near(m[2][0], 0.f));
+        CHECK(Near(m[0][1], 1.f));
+        CHECK(Near(m[0][2], 0.f));
+    }
+}
+
+// ── TRS rotation direction and scale order ─────────────────────────────────
+// p' = p * TRS(...), exactly as the shaders transform vertices. Angles follow
+// Jolt's Quat::sEulerAngles (X, then Y, then Z; counter-clockwise looking down
+// each axis), so rendered bodies match simulated ones.
+
+static vec3 Transform(const vec3& p, const mat4& m) {
+    return {p.x * m.m[0][0] + p.y * m.m[1][0] + p.z * m.m[2][0] + m.m[3][0],
+            p.x * m.m[0][1] + p.y * m.m[1][1] + p.z * m.m[2][1] + m.m[3][1],
+            p.x * m.m[0][2] + p.y * m.m[1][2] + p.z * m.m[2][2] + m.m[3][2]};
+}
+
+TEST_SUITE("Math::TRS convention") {
+    TEST_CASE("+90 about each axis rotates the next axis onto the one after it") {
+        const vec3 one = {1.f, 1.f, 1.f}, zero = {0.f, 0.f, 0.f};
+        CHECK(Near(Transform({1.f, 0.f, 0.f}, Math::TRS(zero, {0.f, 0.f, 90.f}, one)), vec3{0.f, 1.f, 0.f})); // Z: X -> Y
+        CHECK(Near(Transform({0.f, 1.f, 0.f}, Math::TRS(zero, {90.f, 0.f, 0.f}, one)), vec3{0.f, 0.f, 1.f})); // X: Y -> Z
+        CHECK(Near(Transform({0.f, 0.f, 1.f}, Math::TRS(zero, {0.f, 90.f, 0.f}, one)), vec3{1.f, 0.f, 0.f})); // Y: Z -> X
+    }
+
+    TEST_CASE("Rotations apply X first, then Y, then Z") {
+        // X 90 then Z 90: +Y -> +Z (X) -> +Z (Z leaves Z alone)
+        const mat4 m = Math::TRS({0.f, 0.f, 0.f}, {90.f, 0.f, 90.f}, {1.f, 1.f, 1.f});
+        CHECK(Near(Transform({0.f, 1.f, 0.f}, m), vec3{0.f, 0.f, 1.f}));
+        // +X: X leaves it alone, then Z turns it into +Y
+        CHECK(Near(Transform({1.f, 0.f, 0.f}, m), vec3{0.f, 1.f, 0.f}));
+    }
+
+    TEST_CASE("Non-uniform scale stretches along the LOCAL axes (no shear)") {
+        // Rotated 90 about Z and stretched 2x on local X: local X (now world +Y)
+        // doubles, local Y (now world -X) stays unit length
+        const mat4 m = Math::TRS({0.f, 0.f, 0.f}, {0.f, 0.f, 90.f}, {2.f, 1.f, 1.f});
+        CHECK(Near(Transform({1.f, 0.f, 0.f}, m), vec3{0.f, 2.f, 0.f}));
+        CHECK(Near(Transform({0.f, 1.f, 0.f}, m), vec3{-1.f, 0.f, 0.f}));
+
+        // Local axes stay perpendicular for any rotation
+        const mat4 r = Math::TRS({0.f, 0.f, 0.f}, {10.f, -30.f, 45.f}, {3.f, 0.5f, 2.f});
+        const vec3 ax = {r.m[0][0], r.m[0][1], r.m[0][2]};
+        const vec3 ay = {r.m[1][0], r.m[1][1], r.m[1][2]};
+        const vec3 az = {r.m[2][0], r.m[2][1], r.m[2][2]};
+        CHECK(Near(Math::Dot(ax, ay), 0.f));
+        CHECK(Near(Math::Dot(ay, az), 0.f));
+        CHECK(Near(Math::Dot(ax, az), 0.f));
+        CHECK(Near(Math::Length(ax), 3.f));
+        CHECK(Near(Math::Length(ay), 0.5f));
+        CHECK(Near(Math::Length(az), 2.f));
+    }
+
+    TEST_CASE("Translation is applied after rotation and scale") {
+        const mat4 m = Math::TRS({5.f, 0.f, 0.f}, {0.f, 0.f, 90.f}, {2.f, 2.f, 2.f});
+        CHECK(Near(Transform({1.f, 0.f, 0.f}, m), vec3{5.f, 2.f, 0.f}));
     }
 }
 
