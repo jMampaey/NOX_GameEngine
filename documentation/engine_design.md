@@ -1374,13 +1374,15 @@ The editor can load, edit and save scenes, but selection and transforms only hap
 
 **Milestone:** clicking an object in the Scene view selects it in the Scene Tree and Inspector.
 
-### Step 4 — Gizmos (ImGuizmo)
-- [ ] Add ImGuizmo via vcpkg; draw it inside the Scene view over the viewport image, using the editor camera matrices
-- [ ] Translate / Rotate / Scale modes with the usual keys (W / E / R) and a small toolbar; local/world space toggle
-- [ ] Snapping (hold Ctrl, configurable step per mode)
-- [ ] Clicking a gizmo handle must not trigger a pick (`ImGuizmo::IsOver()` / `IsUsing()` checked before picking)
-- [ ] Edits go through the same path as the Inspector: mark `SceneDocument` dirty, and forward to the `PlayController` during play mode
-- [ ] Children: convert the manipulated world matrix back to the local transform relative to the parent
+### Step 4 — Gizmos (ImGuizmo) ✅
+- [x] ImGuizmo from vcpkg (`imguizmo`, `find_package(imguizmo)`, `imguizmo::imguizmo` on the editor); `ImGuizmo::BeginFrame()` right after `ImGui::NewFrame()` in `EditorUI::BeginFrame`
+- [x] Drawn over the letterboxed Scene view image with the matrices it was rendered with (`mat4` is row-major for row vectors: the memory layout ImGuizmo expects)
+- [x] Move / Rotate / Scale buttons over the image's top-left, W / E / R while the view is hovered and not flying (WASD fly keys don't switch modes); World / Local toggle — scale is always local
+- [x] Hold Ctrl to snap: 0.5 units, 15 degrees, 0.1 scale
+- [x] A press on a handle or the toolbar never picks (`ImGuizmo::IsOver/IsUsing`, `ImGui::IsAnyItemHovered`); handles are disabled while flying
+- [x] World → local: `local = world * inverse(parentWorld)`, then `Math::DecomposeTRS` (new, the inverse of `Math::TRS`; gimbal-safe; tested); only the field the operation changes is written back
+- [x] Edits go through `ViewportPanel::onTransformEdited` → `SceneDocument::MarkDirty` and `PlayController::OnTransformEdited` (same as the Inspector)
+- [ ] Known limit: a child under a parent with rotation AND non-uniform scale has a sheared world matrix; decomposing it loses the shear (same limitation as most engines)
 
 **Milestone:** a selected object can be moved, rotated and scaled in the Scene view; the Inspector shows the new values and the scene is marked unsaved.
 

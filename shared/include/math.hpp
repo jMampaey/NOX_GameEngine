@@ -208,4 +208,43 @@ namespace Math {
         m.m[3][3] = 1.f;
         return m;
     }
+
+    // Inverse of TRS: splits a transform built by Math::TRS (or a product of
+    // them, e.g. after a gizmo edit) back into position, Euler degrees (same
+    // convention as TRS: X, then Y, then Z) and scale. Scale is always
+    // positive: a mirrored matrix comes back as a rotation plus positive scale.
+    // At the gimbal-lock pole (Y rotation of +-90 degrees) Z is set to 0 and
+    // X absorbs the combined roll, so TRS(decomposed) still equals the input.
+    inline void DecomposeTRS(const mat4& m, vec3* outPos, vec3* outEulerDegrees, vec3* outScale) {
+        const vec3 row0 = {m.m[0][0], m.m[0][1], m.m[0][2]};
+        const vec3 row1 = {m.m[1][0], m.m[1][1], m.m[1][2]};
+        const vec3 row2 = {m.m[2][0], m.m[2][1], m.m[2][2]};
+        const vec3 scale = {Length(row0), Length(row1), Length(row2)};
+
+        if (outPos) *outPos = {m.m[3][0], m.m[3][1], m.m[3][2]};
+        if (outScale) *outScale = scale;
+        if (!outEulerDegrees) return;
+
+        // Rows of TRS are scale[i] * (column i of R = Rz * Ry * Rx), so the
+        // normalised rows give n[i][j] = R[j][i]
+        const vec3 n0 = scale.x > 1e-8f ? row0 / scale.x : vec3{1.f, 0.f, 0.f};
+        const vec3 n1 = scale.y > 1e-8f ? row1 / scale.y : vec3{0.f, 1.f, 0.f};
+        const vec3 n2 = scale.z > 1e-8f ? row2 / scale.z : vec3{0.f, 0.f, 1.f};
+
+        // n0 = (cy*cz, cy*sz, -sy), n1.z = sx*cy, n2.z = cx*cy
+        const float sy = Clamp(-n0.z, -1.f, 1.f);
+        const float cy = sqrtf(n0.x * n0.x + n0.y * n0.y);
+        const float y  = atan2f(sy, cy);
+        float x, z;
+        if (cy > 1e-6f) {
+            x = atan2f(n1.z, n2.z);
+            z = atan2f(n0.y, n0.x);
+        } else {
+            // cy == 0: only x - z (sy = 1) or x + z (sy = -1) is defined. With
+            // z = 0: n1.x = sx*sy and n1.y = cx
+            z = 0.f;
+            x = atan2f(n1.x * sy, n1.y);
+        }
+        *outEulerDegrees = {x * TO_DEG, y * TO_DEG, z * TO_DEG};
+    }
 }

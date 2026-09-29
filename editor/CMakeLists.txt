@@ -14,6 +14,8 @@ target_sources(editor PRIVATE
         src/mouse_capture.hpp
         src/picking.cpp
         src/picking.hpp
+        src/scene_gizmo.cpp
+        src/scene_gizmo.hpp
         src/asset_database.cpp
         src/asset_database.hpp
         src/asset_reloader.cpp
@@ -60,6 +62,7 @@ target_link_libraries(editor PRIVATE
         engine.systems.objects
         engine.cooker.objects
         imgui::imgui
+        imguizmo::imguizmo  # translate / rotate / scale gizmos in the Scene view
         d3d12
         dxgi
         d3dcompiler

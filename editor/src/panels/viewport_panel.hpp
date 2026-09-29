@@ -5,6 +5,7 @@
 #include "i_platform.hpp"
 #include "editor_camera.hpp"
 #include "mouse_capture.hpp"
+#include "scene_gizmo.hpp"
 #include "i_debug_draw.hpp"
 #include "play_controller.hpp"
 #include "i_scene.hpp"
@@ -54,6 +55,17 @@ public:
     void SetMeshRegistry(MeshRegistry* meshes) { m_meshes = meshes; }
     std::function<void(EntityID)> onEntityPicked;
 
+    // Gizmo: translate / rotate / scale the selected entity in the Scene view.
+    // getSelected returns the current selection; onTransformEdited is called
+    // after every gizmo change (mark the scene dirty, move the physics body
+    // while playing) — the same contract as the Inspector's transform fields.
+    std::function<EntityID()>     getSelected;
+    std::function<void(EntityID)> onTransformEdited;
+
+    // The gizmo's settings (operation, space, snap steps) — public so a menu
+    // or saved editor settings can change them
+    SceneGizmo gizmo;
+
     // Returns the content region size measured last frame.
     [[nodiscard]] ImVec2 GetSize() const { return m_lastSize; }
 
@@ -73,8 +85,12 @@ public:
 
 private:
     // Left click (press and release on the image without dragging): ray from
-    // the editor camera through the mouse, then Picking::PickEntity
-    void HandlePicking(const ImVec2& imageMin, const ImVec2& imageSize);
+    // the editor camera through the mouse, then Picking::PickEntity.
+    // imageHovered: the image itself was hovered (sampled right after it)
+    void HandlePicking(const ImVec2& imageMin, const ImVec2& imageSize, bool imageHovered);
+
+    // The selected entity's gizmo, its toolbar and W / E / R
+    void DrawGizmo(const ImVec2& imageMin, const ImVec2& imageSize);
 
     // Projects IDebugDraw labels with the editor camera and draws them with ImGui
     // over the viewport image whose top-left is imageMin.

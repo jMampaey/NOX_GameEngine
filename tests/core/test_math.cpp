@@ -267,6 +267,52 @@ TEST_SUITE("Math::TRS convention") {
     }
 }
 
+// ── DecomposeTRS ───────────────────────────────────────────────────────────
+// Gizmo edits produce a matrix; the entity stores position / Euler / scale.
+// DecomposeTRS must give values that rebuild the same matrix.
+
+static void CheckRoundTrip(const vec3& pos, const vec3& euler, const vec3& scale) {
+    CAPTURE(euler.x);
+    CAPTURE(euler.y);
+    CAPTURE(euler.z);
+    const mat4 original = Math::TRS(pos, euler, scale);
+    vec3 p, e, s;
+    Math::DecomposeTRS(original, &p, &e, &s);
+    CHECK(Near(Math::TRS(p, e, s), original));
+    CHECK(Near(p, pos));
+    CHECK(Near(s, scale));
+}
+
+TEST_SUITE("Math::DecomposeTRS") {
+    TEST_CASE("Rebuilds the same matrix for general rotations and non-uniform scale") {
+        CheckRoundTrip({1.f, 2.f, 3.f}, {10.f, -30.f, 45.f}, {2.f, 0.5f, 3.f});
+        CheckRoundTrip({-4.f, 0.f, 7.f}, {170.f, 10.f, -120.f}, {1.f, 1.f, 1.f});
+        CheckRoundTrip({0.f, 0.f, 0.f}, {-45.f, 89.9f, 30.f}, {0.25f, 4.f, 1.f});
+    }
+
+    TEST_CASE("Gives back the same angles away from the poles") {
+        vec3 e;
+        Math::DecomposeTRS(Math::TRS({}, {33.f, -12.f, 7.f}, {1.f, 2.f, 3.f}), nullptr, &e, nullptr);
+        CHECK(Near(e, vec3{33.f, -12.f, 7.f}));
+    }
+
+    TEST_CASE("Gimbal lock (Y = +-90): angles differ but the matrix is the same") {
+        CheckRoundTrip({}, {0.f, 90.f, 0.f}, {1.f, 1.f, 1.f});
+        CheckRoundTrip({}, {25.f, 90.f, -40.f}, {1.f, 1.f, 1.f});
+        CheckRoundTrip({}, {0.f, -90.f, 20.f}, {2.f, 1.f, 1.f});
+    }
+
+    TEST_CASE("Local from world: world * inverse(parent world) decomposes to the child's local TRS") {
+        const mat4 parent = Math::TRS({5.f, 0.f, 0.f}, {0.f, 45.f, 0.f}, {2.f, 2.f, 2.f});
+        const mat4 local  = Math::TRS({1.f, 2.f, 3.f}, {15.f, 0.f, 30.f}, {1.f, 0.5f, 1.f});
+        const mat4 world  = Math::MatMul(local, parent); // row vectors: child first, then parent
+
+        vec3 p, e, s;
+        Math::DecomposeTRS(Math::MatMul(world, Math::Inverse(parent)), &p, &e, &s);
+        CHECK(Near(Math::TRS(p, e, s), local));
+    }
+}
+
 // ── mat4 transform correctness ─────────────────────────────────────────────
 // These tests verify the row-major mul(vec, mat) convention used throughout
 // the renderer. A silent transpose bug here causes invisible geometry.

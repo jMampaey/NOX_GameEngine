@@ -27,10 +27,13 @@ void ViewportPanel::Draw() {
 
     if (m_offscreenSrv.ptr != 0) {
         ImGui::Image(m_offscreenSrv.ptr, size);
-        const ImVec2 imageMin = ImGui::GetItemRectMin();
-        const ImVec2 imageMax = ImGui::GetItemRectMax();
-        HandlePicking(imageMin, size);
+        const ImVec2 imageMin     = ImGui::GetItemRectMin();
+        const ImVec2 imageMax     = ImGui::GetItemRectMax();
+        const bool   imageHovered = ImGui::IsItemHovered();
+
         DrawDebugLabels(imageMin, size);
+        DrawGizmo(imageMin, size);          // before picking: a click on a handle isn't a pick
+        HandlePicking(imageMin, size, imageHovered);
 
         // While playing or paused: a border that can't be missed
         if (m_play && !m_play->IsEditing()) {
@@ -77,10 +80,12 @@ void ViewportPanel::Update(const float deltaTime) {
     camera.Update(m_platform, deltaTime, flying, dx, dy);
 }
 
-void ViewportPanel::HandlePicking(const ImVec2& imageMin, const ImVec2& imageSize) {
-    // Arm on a left press over the image itself (not the toolbar or the black
-    // bars), and not while flying the camera with the right button
-    if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !m_mouseCapture.IsActive())
+void ViewportPanel::HandlePicking(const ImVec2& imageMin, const ImVec2& imageSize, const bool imageHovered) {
+    // Arm on a left press over the image itself — not the toolbars, the black
+    // bars or a gizmo handle — and not while flying the camera
+    const bool overSomethingElse = ImGui::IsAnyItemHovered() || gizmo.IsCapturingMouse();
+    if (imageHovered && !overSomethingElse && ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
+        !m_mouseCapture.IsActive())
         m_pickArmed = true;
 
     if (!m_pickArmed || !ImGui::IsMouseReleased(ImGuiMouseButton_Left)) return;
@@ -89,7 +94,7 @@ void ViewportPanel::HandlePicking(const ImVec2& imageMin, const ImVec2& imageSiz
     // A drag (later: a gizmo drag or a box select) is not a click
     const float threshold = ImGui::GetIO().MouseDragThreshold;
     if (ImGui::GetIO().MouseDragMaxDistanceSqr[ImGuiMouseButton_Left] > threshold * threshold) return;
-    if (!ImGui::IsItemHovered() || !m_scene || !m_meshes || !m_renderer || !onEntityPicked) return;
+    if (!imageHovered || !m_scene || !m_meshes || !m_renderer || !onEntityPicked) return;
 
     // Mouse → NDC of the image (-1..1, y up)
     const ImVec2 mouse = ImGui::GetMousePos();
@@ -106,6 +111,25 @@ void ViewportPanel::HandlePicking(const ImVec2& imageMin, const ImVec2& imageSiz
     };
 
     onEntityPicked(Picking::PickEntity(m_scene, ray, bounds));
+}
+
+void ViewportPanel::DrawGizmo(const ImVec2& imageMin, const ImVec2& imageSize) {
+    const bool flying = m_mouseCapture.IsActive();
+
+    // Handles for the selection, with the matrices the view was rendered with
+    if (const EntityID selected = getSelected ? getSelected() : INVALID_ENTITY; selected != INVALID_ENTITY) {
+        const float aspect = imageSize.y > 0.f ? imageSize.x / imageSize.y : 1.f;
+        gizmo.SetEnabled(!flying); // no handle grabs while flying
+        if (gizmo.Manipulate(m_scene, selected, camera.GetViewMatrix(), EditorCamera::GetProjMatrix(aspect),
+                             imageMin, imageSize) &&
+            onTransformEdited)
+            onTransformEdited(selected);
+    }
+
+    gizmo.DrawToolbar(imageMin);
+
+    // W also flies the camera: switch modes only when hovered and not flying
+    if (m_hovered && !flying) gizmo.HandleShortcuts();
 }
 
 void ViewportPanel::ApplyCamera() const {

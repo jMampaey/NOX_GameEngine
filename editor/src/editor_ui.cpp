@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "editor_theme.hpp"
+#include <ImGuizmo.h>
 #include "log.hpp"
 
 #define WIN32_LEAN_AND_MEAN
@@ -312,6 +313,15 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
     // a click on empty space clears the selection
     viewport.onEntityPicked = [this](const EntityID entity) { sceneTree.SetSelected(entity); };
 
+    // The gizmo edits the Scene Tree's selection, with the same follow-up as
+    // an Inspector transform edit: mark the scene dirty, and while playing
+    // move the entity's physics body along
+    viewport.getSelected       = [this] { return sceneTree.GetSelected(); };
+    viewport.onTransformEdited = [this](const EntityID entity) {
+        if (m_play) m_play->OnTransformEdited(entity);
+        if (m_document) m_document->MarkDirty();
+    };
+
     return true;
 }
 
@@ -340,6 +350,7 @@ void EditorUI::BeginFrame() {
     ImGui_ImplDX12_NewFrame();
     ImGui_ImplWin32_NewFrame();
     ImGui::NewFrame();
+    ImGuizmo::BeginFrame(); // after NewFrame, before any panel draws a gizmo
 
     SetupDockspace();
     HandleFileShortcuts();

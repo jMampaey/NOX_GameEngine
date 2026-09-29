@@ -56,6 +56,7 @@ target_include_directories(engine.interfaces INTERFACE
 find_package(EnTT CONFIG REQUIRED)
 find_package(doctest CONFIG REQUIRED)
 find_package(imgui CONFIG REQUIRED)
+find_package(imguizmo CONFIG REQUIRED)      # Scene view gizmos (Phase 15, Step 4)
 find_package(nlohmann_json CONFIG REQUIRED) # .meta files (Phase 13), scene files (Phase 14)
 
 enable_testing()
