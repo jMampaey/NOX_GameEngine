@@ -33,9 +33,13 @@ public:
 
     void Draw() override;
     [[nodiscard]] EntityID GetSelected() const { return m_selected; }
+    // Selection from outside the tree (picking in the Scene view, ...). The
+    // next Draw reveals it: every ancestor is expanded and the row is scrolled
+    // into view if it's off screen. Clicks inside the tree don't need that.
     void SetSelected(const EntityID& entity) {
-        m_selected = entity;
-        m_renaming = INVALID_ENTITY;
+        m_selected       = entity;
+        m_renaming       = INVALID_ENTITY;
+        m_revealSelected = entity != INVALID_ENTITY;
     }
 
 private:
@@ -55,7 +59,8 @@ private:
     const PlayController* m_play      = nullptr;
     SceneDocument*        m_document  = nullptr;
 
-    EntityID m_selected = INVALID_ENTITY;
+    EntityID m_selected       = INVALID_ENTITY;
+    bool     m_revealSelected = false; // expand + scroll to m_selected on the next Draw
 
     // Inline rename
     EntityID m_renaming          = INVALID_ENTITY;

@@ -85,6 +85,10 @@ void SceneTreePanel::Draw() {
 
     HandleShortcuts();
 
+    // One attempt per selection: if the row wasn't drawn (deleted entity,
+    // collapsed window), don't keep trying every frame
+    m_revealSelected = false;
+
     ImGui::End();
 
     ApplyPendingAction();
@@ -108,10 +112,22 @@ void SceneTreePanel::DrawEntityNode(const EntityID entity) {
     if (childCount == 0) flags |= ImGuiTreeNodeFlags_Leaf;
     if (m_selected == entity) flags |= ImGuiTreeNodeFlags_Selected;
 
+    // Revealing an outside selection: open every ancestor of it, so its row
+    // exists this frame (SetNextItemOpen also keeps them open afterwards)
+    if (m_revealSelected && entity != m_selected && childCount > 0 &&
+        SceneEdit::IsInSubtree(m_scene, entity, m_selected))
+        ImGui::SetNextItemOpen(true);
+
     const bool renaming = m_renaming == entity;
     ImGui::AlignTextToFramePadding(); // centre the label vertically in the fixed-height row
     const bool open = ImGui::TreeNodeEx(reinterpret_cast<void*>(static_cast<uintptr_t>(entity)), flags, "%s",
                                         renaming ? "" : name);
+
+    // ...and bring its row into view if it's scrolled away
+    if (m_revealSelected && entity == m_selected) {
+        if (!ImGui::IsItemVisible()) ImGui::SetScrollHereY(0.5f);
+        m_revealSelected = false;
+    }
 
     if (ImGui::IsItemClicked() && !renaming) m_selected = entity;
 

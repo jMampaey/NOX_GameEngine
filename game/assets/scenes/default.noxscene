@@ -70,6 +70,36 @@
         "far": 1000.0,
         "primary": true
       }
+    },
+    {
+      "name": "parent",
+      "parent": -1,
+      "order": 3,
+      "transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0],
+        "scale": [1.0, 1.0, 1.0]
+      }
+    },
+    {
+      "name": "child1",
+      "parent": 3,
+      "order": 0,
+      "transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0],
+        "scale": [1.0, 1.0, 1.0]
+      }
+    },
+    {
+      "name": "child2",
+      "parent": 4,
+      "order": 0,
+      "transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0],
+        "scale": [1.0, 1.0, 1.0]
+      }
     }
   ]
 }
