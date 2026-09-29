@@ -24,7 +24,10 @@
 
 class ViewportPanel : public IPanel {
 public:
-    ViewportPanel() : IPanel("Viewport") {}
+    // The Scene view: the scene through the editor camera, with editor
+    // overlays (debug draw, labels; later gizmos and the selection outline).
+    // Renders into the renderer's DEFAULT_VIEW. The Game view is GameViewPanel.
+    ViewportPanel() : IPanel("Scene") {}
 
     void SetOffscreenHandles(const D3D12_CPU_DESCRIPTOR_HANDLE cpu, const D3D12_GPU_DESCRIPTOR_HANDLE gpu) {
         m_offscreenCpu = cpu;
@@ -47,7 +50,15 @@ public:
     EditorCamera camera;
 
     void Draw() override;
+
+    // Moves the editor camera (fly mode, mouse lock). Before BeginFrame.
     void Update(float deltaTime);
+
+    // After BeginView(DEFAULT_VIEW): sets the editor camera's matrices
+    void ApplyCamera() const;
+
+    // Drawn (open, not collapsed or a hidden tab) last frame
+    [[nodiscard]] bool IsVisible() const { return IsOpen() && m_visible; }
 
 private:
     // Projects IDebugDraw labels with the editor camera and draws them with ImGui
@@ -65,5 +76,6 @@ private:
     IDebugDraw* m_debugDraw = nullptr;
     PlayController* m_play = nullptr;
     bool         m_hovered = false;
+    bool         m_visible = true;
     MouseCapture m_mouseCapture; // active while flying; hides + locks the cursor
 };

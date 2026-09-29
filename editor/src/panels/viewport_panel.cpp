@@ -6,6 +6,7 @@ void ViewportPanel::Draw() {
     const bool visible = ImGui::Begin(GetName(), OpenFlag());
     ImGui::PopStyleVar(); // only the window itself needs zero padding
 
+    m_visible = visible;
     if (!visible) {
         // Collapsed or a hidden tab — can't be hovered
         m_hovered = false;
@@ -69,8 +70,11 @@ void ViewportPanel::Update(const float deltaTime) {
     if (flying && wasFlying) m_mouseCapture.ConsumeDelta(dx, dy);
 
     camera.Update(m_platform, deltaTime, flying, dx, dy);
+}
 
-    // Push camera matrices to renderer before any DrawMesh calls this frame
+void ViewportPanel::ApplyCamera() const {
+    if (!m_renderer) return;
+    // With several views, SetCamera belongs after BeginView — each view has its own camera
     const float aspect = m_lastSize.y > 0.f ? m_lastSize.x / m_lastSize.y : 1.f;
     m_renderer->SetCamera(camera.GetViewMatrix(), camera.GetProjMatrix(aspect));
 }

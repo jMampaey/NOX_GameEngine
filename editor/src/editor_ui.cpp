@@ -29,6 +29,7 @@ namespace {
     // vertically centred on a line that starts at screen y `lineY` and is
     // `lineHeight` tall (e.g. a heading). Drawn with lines, so it needs no
     // glyph in the font. Returns true when clicked. Doesn't move the cursor.
+    // (boxMin/boxMax, not min/max: <Windows.h> defines min and max as macros)
     bool DrawCloseButton(const float lineY, const float lineHeight) {
         const float  dpi  = nox::editor::GetDpiScale();
         const float  size = 28.0f * dpi;                 // hit area / hover square
@@ -305,7 +306,7 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
     }
 
     // Register panels in draw order — also the order of the Window menu
-    m_panels = {&sceneTree, &inspector, &materials, &viewport, &performance, &assets, &console};
+    m_panels = {&sceneTree, &inspector, &materials, &viewport, &gameView, &performance, &assets, &console};
 
     return true;
 }
@@ -408,6 +409,7 @@ void EditorUI::SetupDockspace() {
         ImGui::DockBuilderDockWindow(inspector.GetName(),   dock_right_bottom);
         ImGui::DockBuilderDockWindow(console.GetName(),     dock_bottom);
         ImGui::DockBuilderDockWindow(viewport.GetName(),    dockspace_id);
+        ImGui::DockBuilderDockWindow(gameView.GetName(),    dockspace_id); // tab next to Scene
         ImGui::DockBuilderFinish(dockspace_id);
     }
 

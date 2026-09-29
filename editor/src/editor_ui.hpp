@@ -12,6 +12,7 @@
 #include "inspector_panel.hpp"
 #include "materials_panel.hpp"
 #include "viewport_panel.hpp"
+#include "game_view_panel.hpp"
 #include "performance_panel.hpp"
 #include "assets_panel.hpp"
 #include "console_panel.hpp"
@@ -40,7 +41,8 @@ struct EditorUI {
     SceneTreePanel  sceneTree;
     InspectorPanel  inspector;
     MaterialsPanel  materials;
-    ViewportPanel   viewport;
+    ViewportPanel   viewport;   // "Scene": editor camera + overlays
+    GameViewPanel   gameView;   // "Game": the scene's primary camera
     PerformancePanel performance;
     AssetsPanel     assets;
     ConsolePanel    console;
@@ -71,9 +73,13 @@ struct EditorUI {
         m_scene = scene; // ReportMissingAssets walks it
         sceneTree.SetScene(scene);
         inspector.SetScene(scene);
+        gameView.SetScene(scene);
     }
 
-    void SetRenderer(IRenderer* renderer) { viewport.SetRenderer(renderer); }
+    void SetRenderer(IRenderer* renderer) {
+        viewport.SetRenderer(renderer);
+        gameView.SetRenderer(renderer);
+    }
 
     void SetPlatform(IPlatform* platform) { viewport.SetPlatform(platform); }
 
@@ -114,6 +120,7 @@ struct EditorUI {
     void SetPlayController(PlayController* play) {
         m_play = play;
         viewport.SetPlayController(play);
+        gameView.SetPlayController(play);
         inspector.SetPlayController(play);
         sceneTree.SetPlayController(play); // no scene edits while playing
         if (play) play->onSceneRestored = [this] { sceneTree.SetSelected(INVALID_ENTITY); };
@@ -133,7 +140,9 @@ struct EditorUI {
         viewport.SetOffscreenHandles(cpu, gpu);
     }
 
-    // Call once per frame before BeginFrame to update camera and push matrices.
+    // Call once per frame before BeginFrame: moves the editor camera. The
+    // camera matrices are set per view by viewport.ApplyCamera() /
+    // gameView.ApplyCamera() after each BeginView.
     void Update(float dt) { viewport.Update(dt); }
 
     // Returns the viewport panel size from last frame.

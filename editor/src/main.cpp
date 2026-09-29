@@ -201,7 +201,7 @@ struct EditorApp {
         {
             D3D12_DESCRIPTOR_HEAP_DESC desc = {};
             desc.Type           = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-            desc.NumDescriptors = 2;
+            desc.NumDescriptors = 3; // 0: ImGui font, 1: Scene view, 2: Game view
             desc.Flags          = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
             device->CreateDescriptorHeap(&desc, IID_PPV_ARGS(&srv_heap));
         }
@@ -215,6 +215,13 @@ struct EditorApp {
         offscreen_gpu = {font_gpu.ptr + srv_descriptor_size};
 
         renderer->CopyOffscreenSRVTo(&offscreen_cpu);
+
+        // Game view: its own renderer view, shown through slot 2. Sized by the
+        // panel on the first frames (GameViewPanel::ResizeView).
+        const ViewHandle game_view = renderer->CreateView(win_width, win_height);
+        if (game_view == INVALID_VIEW) printf("Warning: Game view unavailable (CreateView failed)\n");
+        const D3D12_CPU_DESCRIPTOR_HANDLE game_view_cpu = {font_cpu.ptr + 2 * srv_descriptor_size};
+        const D3D12_GPU_DESCRIPTOR_HANDLE game_view_gpu = {font_gpu.ptr + 2 * srv_descriptor_size};
 
         // ── ImGui command allocators and list ─────────────────────────────
         device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&imgui_allocators[0]));
@@ -241,6 +248,7 @@ struct EditorApp {
         ui.SetRenderer(renderer);
         ui.SetPlatform(platform);
         ui.SetOffscreenHandles(offscreen_cpu, offscreen_gpu);
+        ui.gameView.SetView(game_view, game_view_cpu, game_view_gpu);
         ui.SetScripting(scripting);
         ui.SetDebugDraw(debugDraw);
         ui.SetLogCapture(logCapture);
@@ -353,7 +361,10 @@ struct EditorApp {
                 }
             }
 
-            // ── Update camera and push matrices to renderer ────────────────
+            // Game view: resize to its panel, re-copy its SRV if recreated
+            ui.gameView.ResizeView();
+
+            // ── Move the editor camera (matrices are set per view below) ──
             ui.Update(dt);
 
             // ── Flush pending mesh reloads ─────────────────────────────────
@@ -365,21 +376,35 @@ struct EditorApp {
             // ── Render ─────────────────────────────────────────────────────
             renderer->BeginFrame();
             renderer->Clear(0.1f, 0.1f, 0.15f);
-            renderer->BeginOffscreen();
 
             // Physics and game.dll run only in Play mode (or one Step while
-            // paused); first, so the scene is drawn where physics left it
+            // paused); before any view, so every view shows where physics left
+            // the scene. (No renderer calls in here: game.dll only queues debug shapes.)
             playController.Update(dt, scripting->GetGame());
+
+            // ── Scene view: editor camera + editor overlays ───────────────
+            // Always rendered (even as a hidden tab): debugDraw->Render below
+            // must run exactly once per frame, since dt ages timed shapes.
+            renderer->BeginView(DEFAULT_VIEW);
+            ui.viewport.ApplyCamera();
 
             // The scene draws itself in every mode — with or without a game
             RenderSystem::Draw(scene, &meshRegistry, &materialRegistry, &textureRegistry, renderer);
 
-            // ── Debug draw ─────────────────────────────────────────────────
             // Physics overlay + any shapes queued this frame (e.g. by game.dll).
-            // Settings are driven by the editor's Debug menu.
-            if (debugDraw) debugDraw->Render(dt); // dt ages timed shapes
+            // Scene view only; settings are driven by the editor's Debug menu.
+            if (debugDraw) debugDraw->Render(dt);
 
-            renderer->EndOffscreen();
+            renderer->EndView();
+
+            // ── Game view: the scene's primary camera, no overlays ────────
+            // Skipped while the panel is closed or a hidden tab, or with no camera
+            if (ui.gameView.WantsRender()) {
+                renderer->BeginView(ui.gameView.GetView());
+                if (ui.gameView.ApplyCamera())
+                    RenderSystem::Draw(scene, &meshRegistry, &materialRegistry, &textureRegistry, renderer);
+                renderer->EndView();
+            }
 
             // ── ImGui ──────────────────────────────────────────────────────
             const uint32_t frame_index = renderer->GetFrameIndex();

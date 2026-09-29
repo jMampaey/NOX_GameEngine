@@ -34,6 +34,8 @@ target_sources(editor PRIVATE
         src/panels/materials_panel.cpp
         src/panels/materials_panel.hpp
         src/panels/viewport_panel.cpp
+        src/panels/game_view_panel.cpp
+        src/panels/game_view_panel.hpp
         src/panels/performance_panel.cpp
         src/panels/assets_panel.cpp
         src/panels/console_panel.cpp

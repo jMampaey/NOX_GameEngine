@@ -1355,13 +1355,12 @@ The editor can load, edit and save scenes, but selection and transforms only hap
 
 **Milestone:** holding RMB flies the camera with no visible cursor and unlimited rotation; releasing puts the cursor back where it was.
 
-### Step 2 — Scene view and game view panels
-- [ ] Split `ViewportPanel` into `SceneViewPanel` (always the editor camera) and `GameViewPanel` (the gameplay camera)
-- [ ] Renderer draws two offscreen targets per frame, each with its own view/projection and its own size; a closed or hidden panel skips its render
-- [ ] Define the gameplay camera: a camera component on an entity (FOV, near/far), selected as "main camera" by the scene or `game.dll`; with none, the Game view shows a "No camera in scene" message
-- [ ] Editor-only rendering (debug draw labels, later gizmos and outline) goes to the Scene view only
-- [ ] Play/Stop toolbar stays reachable (Game view or main toolbar); consider focusing the Game view on Play
-- [ ] Camera component serialised in `.noxscene` (bump the format version) and editable in the Inspector
+### Step 2 — Scene view and game view panels ✅
+- [x] **Renderer views** (A): `IRenderer::CreateView / DestroyView / ResizeView / ViewNeedsResize / BeginView / EndView / CopyViewSRVTo`. Each view is a `RenderView` (colour + depth + per-frame command list); `DEFAULT_VIEW` is created in `Init` and backs the legacy `*Offscreen` calls. `SetCamera` applies to the open view; `DrawMesh` / `DrawDebugLines` outside a view are ignored. The debug-line budget is per frame, shared by all views. `BeginView` twice for one view in a frame is refused (allocator reset hazard).
+- [x] **Camera component** (B): `CameraDesc { fovYDegrees, nearPlane, farPlane, primary }`, `IScene::SetCamera / GetCamera / GetPrimaryCamera(&count)` (lowest EntityID among primaries wins). Saved as an optional `"camera"` key in `.noxscene` (no version bump). Inspector section with Add / Remove, Primary checkbox and warnings for several or no primary cameras. `camera_math.hpp` (header-only): `CameraMath::ViewFromWorld` (camera looks down local −Z, +Y up, scale removed) and `CameraMath::Projection`.
+- [x] **Panels** (C): the old Viewport is now the **Scene** view (`ViewportPanel`, editor camera, mouse lock, debug draw, labels, Play toolbar) rendering into `DEFAULT_VIEW`. New **Game** view (`GameViewPanel`) renders the primary camera into its own view (ImGui SRV slot 2), docked as a tab next to Scene; shows "No camera in scene" without one; skipped while closed or a hidden tab. Play brings the Game tab to the front and both views get the play-mode border.
+- [x] Editor-only rendering (debug draw and labels) goes to the Scene view only; `debugDraw->Render(dt)` runs exactly once per frame
+- [ ] Optional later: rename `ViewportPanel` → `SceneViewPanel` (files and member), physics overlay toggle for the Game view
 
 **Milestone:** both panels are docked side by side; moving the editor camera changes only the Scene view, and the Game view shows the scene through the scene's camera entity.
 
