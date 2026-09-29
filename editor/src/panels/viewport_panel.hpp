@@ -80,6 +80,15 @@ public:
     // After BeginView(DEFAULT_VIEW): sets the editor camera's matrices
     void ApplyCamera() const;
 
+    // Editor-only rendering into the Scene view: the selection outline (the
+    // selected entity and its children). Call between BeginView(DEFAULT_VIEW)
+    // and EndView, after the scene and before debug lines.
+    void DrawSceneOverlays() const;
+
+    // Look of the selection outline. widthPixels is at 100% scaling and is
+    // multiplied by the editor's DPI scale when drawn. Defaults: theme accent, 2 px.
+    OutlineStyle outlineStyle = {{86.f / 255.f, 156.f / 255.f, 1.f, 1.f}, 2.f, 0.35f};
+
     // Drawn (open, not collapsed or a hidden tab) last frame
     [[nodiscard]] bool IsVisible() const { return IsOpen() && m_visible; }
 

@@ -15,8 +15,6 @@
 #include "i_audio.hpp"
 #include "i_debug_draw.hpp"
 #include "log_capture.hpp"
-#include "editor_theme.hpp"
-#include "selection_outline.hpp"
 #include "editor_ui.hpp"
 #include "module_loader.hpp"
 #include "game_context.hpp"
@@ -393,17 +391,9 @@ struct EditorApp {
             // The scene draws itself in every mode — with or without a game
             RenderSystem::Draw(scene, &meshRegistry, &materialRegistry, &textureRegistry, renderer);
 
-            // Outline around the selection (and its children): after the
-            // scene, so hidden parts are dimmed; before debug lines, so they
-            // stay on top. Theme accent, 2 px at 100% scaling
-            {
-                OutlineStyle style;
-                style.color       = {86.f / 255.f, 156.f / 255.f, 1.f, 1.f};
-                style.widthPixels = 2.f * nox::editor::GetDpiScale();
-                SelectionOutline::Draw(
-                    scene, [&](const AssetID& mesh) { return meshRegistry.Get(mesh); }, renderer,
-                    ui.sceneTree.GetSelected(), style);
-            }
+            // Editor overlays (selection outline, ...): after the scene, so
+            // hidden parts can be dimmed; before debug lines, so they stay on top
+            ui.viewport.DrawSceneOverlays();
 
             // Physics overlay + any shapes queued this frame (e.g. by game.dll).
             // Scene view only; settings are driven by the editor's Debug menu.

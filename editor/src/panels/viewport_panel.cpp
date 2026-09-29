@@ -3,6 +3,8 @@
 #include "play_toolbar.hpp"
 #include "math.hpp"
 #include "picking.hpp"
+#include "selection_outline.hpp"
+#include "editor_theme.hpp"
 
 void ViewportPanel::Draw() {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
@@ -129,6 +131,19 @@ void ViewportPanel::DrawGizmo(const ImVec2& imageMin, const ImVec2& imageSize) {
 
     // W also flies the camera: switch modes only when hovered and not flying
     if (m_hovered && !flying) gizmo.HandleShortcuts();
+}
+
+void ViewportPanel::DrawSceneOverlays() const {
+    if (!m_renderer || !m_scene || !m_meshes) return;
+
+    const EntityID selected = getSelected ? getSelected() : INVALID_ENTITY;
+    if (selected == INVALID_ENTITY) return;
+
+    OutlineStyle style = outlineStyle;
+    style.widthPixels *= nox::editor::GetDpiScale();
+
+    SelectionOutline::Draw(
+        m_scene, [this](const AssetID& mesh) { return m_meshes->Get(mesh); }, m_renderer, selected, style);
 }
 
 void ViewportPanel::ApplyCamera() const {
