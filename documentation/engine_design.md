@@ -1364,17 +1364,15 @@ The editor can load, edit and save scenes, but selection and transforms only hap
 
 **Milestone:** both panels are docked side by side; moving the editor camera changes only the Scene view, and the Game view shows the scene through the scene's camera entity.
 
-### Step 3 — Entity picker
-- [ ] Local-space bounding box per mesh — stored by the cooker in `.noxmesh` (bump `NOX_MESH_VERSION`) or computed by `MeshRegistry` on load
-- [ ] Click in the Scene view: build a ray from the mouse position through the editor camera (inverse view-projection)
-- [ ] Test the ray against each entity's bounds transformed by its world matrix (ray vs OBB, or ray vs AABB in local space); pick the closest hit
-- [ ] Clicking empty space clears the selection; the result drives the same selection as the Scene Tree
-- [ ] Only a click, not the end of an RMB fly or a drag, triggers a pick
-- [ ] Unit tests for the ray construction and ray-vs-box maths (hit, miss, closest of two, rotated/scaled boxes)
+### Step 3 — Entity picker ✅
+- [x] Object-space bounds per mesh: computed in `D3D12Renderer::UploadMesh` (every load and hot reload passes through it), read with `IRenderer::GetMeshBounds(handle, min, max)` — no `.noxmesh` format change
+- [x] `editor/src/picking.hpp/.cpp` (pure, no ImGui or renderer): `Picking::RayFromViewport(ndc, view, proj)` unprojects the near and far plane; `Picking::IntersectAABB` slab test; `Picking::PickEntity(scene, ray, boundsFn)` tests each mesh entity in its LOCAL space (ray through the inverse world matrix, direction not renormalised so t stays a world distance) — boxes follow rotation and scale exactly; zero-scale entities and unloaded meshes are skipped
+- [x] Scene view: left press + release on the image without dragging (ImGui drag threshold), not while flying; NDC from the letterboxed image rect, so the black bars never pick; the ray uses the matrices the view was rendered with
+- [x] `ViewportPanel::onEntityPicked` → `SceneTreePanel::SetSelected`; empty space clears the selection
+- [x] `tests/systems/test_picking.cpp`: ray-vs-box (hit, miss, behind, inside, parallel), viewport ray (centre, directions, project → unproject), entities (closest of two, scale, rotation, children, skipped entities)
+- [ ] Later: expand the Scene Tree to reveal a picked child; ray-vs-triangle or GPU ID-buffer picking for overlapping/hollow meshes
 
 **Milestone:** clicking an object in the Scene view selects it in the Scene Tree and Inspector.
-
-*Later refinement:* ray-vs-triangle for precise picking of overlapping or hollow meshes, or a GPU ID-buffer pick.
 
 ### Step 4 — Gizmos (ImGuizmo)
 - [ ] Add ImGuizmo via vcpkg; draw it inside the Scene view over the viewport image, using the editor camera matrices

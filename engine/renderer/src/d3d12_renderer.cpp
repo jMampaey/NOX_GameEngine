@@ -956,6 +956,21 @@ MeshHandle D3D12Renderer::UploadMesh(const Vertex* vertices, uint32_t vertexCoun
     mesh.ibv.Format = DXGI_FORMAT_R32_UINT;
 
     mesh.indexCount = indexCount;
+
+    // Object-space bounds, for picking — computed here because this is the
+    // one place every mesh's vertices pass through (loads and hot reloads)
+    mesh.boundsMin = {vertices[0].position[0], vertices[0].position[1], vertices[0].position[2]};
+    mesh.boundsMax = mesh.boundsMin;
+    for (uint32_t v = 1; v < vertexCount; ++v) {
+        const float* p = vertices[v].position;
+        if (p[0] < mesh.boundsMin.x) mesh.boundsMin.x = p[0];
+        if (p[1] < mesh.boundsMin.y) mesh.boundsMin.y = p[1];
+        if (p[2] < mesh.boundsMin.z) mesh.boundsMin.z = p[2];
+        if (p[0] > mesh.boundsMax.x) mesh.boundsMax.x = p[0];
+        if (p[1] > mesh.boundsMax.y) mesh.boundsMax.y = p[1];
+        if (p[2] > mesh.boundsMax.z) mesh.boundsMax.z = p[2];
+    }
+
     mesh.alive = true;
 
     printf("Renderer: UploadMesh slot=%u verts=%u indices=%u\n", slot, vertexCount, indexCount);
@@ -966,6 +981,13 @@ void D3D12Renderer::DestroyMesh(MeshHandle mesh) {
     if (mesh == INVALID_MESH || mesh >= MAX_MESHES) return;
     WaitForGPU();
     m_meshes[mesh] = {}; // releases ComPtrs and resets alive=false
+}
+
+bool D3D12Renderer::GetMeshBounds(const MeshHandle mesh, vec3* outMin, vec3* outMax) const {
+    if (mesh == INVALID_MESH || mesh >= MAX_MESHES || !m_meshes[mesh].alive) return false;
+    if (outMin) *outMin = m_meshes[mesh].boundsMin;
+    if (outMax) *outMax = m_meshes[mesh].boundsMax;
+    return true;
 }
 
 void D3D12Renderer::SetCamera(const mat4& view, const mat4& proj) {

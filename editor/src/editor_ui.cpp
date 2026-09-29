@@ -308,6 +308,10 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
     // Register panels in draw order — also the order of the Window menu
     m_panels = {&sceneTree, &inspector, &materials, &viewport, &gameView, &performance, &assets, &console};
 
+    // Clicking in the Scene view selects like clicking in the Scene Tree;
+    // a click on empty space clears the selection
+    viewport.onEntityPicked = [this](const EntityID entity) { sceneTree.SetSelected(entity); };
+
     return true;
 }
 

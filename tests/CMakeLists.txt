@@ -59,6 +59,7 @@ target_sources(engine.tests PRIVATE
         systems/test_play_controller.cpp
         systems/test_scene_document.cpp
         systems/test_scene_edit.cpp
+        systems/test_picking.cpp
 
         # shared helpers (headers — listed so they show up in the IDE)
         support/stub_renderer.hpp
@@ -72,6 +73,7 @@ target_sources(engine.tests PRIVATE
         "${CMAKE_SOURCE_DIR}/editor/src/play_controller.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/scene_document.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/scene_edit.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/picking.cpp"
 )
 
 target_include_directories(engine.tests PRIVATE

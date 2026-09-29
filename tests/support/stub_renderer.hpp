@@ -80,6 +80,9 @@ struct RecordingRenderer : IRenderer {
     void BeginView(ViewHandle) override {}
     void EndView() override {}
     void CopyViewSRVTo(ViewHandle, void*) const override {}
+    // No real vertex data is kept: tests that need bounds use Picking's
+    // bounds callback directly
+    bool GetMeshBounds(MeshHandle, vec3*, vec3*) const override { return false; }
     void BeginOffscreen() override {}
     void EndOffscreen() override {}
     bool ResizeOffscreen(uint32_t, uint32_t) override { return true; }

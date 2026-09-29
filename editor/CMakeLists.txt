@@ -12,6 +12,8 @@ target_sources(editor PRIVATE
         src/notifications.hpp
         src/mouse_capture.cpp
         src/mouse_capture.hpp
+        src/picking.cpp
+        src/picking.hpp
         src/asset_database.cpp
         src/asset_database.hpp
         src/asset_reloader.cpp

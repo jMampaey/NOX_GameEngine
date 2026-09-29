@@ -74,6 +74,7 @@ struct EditorUI {
         sceneTree.SetScene(scene);
         inspector.SetScene(scene);
         gameView.SetScene(scene);
+        viewport.SetScene(scene); // picking
     }
 
     void SetRenderer(IRenderer* renderer) {
@@ -113,7 +114,10 @@ struct EditorUI {
     }
 
     // The inspector's mesh picker requests the chosen mesh from it
-    void SetMeshRegistry(MeshRegistry* meshRegistry) { inspector.SetMeshRegistry(meshRegistry); }
+    void SetMeshRegistry(MeshRegistry* meshRegistry) {
+        inspector.SetMeshRegistry(meshRegistry);
+        viewport.SetMeshRegistry(meshRegistry); // picking: mesh handle → bounds
+    }
 
     // Play mode: the viewport toolbar drives it, the inspector forwards
     // transform edits to it, and a Stop clears the selection (entity IDs change)

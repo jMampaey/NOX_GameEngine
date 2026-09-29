@@ -2,6 +2,7 @@
 #include "panel_utils.hpp"
 #include "play_toolbar.hpp"
 #include "math.hpp"
+#include "picking.hpp"
 
 void ViewportPanel::Draw() {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
@@ -28,6 +29,7 @@ void ViewportPanel::Draw() {
         ImGui::Image(m_offscreenSrv.ptr, size);
         const ImVec2 imageMin = ImGui::GetItemRectMin();
         const ImVec2 imageMax = ImGui::GetItemRectMax();
+        HandlePicking(imageMin, size);
         DrawDebugLabels(imageMin, size);
 
         // While playing or paused: a border that can't be missed
@@ -73,6 +75,37 @@ void ViewportPanel::Update(const float deltaTime) {
     if (flying && wasFlying) m_mouseCapture.ConsumeDelta(dx, dy);
 
     camera.Update(m_platform, deltaTime, flying, dx, dy);
+}
+
+void ViewportPanel::HandlePicking(const ImVec2& imageMin, const ImVec2& imageSize) {
+    // Arm on a left press over the image itself (not the toolbar or the black
+    // bars), and not while flying the camera with the right button
+    if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !m_mouseCapture.IsActive())
+        m_pickArmed = true;
+
+    if (!m_pickArmed || !ImGui::IsMouseReleased(ImGuiMouseButton_Left)) return;
+    m_pickArmed = false;
+
+    // A drag (later: a gizmo drag or a box select) is not a click
+    const float threshold = ImGui::GetIO().MouseDragThreshold;
+    if (ImGui::GetIO().MouseDragMaxDistanceSqr[ImGuiMouseButton_Left] > threshold * threshold) return;
+    if (!ImGui::IsItemHovered() || !m_scene || !m_meshes || !m_renderer || !onEntityPicked) return;
+
+    // Mouse → NDC of the image (-1..1, y up)
+    const ImVec2 mouse = ImGui::GetMousePos();
+    const float  ndcX  = (mouse.x - imageMin.x) / imageSize.x * 2.f - 1.f;
+    const float  ndcY  = 1.f - (mouse.y - imageMin.y) / imageSize.y * 2.f;
+
+    // The same matrices the Scene view was rendered with
+    const float aspect = imageSize.y > 0.f ? imageSize.x / imageSize.y : 1.f;
+    const Ray   ray    = Picking::RayFromViewport(ndcX, ndcY, camera.GetViewMatrix(), EditorCamera::GetProjMatrix(aspect));
+
+    const auto bounds = [this](const AssetID& mesh, vec3* outMin, vec3* outMax) {
+        const MeshHandle handle = m_meshes->Get(mesh);
+        return handle != INVALID_MESH && m_renderer->GetMeshBounds(handle, outMin, outMax);
+    };
+
+    onEntityPicked(Picking::PickEntity(m_scene, ray, bounds));
 }
 
 void ViewportPanel::ApplyCamera() const {

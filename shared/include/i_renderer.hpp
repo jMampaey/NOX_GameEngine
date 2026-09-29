@@ -110,6 +110,11 @@ struct IRenderer : IModule {
     // Free GPU buffers associated with a mesh. Safe to call with INVALID_MESH.
     virtual void DestroyMesh(MeshHandle mesh) = 0;
 
+    // Object-space axis-aligned bounds of a live mesh (min/max vertex
+    // position), computed at upload. False for an invalid or destroyed handle.
+    // Either out-pointer may be null.
+    virtual bool GetMeshBounds(MeshHandle mesh, vec3* outMin, vec3* outMax) const = 0;
+
     // Submit a draw call for mesh inside BeginOffscreen/EndOffscreen.
     // worldMatrix is row-major (D3D convention).
     // material   — surface appearance; defaults to white fallback texture, no tint.

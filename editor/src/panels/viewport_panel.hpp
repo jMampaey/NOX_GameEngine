@@ -7,6 +7,9 @@
 #include "mouse_capture.hpp"
 #include "i_debug_draw.hpp"
 #include "play_controller.hpp"
+#include "i_scene.hpp"
+#include "mesh_registry.hpp"
+#include <functional>
 #include <imgui.h>
 #include <d3d12.h>
 
@@ -43,6 +46,14 @@ public:
     // Optional: without it the Play toolbar isn't shown
     void SetPlayController(PlayController* play) { m_play = play; }
 
+    // Picking: a left click on the image selects the entity under the mouse
+    // (closest mesh bounding box). Needs the scene and the mesh registry;
+    // onEntityPicked receives the entity, or INVALID_ENTITY for a click on
+    // empty space.
+    void SetScene(IScene* scene) { m_scene = scene; }
+    void SetMeshRegistry(MeshRegistry* meshes) { m_meshes = meshes; }
+    std::function<void(EntityID)> onEntityPicked;
+
     // Returns the content region size measured last frame.
     [[nodiscard]] ImVec2 GetSize() const { return m_lastSize; }
 
@@ -61,6 +72,10 @@ public:
     [[nodiscard]] bool IsVisible() const { return IsOpen() && m_visible; }
 
 private:
+    // Left click (press and release on the image without dragging): ray from
+    // the editor camera through the mouse, then Picking::PickEntity
+    void HandlePicking(const ImVec2& imageMin, const ImVec2& imageSize);
+
     // Projects IDebugDraw labels with the editor camera and draws them with ImGui
     // over the viewport image whose top-left is imageMin.
     void DrawDebugLabels(const ImVec2& imageMin, const ImVec2& imageSize) const;
@@ -72,6 +87,9 @@ private:
     IPlatform* m_platform = nullptr;
     IDebugDraw* m_debugDraw = nullptr;
     PlayController* m_play = nullptr;
+    IScene*       m_scene   = nullptr;
+    MeshRegistry* m_meshes  = nullptr;
+    bool          m_pickArmed = false; // left button went down on the image
     bool         m_hovered = false;
     bool         m_visible = true;
     MouseCapture m_mouseCapture; // active while flying; hides + locks the cursor

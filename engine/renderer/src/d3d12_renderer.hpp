@@ -44,6 +44,8 @@ struct GPUMesh {
     D3D12_VERTEX_BUFFER_VIEW vbv = {};
     D3D12_INDEX_BUFFER_VIEW ibv = {};
     uint32_t indexCount = 0;
+    vec3 boundsMin = {};  // object-space AABB of the uploaded vertices
+    vec3 boundsMax = {};
     bool alive = false;
 };
 
@@ -93,6 +95,7 @@ public:
     MeshHandle UploadMesh(const Vertex* vertices, uint32_t vertexCount, const uint32_t* indices,
                           uint32_t indexCount) override;
     void DestroyMesh(MeshHandle mesh) override;
+    bool GetMeshBounds(MeshHandle mesh, vec3* outMin, vec3* outMax) const override;
     void DrawMesh(MeshHandle mesh, const mat4& worldMatrix,
                   const Material& material = {}) override;
     void DrawDebugLines(const vec3* points, uint32_t pointCount, const vec3& color, bool depthTest) override;
