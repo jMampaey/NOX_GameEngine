@@ -3,6 +3,7 @@
 #include "math.hpp"
 
 #include <cstring>
+#include <vector>
 
 // Entity lifecycle
 
@@ -265,6 +266,46 @@ bool SceneManager::GetRigidBody(const EntityID entity, RigidBodyDesc* outDesc) {
     if (!component) return false;
     if (outDesc) *outDesc = component->desc;
     return true;
+}
+
+// Cameras
+
+void SceneManager::SetCamera(const EntityID entity, const CameraDesc* desc) {
+    if (!m_registry.IsValid(entity)) return;
+
+    if (!desc) {
+        m_registry.RemoveComponent<CameraComponent>(entity);
+        return;
+    }
+
+    if (auto* component = m_registry.GetComponent<CameraComponent>(entity)) component->desc = *desc;
+    else m_registry.AddComponent<CameraComponent>(entity).desc = *desc;
+}
+
+bool SceneManager::GetCamera(const EntityID entity, CameraDesc* outDesc) {
+    const auto* component = m_registry.GetComponent<CameraComponent>(entity);
+    if (!component) return false;
+    if (outDesc) *outDesc = component->desc;
+    return true;
+}
+
+EntityID SceneManager::GetPrimaryCamera(uint32_t* outPrimaryCount) {
+    // Every entity is checked (not the first hit) so the count is right and the
+    // winner doesn't depend on the unspecified order of GetAllEntities
+    std::vector<EntityID> entities(GetAllEntities(nullptr, 0));
+    entities.resize(GetAllEntities(entities.data(), static_cast<uint32_t>(entities.size())));
+
+    EntityID best  = INVALID_ENTITY;
+    uint32_t count = 0;
+    for (const EntityID entity : entities) {
+        const auto* component = m_registry.GetComponent<CameraComponent>(entity);
+        if (!component || !component->desc.primary) continue;
+        ++count;
+        if (best == INVALID_ENTITY || entity < best) best = entity;
+    }
+
+    if (outPrimaryCount) *outPrimaryCount = count;
+    return best;
 }
 
 // Factory functions

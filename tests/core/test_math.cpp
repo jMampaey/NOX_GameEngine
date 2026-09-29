@@ -1,5 +1,6 @@
 ﻿#include <doctest/doctest.h>
 #include "math.hpp"
+#include "camera_math.hpp"
 #include <cmath>
 
 static constexpr auto EPSILON = 1e-4f;
@@ -276,5 +277,50 @@ TEST_SUITE("Math::mat4 transform") {
         CHECK(nPrime.x < inv_sqrt2 - EPSILON);  // pulled away from X
         CHECK(nPrime.y > inv_sqrt2 + EPSILON);  // pushed toward Y
         CHECK(Near(Math::Length(nPrime), 1.f)); // still unit length after normalize
+    }
+}
+
+// ── CameraMath (scene cameras) ─────────────────────────────────────────────
+
+// Point (world space) → view space, vec * mat
+static vec3 ToView(const mat4& view, const vec3& p) {
+    return {p.x * view.m[0][0] + p.y * view.m[1][0] + p.z * view.m[2][0] + view.m[3][0],
+            p.x * view.m[0][1] + p.y * view.m[1][1] + p.z * view.m[2][1] + view.m[3][1],
+            p.x * view.m[0][2] + p.y * view.m[1][2] + p.z * view.m[2][2] + view.m[3][2]};
+}
+
+TEST_SUITE("CameraMath") {
+    TEST_CASE("Identity transform looks down -Z: a point in front has positive view depth") {
+        const mat4 view = CameraMath::ViewFromWorld(Math::Identity());
+        CHECK(Near(ToView(view, {0.f, 0.f, -5.f}), vec3{0.f, 0.f, 5.f}));
+        CHECK(Near(ToView(view, {1.f, 0.f, 0.f}), vec3{1.f, 0.f, 0.f})); // +X is right
+        CHECK(Near(ToView(view, {0.f, 1.f, 0.f}), vec3{0.f, 1.f, 0.f})); // +Y is up
+    }
+
+    TEST_CASE("The camera position maps to the view-space origin") {
+        const vec3 position = {3.f, 2.f, -7.f};
+        const mat4 view     = CameraMath::ViewFromWorld(Math::TRS(position, {15.f, 40.f, 0.f}, {1.f, 1.f, 1.f}));
+        CHECK(Near(ToView(view, position), vec3{0.f, 0.f, 0.f}));
+    }
+
+    TEST_CASE("Scale in the world matrix is ignored") {
+        const vec3 position = {1.f, 2.f, 3.f};
+        const vec3 rotation = {10.f, -30.f, 5.f};
+        const mat4 a = CameraMath::ViewFromWorld(Math::TRS(position, rotation, {1.f, 1.f, 1.f}));
+        const mat4 b = CameraMath::ViewFromWorld(Math::TRS(position, rotation, {4.f, 0.5f, 2.f}));
+        for (int r = 0; r < 4; ++r)
+            for (int c = 0; c < 4; ++c) CHECK(Near(a.m[r][c], b.m[r][c]));
+    }
+
+    TEST_CASE("Projection puts the near plane at depth 0 and the far plane at depth 1") {
+        CameraDesc desc;
+        desc.nearPlane = 0.5f;
+        desc.farPlane  = 200.f;
+        const mat4 proj = CameraMath::Projection(desc, 16.f / 9.f);
+
+        // Clip z / w for a view-space point on the axis at depth d
+        auto depth = [&](const float d) { return (d * proj.m[2][2] + proj.m[3][2]) / (d * proj.m[2][3]); };
+        CHECK(Near(depth(desc.nearPlane), 0.f));
+        CHECK(Near(depth(desc.farPlane), 1.f));
     }
 }

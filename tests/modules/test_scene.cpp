@@ -796,3 +796,68 @@ TEST_SUITE("Scene - components and queries") {
         CHECK_FALSE(scene.GetMesh(c, nullptr)); // no component carried over
     }
 }
+
+
+// ── Cameras ────────────────────────────────────────────────────────────────
+
+TEST_SUITE("Scene - cameras") {
+    TEST_CASE("SetCamera / GetCamera round-trip, nullptr removes the component") {
+        SceneManager scene;
+        const EntityID e = scene.CreateEntity("Camera");
+        CHECK_FALSE(scene.GetCamera(e, nullptr));
+
+        CameraDesc desc;
+        desc.fovYDegrees = 75.f;
+        desc.nearPlane   = 0.25f;
+        desc.farPlane    = 500.f;
+        desc.primary     = false;
+        scene.SetCamera(e, &desc);
+
+        CameraDesc out;
+        REQUIRE(scene.GetCamera(e, &out));
+        CHECK(out.fovYDegrees == 75.f);
+        CHECK(out.nearPlane == 0.25f);
+        CHECK(out.farPlane == 500.f);
+        CHECK_FALSE(out.primary);
+
+        scene.SetCamera(e, nullptr);
+        CHECK_FALSE(scene.GetCamera(e, nullptr));
+    }
+
+    TEST_CASE("GetPrimaryCamera: none, one, several (lowest ID wins), non-primary ignored") {
+        SceneManager scene;
+        uint32_t count = 99;
+        CHECK(scene.GetPrimaryCamera(&count) == INVALID_ENTITY);
+        CHECK(count == 0);
+
+        const EntityID a = scene.CreateEntity("A");
+        const EntityID b = scene.CreateEntity("B");
+        const EntityID c = scene.CreateEntity("C");
+
+        CameraDesc secondary;
+        secondary.primary = false;
+        scene.SetCamera(a, &secondary);
+        CHECK(scene.GetPrimaryCamera(&count) == INVALID_ENTITY);
+        CHECK(count == 0);
+
+        const CameraDesc primary; // primary by default
+        scene.SetCamera(c, &primary);
+        CHECK(scene.GetPrimaryCamera(&count) == c);
+        CHECK(count == 1);
+
+        scene.SetCamera(b, &primary);
+        CHECK(scene.GetPrimaryCamera(&count) == (b < c ? b : c));
+        CHECK(count == 2);
+    }
+
+    TEST_CASE("Destroying the primary camera's entity clears it") {
+        SceneManager scene;
+        const EntityID e = scene.CreateEntity("Camera");
+        const CameraDesc desc;
+        scene.SetCamera(e, &desc);
+        REQUIRE(scene.GetPrimaryCamera() == e);
+
+        scene.DestroyEntity(e);
+        CHECK(scene.GetPrimaryCamera() == INVALID_ENTITY);
+    }
+}

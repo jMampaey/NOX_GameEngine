@@ -518,3 +518,60 @@ TEST_SUITE("SceneSerializer - files") {
         std::remove(path);
     }
 }
+
+
+// ── Cameras ────────────────────────────────────────────────────────────────
+
+TEST_SUITE("SceneSerializer - cameras") {
+    TEST_CASE("Camera settings survive save -> load") {
+        Scene original;
+        const EntityID main = original.scene.CreateEntity("Main Camera");
+        const EntityID side = original.scene.CreateEntity("Side Camera");
+        original.scene.SetSiblingOrder(side, 1);
+
+        CameraDesc a;
+        a.fovYDegrees = 72.5f;
+        a.nearPlane   = 0.05f;
+        a.farPlane    = 2500.f;
+        original.scene.SetCamera(main, &a);
+
+        CameraDesc b;
+        b.primary = false;
+        original.scene.SetCamera(side, &b);
+
+        Scene loaded;
+        REQUIRE(Load(loaded, Save(original)).ok);
+
+        CameraDesc la, lb;
+        REQUIRE(loaded.scene.GetCamera(loaded.scene.FindEntityByName("Main Camera"), &la));
+        REQUIRE(loaded.scene.GetCamera(loaded.scene.FindEntityByName("Side Camera"), &lb));
+        CHECK(la.fovYDegrees == a.fovYDegrees);
+        CHECK(la.nearPlane == a.nearPlane);
+        CHECK(la.farPlane == a.farPlane);
+        CHECK(la.primary);
+        CHECK_FALSE(lb.primary);
+        CHECK(loaded.scene.GetPrimaryCamera() == loaded.scene.FindEntityByName("Main Camera"));
+    }
+
+    TEST_CASE("Missing camera keys use the defaults") {
+        Scene target;
+        REQUIRE(Load(target, MinimalFile(R"(, "camera": {})")).ok);
+        CameraDesc desc;
+        REQUIRE(target.scene.GetCamera(target.scene.FindEntityByName("E"), &desc));
+        const CameraDesc defaults;
+        CHECK(desc.fovYDegrees == defaults.fovYDegrees);
+        CHECK(desc.nearPlane == defaults.nearPlane);
+        CHECK(desc.farPlane == defaults.farPlane);
+        CHECK(desc.primary == defaults.primary);
+    }
+
+    TEST_CASE("Invalid cameras are rejected") {
+        CheckRejected(MinimalFile(R"(, "camera": 5)"), "camera");
+        CheckRejected(MinimalFile(R"(, "camera": { "fovY": 0 })"), "fovY");
+        CheckRejected(MinimalFile(R"(, "camera": { "fovY": 180 })"), "fovY");
+        CheckRejected(MinimalFile(R"(, "camera": { "fovY": "wide" })"), "fovY");
+        CheckRejected(MinimalFile(R"(, "camera": { "near": 0 })"), "near");
+        CheckRejected(MinimalFile(R"(, "camera": { "near": 10, "far": 5 })"), "far");
+        CheckRejected(MinimalFile(R"(, "camera": { "primary": 1 })"), "primary");
+    }
+}

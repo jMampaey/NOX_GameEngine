@@ -31,6 +31,11 @@ struct RigidBodyComponent {
     RigidBodyDesc desc;
 };
 
+// Authored camera settings — the view comes from the entity's world transform
+struct CameraComponent {
+    CameraDesc desc;
+};
+
 // Stores name and hierarchy info - not exposes across the boundary
 struct SceneNodeComponent {
     char name[64] = {};
@@ -81,6 +86,10 @@ public:
 
     void SetRigidBody(EntityID entity, const RigidBodyDesc* desc) override;
     bool GetRigidBody(EntityID entity, RigidBodyDesc* outDesc) override;
+
+    void SetCamera(EntityID entity, const CameraDesc* desc) override;
+    bool GetCamera(EntityID entity, CameraDesc* outDesc) override;
+    EntityID GetPrimaryCamera(uint32_t* outPrimaryCount = nullptr) override;
 
 private:
     Registry m_registry;

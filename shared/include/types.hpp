@@ -283,6 +283,21 @@ struct mat4 {
     bool operator!=(const mat4& o) const { return !(*this == o); }
 };
 
+// ── CameraDesc ─────────────────────────────────────────────────────────────
+// A camera's lens settings, stored on an entity (CameraComponent) and in scene
+// files. Position and orientation come from the entity's world transform: the
+// camera looks down the entity's local -Z axis with +Y up — the same as
+// EditorCamera at zero yaw/pitch (see camera_math.hpp). Scale is ignored.
+// primary: the Game view (and game.dll) uses the primary camera; with several,
+// IScene::GetPrimaryCamera returns the one with the lowest EntityID.
+// NOTE: POD struct — safe to pass across DLL boundaries.
+struct CameraDesc {
+    float fovYDegrees = 60.f;
+    float nearPlane   = 0.1f;
+    float farPlane    = 1000.f;
+    bool  primary     = true;
+};
+
 // ── RigidBodyDesc ──────────────────────────────────────────────────────────
 // A rigidbody's authored settings, stored on an entity (RigidBodyComponent)
 // and in scene files. No position or rotation: those come from the entity's

@@ -79,4 +79,19 @@ struct IScene : IModule {
     // False (and *outDesc untouched) if the entity has no RigidBodyComponent.
     // outDesc may be null to only test for the component.
     virtual bool GetRigidBody(EntityID id, RigidBodyDesc* outDesc) = 0;
+
+    // Cameras
+    // Store the entity's camera settings; nullptr removes the CameraComponent.
+    // The camera views the scene from the entity's world transform.
+    virtual void SetCamera(EntityID id, const CameraDesc* desc) = 0;
+
+    // False (and *outDesc untouched) if the entity has no CameraComponent.
+    // outDesc may be null to only test for the component.
+    virtual bool GetCamera(EntityID id, CameraDesc* outDesc) = 0;
+
+    // The camera the game is seen through: the entity with a primary camera and
+    // the lowest EntityID, or INVALID_ENTITY if there is none. outPrimaryCount
+    // (optional) receives how many primary cameras exist, so the editor can
+    // warn when more than one does.
+    virtual EntityID GetPrimaryCamera(uint32_t* outPrimaryCount = nullptr) = 0;
 };

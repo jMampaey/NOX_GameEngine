@@ -30,6 +30,7 @@ void InspectorPanel::Draw() {
         DrawMeshSection(selected);
         DrawMaterialSection(selected);
         DrawRigidBodySection(selected);
+        DrawCameraSection(selected);
     }
 
     ImGui::End();
@@ -257,6 +258,67 @@ void InspectorPanel::DrawRigidBodySection(const EntityID selected) {
     // Decision 9: only root entities are simulated
     if (m_scene->GetParent(selected) != INVALID_ENTITY)
         ImGui::TextColored(kWarning, "Not simulated: only root entities get a physics body");
+}
+
+// ── Camera ─────────────────────────────────────────────────────────────────
+
+void InspectorPanel::DrawCameraSection(const EntityID selected) {
+    ImGui::Spacing();
+    if (!ImGui::CollapsingHeader("Camera", ImGuiTreeNodeFlags_DefaultOpen)) return;
+
+    // Unlike rigidbodies, camera settings apply live, so they stay editable in
+    // Play mode (like the transform; Stop restores the authored values)
+    CameraDesc desc;
+    if (!m_scene->GetCamera(selected, &desc)) {
+        if (ImGui::Button("Add Camera")) {
+            CameraDesc defaults; // 60 degrees, 0.1 - 1000
+            // The first camera in a scene becomes primary; later ones don't
+            // steal the Game view
+            defaults.primary = m_scene->GetPrimaryCamera() == INVALID_ENTITY;
+            m_scene->SetCamera(selected, &defaults);
+            MarkDirty();
+        }
+        return;
+    }
+
+    bool changed = false;
+    changed |= ImGui::DragFloat("Field of view", &desc.fovYDegrees, 0.25f, 1.f, 179.f, "%.1f deg");
+
+    // Near stays above 0 and below far; far stays above near
+    constexpr float kMinNear = 0.001f;
+    changed |= ImGui::DragFloat("Near plane", &desc.nearPlane, 0.01f, kMinNear, desc.farPlane - 0.01f, "%.3f");
+    changed |= ImGui::DragFloat("Far plane", &desc.farPlane, 1.f, desc.nearPlane + 0.01f, 1000000.f, "%.1f");
+    changed |= ImGui::Checkbox("Primary", &desc.primary);
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("The Game view looks through the primary camera");
+
+    if (changed) {
+        m_scene->SetCamera(selected, &desc);
+        MarkDirty();
+    }
+
+    if (ImGui::Button("Remove Camera")) {
+        m_scene->SetCamera(selected, nullptr);
+        MarkDirty();
+        return;
+    }
+
+    // Several primaries: say which one actually wins
+    uint32_t       primaryCount = 0;
+    const EntityID active       = m_scene->GetPrimaryCamera(&primaryCount);
+    if (desc.primary && primaryCount > 1) {
+        char activeName[64] = {};
+        m_scene->GetEntityName(active, activeName, sizeof(activeName));
+        ImGui::PushTextWrapPos(0.f);
+        if (active == selected)
+            ImGui::TextColored(kWarning, "%u primary cameras - this one is used (lowest entity ID)", primaryCount);
+        else
+            ImGui::TextColored(kWarning, "%u primary cameras - '%s' is used instead of this one", primaryCount,
+                               activeName);
+        ImGui::PopTextWrapPos();
+    } else if (!desc.primary && active == INVALID_ENTITY) {
+        ImGui::TextColored(kWarning, "No primary camera in the scene - the Game view has nothing to show");
+    }
 }
 
 std::string InspectorPanel::AssetName(const AssetID& id) const {

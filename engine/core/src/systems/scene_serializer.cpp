@@ -55,6 +55,9 @@ struct EntityData {
 
     bool          hasRigidBody = false;
     RigidBodyDesc rigidBody;
+
+    bool          hasCamera = false;
+    CameraDesc    camera;
 };
 
 struct SceneData {
@@ -213,6 +216,7 @@ public:
 
         data.hasMesh      = m_scene->GetMesh(entity, &data.mesh);
         data.hasRigidBody = m_scene->GetRigidBody(entity, &data.rigidBody);
+        data.hasCamera    = m_scene->GetCamera(entity, &data.camera);
 
         MaterialHandle handle = INVALID_MATERIAL;
         m_scene->GetMaterial(entity, &handle, &data.tintOverride);
@@ -318,6 +322,15 @@ std::string Write(const SceneData& data) {
             }
             if (rb.motion != MotionType::Static) body["mass"] = rb.mass;
             entity["rigidbody"] = std::move(body);
+        }
+
+        if (e.hasCamera) {
+            OrderedJson camera;
+            camera["fovY"]    = e.camera.fovYDegrees;
+            camera["near"]    = e.camera.nearPlane;
+            camera["far"]     = e.camera.farPlane;
+            camera["primary"] = e.camera.primary;
+            entity["camera"]  = std::move(camera);
         }
 
         entities.push_back(std::move(entity));
@@ -501,6 +514,30 @@ SceneResult Parse(const char* text, const size_t length, SceneData* out) {
                 entity.hasRigidBody = true;
             }
 
+            // camera: optional (an optional key, so no format version bump)
+            if (const auto camera = e.find("camera"); camera != e.end()) {
+                if (!camera->is_object()) return Fail("entities[%zu].camera: not an object", i);
+                CameraDesc& cam = entity.camera;
+
+                if (!ReadOptionalFloat(*camera, "fovY", &cam.fovYDegrees))
+                    return Fail("entities[%zu].camera.fovY: not a number", i);
+                if (!ReadOptionalFloat(*camera, "near", &cam.nearPlane))
+                    return Fail("entities[%zu].camera.near: not a number", i);
+                if (!ReadOptionalFloat(*camera, "far", &cam.farPlane))
+                    return Fail("entities[%zu].camera.far: not a number", i);
+                if (const auto primary = camera->find("primary"); primary != camera->end()) {
+                    if (!primary->is_boolean()) return Fail("entities[%zu].camera.primary: not true or false", i);
+                    cam.primary = primary->get<bool>();
+                }
+
+                if (cam.fovYDegrees <= 0.f || cam.fovYDegrees >= 180.f)
+                    return Fail("entities[%zu].camera.fovY: %g is not between 0 and 180", i, cam.fovYDegrees);
+                if (cam.nearPlane <= 0.f || cam.farPlane <= cam.nearPlane)
+                    return Fail("entities[%zu].camera: near must be > 0 and far > near", i);
+
+                entity.hasCamera = true;
+            }
+
             data.entities.push_back(std::move(entity));
         }
     }
@@ -540,6 +577,7 @@ EntityID ApplyEntities(const SceneData& data, IScene* scene, const std::vector<M
         if (e.hasMesh) scene->SetMesh(entity, e.mesh);
         if (e.hasMaterial) scene->SetMaterial(entity, materialHandles[e.materialIndex], e.tintOverride);
         if (e.hasRigidBody) scene->SetRigidBody(entity, &e.rigidBody);
+        if (e.hasCamera) scene->SetCamera(entity, &e.camera);
     }
     return firstRoot;
 }
