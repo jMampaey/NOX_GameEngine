@@ -1377,8 +1377,10 @@ The editor can load, edit and save scenes, but selection and transforms only hap
 ### Step 4 — Gizmos (ImGuizmo) ✅
 - [x] ImGuizmo from vcpkg (`imguizmo`, `find_package(imguizmo)`, `imguizmo::imguizmo` on the editor); `ImGuizmo::BeginFrame()` right after `ImGui::NewFrame()` in `EditorUI::BeginFrame`
 - [x] Drawn over the letterboxed Scene view image with the matrices it was rendered with (`mat4` is row-major for row vectors: the memory layout ImGuizmo expects)
-- [x] Move / Rotate / Scale buttons over the image's top-left, W / E / R while the view is hovered and not flying (WASD fly keys don't switch modes); World / Local toggle — scale is always local
+- [x] `SceneGizmo` (`editor/src/scene_gizmo.hpp/.cpp`) owns the gizmo: state, snap steps, `Manipulate`, `DrawControls`, shortcuts; the only file that includes `<ImGuizmo.h>`. Knows nothing about panels or selection
+- [x] Move / Rotate / Scale buttons and the World / Local toggle live in the Scene view's play toolbar, right-aligned (`PlayToolbar::Draw(play, trailing, width)`); W / E / R while the view is hovered and not flying (WASD fly keys don't switch modes); World / Local toggle — scale is always local
 - [x] Hold Ctrl to snap: 0.5 units, 15 degrees, 0.1 scale
+- [x] Handedness: ImGuizmo assumes a right-handed view (camera looks down −Z); ours is D3D left-handed. `Manipulate` passes `view × D` and `D × proj` with `D = diag(1, 1, −1, 1)` — the product is unchanged, but ImGuizmo sees the correct camera facing, so the rotation rings' visible halves match the grabbable part
 - [x] A press on a handle or the toolbar never picks (`ImGuizmo::IsOver/IsUsing`, `ImGui::IsAnyItemHovered`); handles are disabled while flying
 - [x] World → local: `local = world * inverse(parentWorld)`, then `Math::DecomposeTRS` (new, the inverse of `Math::TRS`; gimbal-safe; tested); only the field the operation changes is written back
 - [x] Edits go through `ViewportPanel::onTransformEdited` → `SceneDocument::MarkDirty` and `PlayController::OnTransformEdited` (same as the Inspector)
@@ -1386,12 +1388,12 @@ The editor can load, edit and save scenes, but selection and transforms only hap
 
 **Milestone:** a selected object can be moved, rotated and scaled in the Scene view; the Inspector shows the new values and the scene is marked unsaved.
 
-### Step 5 — Selection outline
-- [ ] Editor tells the renderer which entity is selected ("draw this mesh outlined, Scene view only")
-- [ ] Outline technique: stencil pass (draw the selected mesh into stencil, then an inflated/edge pass where stencil is empty) or a screen-space edge pass on a selection mask
-- [ ] Outline colour from the theme accent; constant pixel width regardless of distance, scaled by DPI
-- [ ] Works for children and for meshes partly behind other objects (optionally a dimmer "hidden" outline)
-- [ ] Never drawn in the Game view
+### Step 5 — Selection outline ✅
+- [x] `IRenderer::DrawOutline(meshes, worldMatrices, count, OutlineStyle)` between `BeginView`/`EndView`, after the scene; `OutlineStyle { color, widthPixels, hiddenAlpha }`
+- [x] Mask + edge technique: each view has an R8G8 mask (same size, SRV at `MAX_TEXTURES + view` in the texture heap). Mask pass reuses the mesh root signature and **the mesh VS bytecode** (bit-identical depth, so LESS_EQUAL against the scene depth has no z-fighting): R = visible parts (depth-tested, no write), G = the whole silhouette (no depth). Edge pass: full-screen triangle, every pixel outside the silhouette searches a disc of `widthPixels` in the mask; alpha-blended outline colour, dimmed by `hiddenAlpha` where the selection is behind other geometry. Constant pixel width at any distance
+- [x] `SelectionOutline` (`editor/src/selection_outline.hpp/.cpp`): the selected entity plus all descendants with a loaded mesh, drawn as one outline; called in the Scene view only, before debug lines. Theme accent, 2 px × DPI scale
+- [x] `tests/systems/test_selection_outline.cpp`: nothing selected, single entity, whole hierarchy, skipped entities, one outline call per selection
+- [ ] Later: outline colour / width in editor settings; hover highlight and multi-select reuse `DrawOutline`
 
 **Milestone:** the selected entity has a clean accent-coloured outline in the Scene view only.
 

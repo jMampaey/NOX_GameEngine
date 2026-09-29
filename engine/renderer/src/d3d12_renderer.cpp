@@ -65,12 +65,6 @@ bool D3D12Renderer::Init(void* windowHandle, const uint32_t width, const uint32_
         printf("Renderer: CreateFence failed\n");
         return false;
     }
-    // DEFAULT_VIEW — the legacy *Offscreen calls use it
-    if (CreateView(width, height) != DEFAULT_VIEW) {
-        printf("Renderer: creating the default view failed\n");
-        return false;
-    }
-
     if (!CreateTimestampQueryHeap()) {
         // Non-fatal — GPU timing just won't be available
         printf("Renderer: timestamp queries unavailable\n");
@@ -90,6 +84,17 @@ bool D3D12Renderer::Init(void* windowHandle, const uint32_t width, const uint32_
     }
     if (!CreateWhiteTexture()) {
         printf("Renderer: CreateWhiteTexture failed\n");
+        return false;
+    }
+    if (!CreateOutlinePipeline()) {
+        // Non-fatal — selection outlines just won't be drawn
+        printf("Renderer: outline pipeline unavailable\n");
+    }
+
+    // DEFAULT_VIEW — the legacy *Offscreen calls use it. After the texture
+    // heap: each view puts its outline-mask SRV in it
+    if (CreateView(width, height) != DEFAULT_VIEW) {
+        printf("Renderer: creating the default view failed\n");
         return false;
     }
 
@@ -206,6 +211,8 @@ bool D3D12Renderer::ResizeView(const ViewHandle view, uint32_t width, uint32_t h
     v.srvHeap.Reset();
     v.depth.Reset();
     v.dsvHeap.Reset();
+    v.mask.Reset();
+    v.maskRtvHeap.Reset();
     return CreateViewTargets(v, width, height);
 }
 
@@ -394,6 +401,11 @@ void D3D12Renderer::Shutdown() {
     for (auto& mesh: m_meshes) mesh = {};
 
     // Release pipeline objects
+    m_outlineEdgePSO.Reset();
+    m_outlineEdgeRootSig.Reset();
+    m_outlineMaskCoveredPSO.Reset();
+    m_outlineMaskVisiblePSO.Reset();
+    m_meshVS.Reset();
     m_meshPSO.Reset();
     m_rootSignature.Reset();
 
@@ -618,6 +630,35 @@ bool D3D12Renderer::CreateViewTargets(RenderView& view, const uint32_t width, co
     m_device->CreateDepthStencilView(view.depth.Get(), &dsv_view,
                                      view.dsvHeap->GetCPUDescriptorHandleForHeapStart());
 
+    // ── Outline mask (R8G8, same size) ─────────────────────────────────────
+    D3D12_RESOURCE_DESC mask_desc = desc;
+    mask_desc.Format = DXGI_FORMAT_R8G8_UNORM;
+
+    D3D12_CLEAR_VALUE mask_clear = {};
+    mask_clear.Format = DXGI_FORMAT_R8G8_UNORM;
+
+    hr = m_device->CreateCommittedResource(&heap_props, D3D12_HEAP_FLAG_NONE, &mask_desc,
+                                           D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &mask_clear,
+                                           IID_PPV_ARGS(&view.mask));
+    if (FAILED(hr)) {
+        printf("CreateViewTargets: outline mask creation failed 0x%08lX\n", hr);
+        return false;
+    }
+
+    D3D12_DESCRIPTOR_HEAP_DESC mask_rtv_desc = {};
+    mask_rtv_desc.Type           = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
+    mask_rtv_desc.NumDescriptors = 1;
+    if (FAILED(m_device->CreateDescriptorHeap(&mask_rtv_desc, IID_PPV_ARGS(&view.maskRtvHeap)))) return false;
+    m_device->CreateRenderTargetView(view.mask.Get(), nullptr, view.maskRtvHeap->GetCPUDescriptorHandleForHeapStart());
+
+    // SRV in the shader-visible texture heap, one fixed slot per view
+    if (m_srvHeap) {
+        const auto viewIndex = static_cast<uint32_t>(&view - m_views);
+        D3D12_CPU_DESCRIPTOR_HANDLE srv = m_srvHeap->GetCPUDescriptorHandleForHeapStart();
+        srv.ptr += static_cast<SIZE_T>(MAX_TEXTURES + viewIndex) * m_srvDescriptorSize;
+        m_device->CreateShaderResourceView(view.mask.Get(), nullptr, srv);
+    }
+
     return true;
 }
 
@@ -826,6 +867,7 @@ bool D3D12Renderer::CreateMeshPipeline() {
     pso_desc.VS = {vs_blob->GetBufferPointer(), vs_blob->GetBufferSize()};
     pso_desc.PS = {ps_blob->GetBufferPointer(), ps_blob->GetBufferSize()};
     pso_desc.InputLayout = {input_layout, _countof(input_layout)};
+    m_meshVS = vs_blob; // the outline mask PSOs reuse it
     pso_desc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
     pso_desc.NumRenderTargets = 1;
     pso_desc.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
@@ -1023,10 +1065,15 @@ void D3D12Renderer::DrawMesh(MeshHandle mesh, const mat4& worldMatrix, const Mat
     m_currentList->IASetVertexBuffers(0, 1, &gm.vbv);
     m_currentList->IASetIndexBuffer(&gm.ibv);
 
+    SetMeshConstants(m_currentList, worldMatrix);
+    m_currentList->DrawIndexedInstanced(gm.indexCount, 1, 0, 0, 0);
+}
+
+void D3D12Renderer::SetMeshConstants(ID3D12GraphicsCommandList* list, const mat4& worldMatrix) const {
     // Slot 0: pack world + view + proj into first 48 root constants
-    m_currentList->SetGraphicsRoot32BitConstants(0, 16, &worldMatrix.m[0][0], 0);
-    m_currentList->SetGraphicsRoot32BitConstants(0, 16, &m_viewMatrix.m[0][0], 16);
-    m_currentList->SetGraphicsRoot32BitConstants(0, 16, &m_projMatrix.m[0][0], 32);
+    list->SetGraphicsRoot32BitConstants(0, 16, &worldMatrix.m[0][0], 0);
+    list->SetGraphicsRoot32BitConstants(0, 16, &m_viewMatrix.m[0][0], 16);
+    list->SetGraphicsRoot32BitConstants(0, 16, &m_projMatrix.m[0][0], 32);
 
     // Slot 0 [48..59]: normal matrix — inverse-transpose of worldMatrix's upper 3x3,
     // precomputed here (one matrix inverse per draw, cheap on CPU vs. in the shader).
@@ -1037,9 +1084,243 @@ void D3D12Renderer::DrawMesh(MeshHandle mesh, const mat4& worldMatrix, const Mat
         invTransWorld.m[1][0], invTransWorld.m[1][1], invTransWorld.m[1][2], 0.f,
         invTransWorld.m[2][0], invTransWorld.m[2][1], invTransWorld.m[2][2], 0.f,
     };
-    m_currentList->SetGraphicsRoot32BitConstants(0, 12, normalData, 48);
+    list->SetGraphicsRoot32BitConstants(0, 12, normalData, 48);
+}
 
-    m_currentList->DrawIndexedInstanced(gm.indexCount, 1, 0, 0, 0);
+// ── Selection outline ──────────────────────────────────────────────────────
+
+bool D3D12Renderer::CreateOutlinePipeline() {
+    if (!m_meshVS || !m_rootSignature) return false;
+
+    // ── Mask: flat output, reusing the mesh VS and root signature ──────────
+    static const char* k_maskSrc = R"hlsl(
+        float4 PSMask() : SV_TARGET { return float4(1.0, 1.0, 0.0, 0.0); }
+    )hlsl";
+
+    ComPtr<ID3DBlob> mask_ps, err;
+    if (FAILED(D3DCompile(k_maskSrc, strlen(k_maskSrc), "outline_mask", nullptr, nullptr, "PSMask", "ps_5_0",
+                          kShaderCompileFlags, 0, &mask_ps, &err))) {
+        if (err) printf("Renderer: outline mask PS error: %s\n", static_cast<char*>(err->GetBufferPointer()));
+        return false;
+    }
+
+    // Same input layout as the mesh pipeline (the VS reads every attribute)
+    D3D12_INPUT_ELEMENT_DESC input_layout[] = {
+        {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0,  0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+        {"NORMAL",   0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 12, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+        {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT,    0, 24, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+        {"COLOR",    0, DXGI_FORMAT_R8G8B8A8_UNORM,  0, 32, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+    };
+
+    D3D12_GRAPHICS_PIPELINE_STATE_DESC mask = {};
+    mask.pRootSignature        = m_rootSignature.Get();
+    mask.VS                    = {m_meshVS->GetBufferPointer(), m_meshVS->GetBufferSize()};
+    mask.PS                    = {mask_ps->GetBufferPointer(), mask_ps->GetBufferSize()};
+    mask.InputLayout           = {input_layout, _countof(input_layout)};
+    mask.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+    mask.NumRenderTargets      = 1;
+    mask.RTVFormats[0]         = DXGI_FORMAT_R8G8_UNORM;
+    mask.DSVFormat             = DXGI_FORMAT_D32_FLOAT;
+    mask.SampleMask            = UINT_MAX;
+    mask.SampleDesc            = {1, 0};
+    mask.RasterizerState.FillMode              = D3D12_FILL_MODE_SOLID;
+    mask.RasterizerState.CullMode              = D3D12_CULL_MODE_BACK; // same as the mesh pass
+    mask.RasterizerState.FrontCounterClockwise = TRUE;
+    mask.RasterizerState.DepthClipEnable       = TRUE;
+
+    // "Visible": where the selection itself won the depth test in the scene
+    // pass. Same VS + same vertices = bit-identical depth, so LESS_EQUAL is exact
+    mask.BlendState.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_RED;
+    mask.DepthStencilState.DepthEnable    = TRUE;
+    mask.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
+    mask.DepthStencilState.DepthFunc      = D3D12_COMPARISON_FUNC_LESS_EQUAL;
+    if (FAILED(m_device->CreateGraphicsPipelineState(&mask, IID_PPV_ARGS(&m_outlineMaskVisiblePSO)))) return false;
+
+    // "Covered": the whole silhouette, hidden parts included
+    mask.BlendState.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_GREEN;
+    mask.DepthStencilState.DepthEnable = FALSE;
+    if (FAILED(m_device->CreateGraphicsPipelineState(&mask, IID_PPV_ARGS(&m_outlineMaskCoveredPSO)))) return false;
+
+    // ── Edge: full-screen pass over the view ───────────────────────────────
+    // b0: color(4) + width(1) + hiddenAlpha(1) + pad(2) = 8 root constants
+    // t0: the view's mask
+    D3D12_DESCRIPTOR_RANGE range = {};
+    range.RangeType          = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+    range.NumDescriptors     = 1;
+    range.BaseShaderRegister = 0;
+
+    D3D12_ROOT_PARAMETER params[2] = {};
+    params[0].ParameterType            = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+    params[0].Constants.ShaderRegister = 0;
+    params[0].Constants.Num32BitValues = 8;
+    params[0].ShaderVisibility         = D3D12_SHADER_VISIBILITY_PIXEL;
+    params[1].ParameterType                       = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+    params[1].DescriptorTable.NumDescriptorRanges = 1;
+    params[1].DescriptorTable.pDescriptorRanges   = &range;
+    params[1].ShaderVisibility                    = D3D12_SHADER_VISIBILITY_PIXEL;
+
+    D3D12_ROOT_SIGNATURE_DESC rs = {};
+    rs.NumParameters = 2;
+    rs.pParameters   = params;
+
+    ComPtr<ID3DBlob> rs_blob;
+    if (FAILED(D3D12SerializeRootSignature(&rs, D3D_ROOT_SIGNATURE_VERSION_1, &rs_blob, &err))) {
+        if (err) printf("Renderer: outline RS error: %s\n", static_cast<char*>(err->GetBufferPointer()));
+        return false;
+    }
+    if (FAILED(m_device->CreateRootSignature(0, rs_blob->GetBufferPointer(), rs_blob->GetBufferSize(),
+                                             IID_PPV_ARGS(&m_outlineEdgeRootSig))))
+        return false;
+
+    // Each pixel OUTSIDE the silhouette looks for silhouette pixels within
+    // gWidth (a disc, so corners are round). Found: outline colour, full alpha
+    // if any of them is visible, gHiddenAlpha if all are behind other geometry.
+    // Load() on exact pixels: the mask and the view are the same size.
+    static const char* k_edgeSrc = R"hlsl(
+        cbuffer Outline : register(b0) {
+            float4 gColor;
+            float  gWidth;
+            float  gHiddenAlpha;
+            float2 gPad;
+        };
+        Texture2D<float2> gMask : register(t0);
+
+        float4 VSEdge(uint id : SV_VertexID) : SV_POSITION {
+            // Full-screen triangle: (-1,1), (3,1), (-1,-3)
+            float2 uv = float2((id << 1) & 2, id & 2);
+            return float4(uv * float2(2.0, -2.0) + float2(-1.0, 1.0), 0.0, 1.0);
+        }
+
+        float4 PSEdge(float4 pos : SV_POSITION) : SV_TARGET {
+            uint w, h;
+            gMask.GetDimensions(w, h);
+            const int2 pixel = int2(pos.xy);
+
+            // Inside the selection: no outline over the object itself
+            if (gMask.Load(int3(pixel, 0)).g > 0.0) discard;
+
+            const int   radius   = (int)ceil(gWidth);
+            const float radiusSq = gWidth * gWidth + 0.5;
+            float visible = 0.0, covered = 0.0;
+
+            [loop] for (int y = -radius; y <= radius; ++y) {
+                [loop] for (int x = -radius; x <= radius; ++x) {
+                    if ((float)(x * x + y * y) > radiusSq) continue;
+                    const int2   q = clamp(pixel + int2(x, y), int2(0, 0), int2(w, h) - 1);
+                    const float2 m = gMask.Load(int3(q, 0));
+                    visible = max(visible, m.r);
+                    covered = max(covered, m.g);
+                }
+            }
+
+            if (covered <= 0.0) discard;
+            return float4(gColor.rgb, gColor.a * (visible > 0.0 ? 1.0 : gHiddenAlpha));
+        }
+    )hlsl";
+
+    ComPtr<ID3DBlob> edge_vs, edge_ps;
+    if (FAILED(D3DCompile(k_edgeSrc, strlen(k_edgeSrc), "outline_edge", nullptr, nullptr, "VSEdge", "vs_5_0",
+                          kShaderCompileFlags, 0, &edge_vs, &err)) ||
+        FAILED(D3DCompile(k_edgeSrc, strlen(k_edgeSrc), "outline_edge", nullptr, nullptr, "PSEdge", "ps_5_0",
+                          kShaderCompileFlags, 0, &edge_ps, &err))) {
+        if (err) printf("Renderer: outline edge shader error: %s\n", static_cast<char*>(err->GetBufferPointer()));
+        return false;
+    }
+
+    D3D12_GRAPHICS_PIPELINE_STATE_DESC edge = {};
+    edge.pRootSignature        = m_outlineEdgeRootSig.Get();
+    edge.VS                    = {edge_vs->GetBufferPointer(), edge_vs->GetBufferSize()};
+    edge.PS                    = {edge_ps->GetBufferPointer(), edge_ps->GetBufferSize()};
+    edge.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+    edge.NumRenderTargets      = 1;
+    edge.RTVFormats[0]         = DXGI_FORMAT_R8G8B8A8_UNORM;
+    edge.DSVFormat             = DXGI_FORMAT_UNKNOWN; // no depth: the mask already knows what's hidden
+    edge.SampleMask            = UINT_MAX;
+    edge.SampleDesc            = {1, 0};
+    edge.RasterizerState.FillMode        = D3D12_FILL_MODE_SOLID;
+    edge.RasterizerState.CullMode        = D3D12_CULL_MODE_NONE;
+    edge.RasterizerState.DepthClipEnable = TRUE;
+
+    D3D12_RENDER_TARGET_BLEND_DESC& blend = edge.BlendState.RenderTarget[0];
+    blend.BlendEnable           = TRUE;
+    blend.SrcBlend              = D3D12_BLEND_SRC_ALPHA;
+    blend.DestBlend             = D3D12_BLEND_INV_SRC_ALPHA;
+    blend.BlendOp               = D3D12_BLEND_OP_ADD;
+    blend.SrcBlendAlpha         = D3D12_BLEND_ONE;
+    blend.DestBlendAlpha        = D3D12_BLEND_INV_SRC_ALPHA;
+    blend.BlendOpAlpha          = D3D12_BLEND_OP_ADD;
+    blend.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+
+    if (FAILED(m_device->CreateGraphicsPipelineState(&edge, IID_PPV_ARGS(&m_outlineEdgePSO)))) return false;
+
+    printf("Renderer: outline pipeline ready\n");
+    return true;
+}
+
+void D3D12Renderer::DrawOutline(const MeshHandle* meshes, const mat4* worldMatrices, const uint32_t count,
+                                const OutlineStyle& style) {
+    if (!m_currentList || !meshes || !worldMatrices || count == 0) return;
+    if (!m_outlineMaskVisiblePSO || !m_outlineMaskCoveredPSO || !m_outlineEdgePSO) return;
+
+    RenderView& v = m_views[m_currentView];
+    if (!v.mask) return;
+    ID3D12GraphicsCommandList* list = m_currentList;
+
+    const D3D12_CPU_DESCRIPTOR_HANDLE viewRtv = v.rtvHeap->GetCPUDescriptorHandleForHeapStart();
+    const D3D12_CPU_DESCRIPTOR_HANDLE maskRtv = v.maskRtvHeap->GetCPUDescriptorHandleForHeapStart();
+    const D3D12_CPU_DESCRIPTOR_HANDLE dsv     = v.dsvHeap->GetCPUDescriptorHandleForHeapStart();
+
+    // ── 1. Mask: selection into R (visible parts) and G (all of it) ────────
+    TransitionBarrier(list, v.mask.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+                      D3D12_RESOURCE_STATE_RENDER_TARGET);
+    const float zero[4] = {0.f, 0.f, 0.f, 0.f};
+    list->ClearRenderTargetView(maskRtv, zero, 0, nullptr);
+    list->OMSetRenderTargets(1, &maskRtv, FALSE, &dsv); // the scene's depth, tested but not written
+
+    ID3D12DescriptorHeap* heaps[] = {m_srvHeap.Get()};
+    list->SetDescriptorHeaps(1, heaps);
+    list->SetGraphicsRootSignature(m_rootSignature.Get());
+    // The mask PS reads no texture, but bind the white one so the table is never unset
+    list->SetGraphicsRootDescriptorTable(1, m_textures[m_whiteTexture].gpuHandle);
+    const uint32_t white = 0xFFFFFFFF;
+    list->SetGraphicsRoot32BitConstants(2, 1, &white, 0);
+    list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+
+    ID3D12PipelineState* passes[] = {m_outlineMaskVisiblePSO.Get(), m_outlineMaskCoveredPSO.Get()};
+    for (ID3D12PipelineState* pso : passes) {
+        list->SetPipelineState(pso);
+        for (uint32_t i = 0; i < count; ++i) {
+            const MeshHandle mesh = meshes[i];
+            if (mesh == INVALID_MESH || mesh >= MAX_MESHES || !m_meshes[mesh].alive) continue;
+            const GPUMesh& gm = m_meshes[mesh];
+            list->IASetVertexBuffers(0, 1, &gm.vbv);
+            list->IASetIndexBuffer(&gm.ibv);
+            SetMeshConstants(list, worldMatrices[i]);
+            list->DrawIndexedInstanced(gm.indexCount, 1, 0, 0, 0);
+        }
+    }
+
+    TransitionBarrier(list, v.mask.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET,
+                      D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+
+    // ── 2. Edge: outline blended over the view ─────────────────────────────
+    list->OMSetRenderTargets(1, &viewRtv, FALSE, nullptr);
+    list->SetPipelineState(m_outlineEdgePSO.Get());
+    list->SetGraphicsRootSignature(m_outlineEdgeRootSig.Get());
+
+    D3D12_GPU_DESCRIPTOR_HANDLE maskSrv = m_srvHeap->GetGPUDescriptorHandleForHeapStart();
+    maskSrv.ptr += static_cast<UINT64>(MAX_TEXTURES + m_currentView) * m_srvDescriptorSize;
+    list->SetGraphicsRootDescriptorTable(1, maskSrv);
+
+    const float constants[8] = {style.color.x, style.color.y, style.color.z, style.color.w,
+                                style.widthPixels < 0.f ? 0.f : (style.widthPixels > 16.f ? 16.f : style.widthPixels),
+                                style.hiddenAlpha, 0.f, 0.f};
+    list->SetGraphicsRoot32BitConstants(0, 8, constants, 0);
+    list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    list->DrawInstanced(3, 1, 0, 0);
+
+    // Leave the view as BeginView set it, for anything drawn after (debug lines)
+    list->OMSetRenderTargets(1, &viewRtv, FALSE, &dsv);
 }
 
 
@@ -1048,7 +1329,7 @@ void D3D12Renderer::DrawMesh(MeshHandle mesh, const mat4& worldMatrix, const Mat
 bool D3D12Renderer::CreateTextureHeap() {
     D3D12_DESCRIPTOR_HEAP_DESC desc = {};
     desc.Type           = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-    desc.NumDescriptors = MAX_TEXTURES;
+    desc.NumDescriptors = MAX_TEXTURES + MAX_VIEWS; // textures, then one outline-mask SRV per view
     desc.Flags          = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
     if (FAILED(m_device->CreateDescriptorHeap(&desc, IID_PPV_ARGS(&m_srvHeap)))) return false;
     m_srvDescriptorSize = m_device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);

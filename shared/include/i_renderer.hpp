@@ -115,6 +115,15 @@ struct IRenderer : IModule {
     // Either out-pointer may be null.
     virtual bool GetMeshBounds(MeshHandle mesh, vec3* outMin, vec3* outMax) const = 0;
 
+    // Outline around a group of meshes (e.g. the selected entity and its
+    // children), drawn into the open view on top of what's already there.
+    // Call between BeginView and EndView, after the scene has been drawn (the
+    // outline is dimmed where the scene's depth hides the meshes) and before
+    // anything that should stay on top of it, such as debug lines. The
+    // outline has a constant pixel width at any distance.
+    virtual void DrawOutline(const MeshHandle* meshes, const mat4* worldMatrices, uint32_t count,
+                             const OutlineStyle& style) = 0;
+
     // Submit a draw call for mesh inside BeginOffscreen/EndOffscreen.
     // worldMatrix is row-major (D3D convention).
     // material   — surface appearance; defaults to white fallback texture, no tint.

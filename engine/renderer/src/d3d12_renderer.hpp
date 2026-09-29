@@ -28,6 +28,10 @@ struct RenderView {
     ComPtr<ID3D12DescriptorHeap>      rtvHeap;
     ComPtr<ID3D12DescriptorHeap>      srvHeap; // CPU-only: copy source for the caller's shader-visible heap
     ComPtr<ID3D12Resource>            depth;
+    // Selection mask for DrawOutline (R8G8: R = selection visible, G = covered
+    // at all). SRV lives in the shared texture heap at MAX_TEXTURES + view index
+    ComPtr<ID3D12Resource>            mask;
+    ComPtr<ID3D12DescriptorHeap>      maskRtvHeap;
     ComPtr<ID3D12DescriptorHeap>      dsvHeap;
     ComPtr<ID3D12CommandAllocator>    allocators[FRAME_COUNT];
     ComPtr<ID3D12GraphicsCommandList> list;
@@ -95,6 +99,8 @@ public:
     MeshHandle UploadMesh(const Vertex* vertices, uint32_t vertexCount, const uint32_t* indices,
                           uint32_t indexCount) override;
     void DestroyMesh(MeshHandle mesh) override;
+    void DrawOutline(const MeshHandle* meshes, const mat4* worldMatrices, uint32_t count,
+                     const OutlineStyle& style) override;
     bool GetMeshBounds(MeshHandle mesh, vec3* outMin, vec3* outMax) const override;
     void DrawMesh(MeshHandle mesh, const mat4& worldMatrix,
                   const Material& material = {}) override;
@@ -147,6 +153,17 @@ private:
     // ── Mesh pipeline ──────────────────────────────────────────────────────
     ComPtr<ID3D12RootSignature> m_rootSignature;
     ComPtr<ID3D12PipelineState> m_meshPSO;
+    ComPtr<ID3DBlob>            m_meshVS; // kept for the outline mask PSOs: identical clip positions, no z-fighting
+
+    // ── Outline pipeline (DrawOutline) ─────────────────────────────────────
+    // Mask PSOs: the mesh root signature and vertex shader, flat output into
+    // the view's R8G8 mask — "visible" depth-tests against the scene and writes
+    // R, "covered" ignores depth and writes G. Edge PSO: full-screen triangle
+    // that turns the mask's surroundings into the outline, alpha-blended.
+    ComPtr<ID3D12PipelineState> m_outlineMaskVisiblePSO;
+    ComPtr<ID3D12PipelineState> m_outlineMaskCoveredPSO;
+    ComPtr<ID3D12RootSignature> m_outlineEdgeRootSig;
+    ComPtr<ID3D12PipelineState> m_outlineEdgePSO;
     GPUMesh m_meshes[MAX_MESHES];
 
     // ── Debug draw pipeline ────────────────────────────────────────────────
@@ -206,6 +223,10 @@ private:
     bool CreateTimestampQueryHeap();
     bool CreateMeshPipeline();
     bool CreateDebugPipeline();
+    bool CreateOutlinePipeline();
+
+    // World/view/proj/normal root constants for the mesh root signature (slot 0)
+    void SetMeshConstants(ID3D12GraphicsCommandList* list, const mat4& worldMatrix) const;
     bool CreateTextureHeap();
     bool CreateWhiteTexture();
     void WaitForGPU();

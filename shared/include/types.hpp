@@ -283,6 +283,16 @@ struct mat4 {
     bool operator!=(const mat4& o) const { return !(*this == o); }
 };
 
+// ── OutlineStyle ───────────────────────────────────────────────────────────
+// How IRenderer::DrawOutline draws a selection outline: a band of widthPixels
+// around the meshes' silhouette, in color. Where the outline runs behind other
+// geometry its alpha is multiplied by hiddenAlpha (0 = don't show it there).
+struct OutlineStyle {
+    vec4  color       = {0.34f, 0.61f, 1.f, 1.f};
+    float widthPixels = 2.f;
+    float hiddenAlpha = 0.35f;
+};
+
 // ── CameraDesc ─────────────────────────────────────────────────────────────
 // A camera's lens settings, stored on an entity (CameraComponent) and in scene
 // files. Position and orientation come from the entity's world transform: the

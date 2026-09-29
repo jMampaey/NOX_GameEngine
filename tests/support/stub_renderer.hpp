@@ -83,6 +83,11 @@ struct RecordingRenderer : IRenderer {
     // No real vertex data is kept: tests that need bounds use Picking's
     // bounds callback directly
     bool GetMeshBounds(MeshHandle, vec3*, vec3*) const override { return false; }
+    // Records how many meshes each outline covered
+    void DrawOutline(const MeshHandle*, const mat4*, const uint32_t count, const OutlineStyle&) override {
+        outlineCounts.push_back(count);
+    }
+    std::vector<uint32_t> outlineCounts;
     void BeginOffscreen() override {}
     void EndOffscreen() override {}
     bool ResizeOffscreen(uint32_t, uint32_t) override { return true; }
