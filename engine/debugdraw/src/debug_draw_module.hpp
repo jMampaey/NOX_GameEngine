@@ -57,6 +57,8 @@ public:
     void DrawLabel(const vec3& position, const char* text, const vec3& color, DebugDrawOptions options) override;
 
     // Frame
+    void Draw() override;
+    void Advance(float deltaTime) override;
     void Render(float deltaTime) override;
     void Clear() override;
     const DebugLabel* GetLabels(uint32_t* outCount) const override;

@@ -108,6 +108,7 @@ struct EditorUI {
     void SetDebugDraw(IDebugDraw* debugDraw) {
         m_debugDraw = debugDraw;
         viewport.SetDebugDraw(debugDraw); // viewport draws the debug labels
+        gameView.SetDebugDraw(debugDraw); // optional debug rendering in the Game view
     }
 
     // Inspector uses it for the per-entity picker; Materials panel edits the library

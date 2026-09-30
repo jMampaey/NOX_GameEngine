@@ -27,8 +27,8 @@ bool GameViewPanel::WantsRender() const {
            m_scene->GetPrimaryCamera() != INVALID_ENTITY;
 }
 
-bool GameViewPanel::ApplyCamera() const {
-    if (!m_scene || !m_renderer) return false;
+bool GameViewPanel::GetCameraMatrices(mat4* outView, mat4* outProj) const {
+    if (!m_scene) return false;
 
     const EntityID camera = m_scene->GetPrimaryCamera();
     CameraDesc     desc;
@@ -38,7 +38,15 @@ bool GameViewPanel::ApplyCamera() const {
     m_scene->GetWorldTransform(camera, &world);
 
     const float aspect = m_lastSize.y > 0.f ? m_lastSize.x / m_lastSize.y : 1.f;
-    m_renderer->SetCamera(CameraMath::ViewFromWorld(world), CameraMath::Projection(desc, aspect));
+    if (outView) *outView = CameraMath::ViewFromWorld(world);
+    if (outProj) *outProj = CameraMath::Projection(desc, aspect);
+    return true;
+}
+
+bool GameViewPanel::ApplyCamera() const {
+    mat4 view, proj;
+    if (!m_renderer || !GetCameraMatrices(&view, &proj)) return false;
+    m_renderer->SetCamera(view, proj);
     return true;
 }
 
@@ -58,8 +66,22 @@ void GameViewPanel::Draw() {
         return;
     }
 
-    // Same toolbar as the Scene view, so docked side by side the images line up
-    PlayToolbar::Draw(m_play);
+    // Same toolbar as the Scene view, so docked side by side the images line up,
+    // with the Game view's own "Debug" toggle on the right
+    const char* debugLabel = "Debug";
+    const float debugWidth = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x +
+                             ImGui::CalcTextSize(debugLabel).x;
+    PlayToolbar::Draw(
+        m_play,
+        [&] {
+            ImGui::BeginDisabled(!m_debugDraw);
+            ImGui::Checkbox(debugLabel, &showDebugDraw);
+            ImGui::EndDisabled();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip("Show debug rendering (physics, shapes, labels) in the Game view.\n"
+                                  "The Debug menu picks which categories are drawn.");
+        },
+        debugWidth);
 
     ImVec2 size = ImGui::GetContentRegionAvail();
     if (size.x < 1.f) size.x = 1.f;
@@ -90,6 +112,13 @@ void GameViewPanel::Draw() {
         // first visible frame the image may be a frame old — not noticeable
         const bool drawn = m_srvValid && m_srvGpu.ptr != 0;
         if (drawn) ImGui::Image(m_srvGpu.ptr, rect.size);
+
+        // Debug labels, projected with the game camera
+        if (drawn && WantsDebugDraw()) {
+            mat4 view, proj;
+            if (GetCameraMatrices(&view, &proj))
+                PanelUtils::DrawDebugLabels(m_debugDraw, view, proj, ImGui::GetItemRectMin(), rect.size);
+        }
 
         if (drawn && m_play && !m_play->IsEditing()) {
             const bool  paused = m_play->Current() == PlayController::Mode::Paused;

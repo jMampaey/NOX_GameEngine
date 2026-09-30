@@ -61,6 +61,10 @@ struct DebugLabel {
 //   renderer->EndOffscreen();
 //   ... editor reads GetLabels() while drawing the viewport ...
 //
+// Several views in one frame (e.g. the editor's Scene and Game views): call
+// Draw() inside each view, then Advance(dt) once after the last one. Render(dt)
+// is exactly Draw() + Advance(dt) for the single-view case.
+//
 // Conventions for all shapes:
 //   - Positions are world space; angles are degrees
 //   - eulerDegrees / transforms use the engine's Math::TRS convention, so shapes
@@ -158,16 +162,23 @@ struct IDebugDraw : IModule {
                            DebugDrawOptions options = {}) = 0;
 
     // ── Frame ─────────────────────────────────────────────────────────────
-    // Draw all enabled categories, then age timed shapes by deltaTime and drop
-    // expired ones (one-frame shapes always expire here).
-    // Must be called between IRenderer::BeginOffscreen and EndOffscreen.
+    // Draw all enabled categories into the open view and snapshot the visible
+    // labels (GetLabels). Doesn't age anything, so it can run once per view.
+    // Must be called between IRenderer::BeginView and EndView.
+    virtual void Draw() = 0;
+
+    // Age timed shapes by deltaTime and drop expired ones (one-frame shapes
+    // always expire here). Once per frame, after the last Draw().
+    virtual void Advance(float deltaTime) = 0;
+
+    // Draw() + Advance(deltaTime): the single-view frame.
     virtual void Render(float deltaTime) = 0;
 
     // Remove every queued shape and label, including timed ones.
     virtual void Clear() = 0;
 
-    // Labels that were visible in the last Render(). The pointer stays valid
-    // until the next Render() or Clear().
+    // Labels that were visible in the last Draw() / Render(). The pointer stays
+    // valid until the next Draw(), Render() or Clear().
     virtual const DebugLabel* GetLabels(uint32_t* outCount) const = 0;
 
     // ── Settings and colours ──────────────────────────────────────────────

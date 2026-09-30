@@ -383,8 +383,8 @@ struct EditorApp {
             playController.Update(dt, scripting->GetGame());
 
             // ── Scene view: editor camera + editor overlays ───────────────
-            // Always rendered (even as a hidden tab): debugDraw->Render below
-            // must run exactly once per frame, since dt ages timed shapes.
+            // Always rendered (even as a hidden tab), so the debug labels
+            // snapshot and the editor overlays are there every frame
             renderer->BeginView(DEFAULT_VIEW);
             ui.viewport.ApplyCamera();
 
@@ -400,19 +400,29 @@ struct EditorApp {
             ui.debugShowcase.Update(scene, debugDraw, dt);
 
             // Physics overlay + any shapes queued this frame (e.g. by game.dll).
-            // Scene view only; settings are driven by the editor's Debug menu.
-            if (debugDraw) debugDraw->Render(dt);
+            // Settings are driven by the editor's Debug menu. Draw only — the
+            // shapes are aged once, after the last view (Advance below)
+            if (debugDraw) debugDraw->Draw();
 
             renderer->EndView();
 
-            // ── Game view: the scene's primary camera, no overlays ────────
+            // ── Game view: the scene's primary camera, no editor overlays ─
+            // (debug rendering only if its toolbar's "Debug" toggle is on)
             // Skipped while the panel is closed or a hidden tab, or with no camera
             if (ui.gameView.WantsRender()) {
                 renderer->BeginView(ui.gameView.GetView());
-                if (ui.gameView.ApplyCamera())
+                if (ui.gameView.ApplyCamera()) {
                     RenderSystem::Draw(scene, &meshRegistry, &materialRegistry, &textureRegistry, renderer);
+
+                    // Optional debug rendering ("Debug" in the Game view's toolbar):
+                    // the same queue as the Scene view, seen through the game camera
+                    if (debugDraw && ui.gameView.WantsDebugDraw()) debugDraw->Draw();
+                }
                 renderer->EndView();
             }
+
+            // Age timed shapes and drop one-frame ones, once, after every view drew them
+            if (debugDraw) debugDraw->Advance(dt);
 
             // ── ImGui ──────────────────────────────────────────────────────
             const uint32_t frame_index = renderer->GetFrameIndex();
