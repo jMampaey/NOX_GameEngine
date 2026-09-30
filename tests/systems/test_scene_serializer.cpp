@@ -580,7 +580,7 @@ TEST_SUITE("SceneSerializer - cameras") {
 // ── Debug showcase ─────────────────────────────────────────────────────────
 
 TEST_SUITE("SceneSerializer - debug showcase") {
-    TEST_CASE("The marker survives save -> load; unmarked entities stay unmarked") {
+    TEST_CASE("The marker survives save -> load, unmarked entities stay unmarked") {
         Scene original;
         const EntityID marked   = original.scene.CreateEntity("Showcase");
         const EntityID unmarked = original.scene.CreateEntity("Other");
@@ -602,7 +602,7 @@ TEST_SUITE("SceneSerializer - debug showcase") {
         CHECK(Save(original).find("debugShowcase") == std::string::npos);
     }
 
-    TEST_CASE("false loads as no marker; a non-boolean is rejected") {
+    TEST_CASE("false loads as no marker, a non-boolean is rejected") {
         Scene target;
         REQUIRE(Load(target, MinimalFile(R"(, "debugShowcase": false)")).ok);
         CHECK_FALSE(target.scene.HasDebugShowcase(target.scene.FindEntityByName("E")));
