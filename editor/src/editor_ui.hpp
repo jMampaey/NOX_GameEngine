@@ -11,7 +11,7 @@
 #include "scene_tree_panel.hpp"
 #include "inspector_panel.hpp"
 #include "materials_panel.hpp"
-#include "viewport_panel.hpp"
+#include "scene_view_panel.hpp"
 #include "game_view_panel.hpp"
 #include "performance_panel.hpp"
 #include "assets_panel.hpp"
@@ -42,7 +42,7 @@ struct EditorUI {
     SceneTreePanel  sceneTree;
     InspectorPanel  inspector;
     MaterialsPanel  materials;
-    ViewportPanel   viewport;   // "Scene": editor camera + overlays
+    SceneViewPanel  sceneView;  // "Scene": editor camera + overlays
     GameViewPanel   gameView;   // "Game": the scene's primary camera
     PerformancePanel performance;
     AssetsPanel     assets;
@@ -79,15 +79,15 @@ struct EditorUI {
         sceneTree.SetScene(scene);
         inspector.SetScene(scene);
         gameView.SetScene(scene);
-        viewport.SetScene(scene); // picking
+        sceneView.SetScene(scene); // picking
     }
 
     void SetRenderer(IRenderer* renderer) {
-        viewport.SetRenderer(renderer);
+        sceneView.SetRenderer(renderer);
         gameView.SetRenderer(renderer);
     }
 
-    void SetPlatform(IPlatform* platform) { viewport.SetPlatform(platform); }
+    void SetPlatform(IPlatform* platform) { sceneView.SetPlatform(platform); }
 
     // Source of the Console panel's lines. Owned by main(); may be nullptr.
     void SetLogCapture(LogCapture* capture) { console.SetLogCapture(capture); }
@@ -107,7 +107,7 @@ struct EditorUI {
     // Debug menu shows as unavailable.
     void SetDebugDraw(IDebugDraw* debugDraw) {
         m_debugDraw = debugDraw;
-        viewport.SetDebugDraw(debugDraw); // viewport draws the debug labels
+        sceneView.SetDebugDraw(debugDraw); // the Scene view draws the debug labels
         gameView.SetDebugDraw(debugDraw); // optional debug rendering in the Game view
     }
 
@@ -122,14 +122,14 @@ struct EditorUI {
     // The inspector's mesh picker requests the chosen mesh from it
     void SetMeshRegistry(MeshRegistry* meshRegistry) {
         inspector.SetMeshRegistry(meshRegistry);
-        viewport.SetMeshRegistry(meshRegistry); // picking: mesh handle → bounds
+        sceneView.SetMeshRegistry(meshRegistry); // picking: mesh handle → bounds
     }
 
-    // Play mode: the viewport toolbar drives it, the inspector forwards
+    // Play mode: the view toolbars drive it, the inspector forwards
     // transform edits to it, and a Stop clears the selection (entity IDs change)
     void SetPlayController(PlayController* play) {
         m_play = play;
-        viewport.SetPlayController(play);
+        sceneView.SetPlayController(play);
         gameView.SetPlayController(play);
         inspector.SetPlayController(play);
         sceneTree.SetPlayController(play); // no scene edits while playing
@@ -147,16 +147,16 @@ struct EditorUI {
     [[nodiscard]] bool ExitApproved() const { return m_exitApproved; }
 
     void SetOffscreenHandles(D3D12_CPU_DESCRIPTOR_HANDLE cpu, D3D12_GPU_DESCRIPTOR_HANDLE gpu) {
-        viewport.SetOffscreenHandles(cpu, gpu);
+        sceneView.SetOffscreenHandles(cpu, gpu);
     }
 
     // Call once per frame before BeginFrame: moves the editor camera. The
-    // camera matrices are set per view by viewport.ApplyCamera() /
+    // camera matrices are set per view by sceneView.ApplyCamera() /
     // gameView.ApplyCamera() after each BeginView.
-    void Update(float dt) { viewport.Update(dt); }
+    void Update(float dt) { sceneView.Update(dt); }
 
-    // Returns the viewport panel size from last frame.
-    [[nodiscard]] ImVec2 GetViewportSize() const { return viewport.GetSize(); }
+    // The Scene view panel's image size from last frame.
+    [[nodiscard]] ImVec2 GetSceneViewSize() const { return sceneView.GetSize(); }
 
     // UUID ↔ source path table for every source asset (tooling / display only)
     [[nodiscard]] const AssetDatabase& GetAssetDatabase() const { return m_assetDatabase; }

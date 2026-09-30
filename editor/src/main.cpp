@@ -355,7 +355,7 @@ struct EditorApp {
             }
 
             // ── Offscreen resize ───────────────────────────────────────────
-            if (const ImVec2 vp_size = ui.GetViewportSize(); vp_size.x >= 1.f && vp_size.y >= 1.f) {
+            if (const ImVec2 vp_size = ui.GetSceneViewSize(); vp_size.x >= 1.f && vp_size.y >= 1.f) {
                 if (renderer->ResizeOffscreen(static_cast<uint32_t>(vp_size.x), static_cast<uint32_t>(vp_size.y))) {
                     renderer->CopyOffscreenSRVTo(&offscreen_cpu);
                 }
@@ -386,14 +386,14 @@ struct EditorApp {
             // Always rendered (even as a hidden tab), so the debug labels
             // snapshot and the editor overlays are there every frame
             renderer->BeginView(DEFAULT_VIEW);
-            ui.viewport.ApplyCamera();
+            ui.sceneView.ApplyCamera();
 
             // The scene draws itself in every mode — with or without a game
             RenderSystem::Draw(scene, &meshRegistry, &materialRegistry, &textureRegistry, renderer);
 
             // Editor overlays (selection outline, ...): after the scene, so
             // hidden parts can be dimmed; before debug lines, so they stay on top
-            ui.viewport.DrawSceneOverlays();
+            ui.sceneView.DrawSceneOverlays();
 
             // Debug-draw demo, only in a scene with a Debug Showcase entity
             // (Edit and Play mode). Queues shapes for the Render below

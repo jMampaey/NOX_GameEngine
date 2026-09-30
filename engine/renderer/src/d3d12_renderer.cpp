@@ -108,6 +108,7 @@ bool D3D12Renderer::Init(void* windowHandle, const uint32_t width, const uint32_
 }
 
 void D3D12Renderer::BeginFrame() {
+    m_frameInFlight = true;
     // ── Read back GPU timestamps from the previous frame ───────────────────
     // By the time we reach BeginFrame the fence for m_frameIndex has already
     // been waited on (at the end of the previous EndFrame for this buffer slot),
@@ -162,6 +163,10 @@ void D3D12Renderer::Clear(const float r, const float g, const float b) {
 // ── Views ──────────────────────────────────────────────────────────────────
 
 ViewHandle D3D12Renderer::CreateView(uint32_t width, uint32_t height) {
+    if (m_frameInFlight) {
+        printf("Renderer: CreateView called between BeginFrame and EndFrame - ignored\n");
+        return INVALID_VIEW;
+    }
     if (width == 0) width = 1;
     if (height == 0) height = 1;
 
@@ -186,6 +191,10 @@ ViewHandle D3D12Renderer::CreateView(uint32_t width, uint32_t height) {
 
 void D3D12Renderer::DestroyView(const ViewHandle view) {
     if (!IsLiveView(view) || view == DEFAULT_VIEW) return;
+    if (m_frameInFlight) {
+        printf("Renderer: DestroyView called between BeginFrame and EndFrame - ignored\n");
+        return;
+    }
     WaitForGPU(); // its list may still be executing
     m_views[view] = {};
 }
@@ -201,6 +210,10 @@ bool D3D12Renderer::ViewNeedsResize(const ViewHandle view, uint32_t width, uint3
 bool D3D12Renderer::ResizeView(const ViewHandle view, uint32_t width, uint32_t height) {
     if (!IsLiveView(view)) return false;
     if (!ViewNeedsResize(view, width, height)) return true;
+    if (m_frameInFlight) {
+        printf("Renderer: ResizeView called between BeginFrame and EndFrame - ignored\n");
+        return false;
+    }
     if (width == 0) width = 1;
     if (height == 0) height = 1;
 
@@ -332,10 +345,27 @@ void D3D12Renderer::EndFrame() {
         m_fence->SetEventOnCompletion(required, m_fenceEvent);
         WaitForSingleObject(m_fenceEvent, INFINITE);
     }
+
+    m_frameInFlight = false;
+    FlushDeferredDestroys();
+}
+
+void D3D12Renderer::FlushDeferredDestroys() {
+    if (m_deferredMeshDestroys.empty() && m_deferredTextureDestroys.empty()) return;
+
+    WaitForGPU(); // the frame that may still reference them has to finish first
+    for (const MeshHandle mesh : m_deferredMeshDestroys) m_meshes[mesh] = {};
+    for (const TextureHandle texture : m_deferredTextureDestroys) m_textures[texture] = {};
+    m_deferredMeshDestroys.clear();
+    m_deferredTextureDestroys.clear();
 }
 
 void D3D12Renderer::Resize(const uint32_t width, const uint32_t height) {
     if (width == m_width && height == m_height) return;
+    if (m_frameInFlight) {
+        printf("Renderer: Resize called between BeginFrame and EndFrame - ignored\n");
+        return;
+    }
 
     // Full flush needed here — we're about to release all render target resources
     WaitForGPU();
@@ -388,6 +418,8 @@ void D3D12Renderer::CopyOffscreenSRVTo(void* outCpuHandle) const { CopyViewSRVTo
 
 void D3D12Renderer::Shutdown() {
     if (!m_commandQueue) return;
+    m_frameInFlight = false;
+    FlushDeferredDestroys(); // destroys requested during the last frame
 
     WaitForGPU();
 
@@ -1020,7 +1052,17 @@ MeshHandle D3D12Renderer::UploadMesh(const Vertex* vertices, uint32_t vertexCoun
 }
 
 void D3D12Renderer::DestroyMesh(MeshHandle mesh) {
-    if (mesh == INVALID_MESH || mesh >= MAX_MESHES) return;
+    if (mesh == INVALID_MESH || mesh >= MAX_MESHES || !m_meshes[mesh].alive) return;
+
+    if (m_frameInFlight) {
+        // Recorded lists may still draw it: free it at the end of EndFrame
+        if (!m_meshes[mesh].pendingDestroy) {
+            m_meshes[mesh].pendingDestroy = true;
+            m_deferredMeshDestroys.push_back(mesh);
+        }
+        return;
+    }
+
     WaitForGPU();
     m_meshes[mesh] = {}; // releases ComPtrs and resets alive=false
 }
@@ -1038,7 +1080,7 @@ void D3D12Renderer::SetCamera(const mat4& view, const mat4& proj) {
 }
 
 void D3D12Renderer::DrawMesh(MeshHandle mesh, const mat4& worldMatrix, const Material& material) {
-    if (mesh == INVALID_MESH || mesh >= MAX_MESHES || !m_meshes[mesh].alive) return;
+    if (mesh == INVALID_MESH || mesh >= MAX_MESHES || !m_meshes[mesh].alive || m_meshes[mesh].pendingDestroy) return;
     if (!m_rootSignature || !m_meshPSO || !m_currentList) return; // outside BeginView/EndView
 
     const GPUMesh& gm = m_meshes[mesh];
@@ -1046,7 +1088,7 @@ void D3D12Renderer::DrawMesh(MeshHandle mesh, const mat4& worldMatrix, const Mat
     // Resolve texture — fall back to white if invalid or not alive
     TextureHandle texSlot = m_whiteTexture;
     if (material.texture != INVALID_TEXTURE && material.texture < MAX_TEXTURES
-        && m_textures[material.texture].alive)
+        && m_textures[material.texture].alive && !m_textures[material.texture].pendingDestroy)
         texSlot = material.texture;
 
     m_currentList->SetPipelineState(m_meshPSO.Get());
@@ -1471,6 +1513,16 @@ TextureHandle D3D12Renderer::UploadTexture(const uint8_t* rgba, uint32_t width, 
 void D3D12Renderer::DestroyTexture(TextureHandle texture) {
     if (texture == INVALID_TEXTURE || texture >= MAX_TEXTURES) return;
     if (!m_textures[texture].alive) return;
+
+    if (m_frameInFlight) {
+        // Recorded lists may still sample it: free it at the end of EndFrame
+        if (!m_textures[texture].pendingDestroy) {
+            m_textures[texture].pendingDestroy = true;
+            m_deferredTextureDestroys.push_back(texture);
+        }
+        return;
+    }
+
     WaitForGPU();
     m_textures[texture] = {};
 }

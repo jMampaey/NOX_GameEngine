@@ -23,9 +23,14 @@ struct IRenderer : IModule {
     // The debug-line budget (MAX_DEBUG_LINE_VERTS) is shared by all views in a frame.
     //
     // UploadMesh / UploadTexture:
-    //   Must be called OUTSIDE BeginFrame/EndFrame (e.g. before BeginFrame).
-    //   The upload command list shares the command queue with frame lists;
-    //   submitting mid-frame produces undefined GPU ordering.
+    //   Allowed at any time. Each upload executes on the queue and is waited
+    //   for before it returns, so it's complete before this frame's lists are
+    //   submitted.
+    //
+    // DestroyMesh / DestroyTexture:
+    //   Allowed at any time. Between BeginFrame and EndFrame they are deferred
+    //   to the end of EndFrame (lists recorded this frame may still use the
+    //   resource); later draws this frame skip it.
     //
     // Resize / ResizeOffscreen / CreateView / ResizeView / DestroyView:
     //   Must be called OUTSIDE BeginFrame/EndFrame.
@@ -98,16 +103,18 @@ struct IRenderer : IModule {
     // copies them into GPU buffers immediately via a dedicated upload command list.
     //
     // Frame-safety contract:
-    //   Safe to call OUTSIDE a frame (before BeginFrame or after EndFrame).
-    //   Must NOT be called between BeginFrame and EndFrame — the upload command
-    //   list shares the command queue with the frame lists and submitting mid-frame
-    //   produces undefined GPU ordering. A debug assert fires on violation.
-    //   Typical call sites: registry Load() and FlushPending(), which are both
-    //   called before BeginOffscreen().
+    //   Safe at any time, including between BeginFrame and EndFrame: the upload
+    //   executes on the queue and completes before the call returns, so it is
+    //   finished before the frame's own command lists are even submitted.
+    //   Typical call sites: registry Load() and FlushPending() before the frame,
+    //   and editor actions (open a scene, pick a mesh) during ImGui mid-frame.
     virtual MeshHandle UploadMesh(const Vertex* vertices, uint32_t vertexCount, const uint32_t* indices,
                                   uint32_t indexCount) = 0;
 
     // Free GPU buffers associated with a mesh. Safe to call with INVALID_MESH.
+    // Between BeginFrame and EndFrame the mesh stays alive until the end of
+    // EndFrame (command lists recorded this frame may still draw it) and is
+    // skipped by any later DrawMesh; outside a frame it is freed immediately.
     virtual void DestroyMesh(MeshHandle mesh) = 0;
 
     // Object-space axis-aligned bounds of a live mesh (min/max vertex

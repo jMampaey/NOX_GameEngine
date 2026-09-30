@@ -51,6 +51,7 @@ struct GPUMesh {
     vec3 boundsMin = {};  // object-space AABB of the uploaded vertices
     vec3 boundsMax = {};
     bool alive = false;
+    bool pendingDestroy = false; // destroyed mid-frame; freed at the end of EndFrame
 };
 
 // ── GPU texture storage ───────────────────────────────────────────────────
@@ -61,6 +62,7 @@ struct GPUTexture {
     D3D12_CPU_DESCRIPTOR_HANDLE cpuHandle = {};
     D3D12_GPU_DESCRIPTOR_HANDLE gpuHandle = {};
     bool                        alive     = false;
+    bool                        pendingDestroy = false; // see GPUMesh::pendingDestroy
 };
 
 class D3D12Renderer : public IRenderer {
@@ -203,10 +205,22 @@ private:
     uint32_t m_height = 0;
     HWND m_hwnd = nullptr;
 
-    // True between BeginFrame and EndFrame. Used to assert that UploadMesh /
-    // UploadTexture are not called mid-frame, which would produce undefined
-    // GPU ordering between the upload and frame command lists.
+    // True between BeginFrame and EndFrame. Frame command lists recorded so far
+    // haven't executed yet and may reference any mesh or texture, so freeing
+    // one then would free a resource the GPU is about to use (DEVICE_HUNG).
+    // DestroyMesh / DestroyTexture therefore defer mid-frame destroys to the
+    // end of EndFrame; target recreation (Resize, CreateView, ResizeView,
+    // DestroyView) is refused. Uploads are fine mid-frame: they execute and
+    // finish on the queue before the frame's lists are submitted.
     bool m_frameInFlight = false;
+
+    // Destroys requested mid-frame, carried out at the end of EndFrame. The
+    // slots stay alive (so no upload reuses them this frame) but are skipped
+    // by later draws
+    std::vector<MeshHandle>    m_deferredMeshDestroys;
+    std::vector<TextureHandle> m_deferredTextureDestroys;
+    void FlushDeferredDestroys();
+
 
     // ── Private helpers ────────────────────────────────────────────────────
     bool CreateDevice();

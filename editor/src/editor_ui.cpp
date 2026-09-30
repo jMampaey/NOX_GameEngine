@@ -307,17 +307,17 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
     }
 
     // Register panels in draw order — also the order of the Window menu
-    m_panels = {&sceneTree, &inspector, &materials, &viewport, &gameView, &performance, &assets, &console};
+    m_panels = {&sceneTree, &inspector, &materials, &sceneView, &gameView, &performance, &assets, &console};
 
     // Clicking in the Scene view selects like clicking in the Scene Tree;
     // a click on empty space clears the selection
-    viewport.onEntityPicked = [this](const EntityID entity) { sceneTree.SetSelected(entity); };
+    sceneView.onEntityPicked = [this](const EntityID entity) { sceneTree.SetSelected(entity); };
 
     // The gizmo edits the Scene Tree's selection, with the same follow-up as
     // an Inspector transform edit: mark the scene dirty, and while playing
     // move the entity's physics body along
-    viewport.getSelected       = [this] { return sceneTree.GetSelected(); };
-    viewport.onTransformEdited = [this](const EntityID entity) {
+    sceneView.getSelected       = [this] { return sceneTree.GetSelected(); };
+    sceneView.onTransformEdited = [this](const EntityID entity) {
         if (m_play) m_play->OnTransformEdited(entity);
         if (m_document) m_document->MarkDirty();
     };
@@ -423,7 +423,7 @@ void EditorUI::SetupDockspace() {
         ImGui::DockBuilderDockWindow(performance.GetName(), dock_right_top);
         ImGui::DockBuilderDockWindow(inspector.GetName(),   dock_right_bottom);
         ImGui::DockBuilderDockWindow(console.GetName(),     dock_bottom);
-        ImGui::DockBuilderDockWindow(viewport.GetName(),    dockspace_id);
+        ImGui::DockBuilderDockWindow(sceneView.GetName(),    dockspace_id);
         ImGui::DockBuilderDockWindow(gameView.GetName(),    dockspace_id); // tab next to Scene
         ImGui::DockBuilderFinish(dockspace_id);
     }
@@ -626,7 +626,7 @@ void EditorUI::DrawUnsavedChangesPopup() {
     }
 
     // Centred on the editor window, fixed width, height fits the content
-    const ImGuiViewport* mainViewport = ImGui::GetMainViewport(); // "viewport" is the Viewport panel member
+    const ImGuiViewport* mainViewport = ImGui::GetMainViewport(); // not "viewport": avoids confusion with the sceneView panel
     ImGui::SetNextWindowPos(mainViewport->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSize(ImVec2(width, 0.0f));
 

@@ -41,7 +41,7 @@ target_sources(editor PRIVATE
         src/panels/inspector_panel.cpp
         src/panels/materials_panel.cpp
         src/panels/materials_panel.hpp
-        src/panels/viewport_panel.cpp
+        src/panels/scene_view_panel.cpp
         src/panels/game_view_panel.cpp
         src/panels/game_view_panel.hpp
         src/panels/play_toolbar.hpp

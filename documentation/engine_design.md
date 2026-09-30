@@ -21,7 +21,7 @@
 13. [Phase 12 — Material Registry & Per-Entity Assignment](#phase-12--material-registry--per-entity-assignment)
 14. [Phase 13 — Asset Database & UUIDs](#phase-13--asset-database--uuids)
 15. [Phase 14 — Scene Serialization & Play Mode](#phase-14--scene-serialization--play-mode)
-16. [Phase 15 — Scene View Tools (next)](#phase-15--scene-view-tools-next)
+16. [Phase 15 — Scene View Tools ✅](#phase-15--scene-view-tools-)
 17. [Editor UI — Theme & Notifications](#editor-ui--theme--notifications)
 18. [Asset Pipeline Architecture](#asset-pipeline-architecture)
 
@@ -1340,7 +1340,7 @@ These rules apply to every field:
 
 ---
 
-## Phase 15 — Scene View Tools (next)
+## Phase 15 — Scene View Tools ✅
 
 The editor can load, edit and save scenes, but selection and transforms only happen through the Scene Tree and Inspector. This phase turns the viewport into a real scene view: split editor and game views, select by clicking, move objects with gizmos, see the selection highlighted — and moves debug rendering into a dedicated showcase scene.
 
@@ -1358,10 +1358,10 @@ The editor can load, edit and save scenes, but selection and transforms only hap
 ### Step 2 — Scene view and game view panels ✅
 - [x] **Renderer views** (A): `IRenderer::CreateView / DestroyView / ResizeView / ViewNeedsResize / BeginView / EndView / CopyViewSRVTo`. Each view is a `RenderView` (colour + depth + per-frame command list); `DEFAULT_VIEW` is created in `Init` and backs the legacy `*Offscreen` calls. `SetCamera` applies to the open view; `DrawMesh` / `DrawDebugLines` outside a view are ignored. The debug-line budget is per frame, shared by all views. `BeginView` twice for one view in a frame is refused (allocator reset hazard).
 - [x] **Camera component** (B): `CameraDesc { fovYDegrees, nearPlane, farPlane, primary }`, `IScene::SetCamera / GetCamera / GetPrimaryCamera(&count)` (lowest EntityID among primaries wins). Saved as an optional `"camera"` key in `.noxscene` (no version bump). Inspector section with Add / Remove, Primary checkbox and warnings for several or no primary cameras. `camera_math.hpp` (header-only): `CameraMath::ViewFromWorld` (camera looks down local −Z, +Y up, scale removed) and `CameraMath::Projection`.
-- [x] **Panels** (C): the old Viewport is now the **Scene** view (`ViewportPanel`, editor camera, mouse lock, debug draw, labels, Play toolbar) rendering into `DEFAULT_VIEW`. New **Game** view (`GameViewPanel`) renders the primary camera into its own view (ImGui SRV slot 2), docked as a tab next to Scene; shows "No camera in scene" without one; skipped while closed or a hidden tab. Play brings the Game tab to the front and both views get the play-mode border.
+- [x] **Panels** (C): the old Viewport is now the **Scene** view (`SceneViewPanel`, editor camera, mouse lock, debug draw, labels, Play toolbar) rendering into `DEFAULT_VIEW`. New **Game** view (`GameViewPanel`) renders the primary camera into its own view (ImGui SRV slot 2), docked as a tab next to Scene; shows "No camera in scene" without one; skipped while closed or a hidden tab. Play brings the Game tab to the front and both views get the play-mode border.
 - [x] Editor-only rendering (debug draw and labels) goes to the Scene view only; `debugDraw->Render(dt)` runs exactly once per frame
 - [x] Debug rendering in the Game view: a "Debug" checkbox in the Game view's toolbar (off by default). `IDebugDraw::Render(dt)` is split into `Draw()` (per view, no ageing, snapshots labels) and `Advance(dt)` (once per frame, after the last view), so one-frame shapes reach both views and timed shapes age once. Labels in both views use `PanelUtils::DrawDebugLabels` with that view's matrices
-- [ ] Optional later: rename `ViewportPanel` → `SceneViewPanel` (files and member)
+- [x] `ViewportPanel` renamed to `SceneViewPanel` (`scene_view_panel.hpp/.cpp`, `EditorUI::sceneView`, `GetSceneViewSize`) — housekeeping
 
 **Milestone:** both panels are docked side by side; moving the editor camera changes only the Scene view, and the Game view shows the scene through the scene's camera entity.
 
@@ -1369,7 +1369,7 @@ The editor can load, edit and save scenes, but selection and transforms only hap
 - [x] Object-space bounds per mesh: computed in `D3D12Renderer::UploadMesh` (every load and hot reload passes through it), read with `IRenderer::GetMeshBounds(handle, min, max)` — no `.noxmesh` format change
 - [x] `editor/src/picking.hpp/.cpp` (pure, no ImGui or renderer): `Picking::RayFromViewport(ndc, view, proj)` unprojects the near and far plane; `Picking::IntersectAABB` slab test; `Picking::PickEntity(scene, ray, boundsFn)` tests each mesh entity in its LOCAL space (ray through the inverse world matrix, direction not renormalised so t stays a world distance) — boxes follow rotation and scale exactly; zero-scale entities and unloaded meshes are skipped
 - [x] Scene view: left press + release on the image without dragging (ImGui drag threshold), not while flying; NDC from the letterboxed image rect, so the black bars never pick; the ray uses the matrices the view was rendered with
-- [x] `ViewportPanel::onEntityPicked` → `SceneTreePanel::SetSelected`; empty space clears the selection
+- [x] `SceneViewPanel::onEntityPicked` → `SceneTreePanel::SetSelected`; empty space clears the selection
 - [x] `tests/systems/test_picking.cpp`: ray-vs-box (hit, miss, behind, inside, parallel), viewport ray (centre, directions, project → unproject), entities (closest of two, scale, rotation, children, skipped entities)
 - [ ] Later: expand the Scene Tree to reveal a picked child; ray-vs-triangle or GPU ID-buffer picking for overlapping/hollow meshes
 
@@ -1384,7 +1384,7 @@ The editor can load, edit and save scenes, but selection and transforms only hap
 - [x] Handedness: ImGuizmo assumes a right-handed view (camera looks down −Z); ours is D3D left-handed. `Manipulate` passes `view × D` and `D × proj` with `D = diag(1, 1, −1, 1)` — the product is unchanged, but ImGuizmo sees the correct camera facing, so the rotation rings' visible halves match the grabbable part
 - [x] A press on a handle or the toolbar never picks (`ImGuizmo::IsOver/IsUsing`, `ImGui::IsAnyItemHovered`); handles are disabled while flying
 - [x] World → local: `local = world * inverse(parentWorld)`, then `Math::DecomposeTRS` (new, the inverse of `Math::TRS`; gimbal-safe; tested); only the field the operation changes is written back
-- [x] Edits go through `ViewportPanel::onTransformEdited` → `SceneDocument::MarkDirty` and `PlayController::OnTransformEdited` (same as the Inspector)
+- [x] Edits go through `SceneViewPanel::onTransformEdited` → `SceneDocument::MarkDirty` and `PlayController::OnTransformEdited` (same as the Inspector)
 - [ ] Known limit: a child under a parent with rotation AND non-uniform scale has a sheared world matrix; decomposing it loses the shear (same limitation as most engines)
 
 **Milestone:** a selected object can be moved, rotated and scaled in the Scene view; the Inspector shows the new values and the scene is marked unsaved.
@@ -1410,6 +1410,16 @@ The editor can load, edit and save scenes, but selection and transforms only hap
 **Milestone:** opening the showcase scene shows every debug-draw primitive; other scenes show none.
 
 *Later:* this is the smallest form of per-scene behaviour. If more scene-specific logic appears, it can grow into a general "scene script" component that names which game system to run.
+
+### Housekeeping after Phase 15 ✅
+- [x] **Renderer frame safety.** `m_frameInFlight` was declared but never set, so the documented "no uploads mid-frame" check never ran. Checking the real call paths showed the contract itself was wrong: editor actions (File > Open, the Inspector's mesh picker) run inside `EditorUI::BeginFrame`, i.e. between `BeginFrame` and `EndFrame`. Now:
+  - `m_frameInFlight` is set in `BeginFrame` and cleared at the end of `EndFrame`
+  - `UploadMesh` / `UploadTexture` are allowed at any time — each upload executes and is waited for before it returns, so it finishes before the frame's lists are submitted (contract comments corrected)
+  - `DestroyMesh` / `DestroyTexture` mid-frame are **deferred** to the end of `EndFrame` (`pendingDestroy` flag, slot not reused, skipped by later draws this frame) — freeing a resource that already-recorded lists reference would hang the device
+  - `Resize`, `CreateView`, `ResizeView`, `DestroyView` mid-frame are refused with a log line
+- [x] `ViewportPanel` → `SceneViewPanel` (files, class, `EditorUI::sceneView`, `GetSceneViewSize`)
+- [ ] Check the gizmo rotation direction on X, Y and Z after the handedness fix (manual)
+- [ ] Record the completion date and commit here
 
 ### Notifications for this phase
 Following the [notification checklist](#checklist-for-new-features):

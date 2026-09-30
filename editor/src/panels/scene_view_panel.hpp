@@ -14,7 +14,7 @@
 #include <imgui.h>
 #include <d3d12.h>
 
-// ── ViewportPanel ──────────────────────────────────────────────────────────
+// ── SceneViewPanel ──────────────────────────────────────────────────────────
 // Displays the offscreen render target and drives the editor camera.
 // Camera flying starts when right-click is pressed over the open viewport and
 // lasts until it is released: the cursor is hidden and locked meanwhile
@@ -26,12 +26,12 @@
 // and the toolbar says so, so edits made during Play — which Stop throws away —
 // are never mistaken for real ones.
 
-class ViewportPanel : public IPanel {
+class SceneViewPanel : public IPanel {
 public:
     // The Scene view: the scene through the editor camera, with editor
     // overlays (debug draw, labels; later gizmos and the selection outline).
     // Renders into the renderer's DEFAULT_VIEW. The Game view is GameViewPanel.
-    ViewportPanel() : IPanel("Scene") {}
+    SceneViewPanel() : IPanel("Scene") {}
 
     void SetOffscreenHandles(const D3D12_CPU_DESCRIPTOR_HANDLE cpu, const D3D12_GPU_DESCRIPTOR_HANDLE gpu) {
         m_offscreenCpu = cpu;

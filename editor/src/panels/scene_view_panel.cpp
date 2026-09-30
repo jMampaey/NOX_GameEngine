@@ -1,4 +1,4 @@
-﻿#include "viewport_panel.hpp"
+﻿#include "scene_view_panel.hpp"
 #include "panel_utils.hpp"
 #include "play_toolbar.hpp"
 #include "math.hpp"
@@ -6,7 +6,7 @@
 #include "selection_outline.hpp"
 #include "editor_theme.hpp"
 
-void ViewportPanel::Draw() {
+void SceneViewPanel::Draw() {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
     const bool visible = ImGui::Begin(GetName(), OpenFlag());
     ImGui::PopStyleVar(); // only the window itself needs zero padding
@@ -56,7 +56,7 @@ void ViewportPanel::Draw() {
     if (!IsOpen()) m_hovered = false;
 }
 
-void ViewportPanel::Update(const float deltaTime) {
+void SceneViewPanel::Update(const float deltaTime) {
     if (!m_platform || !m_renderer) return;
 
     void* const hwnd    = m_platform->GetWindowHandle();
@@ -83,7 +83,7 @@ void ViewportPanel::Update(const float deltaTime) {
     camera.Update(m_platform, deltaTime, flying, dx, dy);
 }
 
-void ViewportPanel::HandlePicking(const ImVec2& imageMin, const ImVec2& imageSize, const bool imageHovered) {
+void SceneViewPanel::HandlePicking(const ImVec2& imageMin, const ImVec2& imageSize, const bool imageHovered) {
     // Arm on a left press over the image itself — not the toolbars, the black
     // bars or a gizmo handle — and not while flying the camera
     const bool overSomethingElse = ImGui::IsAnyItemHovered() || gizmo.IsCapturingMouse();
@@ -116,7 +116,7 @@ void ViewportPanel::HandlePicking(const ImVec2& imageMin, const ImVec2& imageSiz
     onEntityPicked(Picking::PickEntity(m_scene, ray, bounds));
 }
 
-void ViewportPanel::DrawGizmo(const ImVec2& imageMin, const ImVec2& imageSize) {
+void SceneViewPanel::DrawGizmo(const ImVec2& imageMin, const ImVec2& imageSize) {
     const bool flying = m_mouseCapture.IsActive();
 
     // Handles for the selection, with the matrices the view was rendered with
@@ -133,7 +133,7 @@ void ViewportPanel::DrawGizmo(const ImVec2& imageMin, const ImVec2& imageSize) {
     if (m_hovered && !flying) gizmo.HandleShortcuts();
 }
 
-void ViewportPanel::DrawSceneOverlays() const {
+void SceneViewPanel::DrawSceneOverlays() const {
     if (!m_renderer || !m_scene || !m_meshes) return;
 
     const EntityID selected = getSelected ? getSelected() : INVALID_ENTITY;
@@ -146,14 +146,14 @@ void ViewportPanel::DrawSceneOverlays() const {
         m_scene, [this](const AssetID& mesh) { return m_meshes->Get(mesh); }, m_renderer, selected, style);
 }
 
-void ViewportPanel::ApplyCamera() const {
+void SceneViewPanel::ApplyCamera() const {
     if (!m_renderer) return;
     // With several views, SetCamera belongs after BeginView — each view has its own camera
     const float aspect = m_lastSize.y > 0.f ? m_lastSize.x / m_lastSize.y : 1.f;
     m_renderer->SetCamera(camera.GetViewMatrix(), camera.GetProjMatrix(aspect));
 }
 
-void ViewportPanel::DrawDebugLabels(const ImVec2& imageMin, const ImVec2& imageSize) const {
+void SceneViewPanel::DrawDebugLabels(const ImVec2& imageMin, const ImVec2& imageSize) const {
     const float aspect = imageSize.y > 0.f ? imageSize.x / imageSize.y : 1.f;
     PanelUtils::DrawDebugLabels(m_debugDraw, camera.GetViewMatrix(), EditorCamera::GetProjMatrix(aspect), imageMin,
                                 imageSize);
