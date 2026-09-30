@@ -92,9 +92,10 @@ TEST_SUITE("Hot-reload race - EventQueue") {
 
         HANDLE thread = CreateThread(nullptr, 0, SteadyProducer, &ctx, 0, nullptr);
         REQUIRE(thread != nullptr);
+        _Analysis_assume_(thread != nullptr); // REQUIRE throws; /analyze can't see that
 
-        const DWORD deadline = GetTickCount() + RUN_MS;
-        while (GetTickCount() < deadline) {
+        const ULONGLONG deadline = GetTickCount64() + RUN_MS;
+        while (GetTickCount64() < deadline) {
             queue.FlushTo(&bus);
             SwitchToThread();
         }
@@ -128,6 +129,7 @@ TEST_SUITE("Hot-reload race - EventQueue") {
 
         HANDLE thread = CreateThread(nullptr, 0, BurstProducer, &ctx, 0, nullptr);
         REQUIRE(thread != nullptr);
+        _Analysis_assume_(thread != nullptr); // REQUIRE throws; /analyze can't see that
 
         for (auto i = 0; i < BURST_ITERATIONS; ++i) {
             queue.FlushTo(&bus);
@@ -177,9 +179,10 @@ TEST_SUITE("Hot-reload race - EventQueue") {
 
         HANDLE thread = CreateThread(nullptr, 0, SteadyProducer, &ctx, 0, nullptr);
         REQUIRE(thread != nullptr);
+        _Analysis_assume_(thread != nullptr); // REQUIRE throws; /analyze can't see that
 
-        const DWORD deadline = GetTickCount() + RUN_MS;
-        while (GetTickCount() < deadline) {
+        const ULONGLONG deadline = GetTickCount64() + RUN_MS;
+        while (GetTickCount64() < deadline) {
             queue.FlushTo(&bus);
             SwitchToThread();
         }

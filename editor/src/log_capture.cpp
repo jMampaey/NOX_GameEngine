@@ -46,7 +46,12 @@ bool LogCapture::StartStream(Stream& stream, FILE* file, const bool isStderr) {
     // CRT already produced isn't translated a second time.
     stream.originalFd = _dup(stream.fd);
     if (stream.originalFd < 0) return false;
-    _setmode(stream.originalFd, _O_BINARY);
+    // Binary mode so the "\r\n" the CRT already produced isn't translated a
+    // second time. Not fatal if it fails: forwarded output may get doubled CRs.
+    if (_setmode(stream.originalFd, _O_BINARY) == -1) {
+        fprintf(stderr, "[LogCapture] _setmode failed on fd %d; console output may show doubled line breaks\n",
+                stream.originalFd);
+    }
 
     int fds[2] = {-1, -1};
     if (_pipe(fds, 64 * 1024, _O_BINARY | _O_NOINHERIT) != 0) {
@@ -81,7 +86,14 @@ void LogCapture::StopStream(Stream& stream) {
 
     // Restore the original target. This closes the pipe's last write end, so
     // the reader's _read returns 0 and the thread exits.
-    if (stream.originalFd >= 0 && stream.fd >= 0) _dup2(stream.originalFd, stream.fd);
+    if (stream.originalFd >= 0 && stream.fd >= 0) {
+        if (_dup2(stream.originalFd, stream.fd) != 0) {
+            // Restore failed: fd still points at the pipe. Close it so the
+            // reader sees end-of-file instead of join() blocking forever.
+            _close(stream.fd);
+            stream.fd = -1;
+        }
+    }
 
     if (stream.reader.joinable()) stream.reader.join();
 
@@ -94,6 +106,14 @@ void LogCapture::StopStream(Stream& stream) {
 
 // ── Reader thread ──────────────────────────────────────────────────────────
 // Never printf from here: that would write into the pipe this thread reads.
+
+void LogCapture::Drain(std::vector<LogLine>& out) {
+    std::lock_guard lock(m_mutex);
+    if (m_pending.empty()) return;
+
+    out.insert(out.end(), std::make_move_iterator(m_pending.begin()), std::make_move_iterator(m_pending.end()));
+    m_pending.clear();
+}
 
 void LogCapture::ReaderLoop(Stream& stream) {
     char buffer[4096];
@@ -136,14 +156,6 @@ void LogCapture::PushLine(std::string&& text, const bool fromStderr) {
         m_pending.erase(m_pending.begin(), m_pending.begin() + kMaxPending / 10);
     }
     m_pending.push_back(std::move(line));
-}
-
-void LogCapture::Drain(std::vector<LogLine>& out) {
-    std::lock_guard lock(m_mutex);
-    if (m_pending.empty()) return;
-
-    out.insert(out.end(), std::make_move_iterator(m_pending.begin()), std::make_move_iterator(m_pending.end()));
-    m_pending.clear();
 }
 
 // ── Timestamp ──────────────────────────────────────────────────────────────

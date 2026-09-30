@@ -11,6 +11,7 @@
 #include "i_physics.hpp"
 #include "i_audio.hpp"
 #include "i_scripting.hpp"
+#include "support/test_paths.hpp"
 
 static constexpr auto SOAK_ITERATIONS = 1000;
 static constexpr auto MODULE_LIFETIME_ITERATIONS = 10;
@@ -23,16 +24,7 @@ static DWORD GetHandleCount() {
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
-static std::string ExeDir() {
-    char buf[MAX_PATH] = {};
-    GetModuleFileNameA(nullptr, buf, MAX_PATH);
-    char* last = buf;
-    for (char* p = buf; *p; ++p) if (*p == '\\' || *p == '/') last = p;
-    *(last + 1) = '\0';
-    return {buf};
-}
-
-static std::string GameDllPath() { return ExeDir() + "game.dll"; }
+static std::string GameDllPath() { return TestPaths::ExeDir() + "game.dll"; }
 
 // ── RAII stdout suppressor ─────────────────────────────────────────────────
 

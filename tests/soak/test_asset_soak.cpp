@@ -4,6 +4,7 @@
 #include "asset_events.hpp"
 #include "asset_meta.hpp"
 #include "event_bus.hpp"
+#include "support/test_file_io.hpp"
 
 #include <cstdio>
 #include <filesystem>
@@ -92,10 +93,10 @@ TEST_SUITE("Asset identity soak") {
         const std::string cooked = (root / "cooked").generic_string();
 
         {
-            FILE* f = nullptr;
-            REQUIRE(fopen_s(&f, (root / "src" / "cube.obj").string().c_str(), "wb") == 0);
-            fputs(k_triangleObj, f);
-            fclose(f);
+            TestFiles::File file(root / "src" / "cube.obj", "wb");
+            REQUIRE(file.IsOpen());
+            file.Puts(k_triangleObj);
+            REQUIRE(file.Close());
         }
 
         // Editor startup order: database scan → subscribe → watcher from the snapshot

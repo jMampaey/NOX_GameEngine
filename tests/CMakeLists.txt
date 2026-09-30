@@ -65,6 +65,8 @@ target_sources(engine.tests PRIVATE
         # shared helpers (headers — listed so they show up in the IDE)
         support/stub_renderer.hpp
         support/cooked_files.hpp
+        support/test_file_io.hpp
+        support/test_paths.hpp
 
         # editor sources under test
         "${CMAKE_SOURCE_DIR}/editor/src/log_capture.cpp"

@@ -3,6 +3,7 @@
 #include "asset_database.hpp"
 #include "asset_meta.hpp"
 #include "nox_mesh.hpp"
+#include "support/test_file_io.hpp"
 
 #include <chrono>
 #include <cstdio>
@@ -429,13 +430,13 @@ TEST_SUITE("AssetScanner") {
         }
         SUBCASE("cooked in an older format version") {
             NoxMeshHeader header{};
-            FILE* f = nullptr;
-            REQUIRE(fopen_s(&f, cooked.string().c_str(), "r+b") == 0);
-            REQUIRE(fread(&header, sizeof(header), 1, f) == 1);
+            TestFiles::File file(cooked, "r+b");
+            REQUIRE(file.IsOpen());
+            REQUIRE(file.Read(header));
             header.version = NOX_MESH_VERSION - 1;
-            fseek(f, 0, SEEK_SET);
-            fwrite(&header, sizeof(header), 1, f);
-            fclose(f);
+            REQUIRE(file.Seek(0));
+            file.Write(header);
+            REQUIRE(file.Close());
             TouchForward(cooked, std::chrono::seconds(3600)); // not stale by time — only by version
             expectModified("outdated format version");
         }

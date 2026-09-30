@@ -3,6 +3,7 @@
 #include "mesh_registry.hpp"
 #include "nox_mesh.hpp"
 #include "types.hpp"
+#include "support/test_file_io.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -52,13 +53,12 @@ void WriteCookedMesh(const std::string& root, const AssetID id, const AssetID st
     header.indexCount  = 3;
     header.id          = storedId.IsValid() ? storedId : id;
 
-    FILE* f = nullptr;
-    REQUIRE(fopen_s(&f, path, "wb") == 0);
-    REQUIRE(f != nullptr);
-    fwrite(&header, sizeof(header), 1, f);
-    fwrite(verts, sizeof(Vertex), 3, f);
-    fwrite(idx, sizeof(uint32_t), 3, f);
-    fclose(f);
+    TestFiles::File file(path, "wb");
+    REQUIRE(file.IsOpen());
+    file.Write(header);
+    file.WriteBytes(verts, sizeof(verts));
+    file.WriteBytes(idx, sizeof(idx));
+    REQUIRE(file.Close());
 }
 
 } // namespace

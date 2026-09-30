@@ -3,6 +3,7 @@
 #include "module_loader.hpp"
 #include "texture_loader.hpp"
 #include "nox_tex.hpp"
+#include "support/test_file_io.hpp"
 
 #include <cstdio>
 
@@ -93,9 +94,8 @@ TEST_SUITE("TextureLoader") {
     TEST_CASE("Load returns INVALID_TEXTURE for wrong magic") {
         const char* path = "bad_magic.noxtex";
 
-        FILE* f = nullptr;
-        fopen_s(&f, path, "wb");
-        REQUIRE(f != nullptr);
+        TestFiles::File file(path, "wb");
+        REQUIRE(file.IsOpen());
 
         NoxTexHeader header;
         header.magic   = 0xDEADBEEF;
@@ -103,9 +103,9 @@ TEST_SUITE("TextureLoader") {
         header.width   = 1;
         header.height  = 1;
         uint8_t pixel[4] = {255, 255, 255, 255};
-        fwrite(&header, sizeof(header), 1, f);
-        fwrite(pixel, 1, 4, f);
-        fclose(f);
+        file.Write(header);
+        file.WriteBytes(pixel, 4);
+        REQUIRE(file.Close());
 
         ScopedModule<IRenderer> mod;
         REQUIRE(mod.Load("engine.renderer.dll", "CreateRenderer", "DestroyRenderer"));
@@ -120,9 +120,8 @@ TEST_SUITE("TextureLoader") {
     TEST_CASE("Load returns INVALID_TEXTURE for wrong version") {
         const char* path = "bad_version.noxtex";
 
-        FILE* f = nullptr;
-        fopen_s(&f, path, "wb");
-        REQUIRE(f != nullptr);
+        TestFiles::File file(path, "wb");
+        REQUIRE(file.IsOpen());
 
         NoxTexHeader header;
         header.magic   = NOX_TEX_MAGIC;
@@ -130,9 +129,9 @@ TEST_SUITE("TextureLoader") {
         header.width   = 1;
         header.height  = 1;
         uint8_t pixel[4] = {255, 255, 255, 255};
-        fwrite(&header, sizeof(header), 1, f);
-        fwrite(pixel, 1, 4, f);
-        fclose(f);
+        file.Write(header);
+        file.WriteBytes(pixel, 4);
+        REQUIRE(file.Close());
 
         ScopedModule<IRenderer> mod;
         REQUIRE(mod.Load("engine.renderer.dll", "CreateRenderer", "DestroyRenderer"));
@@ -147,17 +146,16 @@ TEST_SUITE("TextureLoader") {
     TEST_CASE("Load returns INVALID_TEXTURE for zero dimensions") {
         const char* path = "zero_dims.noxtex";
 
-        FILE* f = nullptr;
-        fopen_s(&f, path, "wb");
-        REQUIRE(f != nullptr);
+        TestFiles::File file(path, "wb");
+        REQUIRE(file.IsOpen());
 
         NoxTexHeader header;
         header.magic   = NOX_TEX_MAGIC;
         header.version = NOX_TEX_VERSION;
         header.width   = 0;
         header.height  = 0;
-        fwrite(&header, sizeof(header), 1, f);
-        fclose(f);
+        file.Write(header);
+        REQUIRE(file.Close());
 
         ScopedModule<IRenderer> mod;
         REQUIRE(mod.Load("engine.renderer.dll", "CreateRenderer", "DestroyRenderer"));

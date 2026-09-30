@@ -2,6 +2,7 @@
 #include "scene_serializer.hpp"
 #include "scene_manager.hpp"
 #include "material_registry.hpp"
+#include "support/test_file_io.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -506,10 +507,10 @@ TEST_SUITE("SceneSerializer - files") {
 
     TEST_CASE("A broken file's error message names the file and the problem") {
         const char* path = "serializer_broken.noxscene";
-        FILE* f = nullptr;
-        REQUIRE(fopen_s(&f, path, "wb") == 0);
-        fputs(R"({ "format": "noxscene", "version": 7 })", f);
-        fclose(f);
+        TestFiles::File file(path, "wb");
+        REQUIRE(file.IsOpen());
+        file.Puts(R"({ "format": "noxscene", "version": 7 })");
+        REQUIRE(file.Close());
 
         Scene s;
         const SceneResult result = SceneSerializer::LoadFromFile(path, &s.scene, &s.materials);

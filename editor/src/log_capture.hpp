@@ -89,7 +89,7 @@ private:
     };
 
     bool StartStream(Stream& stream, FILE* file, bool isStderr);
-    void StopStream(Stream& stream);
+    static void StopStream(Stream& stream);
     void ReaderLoop(Stream& stream);
     void PushLine(std::string&& text, bool fromStderr);
 

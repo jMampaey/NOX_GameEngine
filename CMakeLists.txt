@@ -68,12 +68,15 @@ add_compile_options(/W4 /WX /external:anglebrackets /external:W0)
 # MSVC /analyze on first-party code only. Enabled by the "analyze" preset.
 #   /analyze:external-  skip headers included with <> (third party, see /external above)
 #   /analyze:WX-        analysis warnings (C6xxx/C26xxx) never fail the build, even with /WX
+#   /analyze:stacksize  C6262 threshold 64 KB instead of the 16 KB default. EventBus (~17 KB)
+#                       and the registries (~13 KB) are deliberate fixed-size value types;
+#                       64 KB still flags a genuinely oversized frame (1 MB default stack).
 option(NOX_STATIC_ANALYSIS "Run MSVC /analyze on first-party code" OFF)
 if(NOX_STATIC_ANALYSIS)
     if(NOT MSVC)
         message(FATAL_ERROR "NOX_STATIC_ANALYSIS requires MSVC")
     endif()
-    add_compile_options(/analyze /analyze:external- /analyze:WX-)
+    add_compile_options(/analyze /analyze:external- /analyze:WX- /analyze:stacksize 65536)
     message(STATUS "Nox: MSVC static analysis enabled")
 endif()
 

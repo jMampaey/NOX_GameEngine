@@ -3,24 +3,15 @@
 #include "game_context.hpp"
 #include "module_loader.hpp"
 #include "scene_manager.hpp"
+#include "support/test_paths.hpp"
 
 #include <cstring>
 #include <string>
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
-// Resolve a DLL name relative to the test executable's own directory rather
-// than the process working directory, which CTest may set to anything.
-static std::string ExeDir() {
-    char buf[MAX_PATH] = {};
-    GetModuleFileNameA(nullptr, buf, MAX_PATH);
-    char* last = buf;
-    for (char* p = buf; *p; ++p) if (*p == '\\' || *p == '/') last = p;
-    *(last + 1) = '\0';
-    return {buf};
-}
-
-static std::string GameDllPath() { return ExeDir() + "game.dll"; }
+// Relative to the test executable, not the working directory (see test_paths.hpp)
+static std::string GameDllPath() { return TestPaths::ExeDir() + "game.dll"; }
 
 // The game's score, read through its own SaveState. GameModule's GameState
 // starts with `int score` (game/src/game_module.hpp); Update adds 1 per call.

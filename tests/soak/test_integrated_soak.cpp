@@ -41,15 +41,6 @@ static constexpr float FIXED_DT = 1.f / 60.f;
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
-[[maybe_unused]] static std::string ExeDir() {
-    char buf[MAX_PATH] = {};
-    GetModuleFileNameA(nullptr, buf, MAX_PATH);
-    char* last = buf;
-    for (char* p = buf; *p; ++p) if (*p == '\\' || *p == '/') last = p;
-    *(last + 1) = '\0';
-    return {buf};
-}
-
 static DWORD GetHandleCount() {
     DWORD count = 0;
     GetProcessHandleCount(GetCurrentProcess(), &count);

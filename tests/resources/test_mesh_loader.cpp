@@ -4,6 +4,7 @@
 #include "nox_mesh.hpp"
 #include "types.hpp"
 #include "math.hpp"
+#include "support/test_file_io.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -16,9 +17,8 @@
 // Caller must delete the file when done.
 static void WriteTempMesh(const char* path, const Vertex* vertices, const uint32_t vertexCount, const uint32_t* indices,
                           const uint32_t indexCount) {
-    FILE* f = nullptr;
-    fopen_s(&f, path, "wb");
-    REQUIRE(f != nullptr);
+    TestFiles::File file(path, "wb");
+    REQUIRE(file.IsOpen());
 
     NoxMeshHeader header{};
     header.magic = NOX_MESH_MAGIC;
@@ -26,10 +26,10 @@ static void WriteTempMesh(const char* path, const Vertex* vertices, const uint32
     header.vertexCount = vertexCount;
     header.indexCount = indexCount;
 
-    fwrite(&header, sizeof(header), 1, f);
-    fwrite(vertices, sizeof(Vertex), vertexCount, f);
-    fwrite(indices, sizeof(uint32_t), indexCount, f);
-    fclose(f);
+    file.Write(header);
+    file.WriteBytes(vertices, sizeof(Vertex) * vertexCount);
+    file.WriteBytes(indices, sizeof(uint32_t) * indexCount);
+    REQUIRE(file.Close());
 }
 
 // ── Tests ──────────────────────────────────────────────────────────────────
@@ -55,19 +55,18 @@ TEST_SUITE("MeshLoader") {
         constexpr Vertex v = {};
         constexpr uint32_t idx = 0;
 
-        FILE* f = nullptr;
-        fopen_s(&f, path, "wb");
-        REQUIRE(f != nullptr);
+        TestFiles::File file(path, "wb");
+        REQUIRE(file.IsOpen());
 
         NoxMeshHeader header{};
         header.magic = 0xDEADBEEF; // wrong
         header.version = NOX_MESH_VERSION;
         header.vertexCount = 1;
         header.indexCount = 1;
-        fwrite(&header, sizeof(header), 1, f);
-        fwrite(&v, sizeof(v), 1, f);
-        fwrite(&idx, sizeof(idx), 1, f);
-        fclose(f);
+        file.Write(header);
+        file.Write(v);
+        file.Write(idx);
+        REQUIRE(file.Close());
 
         RecordingRenderer r;
         CHECK(MeshLoader::Load(path, &r) == INVALID_MESH);
@@ -80,19 +79,18 @@ TEST_SUITE("MeshLoader") {
         constexpr Vertex v = {};
         constexpr uint32_t idx = 0;
 
-        FILE* f = nullptr;
-        fopen_s(&f, path, "wb");
-        REQUIRE(f != nullptr);
+        TestFiles::File file(path, "wb");
+        REQUIRE(file.IsOpen());
 
         NoxMeshHeader header{};
         header.magic = NOX_MESH_MAGIC;
         header.version = NOX_MESH_VERSION + 1; // wrong
         header.vertexCount = 1;
         header.indexCount = 1;
-        fwrite(&header, sizeof(header), 1, f);
-        fwrite(&v, sizeof(v), 1, f);
-        fwrite(&idx, sizeof(idx), 1, f);
-        fclose(f);
+        file.Write(header);
+        file.Write(v);
+        file.Write(idx);
+        REQUIRE(file.Close());
 
         RecordingRenderer r;
         CHECK(MeshLoader::Load(path, &r) == INVALID_MESH);
@@ -156,17 +154,16 @@ TEST_SUITE("MeshLoader") {
     TEST_CASE("Load returns INVALID_MESH for zero vertex count") {
         const char* path = "zero_verts.noxmesh";
 
-        FILE* f = nullptr;
-        fopen_s(&f, path, "wb");
-        REQUIRE(f != nullptr);
+        TestFiles::File file(path, "wb");
+        REQUIRE(file.IsOpen());
 
         NoxMeshHeader header{};
         header.magic = NOX_MESH_MAGIC;
         header.version = NOX_MESH_VERSION;
         header.vertexCount = 0;
         header.indexCount = 3;
-        fwrite(&header, sizeof(header), 1, f);
-        fclose(f);
+        file.Write(header);
+        REQUIRE(file.Close());
 
         RecordingRenderer r;
         CHECK(MeshLoader::Load(path, &r) == INVALID_MESH);
@@ -176,17 +173,16 @@ TEST_SUITE("MeshLoader") {
     TEST_CASE("Load returns INVALID_MESH for zero index count") {
         const char* path = "zero_idx.noxmesh";
 
-        FILE* f = nullptr;
-        fopen_s(&f, path, "wb");
-        REQUIRE(f != nullptr);
+        TestFiles::File file(path, "wb");
+        REQUIRE(file.IsOpen());
 
         NoxMeshHeader header{};
         header.magic = NOX_MESH_MAGIC;
         header.version = NOX_MESH_VERSION;
         header.vertexCount = 3;
         header.indexCount = 0;
-        fwrite(&header, sizeof(header), 1, f);
-        fclose(f);
+        file.Write(header);
+        REQUIRE(file.Close());
 
         RecordingRenderer r;
         CHECK(MeshLoader::Load(path, &r) == INVALID_MESH);

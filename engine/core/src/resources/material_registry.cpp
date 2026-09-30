@@ -31,6 +31,13 @@ MaterialHandle MaterialRegistry::Create(const char* name, const AssetID texture,
         }
     }
 
+    if (slot == MATERIAL_REGISTRY_CAPACITY) {
+        // m_count said there was room: the count and the occupied flags disagree.
+        fprintf(stderr, "[MaterialRegistry] no free slot despite m_count=%u — cannot create '%s'\n",
+                m_count, name ? name : "<null>");
+        return INVALID_MATERIAL;
+    }
+
     const MaterialHandle handle = m_nextHandle++;
 
     auto& [currentHandle, asset, occupied] = m_slots[slot];
