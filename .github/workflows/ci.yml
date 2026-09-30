@@ -6,8 +6,9 @@ on:
   pull_request:
     branches: ["**"]
   schedule:
-    # Nightly at 02:00 UTC — runs soak + asan in addition to the normal suite
+    # Nightly at 02:00 UTC — runs soak + asan + static analysis in addition to the normal suite
     - cron: "0 2 * * *"
+  workflow_dispatch:   # manual runs (Actions tab → CI → Run workflow)
 
 jobs:
   # ── Fast job — runs on every push and PR ──────────────────────────────────
@@ -329,6 +330,145 @@ jobs:
                 @{ name = "Run";    value = "[View logs]($runUrl)"; inline = $false }
               )
               footer    = @{ text = "Nox Engine CI — Nightly" }
+              timestamp = (Get-Date -Format "yyyy-MM-ddTHH:mm:ssZ")
+            })
+          } | ConvertTo-Json -Depth 10
+
+          Invoke-RestMethod -Uri $env:DISCORD_WEBHOOK_URL `
+                            -Method Post `
+                            -ContentType "application/json" `
+                            -Body $payload
+
+  # ── Nightly job — MSVC static analysis (Phase 16) ─────────────────────────
+  static-analysis:
+    name: Static analysis (MSVC /analyze)
+    runs-on: windows-latest
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    continue-on-error: true          # Phase 16 Step 4: remove once the baseline is zero
+    timeout-minutes: 90
+
+    env:
+      VCPKG_ROOT: C:\vcpkg
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up MSVC (x64)
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Bootstrap vcpkg
+        shell: pwsh
+        run: |
+          git -C C:\vcpkg fetch --depth=1
+          C:\vcpkg\bootstrap-vcpkg.bat -disableMetrics
+
+      - name: Cache vcpkg installed packages
+        uses: actions/cache@v4
+        with:
+          path: C:\vcpkg\installed
+          key: vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
+          restore-keys: vcpkg-${{ runner.os }}-
+
+      - name: Install Ninja
+        uses: seanmiddleditch/gha-setup-ninja@v5
+
+      - name: Configure (analyze preset)
+        id: configure
+        shell: pwsh
+        run: |
+          cmake --preset analyze `
+            -DCMAKE_TOOLCHAIN_FILE="C:/vcpkg/scripts/buildsystems/vcpkg.cmake"
+
+      # -k 0: keep building after a failed file so the report covers everything.
+      # The step's own exit code reflects compile errors (not analysis warnings,
+      # which /analyze:WX- keeps as warnings).
+      - name: Build with /analyze
+        id: build
+        shell: pwsh
+        run: |
+          cmake --build --preset analyze -- -k 0 2>&1 | Tee-Object -FilePath analyze.log
+          exit $LASTEXITCODE
+
+      - name: Summarise analysis warnings
+        id: summary
+        if: always() && steps.configure.outcome == 'success'
+        shell: pwsh
+        run: |
+          # A warning in a header repeats once per translation unit: keep unique lines.
+          $warnings = @(Select-String -Path analyze.log -Pattern 'warning C(6|26|28|33)\d{3}' |
+                        ForEach-Object { $_.Line.Trim() } | Sort-Object -Unique)
+          $count = $warnings.Count
+          "count=$count" >> $env:GITHUB_OUTPUT
+          $warnings | Set-Content analyze-warnings.txt
+
+          "## Static analysis: $count unique warning(s)" >> $env:GITHUB_STEP_SUMMARY
+          if ($count -gt 0) {
+            '```' >> $env:GITHUB_STEP_SUMMARY
+            $warnings | Select-Object -First 200 >> $env:GITHUB_STEP_SUMMARY
+            '```' >> $env:GITHUB_STEP_SUMMARY
+          }
+          # Phase 16 Step 4 — make blocking:
+          # if ($count -gt 0) { exit 1 }
+
+      - name: Upload analysis log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: static-analysis
+          path: |
+            analyze.log
+            analyze-warnings.txt
+          if-no-files-found: ignore
+
+      - name: Notify Discord (static analysis)
+        if: always()
+        shell: pwsh
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          $configureOk = "${{ steps.configure.outcome }}" -eq "success"
+          $buildOk     = "${{ steps.build.outcome }}"     -eq "success"
+          $count       = "${{ steps.summary.outputs.count }}"
+          if (-not $count) { $count = "0" }
+
+          $commit = "${{ github.sha }}".Substring(0, 7)
+          $runUrl = "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+          if (-not $configureOk) {
+            $colour      = 15158332
+            $statusEmoji = ":x:"
+            $statusText  = "Configure failed"
+            $description = "The analyze preset did not configure — no analysis was run."
+          } elseif (-not $buildOk) {
+            $colour      = 15158332
+            $statusEmoji = ":x:"
+            $statusText  = "Build failed"
+            $description = "Compile errors under /analyze — $count analysis warning(s) in the partial report."
+          } elseif ([int]$count -gt 0) {
+            $colour      = 15105570
+            $statusEmoji = ":warning:"
+            $statusText  = "$count warning(s)"
+            $description = "$count unique analysis warning(s) — see the job summary."
+          } else {
+            $colour      = 3066993
+            $statusEmoji = ":white_check_mark:"
+            $statusText  = "Clean"
+            $description = "No analysis warnings."
+          }
+
+          $payload = @{
+            embeds = @(@{
+              title       = "$statusEmoji Nox Static Analysis — $statusText"
+              description = $description
+              color       = $colour
+              fields      = @(
+                @{ name = "Commit"; value = $commit;                inline = $true },
+                @{ name = "Run";    value = "[View logs]($runUrl)"; inline = $false }
+              )
+              footer    = @{ text = "Nox Engine CI — Static Analysis" }
               timestamp = (Get-Date -Format "yyyy-MM-ddTHH:mm:ssZ")
             })
           } | ConvertTo-Json -Depth 10

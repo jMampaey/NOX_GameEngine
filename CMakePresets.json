@@ -26,6 +26,15 @@
         "CMAKE_POLICY_VERSION_MINIMUM": "3.5",
         "CMAKE_TOOLCHAIN_FILE": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake"
       }
+    },
+    {
+      "name": "analyze",
+      "displayName": "Static Analysis",
+      "inherits": "debug",
+      "binaryDir": "${sourceDir}/build/Analyze",
+      "cacheVariables": {
+        "NOX_STATIC_ANALYSIS": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -38,6 +47,11 @@
       "name": "release",
       "displayName": "Release",
       "configurePreset": "release"
+    },
+    {
+      "name": "analyze",
+      "displayName": "Static Analysis",
+      "configurePreset": "analyze"
     }
   ]
 }

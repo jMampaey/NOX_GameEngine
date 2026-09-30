@@ -64,6 +64,19 @@ enable_testing()
 # ── Warning levels ─────────────────────────────────────────────────────────
 add_compile_options(/W4 /WX /external:anglebrackets /external:W0)
 
+# ── Static analysis (Phase 16) ─────────────────────────────────────────────
+# MSVC /analyze on first-party code only. Enabled by the "analyze" preset.
+#   /analyze:external-  skip headers included with <> (third party, see /external above)
+#   /analyze:WX-        analysis warnings (C6xxx/C26xxx) never fail the build, even with /WX
+option(NOX_STATIC_ANALYSIS "Run MSVC /analyze on first-party code" OFF)
+if(NOX_STATIC_ANALYSIS)
+    if(NOT MSVC)
+        message(FATAL_ERROR "NOX_STATIC_ANALYSIS requires MSVC")
+    endif()
+    add_compile_options(/analyze /analyze:external- /analyze:WX-)
+    message(STATUS "Nox: MSVC static analysis enabled")
+endif()
+
 # ── Engine modules ─────────────────────────────────────────────────────────
 add_subdirectory(engine/platform)
 add_subdirectory(engine/core)

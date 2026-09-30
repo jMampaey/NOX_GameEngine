@@ -22,8 +22,10 @@
 14. [Phase 13 — Asset Database & UUIDs](#phase-13--asset-database--uuids)
 15. [Phase 14 — Scene Serialization & Play Mode](#phase-14--scene-serialization--play-mode)
 16. [Phase 15 — Scene View Tools ✅](#phase-15--scene-view-tools-)
-17. [Editor UI — Theme & Notifications](#editor-ui--theme--notifications)
-18. [Asset Pipeline Architecture](#asset-pipeline-architecture)
+17. [Roadmap](#roadmap)
+18. [Phase 16 — Static Analysis in CI](#phase-16--static-analysis-in-ci)
+19. [Editor UI — Theme & Notifications](#editor-ui--theme--notifications)
+20. [Asset Pipeline Architecture](#asset-pipeline-architecture)
 
 ---
 
@@ -729,7 +731,7 @@ All done before starting Phase 13. Every item compiles, `engine.tests` passes, a
 - [x] **Textures rendered mirrored.** `cube.obj` / `floor.obj` were authored with left-handed UVs (and the floor also wound against its normal). The assets were corrected, and the OBJ importer now detects handedness itself: an area-weighted vote over every triangle's UV frame (U × V against the normal). Winding-vs-normal can't detect handedness, because a mirror flips positions and normals together. A left-handed file is converted by negating Z and reversing every triangle; any triangle still wound against its normals gets the old per-triangle fix and a warning. `ObjParser::Parse(path, ObjHandedness)` can force a convention (the hook for a future `.meta` import setting). Tests: `test_obj_handedness.cpp` uses the original files as fixtures and checks they cook to the same mesh as the corrected ones.
 
 **Carried from the review, not done here:**
-- [ ] **Static analysis in CI** — still the top stability item (Priority 5).
+- [ ] **Static analysis in CI** — still the top stability item (Priority 5). → Scheduled as [Phase 16](#phase-16--static-analysis-in-ci).
 - [ ] **Debug-draw render regression test** — e.g. `DrawDebugLines` clamping at `MAX_DEBUG_LINE_VERTS`, and depth vs. no-depth PSO selection. Fits naturally with Phase 14's recording `IRenderer` fake.
 - [ ] **Per-pass GPU timing for the debug-draw pass** — not urgent at the current scene size.
 - `ResourceRegistry<K,V>`, the cooker OBJECT library → Phase 13 Step 0. `GameContext` ownership comment → Phase 14.
@@ -911,7 +913,7 @@ Both exist and both are invisible to automation: the CI build step doesn't build
 
 ### Priority 5 — Long term
 
-- **Static analysis in CI** — add `clang-tidy` or MSVC `/analyze` as a non-blocking nightly job alongside the existing `engine.soak`/`engine.asan` job. The case is now stronger than ever: F2 (static-in-recursion) survived a phantom fix; F9's row-pitch revert appeared verbatim but went undetected for 23 commits; the shader-debug-flags checkbox has been wrong since 2026-07-09. None of these needed semantic understanding to catch — `/analyze` would very plausibly have flagged the row-pitch regression the day it landed.
+- **Static analysis in CI** *(→ [Phase 16](#phase-16--static-analysis-in-ci))* — add `clang-tidy` or MSVC `/analyze` as a non-blocking nightly job alongside the existing `engine.soak`/`engine.asan` job. The case is now stronger than ever: F2 (static-in-recursion) survived a phantom fix; F9's row-pitch revert appeared verbatim but went undetected for 23 commits; the shader-debug-flags checkbox has been wrong since 2026-07-09. None of these needed semantic understanding to catch — `/analyze` would very plausibly have flagged the row-pitch regression the day it landed.
 - **`PhysicsModule::Shutdown` global state** — `Factory::sInstance` is not ref-counted; `Init`→`Shutdown`→`Init` in the same process is not clean. Fine now; revisit if a "restart simulation" feature is ever added.
 - **Automate doc-vs-code cross-check** — three checkboxes have now been wrong across two reviews (F2, F9, shader-flags). A habit of citing a concrete `file:line` reference inside each checkbox — as the 2026-09-18 review does — makes the next verification mechanical rather than requiring a full re-read.
 
@@ -1346,12 +1348,12 @@ The editor can load, edit and save scenes, but selection and transforms only hap
 
 **Order and why.** Picking, gizmos and the outline all build on each other and are editor-only tools that belong in the scene view. The view split therefore comes first, so those tools are built in the right panel instead of being moved later. Mouse capture is a small, isolated quick win done before everything else. The debug showcase scene is independent of the rest and goes last.
 
-### Step 1 — Hide and lock the mouse during camera fly
-- [ ] While the right mouse button is held in the viewport: hide the cursor and keep it at the position where the drag started
-- [ ] Drive the camera from raw mouse deltas (`WM_INPUT` / Raw Input), not cursor movement, so rotation doesn't stop at the screen edge
-- [ ] On release: restore the cursor at the original position and make it visible again
-- [ ] Also release on focus loss (Alt+Tab, a modal popup) so the cursor can never get stuck hidden
-- [ ] Tell ImGui not to change the cursor while flying (`ImGuiConfigFlags_NoMouseCursorChange` for the duration)
+### Step 1 — Hide and lock the mouse during camera fly ✅
+- [x] While the right mouse button is held in the viewport: hide the cursor and keep it at the position where the drag started
+- [x] Drive the camera from raw mouse deltas (`WM_INPUT` / Raw Input), not cursor movement, so rotation doesn't stop at the screen edge
+- [x] On release: restore the cursor at the original position and make it visible again
+- [x] Also release on focus loss (Alt+Tab, a modal popup) so the cursor can never get stuck hidden
+- [x] Tell ImGui not to change the cursor while flying (`ImGuiConfigFlags_NoMouseCursorChange` for the duration)
 
 **Milestone:** holding RMB flies the camera with no visible cursor and unlimited rotation; releasing puts the cursor back where it was.
 
@@ -1418,8 +1420,8 @@ The editor can load, edit and save scenes, but selection and transforms only hap
   - `DestroyMesh` / `DestroyTexture` mid-frame are **deferred** to the end of `EndFrame` (`pendingDestroy` flag, slot not reused, skipped by later draws this frame) — freeing a resource that already-recorded lists reference would hang the device
   - `Resize`, `CreateView`, `ResizeView`, `DestroyView` mid-frame are refused with a log line
 - [x] `ViewportPanel` → `SceneViewPanel` (files, class, `EditorUI::sceneView`, `GetSceneViewSize`)
-- [ ] Check the gizmo rotation direction on X, Y and Z after the handedness fix (manual)
-- [ ] Record the completion date and commit here
+- [x] Check the gizmo rotation direction on X, Y and Z after the handedness fix (manual)
+- [x] Completion recorded: **Phase 15 complete on 2026-09-30** (commit: `_fill in_`)
 
 ### Notifications for this phase
 Following the [notification checklist](#checklist-for-new-features):
@@ -1427,6 +1429,57 @@ Following the [notification checklist](#checklist-for-new-features):
 - Old `.noxscene` / `.noxmesh` versions after the format bumps → covered by the existing Load failed / Cook failed toasts
 - Gizmo edits during play mode → no toast (visible), same as the Inspector
 - ImGuizmo or outline shader failing to initialise → Warning toast, feature disabled
+
+---
+
+## Roadmap
+
+Agreed order after Phase 15 (2026-09-30). Each item builds on the one before it.
+
+1. **Phase 16 — Static analysis in CI.** Done before the large refactor below, because a big mechanical change is exactly where silent regressions slip in.
+2. **Phase 17 — Component system & reflection.** One phase, designed together. Reflection describes a component (fields, types, metadata such as "this `AssetID` must be a Mesh"); a type-erased component registry lets both the engine and `game.dll` register components without touching engine code. Makes the serializer, the Inspector and `game.dll` hot reload generic. Design points:
+  - Stable, explicit component names (`"nox.Transform"`, `"game.Health"`) hashed for identity — never EnTT's default `type_id` across DLLs. The same name is the `.noxscene` key.
+  - Hot reload: serialize game-owned components through reflection before `game.dll` unloads, re-register and restore after reload (fields matched by name).
+  - Migrate the existing components one at a time; keep the `.noxscene` v1 loader until all are moved (format v2).
+  - Resolve the `GameContext` ownership item here.
+3. **Asset/content browser.** Backend exists (`AssetDatabase`). Drag-and-drop onto reflected `AssetID` fields, type-checked by the field metadata. Rendered thumbnails later, reusing the render-view path.
+4. **Editor billboards.** Icon per component type from reflection metadata; icons are assets; picking tests billboard screen rects before mesh bounds.
+
+---
+
+## Phase 16 — Static Analysis in CI
+
+**Goal:** every nightly run analyses all first-party code with MSVC `/analyze` and reports the warning count, so regressions like F2 (static-in-recursion) and F9 (row-pitch revert) are flagged the day they land.
+
+### Design decisions
+- **MSVC `/analyze` first, `clang-tidy` later.** It uses the compiler and headers the project already builds with (D3D12, Win32), needs no second toolchain, and runs from a CMake preset. `clang-tidy` (with `compile_commands.json`, which both presets already export) is a possible follow-up for modernize/readability checks.
+- **A separate `analyze` preset and build directory.** `/analyze` roughly doubles compile time; normal Debug/Release builds are unaffected.
+- **Controlled by one CMake option**, `NOX_STATIC_ANALYSIS` (OFF by default), applied with `add_compile_options` next to the `/W4 /WX` line. vcpkg ports are built by vcpkg and are not analysed.
+- **Third-party headers are not analysed:** `/analyze:external-` combined with the existing `/external:anglebrackets`.
+- **Analysis warnings never fail the build:** `/analyze:WX-` overrides `/WX` for C6xxx/C26xxx only. Normal compiler warnings stay errors.
+- **Non-blocking at first.** The job reports; it doesn't gate. Once the baseline is zero (fixed or suppressed with a reason), it becomes blocking so new warnings fail the run.
+
+### Step 1 — Build support
+- [ ] `NOX_STATIC_ANALYSIS` option in the root `CMakeLists.txt` adding `/analyze /analyze:external- /analyze:WX-`
+- [ ] `analyze` configure + build preset in `CMakePresets.json` (inherits `debug`, `build/Analyze`)
+- [ ] Local run: `cmake --preset analyze && cmake --build --preset analyze 2>&1 | tee analyze.log`
+
+### Step 2 — Baseline triage
+- [ ] First local run: record the warning count per module here
+- [ ] Fix real defects; each gets a line in this section with `file:line`
+- [ ] False positives: `#pragma warning(suppress: C6xxx) // reason` on the line, never a file-wide disable
+- [ ] Record the baseline count here
+
+### Step 3 — Nightly CI job
+- [ ] `static-analysis` job in `.github/workflows/ci.yml` (nightly schedule + manual trigger), `continue-on-error: true`
+- [ ] Counts unique `warning C6…` / `C26…` / `C28…` / `C33…` lines (a header warning repeats per translation unit), writes the list to the job summary and uploads the log as an artifact
+- [ ] Discord message includes the count, as the other stages do
+
+### Step 4 — Make it blocking
+- [ ] When the baseline reaches zero: remove `continue-on-error` and fail the job on any analysis warning
+- [ ] Tick the Priority 5 item and the carried item in *Fixes & Next Steps*
+
+**Milestone:** the nightly job analyses every first-party target, the baseline is zero, and a newly introduced analysis warning fails the run.
 
 ---
 
