@@ -308,6 +308,29 @@ EntityID SceneManager::GetPrimaryCamera(uint32_t* outPrimaryCount) {
     return best;
 }
 
+// Debug showcase
+
+void SceneManager::SetDebugShowcase(const EntityID entity, const bool enabled) {
+    if (!m_registry.IsValid(entity)) return;
+    const bool has = m_registry.GetComponent<DebugShowcaseComponent>(entity) != nullptr;
+    if (enabled && !has) m_registry.AddComponent<DebugShowcaseComponent>(entity);
+    if (!enabled && has) m_registry.RemoveComponent<DebugShowcaseComponent>(entity);
+}
+
+bool SceneManager::HasDebugShowcase(const EntityID entity) {
+    return m_registry.GetComponent<DebugShowcaseComponent>(entity) != nullptr;
+}
+
+EntityID SceneManager::FindDebugShowcase() {
+    std::vector<EntityID> entities(GetAllEntities(nullptr, 0));
+    entities.resize(GetAllEntities(entities.data(), static_cast<uint32_t>(entities.size())));
+
+    EntityID best = INVALID_ENTITY;
+    for (const EntityID entity : entities)
+        if (HasDebugShowcase(entity) && (best == INVALID_ENTITY || entity < best)) best = entity;
+    return best;
+}
+
 // Factory functions
 
 extern "C" __declspec(dllexport) IScene* CreateScene() { return new SceneManager(); }

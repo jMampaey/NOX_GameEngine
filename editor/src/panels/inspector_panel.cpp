@@ -31,6 +31,7 @@ void InspectorPanel::Draw() {
         DrawMaterialSection(selected);
         DrawRigidBodySection(selected);
         DrawCameraSection(selected);
+        DrawDebugShowcaseSection(selected);
     }
 
     ImGui::End();
@@ -319,6 +320,37 @@ void InspectorPanel::DrawCameraSection(const EntityID selected) {
     } else if (!desc.primary && active == INVALID_ENTITY) {
         ImGui::TextColored(kWarning, "No primary camera in the scene - the Game view has nothing to show");
     }
+}
+
+// ── Debug showcase ─────────────────────────────────────────────────────────
+
+void InspectorPanel::DrawDebugShowcaseSection(const EntityID selected) {
+    ImGui::Spacing();
+    // Closed by default: a tool for the showcase scene, not everyday editing
+    if (!ImGui::CollapsingHeader("Debug Showcase")) return;
+
+    ImGui::PushTextWrapPos(0.f);
+    if (!m_scene->HasDebugShowcase(selected)) {
+        ImGui::TextDisabled("game.dll draws its debug-draw demo around an entity with this marker, in Play mode.");
+        if (ImGui::Button("Add Debug Showcase")) {
+            m_scene->SetDebugShowcase(selected, true);
+            MarkDirty();
+        }
+        ImGui::PopTextWrapPos();
+        return;
+    }
+
+    ImGui::TextDisabled("The debug-draw demo is centred on this entity in Play mode.");
+    if (const EntityID active = m_scene->FindDebugShowcase(); active != selected) {
+        char activeName[64] = {};
+        m_scene->GetEntityName(active, activeName, sizeof(activeName));
+        ImGui::TextColored(kWarning, "Several showcase entities - '%s' is used instead of this one", activeName);
+    }
+    if (ImGui::Button("Remove Debug Showcase")) {
+        m_scene->SetDebugShowcase(selected, false);
+        MarkDirty();
+    }
+    ImGui::PopTextWrapPos();
 }
 
 std::string InspectorPanel::AssetName(const AssetID& id) const {

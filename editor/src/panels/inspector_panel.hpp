@@ -58,6 +58,7 @@ private:
     void DrawMeshSection(EntityID selected);
     void DrawRigidBodySection(EntityID selected);
     void DrawCameraSection(EntityID selected);
+    void DrawDebugShowcaseSection(EntityID selected);
 
     // "Name" of an asset, or a short UUID when the database doesn't know it
     [[nodiscard]] std::string AssetName(const AssetID& id) const;

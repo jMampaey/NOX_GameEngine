@@ -1397,11 +1397,14 @@ The editor can load, edit and save scenes, but selection and transforms only hap
 
 **Milestone:** the selected entity has a clean accent-coloured outline in the Scene view only.
 
-### Step 6 — Debug-draw showcase scene
-- [ ] Move the debug draw demo out of the general game code, so normal scenes don't show it
-- [ ] A marker component (e.g. `DebugShowcaseComponent`) that a system in `game.dll` looks for; only runs when such an entity exists
-- [ ] New `game/assets/scenes/debug_showcase.noxscene` containing that entity and the objects the demo draws around
-- [ ] The component is serialised in `.noxscene` and addable from the Inspector, so any scene can opt in
+### Step 6 — Debug-draw showcase scene ✅
+- [x] Marker component `DebugShowcaseComponent` (scene module; one `bool` member because the registry's `AddComponent` returns a reference, which EnTT doesn't give for empty tag types)
+- [x] `IScene::SetDebugShowcase(id, enabled)`, `HasDebugShowcase(id)`, `FindDebugShowcase()` (lowest EntityID if several)
+- [x] Saved as an optional `"debugShowcase": true` entity key — written only when set, no format version bump; a non-boolean rejects the file
+- [x] Inspector: "Debug Showcase" section (closed by default) with Add / Remove and a warning when another showcase entity is used instead
+- [x] The demo moved out of `game.dll` into the editor: `DebugShowcase` (`editor/src/debug_showcase.hpp/.cpp`, a member of `EditorUI`). It exercises the engine's debug drawing — an editor tool, not gameplay — so it now also runs in Edit mode. `main.cpp` calls `ui.debugShowcase.Update(scene, debugDraw, dt)` in the Scene view right before `debugDraw->Render(dt)`. It draws only when `FindDebugShowcase()` finds an entity, with every station laid out relative to that entity's world position (movable with the gizmo); the ring / arc / arrow still follow the entity named "Box". `GameModule` no longer draws anything
+- [x] `game/assets/scenes/debug_showcase.noxscene`: created in the editor (open `default.noxscene`, select or create an entity at the floor's centre, Inspector > Debug Showcase > Add, add a Camera if there is none, File > Save As)
+- [x] Tests: component set / has / remove / find (`test_scene.cpp`), round trip, no key when unset, `false`, rejection (`test_scene_serializer.cpp`)
 
 **Milestone:** opening the showcase scene shows every debug-draw primitive; other scenes show none.
 

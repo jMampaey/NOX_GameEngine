@@ -94,4 +94,13 @@ struct IScene : IModule {
     // (optional) receives how many primary cameras exist, so the editor can
     // warn when more than one does.
     virtual EntityID GetPrimaryCamera(uint32_t* outPrimaryCount = nullptr) = 0;
+
+    // Debug showcase
+    // A marker: game.dll draws its debug-draw demo only in a scene that has an
+    // entity with it, centred on that entity. true adds the marker, false removes it.
+    virtual void SetDebugShowcase(EntityID id, bool enabled) = 0;
+    virtual bool HasDebugShowcase(EntityID id) = 0;
+
+    // The showcase entity (lowest EntityID if several), or INVALID_ENTITY
+    virtual EntityID FindDebugShowcase() = 0;
 };

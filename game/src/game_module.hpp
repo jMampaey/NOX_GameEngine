@@ -25,15 +25,6 @@ public:
     void LoadState(const StateBlob& blob) override;
 
 private:
-    // The free-standing debug shape demo (Debug > Custom Shapes / Labels)
-    void DrawDebugDemo(float deltaTime);
-
     GameState   m_state;
     GameContext m_ctx;
-
-    // Drives the debug shape demo (not saved across hot reloads — restarting
-    // the animation is harmless)
-    float m_debugTime       = 0.f;
-    float m_debugSpawnTimer = 0.f; // spawns the timed-shape demo once per second
-    float m_debugTrailTimer = 0.f; // drops a trail marker every 0.05 s
 };

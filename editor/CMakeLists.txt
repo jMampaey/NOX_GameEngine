@@ -18,6 +18,8 @@ target_sources(editor PRIVATE
         src/scene_gizmo.hpp
         src/selection_outline.cpp
         src/selection_outline.hpp
+        src/debug_showcase.cpp
+        src/debug_showcase.hpp
         src/asset_database.cpp
         src/asset_database.hpp
         src/asset_reloader.cpp

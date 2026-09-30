@@ -575,3 +575,37 @@ TEST_SUITE("SceneSerializer - cameras") {
         CheckRejected(MinimalFile(R"(, "camera": { "primary": 1 })"), "primary");
     }
 }
+
+
+// ── Debug showcase ─────────────────────────────────────────────────────────
+
+TEST_SUITE("SceneSerializer - debug showcase") {
+    TEST_CASE("The marker survives save -> load; unmarked entities stay unmarked") {
+        Scene original;
+        const EntityID marked   = original.scene.CreateEntity("Showcase");
+        const EntityID unmarked = original.scene.CreateEntity("Other");
+        original.scene.SetSiblingOrder(unmarked, 1);
+        original.scene.SetDebugShowcase(marked, true);
+
+        const std::string text = Save(original);
+        CHECK(text.find("debugShowcase") != std::string::npos);
+
+        Scene loaded;
+        REQUIRE(Load(loaded, text).ok);
+        CHECK(loaded.scene.HasDebugShowcase(loaded.scene.FindEntityByName("Showcase")));
+        CHECK_FALSE(loaded.scene.HasDebugShowcase(loaded.scene.FindEntityByName("Other")));
+    }
+
+    TEST_CASE("A scene without the marker doesn't write the key") {
+        Scene original;
+        original.scene.CreateEntity("Plain");
+        CHECK(Save(original).find("debugShowcase") == std::string::npos);
+    }
+
+    TEST_CASE("false loads as no marker; a non-boolean is rejected") {
+        Scene target;
+        REQUIRE(Load(target, MinimalFile(R"(, "debugShowcase": false)")).ok);
+        CHECK_FALSE(target.scene.HasDebugShowcase(target.scene.FindEntityByName("E")));
+        CheckRejected(MinimalFile(R"(, "debugShowcase": 1)"), "debugShowcase");
+    }
+}

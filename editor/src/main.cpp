@@ -395,6 +395,10 @@ struct EditorApp {
             // hidden parts can be dimmed; before debug lines, so they stay on top
             ui.viewport.DrawSceneOverlays();
 
+            // Debug-draw demo, only in a scene with a Debug Showcase entity
+            // (Edit and Play mode). Queues shapes for the Render below
+            ui.debugShowcase.Update(scene, debugDraw, dt);
+
             // Physics overlay + any shapes queued this frame (e.g. by game.dll).
             // Scene view only; settings are driven by the editor's Debug menu.
             if (debugDraw) debugDraw->Render(dt);

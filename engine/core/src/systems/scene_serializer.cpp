@@ -58,6 +58,8 @@ struct EntityData {
 
     bool          hasCamera = false;
     CameraDesc    camera;
+
+    bool          debugShowcase = false;
 };
 
 struct SceneData {
@@ -217,6 +219,7 @@ public:
         data.hasMesh      = m_scene->GetMesh(entity, &data.mesh);
         data.hasRigidBody = m_scene->GetRigidBody(entity, &data.rigidBody);
         data.hasCamera    = m_scene->GetCamera(entity, &data.camera);
+        data.debugShowcase = m_scene->HasDebugShowcase(entity);
 
         MaterialHandle handle = INVALID_MATERIAL;
         m_scene->GetMaterial(entity, &handle, &data.tintOverride);
@@ -332,6 +335,8 @@ std::string Write(const SceneData& data) {
             camera["primary"] = e.camera.primary;
             entity["camera"]  = std::move(camera);
         }
+
+        if (e.debugShowcase) entity["debugShowcase"] = true;
 
         entities.push_back(std::move(entity));
     }
@@ -538,6 +543,12 @@ SceneResult Parse(const char* text, const size_t length, SceneData* out) {
                 entity.hasCamera = true;
             }
 
+            // debugShowcase: optional marker, written only as true
+            if (const auto showcase = e.find("debugShowcase"); showcase != e.end()) {
+                if (!showcase->is_boolean()) return Fail("entities[%zu].debugShowcase: not true or false", i);
+                entity.debugShowcase = showcase->get<bool>();
+            }
+
             data.entities.push_back(std::move(entity));
         }
     }
@@ -578,6 +589,7 @@ EntityID ApplyEntities(const SceneData& data, IScene* scene, const std::vector<M
         if (e.hasMaterial) scene->SetMaterial(entity, materialHandles[e.materialIndex], e.tintOverride);
         if (e.hasRigidBody) scene->SetRigidBody(entity, &e.rigidBody);
         if (e.hasCamera) scene->SetCamera(entity, &e.camera);
+        if (e.debugShowcase) scene->SetDebugShowcase(entity, true);
     }
     return firstRoot;
 }

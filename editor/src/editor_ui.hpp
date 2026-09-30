@@ -27,6 +27,7 @@
 #include "i_scripting.hpp"
 #include "i_debug_draw.hpp"
 #include "notifications.hpp"
+#include "debug_showcase.hpp"
 #include "play_controller.hpp"
 #include "scene_document.hpp"
 
@@ -50,6 +51,10 @@ struct EditorUI {
     // Toasts in the bottom-right corner (save / load / reload feedback).
     // Public so main.cpp and other systems can push their own.
     Notifications   notifications;
+
+    // Debug-draw demo in scenes with a Debug Showcase entity (main.cpp
+    // updates it each frame, before IDebugDraw::Render)
+    DebugShowcase   debugShowcase;
 
     // ── Lifecycle ─────────────────────────────────────────────────────────
     // Also starts the asset pipeline: AssetDatabase::Scan over assetSourceDir

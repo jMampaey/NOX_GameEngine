@@ -36,6 +36,13 @@ struct CameraComponent {
     CameraDesc desc;
 };
 
+// Marks the entity game.dll centres its debug-draw demo on. Not an empty
+// struct: the registry's AddComponent returns a reference, which EnTT doesn't
+// provide for empty (tag) types
+struct DebugShowcaseComponent {
+    bool enabled = true;
+};
+
 // Stores name and hierarchy info - not exposes across the boundary
 struct SceneNodeComponent {
     char name[64] = {};
@@ -90,6 +97,10 @@ public:
     void SetCamera(EntityID entity, const CameraDesc* desc) override;
     bool GetCamera(EntityID entity, CameraDesc* outDesc) override;
     EntityID GetPrimaryCamera(uint32_t* outPrimaryCount = nullptr) override;
+
+    void SetDebugShowcase(EntityID entity, bool enabled) override;
+    bool HasDebugShowcase(EntityID entity) override;
+    EntityID FindDebugShowcase() override;
 
 private:
     Registry m_registry;

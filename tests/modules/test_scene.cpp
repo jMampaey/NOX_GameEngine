@@ -861,3 +861,39 @@ TEST_SUITE("Scene - cameras") {
         CHECK(scene.GetPrimaryCamera() == INVALID_ENTITY);
     }
 }
+
+
+// ── Debug showcase ─────────────────────────────────────────────────────────
+
+TEST_SUITE("Scene - debug showcase") {
+    TEST_CASE("Set / has / remove, and setting twice is harmless") {
+        SceneManager scene;
+        const EntityID e = scene.CreateEntity("Showcase");
+        CHECK_FALSE(scene.HasDebugShowcase(e));
+
+        scene.SetDebugShowcase(e, true);
+        scene.SetDebugShowcase(e, true);
+        CHECK(scene.HasDebugShowcase(e));
+
+        scene.SetDebugShowcase(e, false);
+        scene.SetDebugShowcase(e, false);
+        CHECK_FALSE(scene.HasDebugShowcase(e));
+    }
+
+    TEST_CASE("FindDebugShowcase: none, one, several (lowest ID), destroyed") {
+        SceneManager scene;
+        CHECK(scene.FindDebugShowcase() == INVALID_ENTITY);
+
+        const EntityID a = scene.CreateEntity("A");
+        const EntityID b = scene.CreateEntity("B");
+        scene.SetDebugShowcase(b, true);
+        CHECK(scene.FindDebugShowcase() == b);
+
+        scene.SetDebugShowcase(a, true);
+        CHECK(scene.FindDebugShowcase() == (a < b ? a : b));
+
+        scene.DestroyEntity(a);
+        scene.DestroyEntity(b);
+        CHECK(scene.FindDebugShowcase() == INVALID_ENTITY);
+    }
+}
