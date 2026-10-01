@@ -10,6 +10,7 @@
 #include "mesh_registry.hpp"
 
 #include <string>
+#include <vector>
 
 // ── InspectorPanel ─────────────────────────────────────────────────────────
 // Displays and edits the entity selected in the SceneTreePanel: name is shown,
@@ -32,6 +33,15 @@
 //
 // The shared material library (create / rename / texture / base tint /
 // delete) lives in MaterialsPanel, not here.
+//
+// Component sections (Phase 17, Step 4b): every generic component on the
+// entity (game.dll's and, after Step 5, the engine's), drawn from reflection
+// — one widget per field, chosen by FieldType and metadata. The close button
+// on a section's header removes the component; "Add Component" lists every
+// registered component the entity doesn't have. Edits go through
+// ComponentEdit::Commit: a value its Validate rejects is not applied, and the
+// reason is shown under the section. Editable in Play mode (Stop restores).
+// Unresolved components (type not registered) are listed read-only.
 
 class InspectorPanel : public IPanel {
 public:
@@ -59,6 +69,12 @@ private:
     void DrawRigidBodySection(EntityID selected);
     void DrawCameraSection(EntityID selected);
     void DrawDebugShowcaseSection(EntityID selected);
+    void DrawComponentSections(EntityID selected);
+    void DrawUnresolvedComponents(EntityID selected);
+
+    // One field's widget, editing the value at `fieldData` (inside a copy of
+    // the component). True if the user changed it this frame.
+    bool DrawField(const FieldInfo& field, void* fieldData) const;
 
     // "Name" of an asset, or a short UUID when the database doesn't know it
     [[nodiscard]] std::string AssetName(const AssetID& id) const;
@@ -70,6 +86,18 @@ private:
     const AssetDatabase* m_assetDatabase = nullptr;
     PlayController*   m_play             = nullptr;
     SceneDocument*    m_document         = nullptr;
+
+    // The last rejected edit, shown under its component until the next
+    // accepted edit of that component or another selection
+    struct RejectedEdit {
+        EntityID        entity = INVALID_ENTITY;
+        ComponentTypeID type   = INVALID_COMPONENT_TYPE;
+        std::string     message;
+    };
+    RejectedEdit m_rejected;
+
+    // Scratch copy of the component being drawn (reused every frame)
+    std::vector<unsigned char> m_scratch;
 
     void MarkDirty() const { if (m_document) m_document->MarkDirty(); }
 };

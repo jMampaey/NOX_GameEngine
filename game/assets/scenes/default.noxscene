@@ -111,7 +111,11 @@
         "scale": [1.0, 1.0, 1.0]
       },
       "components": {
-        "game.Health": { "current": 80.0, "max": 100.0 }
+        "game.Health": {
+          "current": 100.0,
+          "max": 100.0,
+          "invulnerable": false
+        }
       }
     }
   ]

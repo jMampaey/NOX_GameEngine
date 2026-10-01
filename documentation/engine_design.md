@@ -1624,10 +1624,13 @@ Agreed order after Phase 15 (2026-09-30). Each item builds on the one before it.
 - [x] `SceneSerializer::ResolveUnresolvedComponents(scene)` turns unresolved components into real ones for every type registered now. Needed because the editor opens the default scene *before* `game.dll` registers its components: `main.cpp` calls it right after `LoadGame`, and `EditorUI::OnGameReloaded` after every hot reload (a rebuild may add types). A component that fails validation stays unresolved, with a warning.
 - [x] Tests (`tests/systems/test_scene_serializer_components.cpp`, 13 cases): exact round trip of every field type, JSON encoding, no `components` key when empty, `VisibleIf`, defaults for missing fields, unknown fields, 13 invalid-value cases (each leaves the scene untouched), unresolved kept and written back, unresolved becoming real, Duplicate, the Play snapshot round trip, unresolved bookkeeping
 
-### Step 4b — Reflected Inspector
-- [ ] Inspector: one generic `DrawComponent(info, data)` drawing every field from its `FieldType` and metadata (range, angle, colour, enum combo, tooltip, read-only, `VisibleIf`)
-- [ ] *Add Component* / *Remove* driven by the registry; unresolved components listed read-only with their name
-- [ ] Edits call `SceneDocument::MarkDirty`, like the existing Inspector fields
+### Step 4b — Reflected Inspector ✅
+- [x] Inspector component sections: every generic component on the entity, one widget per field chosen by `FieldType` and metadata — checkbox; `SliderInt` / `SliderFloat` with `Range`, drags without; `DragFloat3/4` (clamped with `Range`); degrees format for `Angle`; colour picker for `.Color()` (`uint32_t` packed like the tint override, or `vec4`); enum combo of its names; `InputText` for `char[N]`; asset combo of the field's `AssetKind` from the AssetDatabase (mesh picks are `Request`ed like the Mesh section), a label when the field has no kind. Tooltips shown, `ReadOnly` greyed out, `Hidden` and inactive `VisibleIf` fields skipped.
+- [x] The header's close button removes the component; *Add Component* lists every registered component the entity doesn't have, in registry order
+- [x] Edits never touch the scene directly: the widgets edit a copy, and `ComponentEdit::Commit` (`editor/src/component_edit.cpp`) runs the component's `Validate` before copying it in. A rejected edit is not applied and its reason is shown under the component ("Not applied: current must not exceed max") — the scene always stays in a state that saves and loads.
+- [x] Unresolved components are listed read-only with their stored JSON and a "not registered" note; the close button removes them
+- [x] Every accepted edit, add and remove calls `SceneDocument::MarkDirty`. Editable in Play mode, like the Camera section (Stop restores).
+- [x] Tests (`tests/systems/test_component_edit.cpp`, 6 cases): the Add Component list, `Commit` applying a valid edit, rejecting an invalid one with the scene unchanged, failing for a removed component, resetting its error
 
 ### Step 5 — Migrate the engine components (one per commit)
 **Where engine declarations live:** `NOX_COMPONENT` adds a component to the list of every DLL that compiles it. Engine component declarations must therefore sit in headers or sources that `game.dll` never compiles — otherwise `game.dll` registers `nox.Transform` a second time and gets `DuplicateName`. Game code that needs an engine component's type gets it from a header without the macro. Decide the exact split at the start of this step.
