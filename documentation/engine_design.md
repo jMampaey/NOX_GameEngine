@@ -117,7 +117,7 @@ extern "C" __declspec(dllexport) void       DestroyRenderer(IRenderer*);
 ```
 /
 ├── shared/
-│   └── include/                # Pure abstract headers — no DLL
+│   └── include/                # Headers shared across DLLs — interfaces + header-only utilities
 │       ├── i_module.hpp
 │       ├── i_platform.hpp
 │       ├── i_renderer.hpp
@@ -126,26 +126,60 @@ extern "C" __declspec(dllexport) void       DestroyRenderer(IRenderer*);
 │       ├── i_audio.hpp
 │       ├── i_game_module.hpp
 │       ├── i_scripting.hpp
-│       ├── i_debug_draw.hpp    # IDebugDraw, DebugDrawSettings, DebugDrawOptions
-│       ├── log.hpp             # Header-only leveled logging (Log::Info, …)
-│       ├── game_context.hpp    # POD of interface pointers passed to IGameModule::Init
-│       ├── module_loader.hpp   # ScopedModule<T> RAII DLL loader
+│       ├── i_debug_draw.hpp        # IDebugDraw, DebugDrawSettings, DebugDrawOptions
+│       ├── game_context.hpp        # POD of interface pointers passed to IGameModule::Init
+│       ├── module_loader.hpp       # ScopedModule<T> RAII DLL loader
+│       ├── log.hpp                 # Header-only leveled logging (Log::Info, …)
 │       ├── math.hpp
-│       └── types.hpp           # EntityId, Vec3, Mat4, Vertex, MeshHandle, …
+│       ├── camera_math.hpp
+│       ├── types.hpp               # EntityId, Vec3, Mat4, Vertex, MeshHandle, …
+│       ├── event_bus.hpp
+│       ├── event_queue.hpp
+│       ├── event_payload.hpp
+│       ├── file_utils.hpp
+│       ├── asset_id.hpp            # UUID-based AssetID
+│       ├── asset_meta.hpp          # .meta sidecar files
+│       ├── asset_events.hpp
+│       ├── nox_mesh.hpp            # Cooked binary formats
+│       ├── nox_tex.hpp
+│       ├── nox_scene.hpp
+│       ├── resource_registry.hpp   # ResourceRegistry<K, Traits> template
+│       ├── mesh_registry.hpp       # using MeshRegistry = ResourceRegistry<AssetID, MeshTraits>
+│       ├── texture_registry.hpp    # using TextureRegistry = ResourceRegistry<AssetID, TextureTraits>
+│       ├── material_registry.hpp
+│       ├── mesh_loader.hpp
+│       ├── texture_loader.hpp
+│       ├── render_system.hpp
+│       ├── physics_sync.hpp
+│       ├── scene_assets.hpp
+│       └── scene_serializer.hpp    # JSON scene save/load
 │
 ├── engine/
 │   ├── core/
 │   │   ├── CMakeLists.txt
 │   │   └── src/
-│   │       ├── ecs/
-│   │       ├── events/
-│   │       └── memory/
+│   │       ├── assets/             # asset_id.cpp
+│   │       ├── ecs/                # registry.cpp/.hpp
+│   │       ├── events/             # event_bus.cpp
+│   │       ├── io/                 # file_utils.cpp
+│   │       ├── memory/             # linear_allocator, pool_allocator
+│   │       ├── resources/          # mesh/texture/material registries + loaders
+│   │       └── systems/            # render_system, physics_sync, scene_assets, scene_serializer
 │   ├── renderer/
+│   │   └── src/
+│   │       ├── d3d12_renderer.cpp/.hpp   # Multi-view (RenderView, MAX_VIEWS = 4)
+│   │       └── shaders/
+│   │           └── mesh_shader.hlsl
 │   ├── scene/
+│   │   └── src/scene_manager.cpp/.hpp
 │   ├── physics/
+│   │   └── src/physics_module.cpp/.hpp, jolt_config.hpp
 │   ├── audio/
+│   │   └── src/audio_module.cpp/.hpp, miniaudio_config.hpp
 │   ├── scripting/
+│   │   └── src/scripting_module.cpp/.hpp   # game.dll hot-reload (stage → swap)
 │   ├── debugdraw/
+│   │   └── src/debug_draw_module.cpp/.hpp
 │   └── platform/
 │       └── src/
 │           └── win32_platform.cpp
@@ -153,21 +187,33 @@ extern "C" __declspec(dllexport) void       DestroyRenderer(IRenderer*);
 ├── editor/
 │   ├── CMakeLists.txt
 │   └── src/
-│       ├── main.cpp                # EditorApp — owns module lifetime, main loop
-│       ├── editor_camera.cpp/.hpp  # Free-fly WASD+mouse camera
-│       ├── editor_ui.cpp/.hpp      # Dockspace, Window/Debug menus, panel loop
-│       ├── editor_theme.cpp/.hpp   # Fonts, colours, metrics, DPI scale
-│       ├── notifications.cpp/.hpp  # Toasts in the bottom-right corner
-│       ├── asset_watcher.cpp/.hpp  # Background cook + hot-reload events
-│       ├── log_capture.cpp/.hpp    # Tees stdout/stderr into the Console panel
+│       ├── main.cpp                    # EditorApp — owns module lifetime, main loop
+│       ├── editor_camera.cpp/.hpp      # Free-fly WASD+mouse camera
+│       ├── editor_ui.cpp/.hpp          # Dockspace, Window/Debug menus, panel loop
+│       ├── editor_theme.cpp/.hpp       # Fonts, colours, metrics, DPI scale
+│       ├── notifications.cpp/.hpp      # Toasts in the bottom-right corner
+│       ├── asset_watcher.cpp/.hpp      # Background cook + hot-reload events
+│       ├── asset_database.cpp/.hpp     # AssetID ↔ path lookup for the editor
+│       ├── asset_reloader.cpp/.hpp     # Applies hot-reload events to live registries
+│       ├── log_capture.cpp/.hpp        # Tees stdout/stderr into the Console panel
 │       ├── crash_handler.cpp/.hpp
+│       ├── mouse_capture.cpp/.hpp
+│       ├── picking.cpp/.hpp            # Ray-vs-AABB entity picking
+│       ├── scene_gizmo.cpp/.hpp        # ImGuizmo wrapper (left-handed view fix)
+│       ├── selection_outline.cpp/.hpp  # Mask + edge selection outline
+│       ├── play_controller.cpp/.hpp    # Play/Stop via serializer snapshot
+│       ├── scene_document.cpp/.hpp     # Open scene file, dirty state, save/load
+│       ├── scene_edit.cpp/.hpp         # Editor-side scene mutations
+│       ├── debug_showcase.cpp/.hpp     # Debug-draw showcase scene
 │       └── panels/
-│           ├── i_panel.hpp             # Base class: name, open flag, Tick/Draw
-│           ├── panel_utils.hpp         # Shared ImGui helpers (tint pack/unpack, FileName)
+│           ├── i_panel.hpp                 # Base class: name, open flag, Tick/Draw
+│           ├── panel_utils.hpp             # Shared ImGui helpers (tint pack/unpack, FileName)
 │           ├── scene_tree_panel.cpp/.hpp
-│           ├── inspector_panel.cpp/.hpp  # Transform + per-entity material/tint
-│           ├── materials_panel.cpp/.hpp  # Shared material library (closed by default)
-│           ├── viewport_panel.cpp/.hpp
+│           ├── inspector_panel.cpp/.hpp    # Transform + per-entity material/tint
+│           ├── materials_panel.cpp/.hpp    # Shared material library (closed by default)
+│           ├── scene_view_panel.cpp/.hpp   # Editor camera view (was viewport_panel)
+│           ├── game_view_panel.cpp/.hpp    # Game camera view
+│           ├── play_toolbar.hpp
 │           ├── performance_panel.cpp/.hpp
 │           ├── assets_panel.cpp/.hpp
 │           └── console_panel.cpp/.hpp
@@ -175,6 +221,18 @@ extern "C" __declspec(dllexport) void       DestroyRenderer(IRenderer*);
 ├── game/
 │   ├── CMakeLists.txt
 │   └── src/
+│       └── game_module.cpp/.hpp
+│
+├── tools/
+│   └── cooker/
+│       ├── CMakeLists.txt          # engine.cooker.objects OBJECT lib + engine.cooker CLI
+│       └── src/
+│           ├── main.cpp
+│           ├── cooker.cpp/.hpp
+│           ├── asset_scanner.cpp/.hpp  # UUID assignment, duplicate resolution
+│           ├── asset_meta.cpp
+│           ├── obj_parser.cpp/.hpp
+│           └── stb_impl.cpp
 │
 ├── sandbox/                    # ⚠️ DROPPED — removed from the build in `0b795ac`; files still on
 │   ├── CMakeLists.txt          #   disk untracked. Not migrated — physically delete when cleaning up.
@@ -186,15 +244,25 @@ extern "C" __declspec(dllexport) void       DestroyRenderer(IRenderer*);
 │   ├── main.cpp                # doctest entry point, shared by all three targets
 │   ├── support/                # shared helpers — headers only
 │   │   ├── stub_renderer.hpp   #   RecordingRenderer: the one IRenderer fake
-│   │   └── cooked_files.hpp    #   write minimal cooked files for registry tests
+│   │   ├── cooked_files.hpp    #   write minimal cooked files for registry tests
+│   │   ├── test_files.hpp
+│   │   ├── test_file_io.hpp
+│   │   └── test_paths.hpp
 │   ├── core/                   # allocators, ECS registry, events, math, log, file utils
 │   ├── modules/                # renderer, scene, scripting, physics (+ baseline), audio
 │   ├── resources/              # loaders; mesh / texture / material / resource registries
-│   ├── assets/                 # OBJ import, winding, cooker, cooked formats, AssetID, .meta, scanner, watcher
+│   ├── assets/                 # OBJ import + handedness, winding, cooker, cooked formats,
+│   │                           #   AssetID, .meta, scanner, watcher
 │   ├── systems/                # serializer, render system, physics sync, asset reloader,
-│   │                           #   play controller, scene document, scene edit
+│   │                           #   play controller, scene document, scene edit,
+│   │                           #   picking, selection outline
 │   └── soak/                   # engine.soak: DLL lifetime, integrated, hot-reload race,
 │                               #   asset identity, scene
+│
+├── documentation/
+│   ├── engine_design.md
+│   ├── command_cheat_sheet.md
+│   └── code_analysis_*.md
 │
 ├── vcpkg.json                # vcpkg manifest — declares all dependencies
 ├── vcpkg-configuration.json  # pins registry baseline for reproducible builds
@@ -668,7 +736,7 @@ Phases 0–9 are complete. All milestones met and verified by the test suite.
 - [x] 3D positional audio with listener transform
 - [x] Engine-managed sound instance lifetime via `SoundID`
 
-**Milestone:** Physics simulation running with Jolt, 3D audio via miniaudio. ✅ *(Test count as of Phase 8: 158 in `engine.tests`, 166 total. Current count as of the 2026-09-25 review fixes: 286 in `engine.tests` + 14 in `engine.soak` = 300 total.)*
+**Milestone:** Physics simulation running with Jolt, 3D audio via miniaudio. ✅ *(Test count as of Phase 8: 158 in `engine.tests`, 166 total. Current count as of the 2026-09-30 review: 531 in `engine.tests` + 18 in `engine.soak` = 549 total.)*
 
 ---
 
@@ -699,7 +767,7 @@ Phases 0–9 are complete. All milestones met and verified by the test suite.
 
 Sixth code analysis run on 2026-09-25 at commit `4692a50` (14 commits, +3,147/−991 lines across 55 files since `fa5d8f5`). This cycle added `engine.debugdraw.dll`, leveled logging (`Log` / `LogCapture` / Console panel) and `IPhysics` debug readback (`GetDebugBodies`, `DebugBodyInfo`, `MotionType`). The review's findings and their fixes are recorded directly below; older items follow unchanged, with open ones carried forward. Earlier history: fifth review 2026-09-18 at `fa5d8f5`, fourth review 2026-07-13.
 
-Test count after these fixes: 286 in `engine.tests` + 14 in `engine.soak` = 300 total.
+Test count after these fixes: 286 in `engine.tests` + 14 in `engine.soak` = 300 total. *(As of the 2026-09-30 review: 531 in `engine.tests` + 18 in `engine.soak` = 549 total.)*
 
 ---
 
@@ -1438,10 +1506,10 @@ Agreed order after Phase 15 (2026-09-30). Each item builds on the one before it.
 
 1. **Phase 16 — Static analysis in CI.** Done before the large refactor below, because a big mechanical change is exactly where silent regressions slip in.
 2. **Phase 17 — Component system & reflection.** One phase, designed together. Reflection describes a component (fields, types, metadata such as "this `AssetID` must be a Mesh"); a type-erased component registry lets both the engine and `game.dll` register components without touching engine code. Makes the serializer, the Inspector and `game.dll` hot reload generic. Design points:
-  - Stable, explicit component names (`"nox.Transform"`, `"game.Health"`) hashed for identity — never EnTT's default `type_id` across DLLs. The same name is the `.noxscene` key.
-  - Hot reload: serialize game-owned components through reflection before `game.dll` unloads, re-register and restore after reload (fields matched by name).
-  - Migrate the existing components one at a time; keep the `.noxscene` v1 loader until all are moved (format v2).
-  - Resolve the `GameContext` ownership item here.
+- Stable, explicit component names (`"nox.Transform"`, `"game.Health"`) hashed for identity — never EnTT's default `type_id` across DLLs. The same name is the `.noxscene` key.
+- Hot reload: serialize game-owned components through reflection before `game.dll` unloads, re-register and restore after reload (fields matched by name).
+- Migrate the existing components one at a time; keep the `.noxscene` v1 loader until all are moved (format v2).
+- Resolve the `GameContext` ownership item here.
 3. **Asset/content browser.** Backend exists (`AssetDatabase`). Drag-and-drop onto reflected `AssetID` fields, type-checked by the field metadata. Rendered thumbnails later, reusing the render-view path.
 4. **Editor billboards.** Icon per component type from reflection metadata; icons are assets; picking tests billboard screen rects before mesh bounds.
 
