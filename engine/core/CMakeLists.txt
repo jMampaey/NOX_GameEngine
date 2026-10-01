@@ -11,6 +11,7 @@ target_sources(engine.core.objects PRIVATE
         src/memory/linear_allocator.cpp
         src/memory/pool_allocator.cpp
         src/ecs/registry.cpp
+        src/ecs/component_registry.cpp
         src/events/event_bus.cpp
         src/resources/material_registry.cpp
         src/resources/mesh_loader.cpp

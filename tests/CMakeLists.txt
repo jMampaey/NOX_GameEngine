@@ -1,7 +1,7 @@
 ﻿# tests/
 #
 # Test sources are grouped by what they test:
-#   core/       engine.core building blocks — allocators, ECS registry, events, math, logging
+#   core/       engine.core building blocks — allocators, ECS registry, events, math, logging, reflection
 #   modules/    the DLL modules through their interfaces — renderer, scene, scripting, physics, audio
 #   resources/  runtime asset loading — loaders and the mesh / texture / material registries
 #   assets/     the asset pipeline — OBJ import, cooking, .meta files, AssetID, scanner, watcher
@@ -25,6 +25,7 @@ target_sources(engine.tests PRIVATE
         core/test_math.cpp
         core/test_log.cpp
         core/test_file_utils.cpp
+        core/test_reflection.cpp
 
         # modules
         modules/test_renderer.cpp

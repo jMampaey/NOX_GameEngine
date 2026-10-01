@@ -17,7 +17,9 @@
 //      being replaced, error 32: still locked). The CURRENT game then keeps
 //      running untouched, and the reload is retried every kRetryDelayMs, up
 //      to kMaxRetries times.
-//   2. Only then: SaveState → Shutdown → unload the old game.
+//   2. Only then: SaveState → Shutdown → unload the old game. Unloading
+//      removes the old game's components from the ComponentRegistry (they
+//      point into the DLL being freed), see UnloadDLL.
 //   3. Create + Init the new game (ActivateDLL), LoadState.
 // So an early or failed reload never loses the running game or its state.
 class ScriptingModule : public IScripting {
@@ -93,7 +95,9 @@ private:
     // stored context. On failure the staged DLL is unloaded and deleted.
     bool ActivateDLL(const StagedDLL& staged);
 
-    // Unload without touching state — raw DLL teardown only
+    // Unload without touching game state: unregister the game's components,
+    // destroy the module, free the library. Every path that frees game.dll
+    // goes through here.
     void UnloadDLL();
 
     // Build a unique temp path for the copy:  game_<timestamp>.dll

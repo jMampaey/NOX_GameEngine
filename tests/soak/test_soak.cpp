@@ -1,6 +1,7 @@
 ﻿#include <doctest/doctest.h>
 #include "module_loader.hpp"
 #include "game_context.hpp"
+#include "component_registry.hpp"
 
 #include <cstdio>
 #include <string>
@@ -310,5 +311,59 @@ TEST_SUITE("Soak - engine.scripting.dll") {
 
         const DWORD handles_after = GetHandleCount();
         CHECK(handles_after <= handles_before + 10);
+    }
+
+    // Phase 17, Step 2: every reload unregisters the old game.dll's components
+    // and the new one registers them again. After each reload the registry
+    // must hold exactly one entry per game component, all pointing into the
+    // live DLL — reading every entry would fault on a dangling one.
+    TEST_CASE("ReloadGame 200 times keeps exactly one registration per game component") {
+        ScopedModule<IScripting> f;
+        REQUIRE(f.Load("engine.scripting.dll", "CreateScripting", "DestroyScripting"));
+
+        ComponentRegistry registry;
+        GameContext context;
+        context.components = &registry;
+
+        IScripting* scripting = f.Create();
+        REQUIRE(scripting != nullptr);
+        scripting->Init();
+        if (!scripting->LoadGame(GameDllPath().c_str(), context)) {
+            // game.dll not built: nothing to soak
+            scripting->Shutdown();
+            f.Destroy(scripting);
+            return;
+        }
+
+        const uint32_t expected = registry.Count();
+        REQUIRE(expected > 0);
+        const DWORD handles_before = GetHandleCount();
+
+        uint32_t reloads = 0;
+        scripting->SetReloadCallback([](void* ud) { ++*static_cast<uint32_t*>(ud); }, &reloads);
+
+        bool consistent = true;
+        {
+            SuppressStdout suppress;
+            for (auto i = 0; i < 200 && consistent; ++i) {
+                scripting->ReloadGame();
+                if (registry.Count() != expected || registry.Find("game.Health") == nullptr) consistent = false;
+                for (uint32_t c = 0; c < registry.Count() && consistent; ++c) {
+                    const ComponentInfo* info = registry.At(c);
+                    if (registry.OwnerAt(c) != ComponentOwner::Game || info->name[0] == '\0') consistent = false;
+                    for (uint32_t fi = 0; fi < info->fieldCount; ++fi) {
+                        if (info->fields[fi].name[0] == '\0') consistent = false;
+                    }
+                }
+            }
+        }
+
+        CHECK(consistent);
+        CHECK(reloads == 200);
+        CHECK(GetHandleCount() <= handles_before + 10);
+
+        scripting->Shutdown();
+        CHECK(registry.Count() == 0);
+        f.Destroy(scripting);
     }
 }

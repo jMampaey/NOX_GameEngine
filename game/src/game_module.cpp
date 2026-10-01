@@ -1,5 +1,10 @@
 ﻿#include "game_module.hpp"
 #include "math.hpp"
+#include "log.hpp"
+#include "component_registry.hpp"
+
+// Every component header, so each one lands in game.dll's component list
+#include "components/health.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -7,6 +12,15 @@
 
 bool GameModule::Init(const GameContext& context) {
     m_ctx = context;
+
+    // Register this DLL's components. The engine unregisters them when it
+    // unloads game.dll (see game_context.hpp), so Shutdown doesn't.
+    if (m_ctx.components) {
+        const RegisterAllResult result = RegisterAllComponents(*m_ctx.components, ComponentOwner::Game);
+        Log::Info("Game: registered {} component(s){}", result.registered,
+                  result.failed > 0 ? " - some failed, see errors above" : "");
+    }
+
     printf("Game: Init (level %d, score %d)\n", m_state.levelIndex, m_state.score);
     return true;
 }

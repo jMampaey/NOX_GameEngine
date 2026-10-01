@@ -22,6 +22,7 @@
 #include "mesh_registry.hpp"
 #include "texture_registry.hpp"
 #include "material_registry.hpp"
+#include "component_registry.hpp"
 #include "asset_reloader.hpp"
 #include "scene_serializer.hpp"
 #include "scene_assets.hpp"
@@ -102,6 +103,9 @@ struct EditorApp {
     MeshRegistry     meshRegistry;
     TextureRegistry  textureRegistry;
     MaterialRegistry materialRegistry;
+    // Every component type: the engine's, plus game.dll's while it is loaded
+    // (Phase 17). Outlives scripting — see Shutdown.
+    ComponentRegistry componentRegistry;
     AssetReloader    assetReloader; // registry hot reload, independent of game.dll
     PlayController   playController; // Edit / Play / Paused
     SceneDocument    sceneDocument;  // current scene file + unsaved changes
@@ -283,6 +287,10 @@ struct EditorApp {
         // ── Game ──────────────────────────────────────────────────────────
         // game.dll only adds behaviour now — it no longer creates the scene
 
+        // Engine components first, so they come before the game's in the
+        // registry's order. (None yet: they move over in Phase 17, Step 5.)
+        RegisterAllComponents(componentRegistry, ComponentOwner::Engine);
+
         GameContext ctx;
         ctx.scene            = scene;
         ctx.physics          = physics;
@@ -293,6 +301,7 @@ struct EditorApp {
         ctx.textureRegistry  = &textureRegistry;
         ctx.materialRegistry = &materialRegistry;
         ctx.debugDraw        = debugDraw;
+        ctx.components       = &componentRegistry;
 
         if (scripting->LoadGame("game.dll", ctx)) {
             ui.notifications.Push(ToastType::Success, "Game module loaded", "game.dll");
@@ -458,6 +467,16 @@ struct EditorApp {
         // Scripting shuts down first, while every module it may use is alive
         scripting->Shutdown();
         scriptingMod.Destroy(scripting);
+
+        // Unloading game.dll must have removed its components. Anything left
+        // points into freed memory, so only count them — reading the name
+        // could crash.
+        uint32_t leftover = 0;
+        for (uint32_t i = 0; i < componentRegistry.Count(); ++i) {
+            if (componentRegistry.OwnerAt(i) == ComponentOwner::Game) ++leftover;
+        }
+        if (leftover > 0) Log::Error("{} game component(s) still registered after game.dll unloaded", leftover);
+        componentRegistry.Clear();
 
         // The scene's assets belong to the editor now: release them while the
         // renderer is still alive

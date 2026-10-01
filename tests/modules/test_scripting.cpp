@@ -1,6 +1,7 @@
 ﻿#include <doctest/doctest.h>
 #include "i_scripting.hpp"
 #include "game_context.hpp"
+#include "component_registry.hpp"
 #include "module_loader.hpp"
 #include "scene_manager.hpp"
 #include "support/test_paths.hpp"
@@ -404,6 +405,191 @@ TEST_SUITE("Scripting - Tick") {
         REQUIRE(s->LoadGame(GameDllPath().c_str(), GameContext{}));
 
         s->Tick();
+
+        s->Shutdown();
+        f.mod.Destroy(s);
+    }
+}
+
+// ── Component registration (Phase 17, Step 2) ──────────────────────────────
+// game.dll registers its components (game.Health, …) from Init; ScriptingModule
+// must remove them every time it frees the DLL. A missed unregister leaves
+// ComponentInfo pointers into an unloaded DLL — these tests read through
+// every remaining entry after each step, so that would crash here.
+
+namespace {
+
+    uint32_t CountOwned(const ComponentRegistry& registry, const ComponentOwner owner) {
+        uint32_t count = 0;
+        for (uint32_t i = 0; i < registry.Count(); ++i) {
+            if (registry.OwnerAt(i) == owner) ++count;
+        }
+        return count;
+    }
+
+    // Reads every entry's name and fields — touches game.dll's memory for
+    // game-owned entries, so a dangling one faults
+    void TouchAllEntries(const ComponentRegistry& registry) {
+        for (uint32_t i = 0; i < registry.Count(); ++i) {
+            const ComponentInfo* info = registry.At(i);
+            REQUIRE(info != nullptr);
+            CHECK(std::strlen(info->name) > 0);
+            for (uint32_t f = 0; f < info->fieldCount; ++f) CHECK(std::strlen(info->fields[f].name) > 0);
+        }
+    }
+
+    void ConstructNothing(void*) {}
+
+    // An engine-owned entry that must survive every game load / reload / unload
+    ComponentInfo EngineInfo() {
+        ComponentInfo info;
+        info.name      = "nox.TestEngineComponent";
+        info.id        = HashComponentName(info.name);
+        info.size      = 4;
+        info.alignment = 4;
+        info.construct = &ConstructNothing;
+        return info;
+    }
+
+} // namespace
+
+TEST_SUITE("Scripting - component registration") {
+    TEST_CASE("LoadGame registers game.dll's components as Game-owned") {
+        ScriptingFixture f;
+        REQUIRE(f.Valid());
+
+        ComponentRegistry registry;
+        GameContext context;
+        context.components = &registry;
+
+        IScripting* s = f.mod.Create();
+        REQUIRE(s != nullptr);
+        s->Init();
+        REQUIRE(s->LoadGame(GameDllPath().c_str(), context));
+
+        const ComponentInfo* health = registry.Find("game.Health");
+        REQUIRE(health != nullptr);
+        CHECK(registry.OwnerAt(0) == ComponentOwner::Game);
+        CHECK(health->fieldCount == 3);
+        CHECK(FindField(*health, "max") != nullptr);
+        CHECK(CountOwned(registry, ComponentOwner::Engine) == 0);
+
+        s->Shutdown();
+        f.mod.Destroy(s);
+    }
+
+    TEST_CASE("ReloadGame replaces the game's components instead of duplicating them") {
+        ScriptingFixture f;
+        REQUIRE(f.Valid());
+
+        ComponentRegistry registry;
+        GameContext context;
+        context.components = &registry;
+
+        IScripting* s = f.mod.Create();
+        REQUIRE(s != nullptr);
+        s->Init();
+        REQUIRE(s->LoadGame(GameDllPath().c_str(), context));
+
+        const uint32_t gameCount = CountOwned(registry, ComponentOwner::Game);
+        REQUIRE(gameCount > 0);
+
+        auto reloads = 0;
+        s->SetReloadCallback([](void* ud) { ++*static_cast<int*>(ud); }, &reloads);
+
+        for (auto i = 0; i < 3; ++i) {
+            CAPTURE(i);
+            s->ReloadGame();
+            REQUIRE(s->GetGame() != nullptr);
+            CHECK(CountOwned(registry, ComponentOwner::Game) == gameCount);
+            TouchAllEntries(registry); // all entries point into the NEW game.dll
+            CHECK(registry.Find("game.Health") != nullptr);
+        }
+        CHECK(reloads == 3);
+
+        s->Shutdown();
+        f.mod.Destroy(s);
+    }
+
+    TEST_CASE("UnloadGame and Shutdown remove the game's components and keep the engine's") {
+        ScriptingFixture f;
+        REQUIRE(f.Valid());
+
+        ComponentRegistry registry;
+        const ComponentInfo engineInfo = EngineInfo();
+        REQUIRE(registry.Register(&engineInfo, ComponentOwner::Engine) == RegisterResult::Ok);
+
+        GameContext context;
+        context.components = &registry;
+
+        IScripting* s = f.mod.Create();
+        REQUIRE(s != nullptr);
+        s->Init();
+
+        REQUIRE(s->LoadGame(GameDllPath().c_str(), context));
+        CHECK(CountOwned(registry, ComponentOwner::Game) > 0);
+        CHECK(registry.At(0) == &engineInfo); // engine entry stays first
+
+        s->UnloadGame();
+        CHECK(CountOwned(registry, ComponentOwner::Game) == 0);
+        CHECK(registry.Find("game.Health") == nullptr);
+        CHECK(registry.Count() == 1);
+        CHECK(registry.Find(engineInfo.id) == &engineInfo);
+
+        // Load again, then let Shutdown do the unloading
+        REQUIRE(s->LoadGame(GameDllPath().c_str(), context));
+        CHECK(registry.Find("game.Health") != nullptr);
+        s->Shutdown();
+        CHECK(CountOwned(registry, ComponentOwner::Game) == 0);
+        CHECK(registry.Count() == 1);
+
+        f.mod.Destroy(s);
+    }
+
+    TEST_CASE("A reload that can't stage the new DLL keeps the running game's components") {
+        ScriptingFixture f;
+        REQUIRE(f.Valid());
+
+        ComponentRegistry registry;
+        GameContext context;
+        context.components = &registry;
+
+        IScripting* s = f.mod.Create();
+        REQUIRE(s != nullptr);
+        s->Init();
+        REQUIRE(s->LoadGame(GameDllPath().c_str(), context));
+        const uint32_t gameCount = CountOwned(registry, ComponentOwner::Game);
+
+        // Same lock as the "isn't ready" suite: CopyFile fails, the old game runs on
+        HANDLE lock = CreateFileA(GameDllPath().c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING,
+                                  FILE_ATTRIBUTE_NORMAL, nullptr);
+        REQUIRE(lock != INVALID_HANDLE_VALUE);
+        s->ReloadGame();
+        CHECK(CountOwned(registry, ComponentOwner::Game) == gameCount);
+        TouchAllEntries(registry);
+
+        CloseHandle(lock);
+        Sleep(400);
+        s->Tick(); // the retry completes the reload
+        CHECK(CountOwned(registry, ComponentOwner::Game) == gameCount);
+        TouchAllEntries(registry);
+
+        s->Shutdown();
+        f.mod.Destroy(s);
+    }
+
+    TEST_CASE("A game without a component registry still loads, reloads and unloads") {
+        ScriptingFixture f;
+        REQUIRE(f.Valid());
+
+        IScripting* s = f.mod.Create();
+        REQUIRE(s != nullptr);
+        s->Init();
+        REQUIRE(s->LoadGame(GameDllPath().c_str(), GameContext{})); // components == nullptr
+        s->ReloadGame();
+        CHECK(s->GetGame() != nullptr);
+        s->UnloadGame();
+        CHECK(s->GetGame() == nullptr);
 
         s->Shutdown();
         f.mod.Destroy(s);

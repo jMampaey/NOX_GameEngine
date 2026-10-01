@@ -1,4 +1,5 @@
 ﻿#include "scripting_module.hpp"
+#include "component_registry.hpp"
 
 #include <atomic>
 #include <cstdio>
@@ -236,6 +237,14 @@ bool ScriptingModule::ActivateDLL(const StagedDLL& staged) {
 }
 
 void ScriptingModule::UnloadDLL() {
+    // The registry borrows each game component's ComponentInfo — name, fields
+    // and function pointers all live in game.dll. Remove them while the DLL is
+    // still mapped; after FreeLibrary they would dangle (Phase 17, Step 2).
+    if (m_context.components) {
+        const uint32_t removed = m_context.components->UnregisterAllOwnedBy(ComponentOwner::Game);
+        if (removed > 0) printf("Scripting: unregistered %u game component(s)\n", removed);
+    }
+
     if (m_gameModule && m_fnDestroy) m_fnDestroy(m_gameModule);
 
     m_gameModule = nullptr;
