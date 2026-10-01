@@ -30,6 +30,7 @@ target_sources(engine.tests PRIVATE
         # modules
         modules/test_renderer.cpp
         modules/test_scene.cpp
+        modules/test_scene_components.cpp
         modules/test_scripting.cpp
         modules/test_physics.cpp
         modules/test_physics_baseline.cpp

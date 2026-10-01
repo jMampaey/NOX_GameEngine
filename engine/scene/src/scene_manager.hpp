@@ -4,6 +4,9 @@
 #include <types.hpp>
 #include "ecs/registry.hpp"
 
+#include <unordered_map>
+#include <vector>
+
 // Component stored on every scene entity
 struct TransformComponent {
     vec3 position = {0.0f, 0.0f, 0.0f};
@@ -54,7 +57,7 @@ class SceneManager : public IScene {
 public:
     // IModule
     bool Init() override { return true; }
-    void Shutdown() override { m_registry.Raw().clear(); }
+    void Shutdown() override;
 
     // IScene
     EntityID CreateEntity(const char* entityName) override;
@@ -83,7 +86,7 @@ public:
     void SetMaterial(EntityID entity, MaterialHandle handle, uint32_t tintOverride = 0xFFFFFFFF) override;
     void GetMaterial(EntityID entity, MaterialHandle* outHandle, uint32_t* outTint) override;
 
-    void Clear() override { m_registry.Raw().clear(); }
+    void Clear() override;
     void SetEntityName(EntityID entity, const char* name) override;
     uint32_t GetAllEntities(EntityID* outBuffer, uint32_t maxCount) override;
     EntityID FindEntityByName(const char* name) override;
@@ -102,8 +105,40 @@ public:
     bool HasDebugShowcase(EntityID entity) override;
     EntityID FindDebugShowcase() override;
 
+    void* AddComponent(EntityID entity, const ComponentInfo& info) override;
+    bool RemoveComponent(EntityID entity, ComponentTypeID type) override;
+    bool HasComponent(EntityID entity, ComponentTypeID type) override;
+    void* GetComponentData(EntityID entity, ComponentTypeID type, uint32_t expectedSize) override;
+    uint32_t GetComponentTypes(EntityID entity, ComponentTypeID* outBuffer, uint32_t maxCount) override;
+    uint32_t GetEntitiesWith(ComponentTypeID type, EntityID* outBuffer, uint32_t maxCount) override;
+    bool GetComponentLayout(ComponentTypeID type, uint32_t* outSize, uint32_t* outAlignment) override;
+    uint32_t RemoveComponentType(ComponentTypeID type) override;
+
 private:
     Registry m_registry;
+
+    // One dense pool per generic component type (Phase 17, Step 3). Holds the
+    // type's layout and a copy of its name — never a pointer into the DLL
+    // that declared it, so the pool outlives a game.dll reload.
+    // Instances are packed: instance i lives at data[i * size]; entities[i]
+    // owns it. Removal swaps the last instance into the gap.
+    struct ComponentPool {
+        ComponentTypeID                        id        = INVALID_COMPONENT_TYPE;
+        uint32_t                               size      = 0;
+        uint32_t                               alignment = 0;
+        char                                   name[64]  = {};
+        std::vector<unsigned char>             data;
+        std::vector<EntityID>                  entities;
+        std::unordered_map<EntityID, uint32_t> index;
+    };
+
+    // Creation order, which GetComponentTypes reports
+    std::vector<ComponentPool> m_pools;
+
+    ComponentPool* FindPool(ComponentTypeID type);
+    static void RemoveFromPool(ComponentPool& pool, EntityID entity);
+    void RemoveAllGenericComponents(EntityID entity);
+    void ClearPools();
 
     mat4 LocalTransform(EntityID entity);
     uint32_t GetSiblingCount(EntityID parent);

@@ -2,7 +2,9 @@
 
 #include "math.hpp"
 
+#include <algorithm>
 #include <cstring>
+#include <new>
 #include <vector>
 
 // Entity lifecycle
@@ -33,7 +35,20 @@ void SceneManager::DestroyEntity(const EntityID entity) {
             parent == entity) parent = newParent;
     }
 
+    RemoveAllGenericComponents(entity);
     m_registry.DestroyEntity(entity);
+}
+
+void SceneManager::Clear() {
+    m_registry.Raw().clear();
+    // Instances go; pool layouts stay, so a reloaded game.dll can still be
+    // checked against them
+    ClearPools();
+}
+
+void SceneManager::Shutdown() {
+    m_registry.Raw().clear();
+    m_pools.clear();
 }
 
 // Hierarchy
@@ -329,6 +344,139 @@ EntityID SceneManager::FindDebugShowcase() {
     for (const EntityID entity : entities)
         if (HasDebugShowcase(entity) && (best == INVALID_ENTITY || entity < best)) best = entity;
     return best;
+}
+
+// ── Generic components (Phase 17, Step 3) ─────────────────────────────────
+
+SceneManager::ComponentPool* SceneManager::FindPool(const ComponentTypeID type) {
+    for (ComponentPool& pool : m_pools) {
+        if (pool.id == type) return &pool;
+    }
+    return nullptr;
+}
+
+void SceneManager::RemoveFromPool(ComponentPool& pool, const EntityID entity) {
+    const auto it = pool.index.find(entity);
+    if (it == pool.index.end()) return;
+
+    const uint32_t slot = it->second;
+    const uint32_t last = static_cast<uint32_t>(pool.entities.size()) - 1;
+    if (slot != last) {
+        // Trivially copyable by contract (CheckComponentType), so a byte copy moves it
+        std::memcpy(pool.data.data() + static_cast<size_t>(slot) * pool.size,
+                    pool.data.data() + static_cast<size_t>(last) * pool.size, pool.size);
+        pool.entities[slot]               = pool.entities[last];
+        pool.index[pool.entities[slot]]   = slot;
+    }
+    pool.entities.pop_back();
+    pool.data.resize(static_cast<size_t>(last) * pool.size);
+    pool.index.erase(entity);
+}
+
+void SceneManager::RemoveAllGenericComponents(const EntityID entity) {
+    for (ComponentPool& pool : m_pools) RemoveFromPool(pool, entity);
+}
+
+void SceneManager::ClearPools() {
+    for (ComponentPool& pool : m_pools) {
+        pool.data.clear();
+        pool.entities.clear();
+        pool.index.clear();
+    }
+}
+
+void* SceneManager::AddComponent(const EntityID entity, const ComponentInfo& info) {
+    if (entity == INVALID_ENTITY || !m_registry.IsValid(entity)) return nullptr;
+    if (info.id == INVALID_COMPONENT_TYPE || info.size == 0 || info.alignment == 0 || info.construct == nullptr)
+        return nullptr;
+    // Pool storage comes from operator new, which aligns to this
+    if (info.alignment > __STDCPP_DEFAULT_NEW_ALIGNMENT__) return nullptr;
+
+    ComponentPool* pool = FindPool(info.id);
+    if (!pool) {
+        ComponentPool created;
+        created.id        = info.id;
+        created.size      = info.size;
+        created.alignment = info.alignment;
+        if (info.name) strncpy_s(created.name, sizeof(created.name), info.name, _TRUNCATE);
+        m_pools.push_back(std::move(created));
+        pool = &m_pools.back();
+    } else if (pool->size != info.size || pool->alignment != info.alignment) {
+        return nullptr; // layout changed; see DropMismatchedComponentTypes
+    }
+
+    if (const auto it = pool->index.find(entity); it != pool->index.end())
+        return pool->data.data() + static_cast<size_t>(it->second) * pool->size;
+
+    const auto slot = static_cast<uint32_t>(pool->entities.size());
+    pool->data.resize(static_cast<size_t>(slot + 1) * pool->size);
+    pool->entities.push_back(entity);
+    pool->index.emplace(entity, slot);
+
+    void* data = pool->data.data() + static_cast<size_t>(slot) * pool->size;
+    info.construct(data);
+    return data;
+}
+
+bool SceneManager::RemoveComponent(const EntityID entity, const ComponentTypeID type) {
+    ComponentPool* pool = FindPool(type);
+    if (!pool || !pool->index.contains(entity)) return false;
+    RemoveFromPool(*pool, entity);
+    return true;
+}
+
+bool SceneManager::HasComponent(const EntityID entity, const ComponentTypeID type) {
+    const ComponentPool* pool = FindPool(type);
+    return pool && pool->index.contains(entity);
+}
+
+void* SceneManager::GetComponentData(const EntityID entity, const ComponentTypeID type, const uint32_t expectedSize) {
+    ComponentPool* pool = FindPool(type);
+    if (!pool || pool->size != expectedSize) return nullptr;
+    const auto it = pool->index.find(entity);
+    if (it == pool->index.end()) return nullptr;
+    return pool->data.data() + static_cast<size_t>(it->second) * pool->size;
+}
+
+uint32_t SceneManager::GetComponentTypes(const EntityID entity, ComponentTypeID* outBuffer, const uint32_t maxCount) {
+    uint32_t count = 0;
+    for (const ComponentPool& pool : m_pools) {
+        if (!pool.index.contains(entity)) continue;
+        if (outBuffer) {
+            if (count >= maxCount) break;
+            outBuffer[count] = pool.id;
+        }
+        ++count;
+    }
+    return count;
+}
+
+uint32_t SceneManager::GetEntitiesWith(const ComponentTypeID type, EntityID* outBuffer, const uint32_t maxCount) {
+    const ComponentPool* pool = FindPool(type);
+    if (!pool) return 0;
+    const auto total = static_cast<uint32_t>(pool->entities.size());
+    if (!outBuffer) return total;
+    const uint32_t written = total < maxCount ? total : maxCount;
+    std::copy_n(pool->entities.begin(), written, outBuffer);
+    return written;
+}
+
+bool SceneManager::GetComponentLayout(const ComponentTypeID type, uint32_t* outSize, uint32_t* outAlignment) {
+    const ComponentPool* pool = FindPool(type);
+    if (!pool) return false;
+    if (outSize) *outSize = pool->size;
+    if (outAlignment) *outAlignment = pool->alignment;
+    return true;
+}
+
+uint32_t SceneManager::RemoveComponentType(const ComponentTypeID type) {
+    for (auto it = m_pools.begin(); it != m_pools.end(); ++it) {
+        if (it->id != type) continue;
+        const auto removed = static_cast<uint32_t>(it->entities.size());
+        m_pools.erase(it);
+        return removed;
+    }
+    return 0;
 }
 
 // Factory functions

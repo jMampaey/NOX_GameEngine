@@ -1604,11 +1604,16 @@ Agreed order after Phase 15 (2026-09-30). Each item builds on the one before it.
 - [x] `game.Health` declared in `game/src/components/health.hpp` so registration is testable now; Step 7 finishes it end to end
 - [x] Tests: `Scripting - component registration` (5 cases: registered as `Game`, reload replaces instead of duplicating, unload keeps engine entries, a failed stage keeps the running game's entries, `GameContext{}` without a registry still works) and the soak case *ReloadGame 200 times keeps exactly one registration per game component*
 
-### Step 3 — Generic component access in `engine.scene`
-- [ ] `IScene` gains `AddComponent(entity, typeId)`, `RemoveComponent`, `HasComponent`, `GetComponentData(entity, typeId) → void*`, and `GetComponentTypes(entity, …)`
-- [ ] Type-erased dense storage for game components (one pool per `ComponentTypeID`, entity → index map)
-- [ ] Engine components answer the same calls through an adapter, so callers don't care which kind they hold
-- [ ] Tests (`tests/modules/test_scene.cpp`): add/get/remove for an engine and a game-style component, `DestroyEntity` and `Clear` release both
+### Step 3 — Generic component access in `engine.scene` ✅
+- [x] `IScene` gains `AddComponent(entity, const ComponentInfo&)`, `RemoveComponent`, `HasComponent`, `GetComponentData(entity, typeId, expectedSize)`, `GetComponentTypes`, `GetEntitiesWith`, `GetComponentLayout` and `RemoveComponentType`, plus typed wrappers `Add<T>` / `Get<T>` / `Has<T>` / `Remove<T>` for gameplay code. `AddComponent` takes the info rather than a registry lookup, so `engine.scene` doesn't depend on the registry.
+- [x] Type-erased dense storage in `SceneManager`: one pool per `ComponentTypeID` (bytes + entity list + entity → slot map), swap-with-last removal. A pool stores the size, alignment and a copied name — never a pointer into the declaring DLL — so game components survive a `game.dll` reload as plain bytes. Alignment above 16 (`__STDCPP_DEFAULT_NEW_ALIGNMENT__`) is refused.
+- [x] `GetComponentData` checks the caller's `sizeof(T)` against the pool, so a stale layout reads as absent instead of as garbage
+- [x] `DestroyEntity` and `Clear` release generic components; `Clear` keeps pool layouts for the reload check
+- [x] `DropMismatchedComponentTypes` (`shared/include/component_layout.hpp`), called by `ScriptingModule::ActivateDLL` after the new `game.dll` registers: removes every registered type whose pool layout no longer matches. Values are lost for those types until Step 6 migrates them by field name; unregistered types are left alone.
+- [ ] *(→ Step 5)* Engine components answer the same generic calls. Deferred: they are still EnTT components with typed accessors, and the adapter is designed together with their migration.
+- [x] Tests (`tests/modules/test_scene_components.cpp`, 15 cases): default construction, re-add keeps the value, invalid/destroyed entities, swap-removal keeps neighbours, growth to 1000 instances, destroy and clear, type and entity listing, layout mismatch, invalid and over-aligned infos, data surviving its `ComponentInfo`, `RemoveComponentType`, `DropMismatchedComponentTypes`
+
+**Known gap until Step 4:** Play → Stop and scene save/load go through the v1 serializer, which doesn't know generic components yet, so they are cleared by Stop and not saved. Nothing uses them yet.
 
 ### Step 4 — Reflected serializer & Inspector
 - [ ] Reflected read/write for every `FieldType` in `scene_serializer.cpp`, beside the v1 code (nothing removed yet)
@@ -1657,6 +1662,8 @@ engine/core/src/ecs/
 └── component_registry.cpp
 tests/core/
 └── test_reflection.cpp
+tests/modules/
+└── test_scene_components.cpp
 ```
 
 **Milestone:** every engine component is described by reflection, scenes save as `.noxscene` v2 and v1 files still load, the Inspector has no per-component code, and `game.Health` works end to end — Inspector, save/load, play mode and hot reload — without an engine change.

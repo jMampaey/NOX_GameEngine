@@ -1,5 +1,6 @@
 ﻿#include "scripting_module.hpp"
 #include "component_registry.hpp"
+#include "component_layout.hpp"
 
 #include <atomic>
 #include <cstdio>
@@ -230,6 +231,11 @@ bool ScriptingModule::ActivateDLL(const StagedDLL& staged) {
         DeleteFileA(staged.path);
         return false;
     }
+
+    // The scene kept the game's components as bytes across the reload; drop
+    // any type whose struct the new game.dll changed (Phase 17, Step 3)
+    if (m_context.scene && m_context.components)
+        DropMismatchedComponentTypes(*m_context.scene, *m_context.components);
 
     strncpy_s(m_loadedPath, sizeof(m_loadedPath), staged.path, _TRUNCATE);
     printf("Scripting: loaded %s\n", staged.path);

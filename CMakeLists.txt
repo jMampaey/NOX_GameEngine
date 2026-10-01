@@ -49,7 +49,8 @@ add_library(engine.interfaces INTERFACE
         shared/include/render_system.hpp
         shared/include/physics_sync.hpp
         shared/include/reflection.hpp            # Phase 17: component reflection
-        shared/include/component_registry.hpp)
+        shared/include/component_registry.hpp
+        shared/include/component_layout.hpp)
 target_include_directories(engine.interfaces INTERFACE
         "${CMAKE_SOURCE_DIR}/shared/include"
 )

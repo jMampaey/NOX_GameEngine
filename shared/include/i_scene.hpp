@@ -2,6 +2,7 @@
 
 #include "i_module.hpp"
 #include "types.hpp"
+#include "reflection.hpp"
 
 // ── IScene ─────────────────────────────────────────────────────────────────
 // The entity hierarchy and its components. All arguments are PODs or raw
@@ -103,4 +104,81 @@ struct IScene : IModule {
 
     // The showcase entity (lowest EntityID if several), or INVALID_ENTITY
     virtual EntityID FindDebugShowcase() = 0;
+
+    // ── Generic components (Phase 17, Step 3) ──────────────────────────────
+    // Reflected components stored by type ID in type-erased pools owned by the
+    // scene. game.dll components live here. The engine's own components
+    // (transform, mesh, …) still use the typed calls above until they are
+    // migrated in Step 5.
+    //
+    // A pool remembers each type's size and alignment, never a pointer into
+    // the DLL that declared it, so the data survives a game.dll hot reload as
+    // plain bytes (components are trivially copyable). After a reload,
+    // DropMismatchedComponentTypes (component_layout.hpp) removes types whose
+    // layout changed.
+    //
+    // Pointers returned by AddComponent / GetComponentData stay valid until
+    // the next AddComponent or RemoveComponent of the SAME type (the pool may
+    // grow or move its last element), or until the entity is destroyed.
+    // Main thread only.
+
+    // Adds the component with its default value (info.construct) and returns
+    // its data. If the entity already has it, returns the existing data
+    // unchanged. nullptr for an invalid entity, an invalid info, an alignment
+    // above 16, or a size/alignment that differs from the existing pool.
+    virtual void* AddComponent(EntityID id, const ComponentInfo& info) = 0;
+
+    // False if the entity didn't have it
+    virtual bool RemoveComponent(EntityID id, ComponentTypeID type) = 0;
+
+    virtual bool HasComponent(EntityID id, ComponentTypeID type) = 0;
+
+    // The component's data, or nullptr if the entity doesn't have it — or if
+    // expectedSize isn't the pool's size (a stale type after a reload).
+    virtual void* GetComponentData(EntityID id, ComponentTypeID type, uint32_t expectedSize) = 0;
+
+    // The generic components on an entity, in the order their pools were
+    // created. Same buffer convention as GetAllEntities.
+    virtual uint32_t GetComponentTypes(EntityID id, ComponentTypeID* outBuffer, uint32_t maxCount) = 0;
+
+    // Every entity with this component, in unspecified order. Same buffer
+    // convention as GetAllEntities.
+    virtual uint32_t GetEntitiesWith(ComponentTypeID type, EntityID* outBuffer, uint32_t maxCount) = 0;
+
+    // Size and alignment of the type's pool. False if no pool exists for it.
+    // Either out-pointer may be null.
+    virtual bool GetComponentLayout(ComponentTypeID type, uint32_t* outSize, uint32_t* outAlignment) = 0;
+
+    // Removes the component from every entity and forgets the pool's layout.
+    // Returns how many instances were removed.
+    virtual uint32_t RemoveComponentType(ComponentTypeID type) = 0;
+
+    // ── Typed wrappers for gameplay code ───────────────────────────────────
+    // T must be declared with NOX_COMPONENT. The ID is computed at compile
+    // time and sizeof(T) is checked, so a stale layout reads as "absent".
+    //
+    //     if (auto* hp = scene->Get<Health>(entity)) hp->current -= damage;
+
+    template <typename T>
+    T* Add(const EntityID id) {
+        reflection_detail::CheckComponentType<T>();
+        ComponentInfo info;
+        info.name      = ComponentName<T>();
+        info.id        = ComponentID<T>();
+        info.size      = static_cast<uint32_t>(sizeof(T));
+        info.alignment = static_cast<uint32_t>(alignof(T));
+        info.construct = &reflection_detail::Construct<T>;
+        return static_cast<T*>(AddComponent(id, info));
+    }
+
+    template <typename T>
+    T* Get(const EntityID id) {
+        return static_cast<T*>(GetComponentData(id, ComponentID<T>(), static_cast<uint32_t>(sizeof(T))));
+    }
+
+    template <typename T>
+    bool Has(const EntityID id) { return Get<T>(id) != nullptr; }
+
+    template <typename T>
+    bool Remove(const EntityID id) { return RemoveComponent(id, ComponentID<T>()); }
 };
