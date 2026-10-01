@@ -1551,6 +1551,88 @@ Agreed order after Phase 15 (2026-09-30). Each item builds on the one before it.
 
 ---
 
+## Phase 17 — Component System & Reflection
+
+**Goal:** a component is declared once — in the engine or in `game.dll` — and from that one declaration the serializer, the Inspector, play mode and hot reload all handle it. No engine file changes when `game.dll` adds a component.
+
+### Design decisions
+- **Stable string names are identity.** Every component has an explicit name (`"nox.Transform"`, `"game.Health"`). Its FNV-1a 64-bit hash is the runtime `ComponentTypeID`, and the name itself is the `.noxscene` key. EnTT's `type_id`/`type_hash` is never used across a DLL boundary. Two registrations with the same hash is a hard error at registration time, with both names in the message.
+- **Reflection is data, not codegen.** A component is described by a `ComponentInfo`: name, hash, size, alignment, flags, and an array of `FieldInfo` (name, `FieldType` tag, offset, metadata). Fields are declared with a small macro/builder next to the struct. No external parser or code generator.
+- **A closed set of field types.** `Bool`, `Int32`, `UInt32`, `Float`, `Vec3`, `Vec4`, `ColorRGBA8`, `AssetID`, `Enum`, `FixedString` (a `char[N]`). The serializer and Inspector each implement these once. A type not in the list can't be reflected — add it to the list instead.
+- **Field metadata** covers what the Inspector and validation need: `AssetKind` for `AssetID` fields (Mesh, Texture, …; used by the asset browser in the next roadmap item), min/max range, step, an angle flag (stored as degrees, shown as degrees), a tooltip, and `Hidden` / `ReadOnly`.
+- **Engine-owned registry and storage.** `ComponentRegistry` lives in `engine.core`, reaches `game.dll` through `GameContext`, and is not owned by `game.dll`. Game components are stored by `engine.scene` in type-erased dense storage (size + alignment from `ComponentInfo`). The only code pointers into `game.dll` are the optional construct-default / destruct functions, and those are removed before the DLL unloads (see Step 6). This avoids instantiating EnTT storage templates inside `game.dll`, whose vtables would dangle after a reload.
+- **Game components are plain data.** Reflected types only — no `std::string`, no owning pointers, no `std::vector`. This keeps them trivially copyable and relocatable, so storage can memcpy them and hot reload only has to go through serialization. Engine components may stay as normal EnTT components with hand-written accessors; they register the same `ComponentInfo` so serialization and the Inspector treat them identically.
+- **Entity-level data stays outside components.** `name`, `parent` and `order` remain entity fields in `.noxscene`, as in v1. The scene-level `materials` array also stays where it is.
+- **Format v2 alongside v1.** `.noxscene` v2 stores `components: { "nox.Transform": {…}, … }` per entity. The v1 loader stays and converts into the same intermediate `SceneData`. Saving always writes v2. Unknown component names on load are a Warning (kept as raw JSON and written back on save), not an error, so a scene survives opening in a build where a game component no longer exists.
+- **Validate before touching live state, same as v1.** The reflected loader parses and checks every field (type, range, `AssetKind`) into `SceneData` before `scene->Clear()`.
+
+### Step 1 — Reflection core
+- [ ] `shared/include/reflection.hpp`: `FieldType`, `FieldInfo`, `FieldMeta`, `ComponentInfo`, and the field-declaration macro/builder
+- [ ] `shared/include/component_registry.hpp` + `engine/core/src/ecs/component_registry.cpp`: `Register`, `Unregister`, `Find(hash)`, `Find(name)`, iteration in registration order
+- [ ] FNV-1a 64 hash as `constexpr`, so a component's ID is known at compile time
+- [ ] Tests (`tests/core/test_reflection.cpp`): field offsets and types for a dummy struct, duplicate-name and hash-collision rejection, lookup by name and hash, unregister then re-register
+
+### Step 2 — Registry ownership & `GameContext`
+- [ ] `ComponentRegistry*` added to `GameContext`. Update the ownership comment in `game_context.hpp` to cover it (engine-owned, valid from `Init` until `Shutdown` returns).
+- [ ] Each registration records its owner (`Engine` or `Game`). `UnregisterAllOwnedBy(Owner::Game)` exists for the reload path.
+- [ ] Resolve and tick the carried `GameContext` ownership item in *Fixes & Next Steps*
+- [ ] Tests: registering through the context, owner tracking, `UnregisterAllOwnedBy`
+
+### Step 3 — Generic component access in `engine.scene`
+- [ ] `IScene` gains `AddComponent(entity, typeId)`, `RemoveComponent`, `HasComponent`, `GetComponentData(entity, typeId) → void*`, and `GetComponentTypes(entity, …)`
+- [ ] Type-erased dense storage for game components (one pool per `ComponentTypeID`, entity → index map)
+- [ ] Engine components answer the same calls through an adapter, so callers don't care which kind they hold
+- [ ] Tests (`tests/modules/test_scene.cpp`): add/get/remove for an engine and a game-style component, `DestroyEntity` and `Clear` release both
+
+### Step 4 — Reflected serializer & Inspector
+- [ ] Reflected read/write for every `FieldType` in `scene_serializer.cpp`, beside the v1 code (nothing removed yet)
+- [ ] Validation errors name the entity, component and field (`entities[3].nox.Camera.fovY: 200 outside 0–180`)
+- [ ] Inspector: one generic `DrawComponent(info, data)` drawing every field from its `FieldType` and metadata, with *Add Component* / *Remove* driven by the registry
+- [ ] Tests (`tests/systems/test_scene_serializer.cpp`): round-trip of every field type, each validation failure, unknown component preserved on save
+
+### Step 5 — Migrate the engine components (one per commit)
+Order, simplest first:
+- [ ] `nox.Transform` — position, rotation (angle, degrees), scale. Run the serializer, gizmo and play-controller tests and the scene soak after this one before continuing: it proves the pattern.
+- [ ] `nox.Mesh` — `AssetID` with `AssetKind::Mesh`
+- [ ] `nox.Camera` — fovY (0–180), near, far, primary. Keep the `far > near` check as a component-level validation hook.
+- [ ] `nox.Material` — material index + tint override
+- [ ] `nox.RigidBody` — shape and motion as `Enum` fields; shape-dependent fields hidden in the Inspector by a visibility hook; mass only for non-static
+- [ ] `nox.DebugShowcase` — tag component (no fields)
+- [ ] Switch saving to v2 (`NOX_SCENE_VERSION = 2`); v1 files still load. Add a test that loads every v1 test fixture and re-saves it as v2 with identical content.
+- [ ] Remove the per-component hand-written serializer and Inspector code once all six are migrated
+
+### Step 6 — Hot reload of game components
+- [ ] Before unloading `game.dll` (after `StageDLL` succeeds, before `Shutdown`): serialize every game-owned component on every entity into a JSON snapshot, then remove them and `UnregisterAllOwnedBy(Owner::Game)`
+- [ ] After `ActivateDLL` + `Init`: the new `game.dll` re-registers its components, and the snapshot is restored, matching **component and field by name**
+- [ ] A field that was removed or changed type is skipped with a Warning; a new field gets its default; a component that no longer exists is kept as raw JSON (same rule as unknown components on load)
+- [ ] Soak test (`tests/soak/`): reload repeatedly while entities carry a `game.*` component; a second test reloads into a build where a field was renamed and checks the rest still restore
+- [ ] Any `ComponentInfo` still owned by `Game` after `Shutdown` is a hard assert — that is the dangling-code-pointer case
+
+### Step 7 — First real gameplay component
+- [ ] `game.Health` (current, max) defined only in `game/src/`
+- [ ] Without changing any engine or editor file, it shows in *Add Component*, edits in the Inspector, saves and loads, survives Play → Stop, and survives a hot reload with its values intact
+
+### Notifications for this phase
+- Duplicate component name / hash collision at registration → Error toast (feature names both components)
+- Unknown component in a loaded scene → Warning toast, once per load, listing the names
+- Hot reload dropped a field or a component → Warning toast with the count; details in the Console
+- Adding or removing a component in the Inspector → no toast (visible)
+
+### Project Layout additions
+```
+shared/include/
+├── reflection.hpp            # FieldType, FieldInfo, ComponentInfo, declaration macros
+└── component_registry.hpp
+engine/core/src/ecs/
+└── component_registry.cpp
+tests/core/
+└── test_reflection.cpp
+```
+
+**Milestone:** every engine component is described by reflection, scenes save as `.noxscene` v2 and v1 files still load, the Inspector has no per-component code, and `game.Health` works end to end — Inspector, save/load, play mode and hot reload — without an engine change.
+
+---
+
 ## Editor UI — Theme & Notifications
 
 The editor's look and its user-facing feedback live in two small files. Every new editor feature should follow the rules below — **when adding a feature, decide which of its outcomes need a toast** (see the checklist at the end).
