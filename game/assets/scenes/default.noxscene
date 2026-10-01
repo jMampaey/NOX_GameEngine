@@ -100,6 +100,19 @@
         "rotation": [0.0, 0.0, 0.0],
         "scale": [1.0, 1.0, 1.0]
       }
+    },
+    {
+      "name": "Player",
+      "parent": -1,
+      "order": 4,
+      "transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "components": {
+        "game.Health": { "current": 80.0, "max": 100.0 }
+      }
     }
   ]
 }

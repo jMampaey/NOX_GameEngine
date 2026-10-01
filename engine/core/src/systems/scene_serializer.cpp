@@ -1,5 +1,7 @@
 ﻿#include "scene_serializer.hpp"
 #include "file_utils.hpp"
+#include "component_registry.hpp"
+#include "log.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -16,6 +18,14 @@
 // Load:  JSON text → SceneData (parsed AND validated) → IScene + MaterialRegistry
 // SceneData is the plain intermediate form; nothing touches the live scene
 // until a file has been fully validated into it.
+//
+// Generic components (Phase 17, Step 4a) are written per entity under an
+// optional "components" object, keyed by component name, each field by name:
+//   "components": { "game.Health": { "current": 80.0, "max": 100.0 } }
+// They are read and written through reflection, using the registry the scene
+// points to (IScene::GetComponentRegistry). A component whose name isn't
+// registered is kept as raw JSON (IScene unresolved components) and written
+// back unchanged, so loading a scene without game.dll never loses data.
 
 namespace {
 
@@ -36,6 +46,16 @@ struct MaterialData {
     std::string name;
     AssetID     texture = INVALID_ASSET;
     uint32_t    tint    = 0xFFFFFFFF;
+};
+
+// One generic component of one entity. Exactly one form is used:
+//   info != nullptr  → registered: `bytes` holds the parsed, validated value
+//   info == nullptr  → unresolved: `rawJson` holds the object as written
+struct ComponentData {
+    std::string                name;
+    const ComponentInfo*       info = nullptr;
+    std::vector<unsigned char> bytes;
+    std::string                rawJson;
 };
 
 struct EntityData {
@@ -60,6 +80,8 @@ struct EntityData {
     CameraDesc    camera;
 
     bool          debugShowcase = false;
+
+    std::vector<ComponentData> components;
 };
 
 struct SceneData {
@@ -220,6 +242,7 @@ public:
         data.hasRigidBody = m_scene->GetRigidBody(entity, &data.rigidBody);
         data.hasCamera    = m_scene->GetCamera(entity, &data.camera);
         data.debugShowcase = m_scene->HasDebugShowcase(entity);
+        CaptureComponents(entity, data);
 
         MaterialHandle handle = INVALID_MATERIAL;
         m_scene->GetMaterial(entity, &handle, &data.tintOverride);
@@ -252,6 +275,43 @@ public:
     SceneData& Data() { return m_data; }
 
 private:
+    void CaptureComponents(const EntityID entity, EntityData& data) {
+        const ComponentRegistry* registry = m_scene->GetComponentRegistry();
+
+        const uint32_t typeCount = m_scene->GetComponentTypes(entity, nullptr, 0);
+        std::vector<ComponentTypeID> types(typeCount);
+        if (typeCount > 0) m_scene->GetComponentTypes(entity, types.data(), typeCount);
+
+        for (const ComponentTypeID type : types) {
+            const ComponentInfo* info = registry ? registry->Find(type) : nullptr;
+            const void* value = info ? m_scene->GetComponentData(entity, type, info->size) : nullptr;
+            if (!value) {
+                // Only possible while game.dll is unloaded: the bytes exist but
+                // nothing describes them any more
+                Log::Warning("Scene save: entity '{}' has a component that is not registered; it is not saved",
+                             data.name);
+                continue;
+            }
+            ComponentData component;
+            component.name = info->name;
+            component.info = info;
+            component.bytes.assign(static_cast<const unsigned char*>(value),
+                                   static_cast<const unsigned char*>(value) + info->size);
+            data.components.push_back(std::move(component));
+        }
+
+        const uint32_t unresolved = m_scene->GetUnresolvedComponentCount(entity);
+        for (uint32_t i = 0; i < unresolved; ++i) {
+            const char* name = nullptr;
+            const char* json = nullptr;
+            if (!m_scene->GetUnresolvedComponent(entity, i, &name, &json)) continue;
+            ComponentData component;
+            component.name    = name;
+            component.rawJson = json;
+            data.components.push_back(std::move(component));
+        }
+    }
+
     uint32_t MaterialIndex(const MaterialHandle handle, const MaterialAsset& asset) {
         for (uint32_t i = 0; i < m_handles.size(); ++i)
             if (m_handles[i] == handle) return i;
@@ -266,6 +326,59 @@ private:
     SceneData                   m_data;
     std::vector<MaterialHandle> m_handles; // file material index → registry handle
 };
+
+// ── Generic components: write ──────────────────────────────────────────────
+
+OrderedJson ComponentJson(const ComponentData& component) {
+    if (!component.info) {
+        // Unresolved: written back exactly as it was read
+        OrderedJson raw = OrderedJson::parse(component.rawJson, nullptr, false);
+        return raw.is_discarded() ? OrderedJson::object() : raw;
+    }
+
+    const ComponentInfo& info  = *component.info;
+    const void*          value = component.bytes.data();
+    OrderedJson          out   = OrderedJson::object();
+
+    for (uint32_t i = 0; i < info.fieldCount; ++i) {
+        const FieldInfo& field = info.fields[i];
+        if (!IsFieldActive(field, value)) continue; // VisibleIf: not part of the data right now
+        const void* p = FieldPtr(field, value);
+
+        switch (field.type) {
+            case FieldType::Bool:  out[field.name] = *static_cast<const bool*>(p); break;
+            case FieldType::Int32: out[field.name] = *static_cast<const int32_t*>(p); break;
+            case FieldType::UInt32:
+                if (field.flags & FieldFlags::Color) out[field.name] = TintText(*static_cast<const uint32_t*>(p));
+                else out[field.name] = *static_cast<const uint32_t*>(p);
+                break;
+            case FieldType::Float: out[field.name] = *static_cast<const float*>(p); break;
+            case FieldType::Vec3:  out[field.name] = Vec3Json(*static_cast<const vec3*>(p)); break;
+            case FieldType::Vec4: {
+                const vec4& v = *static_cast<const vec4*>(p);
+                out[field.name] = OrderedJson::array({v.x, v.y, v.z, v.w});
+                break;
+            }
+            case FieldType::AssetID: {
+                const AssetID& id = *static_cast<const AssetID*>(p);
+                out[field.name] = id.IsValid() ? OrderedJson(IdText(id)) : OrderedJson(nullptr);
+                break;
+            }
+            case FieldType::Enum: {
+                uint32_t raw = 0;
+                std::memcpy(&raw, p, field.enumInfo->size); // little-endian: low bytes first
+                out[field.name] = raw < field.enumInfo->count ? field.enumInfo->names[raw] : "";
+                break;
+            }
+            case FieldType::FixedString: {
+                const char* text = static_cast<const char*>(p);
+                out[field.name] = std::string(text, strnlen(text, field.size));
+                break;
+            }
+        }
+    }
+    return out;
+}
 
 // ── Write (SceneData → JSON) ───────────────────────────────────────────────
 
@@ -338,6 +451,12 @@ std::string Write(const SceneData& data) {
 
         if (e.debugShowcase) entity["debugShowcase"] = true;
 
+        if (!e.components.empty()) {
+            OrderedJson components = OrderedJson::object();
+            for (const ComponentData& component : e.components) components[component.name] = ComponentJson(component);
+            entity["components"] = std::move(components);
+        }
+
         entities.push_back(std::move(entity));
     }
     root["entities"] = std::move(entities);
@@ -371,7 +490,169 @@ bool ReadOptionalFloat(const Json& object, const char* key, float* inOut) {
     return true;
 }
 
-SceneResult Parse(const char* text, const size_t length, SceneData* out) {
+// ── Generic components: read ───────────────────────────────────────────────
+
+// Reads one field from JSON into the component value at `value`. Returns an
+// empty string on success, or what was wrong (without the location prefix).
+std::string ReadField(const FieldInfo& field, const Json& json, void* value) {
+    void* p = FieldPtr(field, value);
+
+    auto checkRange = [&](const float v) -> std::string {
+        if (field.hasRange && (v < field.rangeMin || v > field.rangeMax)) {
+            char text[96];
+            snprintf(text, sizeof(text), "%g is outside %g to %g", v, field.rangeMin, field.rangeMax);
+            return text;
+        }
+        return {};
+    };
+
+    switch (field.type) {
+        case FieldType::Bool:
+            if (!json.is_boolean()) return "expected true or false";
+            *static_cast<bool*>(p) = json.get<bool>();
+            return {};
+
+        case FieldType::Int32: {
+            if (!json.is_number_integer()) return "expected an integer";
+            const int64_t v = json.get<int64_t>();
+            if (v < INT32_MIN || v > INT32_MAX) return "does not fit in 32 bits";
+            if (std::string range = checkRange(static_cast<float>(v)); !range.empty()) return range;
+            *static_cast<int32_t*>(p) = static_cast<int32_t>(v);
+            return {};
+        }
+
+        case FieldType::UInt32: {
+            if (field.flags & FieldFlags::Color) {
+                uint32_t tint = 0;
+                if (!json.is_string() || !ParseTint(json.get_ref<const std::string&>(), &tint))
+                    return "expected 8 hex digits";
+                *static_cast<uint32_t*>(p) = tint;
+                return {};
+            }
+            if (!json.is_number_unsigned() || json.get<uint64_t>() > UINT32_MAX)
+                return "expected a 32-bit non-negative integer";
+            const auto v = static_cast<uint32_t>(json.get<uint64_t>());
+            if (std::string range = checkRange(static_cast<float>(v)); !range.empty()) return range;
+            *static_cast<uint32_t*>(p) = v;
+            return {};
+        }
+
+        case FieldType::Float: {
+            if (!json.is_number()) return "expected a number";
+            const auto v = json.get<float>();
+            if (std::string range = checkRange(v); !range.empty()) return range;
+            *static_cast<float*>(p) = v;
+            return {};
+        }
+
+        case FieldType::Vec3:
+        case FieldType::Vec4: {
+            const size_t count = field.type == FieldType::Vec3 ? 3 : 4;
+            if (!json.is_array() || json.size() != count)
+                return count == 3 ? "expected 3 numbers" : "expected 4 numbers";
+            float v[4] = {};
+            for (size_t i = 0; i < count; ++i) {
+                if (!json[i].is_number()) return count == 3 ? "expected 3 numbers" : "expected 4 numbers";
+                v[i] = json[i].get<float>();
+                if (std::string range = checkRange(v[i]); !range.empty()) return range;
+            }
+            std::memcpy(p, v, count * sizeof(float));
+            return {};
+        }
+
+        case FieldType::AssetID: {
+            if (json.is_null()) {
+                *static_cast<AssetID*>(p) = INVALID_ASSET;
+                return {};
+            }
+            AssetID id;
+            if (!json.is_string() || !AssetID::FromString(json.get_ref<const std::string&>().c_str(), &id))
+                return "expected a UUID string or null";
+            *static_cast<AssetID*>(p) = id;
+            return {};
+        }
+
+        case FieldType::Enum: {
+            if (!json.is_string()) return "expected one of the enum's names";
+            const std::string& name = json.get_ref<const std::string&>();
+            for (uint32_t i = 0; i < field.enumInfo->count; ++i) {
+                if (name != field.enumInfo->names[i]) continue;
+                std::memcpy(p, &i, field.enumInfo->size); // little-endian: low bytes first
+                return {};
+            }
+            return "'" + name + "' is not one of the enum's names";
+        }
+
+        case FieldType::FixedString: {
+            if (!json.is_string()) return "expected a string";
+            const std::string& text = json.get_ref<const std::string&>();
+            if (text.size() >= field.size)
+                return "longer than " + std::to_string(field.size - 1) + " characters";
+            std::memset(p, 0, field.size);
+            std::memcpy(p, text.data(), text.size());
+            return {};
+        }
+    }
+    return "unknown field type";
+}
+
+// Parses entities[entityIndex].components into `out`. Registered components
+// are fully validated (field types, ranges, the component's Validate);
+// unknown names are kept as raw JSON. Unknown FIELDS of a known component are
+// skipped with a warning — the code dropped them, the rest still loads.
+SceneResult ParseComponents(const Json& components, const size_t entityIndex, const ComponentRegistry* registry,
+                            std::vector<ComponentData>* out) {
+    if (!components.is_object()) return Fail("entities[%zu].components: not an object", entityIndex);
+
+    for (const auto& item : components.items()) {
+        const std::string& name  = item.key();
+        const Json&        value = item.value();
+        const char* cname = name.c_str();
+        if (!value.is_object()) return Fail("entities[%zu].components.%s: not an object", entityIndex, cname);
+
+        ComponentData component;
+        component.name = name;
+        component.info = registry ? registry->Find(cname) : nullptr;
+
+        if (!component.info) {
+            component.rawJson = value.dump(-1, ' ', false, Json::error_handler_t::replace);
+            out->push_back(std::move(component));
+            continue;
+        }
+
+        const ComponentInfo& info = *component.info;
+        // The buffer comes from operator new; construct and Validate need T's alignment
+        if (info.alignment > __STDCPP_DEFAULT_NEW_ALIGNMENT__)
+            return Fail("entities[%zu].components.%s: alignment %u is not supported", entityIndex, cname,
+                        info.alignment);
+
+        component.bytes.resize(info.size);
+        info.construct(component.bytes.data()); // defaults for every field the file doesn't have
+
+        for (const auto& fieldItem : value.items()) {
+            const std::string& fieldName  = fieldItem.key();
+            const Json&        fieldValue = fieldItem.value();
+            const FieldInfo* field = FindField(info, fieldName.c_str());
+            if (!field) {
+                Log::Warning("Scene load: entities[{}].components.{}.{} is not a field of the component; ignored",
+                             entityIndex, name, fieldName);
+                continue;
+            }
+            if (const std::string error = ReadField(*field, fieldValue, component.bytes.data()); !error.empty())
+                return Fail("entities[%zu].components.%s.%s: %s", entityIndex, cname, fieldName.c_str(),
+                            error.c_str());
+        }
+
+        ValidationError error;
+        if (!ValidateComponent(info, component.bytes.data(), error))
+            return Fail("entities[%zu].components.%s: %s", entityIndex, cname, error.message);
+
+        out->push_back(std::move(component));
+    }
+    return Ok();
+}
+
+SceneResult Parse(const char* text, const size_t length, const ComponentRegistry* registry, SceneData* out) {
     if (!text) return Fail("no scene text");
 
     const Json root = Json::parse(text, text + length, nullptr, false);
@@ -549,6 +830,13 @@ SceneResult Parse(const char* text, const size_t length, SceneData* out) {
                 entity.debugShowcase = showcase->get<bool>();
             }
 
+            // components: optional (an optional key, so no format version bump)
+            if (const auto components = e.find("components"); components != e.end()) {
+                if (const SceneResult parsed = ParseComponents(*components, i, registry, &entity.components);
+                    !parsed.ok)
+                    return parsed;
+            }
+
             data.entities.push_back(std::move(entity));
         }
     }
@@ -590,6 +878,21 @@ EntityID ApplyEntities(const SceneData& data, IScene* scene, const std::vector<M
         if (e.hasRigidBody) scene->SetRigidBody(entity, &e.rigidBody);
         if (e.hasCamera) scene->SetCamera(entity, &e.camera);
         if (e.debugShowcase) scene->SetDebugShowcase(entity, true);
+
+        for (const ComponentData& component : e.components) {
+            if (!component.info) {
+                scene->SetUnresolvedComponent(entity, component.name.c_str(), component.rawJson.c_str());
+                continue;
+            }
+            void* value = scene->AddComponent(entity, *component.info);
+            if (!value) {
+                // The scene already has this type with another layout — only
+                // possible mid-reload, before DropMismatchedComponentTypes ran
+                Log::Warning("Scene load: could not add '{}' to '{}'", component.name, e.name);
+                continue;
+            }
+            std::memcpy(value, component.bytes.data(), component.bytes.size());
+        }
     }
     return firstRoot;
 }
@@ -631,7 +934,8 @@ SceneResult LoadFromString(const char* text, const size_t length, IScene* scene,
     if (!scene || !materials) return Fail("no scene or material registry");
 
     SceneData data;
-    if (const SceneResult parsed = Parse(text, length, &data); !parsed.ok) return parsed;
+    if (const SceneResult parsed = Parse(text, length, scene->GetComponentRegistry(), &data); !parsed.ok)
+        return parsed;
 
     // Validated — only now is the live scene touched
     scene->Clear();
@@ -651,7 +955,8 @@ SceneResult LoadAdditiveFromString(const char* text, const size_t length, IScene
     if (!scene || !materials) return Fail("no scene or material registry");
 
     SceneData data;
-    if (const SceneResult parsed = Parse(text, length, &data); !parsed.ok) return parsed;
+    if (const SceneResult parsed = Parse(text, length, scene->GetComponentRegistry(), &data); !parsed.ok)
+        return parsed;
 
     // Reuse an identical existing material rather than creating a copy
     std::vector<MaterialHandle> handles;
@@ -673,6 +978,48 @@ SceneResult LoadAdditiveFromString(const char* text, const size_t length, IScene
     const EntityID firstRoot = ApplyEntities(data, scene, handles, parent, existingSiblings);
     if (outFirstRoot) *outFirstRoot = firstRoot;
     return Ok();
+}
+
+uint32_t ResolveUnresolvedComponents(IScene* scene) {
+    if (!scene) return 0;
+    const ComponentRegistry* registry = scene->GetComponentRegistry();
+    if (!registry) return 0;
+
+    const uint32_t total = scene->GetAllEntities(nullptr, 0);
+    std::vector<EntityID> entities(total);
+    if (total > 0) scene->GetAllEntities(entities.data(), total);
+
+    uint32_t resolved = 0;
+    for (size_t e = 0; e < entities.size(); ++e) {
+        const EntityID entity = entities[e];
+
+        // Backwards: resolving removes the entry, which shifts later ones
+        for (uint32_t i = scene->GetUnresolvedComponentCount(entity); i-- > 0;) {
+            const char* namePtr = nullptr;
+            const char* jsonPtr = nullptr;
+            if (!scene->GetUnresolvedComponent(entity, i, &namePtr, &jsonPtr)) continue;
+            if (!registry->Find(namePtr)) continue;
+
+            // Copies: the pointers die when the entry is removed
+            const std::string name = namePtr;
+            Json wrapped = Json::object();
+            wrapped[name] = Json::parse(jsonPtr, nullptr, false);
+            if (wrapped[name].is_discarded()) continue;
+
+            std::vector<ComponentData> parsed;
+            if (const SceneResult result = ParseComponents(wrapped, e, registry, &parsed); !result.ok) {
+                Log::Warning("Component '{}' stays unresolved: {}", name, result.message);
+                continue;
+            }
+
+            void* value = scene->AddComponent(entity, *parsed[0].info);
+            if (!value) continue; // layout clash with an existing pool; leave it as it was
+            std::memcpy(value, parsed[0].bytes.data(), parsed[0].bytes.size());
+            scene->SetUnresolvedComponent(entity, name.c_str(), nullptr);
+            ++resolved;
+        }
+    }
+    return resolved;
 }
 
 SceneResult SaveToFile(const char* path, IScene* scene, const MaterialRegistry* materials) {

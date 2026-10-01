@@ -36,6 +36,7 @@ void SceneManager::DestroyEntity(const EntityID entity) {
     }
 
     RemoveAllGenericComponents(entity);
+    m_unresolved.erase(entity);
     m_registry.DestroyEntity(entity);
 }
 
@@ -44,11 +45,13 @@ void SceneManager::Clear() {
     // Instances go; pool layouts stay, so a reloaded game.dll can still be
     // checked against them
     ClearPools();
+    m_unresolved.clear();
 }
 
 void SceneManager::Shutdown() {
     m_registry.Raw().clear();
     m_pools.clear();
+    m_unresolved.clear();
 }
 
 // Hierarchy
@@ -466,6 +469,35 @@ bool SceneManager::GetComponentLayout(const ComponentTypeID type, uint32_t* outS
     if (!pool) return false;
     if (outSize) *outSize = pool->size;
     if (outAlignment) *outAlignment = pool->alignment;
+    return true;
+}
+
+void SceneManager::SetUnresolvedComponent(const EntityID entity, const char* name, const char* json) {
+    if (!name || name[0] == '\0' || !m_registry.IsValid(entity)) return;
+
+    std::vector<UnresolvedComponent>& list = m_unresolved[entity];
+    for (auto it = list.begin(); it != list.end(); ++it) {
+        if (it->name != name) continue;
+        if (json) it->json = json;
+        else list.erase(it);
+        if (list.empty()) m_unresolved.erase(entity);
+        return;
+    }
+    if (json) list.push_back({name, json});
+    else if (list.empty()) m_unresolved.erase(entity);
+}
+
+uint32_t SceneManager::GetUnresolvedComponentCount(const EntityID entity) {
+    const auto it = m_unresolved.find(entity);
+    return it == m_unresolved.end() ? 0 : static_cast<uint32_t>(it->second.size());
+}
+
+bool SceneManager::GetUnresolvedComponent(const EntityID entity, const uint32_t index, const char** outName,
+                                          const char** outJson) {
+    const auto it = m_unresolved.find(entity);
+    if (it == m_unresolved.end() || index >= it->second.size()) return false;
+    if (outName) *outName = it->second[index].name.c_str();
+    if (outJson) *outJson = it->second[index].json.c_str();
     return true;
 }
 

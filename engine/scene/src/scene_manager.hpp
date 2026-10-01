@@ -4,6 +4,7 @@
 #include <types.hpp>
 #include "ecs/registry.hpp"
 
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -114,6 +115,13 @@ public:
     bool GetComponentLayout(ComponentTypeID type, uint32_t* outSize, uint32_t* outAlignment) override;
     uint32_t RemoveComponentType(ComponentTypeID type) override;
 
+    void SetComponentRegistry(const ComponentRegistry* registry) override { m_componentRegistry = registry; }
+    const ComponentRegistry* GetComponentRegistry() override { return m_componentRegistry; }
+
+    void SetUnresolvedComponent(EntityID entity, const char* name, const char* json) override;
+    uint32_t GetUnresolvedComponentCount(EntityID entity) override;
+    bool GetUnresolvedComponent(EntityID entity, uint32_t index, const char** outName, const char** outJson) override;
+
 private:
     Registry m_registry;
 
@@ -134,6 +142,14 @@ private:
 
     // Creation order, which GetComponentTypes reports
     std::vector<ComponentPool> m_pools;
+
+    const ComponentRegistry* m_componentRegistry = nullptr;
+
+    struct UnresolvedComponent {
+        std::string name;
+        std::string json;
+    };
+    std::unordered_map<EntityID, std::vector<UnresolvedComponent>> m_unresolved;
 
     ComponentPool* FindPool(ComponentTypeID type);
     static void RemoveFromPool(ComponentPool& pool, EntityID entity);

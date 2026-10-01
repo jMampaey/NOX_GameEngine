@@ -1615,11 +1615,19 @@ Agreed order after Phase 15 (2026-09-30). Each item builds on the one before it.
 
 **Known gap until Step 4:** Play → Stop and scene save/load go through the v1 serializer, which doesn't know generic components yet, so they are cleared by Stop and not saved. Nothing uses them yet.
 
-### Step 4 — Reflected serializer & Inspector
-- [ ] Reflected read/write for every `FieldType` in `scene_serializer.cpp`, beside the v1 code (nothing removed yet)
-- [ ] Validation errors name the entity, component and field (`entities[3].nox.Camera.fovY: 200 outside 0–180`)
-- [ ] Inspector: one generic `DrawComponent(info, data)` drawing every field from its `FieldType` and metadata, with *Add Component* / *Remove* driven by the registry
-- [ ] Tests (`tests/systems/test_scene_serializer.cpp`): round-trip of every field type, each validation failure, unknown component preserved on save
+### Step 4a — Reflected serializer ✅
+- [x] Generic components are saved per entity under an optional `components` object, keyed by component name, each field by name. An optional key, so `.noxscene` stays at version 1 until Step 5 changes the format. Encoding per `FieldType`: bool, integer, number, `[x, y, z]` / `[x, y, z, w]`, AssetID as a UUID string or `null`, enums by name, `char[N]` as a string, `uint32_t` with `.Color()` as 8 hex digits like the material tints. Fields whose `VisibleIf` is false are not written.
+- [x] Reading builds each component on its default value (`construct`), reads the fields present, and checks type, range and the component's `Validate` — all inside the existing parse-then-apply transaction, so an invalid value rejects the whole file and leaves the live scene untouched. Errors name the location (`entities[3].components.game.Health.max: 0 is outside 1 to 100000`).
+- [x] An unknown FIELD of a known component is skipped with a warning (the code removed it); an unknown COMPONENT is kept as raw JSON and written back on save
+- [x] The serializer finds the registry through the scene: `IScene::SetComponentRegistry` / `GetComponentRegistry` (the editor sets it at startup). No serializer signature changed, so Play/Stop, Save/Open and Duplicate pick up components with no caller changes — which closes the Step 3 gap.
+- [x] `IScene` unresolved components: `SetUnresolvedComponent`, `GetUnresolvedComponentCount`, `GetUnresolvedComponent`; cleared by `DestroyEntity` and `Clear`. A component that was unresolved becomes a real one the next time the scene is loaded with its type registered (also on Play → Stop).
+- [x] `SceneSerializer::ResolveUnresolvedComponents(scene)` turns unresolved components into real ones for every type registered now. Needed because the editor opens the default scene *before* `game.dll` registers its components: `main.cpp` calls it right after `LoadGame`, and `EditorUI::OnGameReloaded` after every hot reload (a rebuild may add types). A component that fails validation stays unresolved, with a warning.
+- [x] Tests (`tests/systems/test_scene_serializer_components.cpp`, 13 cases): exact round trip of every field type, JSON encoding, no `components` key when empty, `VisibleIf`, defaults for missing fields, unknown fields, 13 invalid-value cases (each leaves the scene untouched), unresolved kept and written back, unresolved becoming real, Duplicate, the Play snapshot round trip, unresolved bookkeeping
+
+### Step 4b — Reflected Inspector
+- [ ] Inspector: one generic `DrawComponent(info, data)` drawing every field from its `FieldType` and metadata (range, angle, colour, enum combo, tooltip, read-only, `VisibleIf`)
+- [ ] *Add Component* / *Remove* driven by the registry; unresolved components listed read-only with their name
+- [ ] Edits call `SceneDocument::MarkDirty`, like the existing Inspector fields
 
 ### Step 5 — Migrate the engine components (one per commit)
 **Where engine declarations live:** `NOX_COMPONENT` adds a component to the list of every DLL that compiles it. Engine component declarations must therefore sit in headers or sources that `game.dll` never compiles — otherwise `game.dll` registers `nox.Transform` a second time and gets `DuplicateName`. Game code that needs an engine component's type gets it from a header without the macro. Decide the exact split at the start of this step.

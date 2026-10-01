@@ -163,6 +163,8 @@ struct EditorApp {
         // ── Scene ─────────────────────────────────────────────────────────
         scene = sceneMod.Create();
         scene->Init();
+        // The serializer reads and writes generic components through it (Phase 17)
+        scene->SetComponentRegistry(&componentRegistry);
 
         // ── Physics ───────────────────────────────────────────────────────
         physics = physicsMod.Create();
@@ -304,6 +306,10 @@ struct EditorApp {
         ctx.components       = &componentRegistry;
 
         if (scripting->LoadGame("game.dll", ctx)) {
+            // The default scene was opened before game.dll registered its
+            // components, so they were loaded as unresolved JSON
+            if (const uint32_t resolved = SceneSerializer::ResolveUnresolvedComponents(scene); resolved > 0)
+                Log::Info("Scene: resolved {} game component(s)", resolved);
             ui.notifications.Push(ToastType::Success, "Game module loaded", "game.dll");
         } else {
             printf("Warning: game.dll not loaded — hot reload unavailable\n");

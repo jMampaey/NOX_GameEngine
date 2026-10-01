@@ -4,6 +4,8 @@
 #include "types.hpp"
 #include "reflection.hpp"
 
+class ComponentRegistry;
+
 // ── IScene ─────────────────────────────────────────────────────────────────
 // The entity hierarchy and its components. All arguments are PODs or raw
 // pointer + size pairs, so the interface is safe across the DLL boundary.
@@ -152,6 +154,26 @@ struct IScene : IModule {
     // Removes the component from every entity and forgets the pool's layout.
     // Returns how many instances were removed.
     virtual uint32_t RemoveComponentType(ComponentTypeID type) = 0;
+
+    // ── Component registry & unresolved components (Phase 17, Step 4a) ─────
+    // The registry that describes the scene's generic components. The scene
+    // only stores the pointer (it never calls into it); SceneSerializer uses
+    // it to read and write components by field name. nullptr is allowed: the
+    // serializer then keeps every component it loads as unresolved.
+    virtual void SetComponentRegistry(const ComponentRegistry* registry) = 0;
+    virtual const ComponentRegistry* GetComponentRegistry() = 0;
+
+    // A component loaded from a file whose type isn't registered (game.dll not
+    // loaded, or the component was removed from the code). Kept as raw JSON
+    // so saving writes it back unchanged instead of losing it. json == nullptr
+    // removes it. Replaces an existing entry with the same name.
+    virtual void SetUnresolvedComponent(EntityID id, const char* name, const char* json) = 0;
+    virtual uint32_t GetUnresolvedComponentCount(EntityID id) = 0;
+
+    // Name and JSON of the index-th unresolved component. The pointers stay
+    // valid until the entity's unresolved components change. False for an
+    // index out of range (outputs untouched).
+    virtual bool GetUnresolvedComponent(EntityID id, uint32_t index, const char** outName, const char** outJson) = 0;
 
     // ── Typed wrappers for gameplay code ───────────────────────────────────
     // T must be declared with NOX_COMPONENT. The ID is computed at compile

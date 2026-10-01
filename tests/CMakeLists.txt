@@ -55,6 +55,7 @@ target_sources(engine.tests PRIVATE
 
         # systems
         systems/test_scene_serializer.cpp
+        systems/test_scene_serializer_components.cpp
         systems/test_render_system.cpp
         systems/test_physics_sync.cpp
         systems/test_asset_reloader.cpp

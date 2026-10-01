@@ -33,7 +33,14 @@ void GameModule::Shutdown() {
 void GameModule::Update(const float deltaTime) {
     (void)deltaTime;
     m_state.score += 1;
-    // The debug-draw demo moved to the editor (DebugShowcase, Phase 15)
+
+    if (m_ctx.scene) {
+        const EntityID player = m_ctx.scene->FindEntityByName("Player");
+        if (Health* hp = m_ctx.scene->Get<Health>(player)) {
+            hp->current -= 0.1f;
+            Log::Info("Health: {:.1f}", hp->current);
+        }
+    }
 }
 
 // State

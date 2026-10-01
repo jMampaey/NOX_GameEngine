@@ -59,4 +59,12 @@ namespace SceneSerializer {
     SceneResult LoadAdditiveFromString(const char* text, size_t length, IScene* scene, MaterialRegistry* materials,
                                        EntityID parent = INVALID_ENTITY, EntityID* outFirstRoot = nullptr);
 
+    // Turns unresolved components (kept as raw JSON because their type wasn't
+    // registered when the scene was loaded) into real components, for every
+    // type the scene's ComponentRegistry knows now. Call it whenever
+    // components get registered: after game.dll loads and after every hot
+    // reload. A component whose JSON doesn't validate against the current
+    // type stays unresolved, with a warning. Returns how many were resolved.
+    uint32_t ResolveUnresolvedComponents(IScene* scene);
+
 } // namespace SceneSerializer

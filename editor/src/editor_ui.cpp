@@ -1,4 +1,5 @@
 ﻿#include "editor_ui.hpp"
+#include "scene_serializer.hpp"
 #include <imgui_internal.h>
 #include <algorithm>
 #include <cstdio>
@@ -800,7 +801,11 @@ void EditorUI::OnAssetCookFailed(const void* data, void* user) {
 }
 
 void EditorUI::OnGameReloaded(void* user) {
-    static_cast<EditorUI*>(user)->notifications.Push(ToastType::Success, "Game module reloaded", "game.dll");
+    auto* ui = static_cast<EditorUI*>(user);
+    // A rebuilt game.dll may register component types the scene only had as
+    // unresolved JSON (Phase 17)
+    if (ui->m_scene) SceneSerializer::ResolveUnresolvedComponents(ui->m_scene);
+    ui->notifications.Push(ToastType::Success, "Game module reloaded", "game.dll");
 }
 
 void EditorUI::OnGameReloadFailed(void* user, const char* reason) {
