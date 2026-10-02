@@ -51,6 +51,17 @@ namespace reflection_test {
         });
     }
 
+    // A uint32_t marked as a material reference (Phase 17, Step 5a)
+    struct TestMaterialRef {
+        uint32_t material = 0xFFFFFFFF;
+        uint32_t tint     = 0xFFFFFFFF;
+    };
+    NOX_COMPONENT(TestMaterialRef, "test.MaterialRef", material, tint)
+    NOX_META(TestMaterialRef) {
+        r.Meta(&TestMaterialRef::material).Material();
+        r.Meta(&TestMaterialRef::tint).Color();
+    }
+
     struct TestTag {};
     NOX_TAG_COMPONENT(TestTag, "test.Tag")
 
@@ -328,6 +339,22 @@ TEST_SUITE("Reflection") {
         CHECK(std::strstr(error.message, "Range()") != nullptr);
     }
 
+    TEST_CASE("Material() marks a uint32_t field and only a uint32_t field") {
+        const ComponentInfo* info = Build(&BuildComponentInfo<TestMaterialRef>);
+        CHECK(FindField(*info, "material")->flags == FieldFlags::Material);
+        CHECK(FindField(*info, "material")->type == FieldType::UInt32);
+        CHECK(FindField(*info, "tint")->flags == FieldFlags::Color);
+
+        // Material() on anything else is a build error (same path as Range() on a bool)
+        FieldInfo floatField;
+        floatField.name = "speed";
+        floatField.type = FieldType::Float;
+        ValidationError error;
+        FieldMeta<TestBasic>(&floatField, &error).Material();
+        CHECK(std::strstr(error.message, "Material()") != nullptr);
+        CHECK(floatField.flags == FieldFlags::None);
+    }
+
     TEST_CASE("Metadata for an unlisted field fails the build") {
         ValidationError error;
         CHECK(BuildComponentInfo<TestUnlisted>(error) == nullptr);
@@ -516,15 +543,18 @@ TEST_SUITE("ComponentRegistry") {
     }
 
     // ── RegisterAllComponents ──────────────────────────────────────────────
-    // This test executable's local list holds every NOX_COMPONENT above:
-    // four valid ones and two broken on purpose (TestBadMeta, TestUnlisted).
+    // This test executable's local list holds every NOX_COMPONENT above —
+    // four valid ones and two broken on purpose (TestBadMeta, TestUnlisted) —
+    // plus whatever else engine.tests links (engine.scene.objects declares the
+    // nox.* engine components, Phase 17 Step 5). So these tests look up their
+    // own components by name and never count the whole list.
 
     TEST_CASE("RegisterAllComponents registers the valid ones and skips the broken ones") {
         ComponentRegistry registry;
         const RegisterAllResult result = RegisterAllComponents(registry, ComponentOwner::Game);
 
-        CHECK(result.registered == 4);
-        CHECK(result.failed == 2);
+        CHECK(result.registered >= 4);
+        CHECK(result.failed == 2); // only the two broken ones fail
         CHECK(registry.Find<TestBasic>() != nullptr);
         CHECK(registry.Find<TestMeta>() != nullptr);
         CHECK(registry.Find<TestTag>() != nullptr);
@@ -532,24 +562,26 @@ TEST_SUITE("ComponentRegistry") {
         CHECK(registry.Find("test.BadMeta") == nullptr);
         CHECK(registry.Find("test.Unlisted") == nullptr);
         CHECK(registry.OwnerAt(0) == ComponentOwner::Game);
+        CHECK(registry.Count() == result.registered);
     }
 
     TEST_CASE("RegisterAllComponents works again after UnregisterAllOwnedBy (reload path)") {
         ComponentRegistry registry;
-        RegisterAllComponents(registry, ComponentOwner::Game);
-        CHECK(registry.UnregisterAllOwnedBy(ComponentOwner::Game) == 4);
+        const RegisterAllResult first = RegisterAllComponents(registry, ComponentOwner::Game);
+        CHECK(registry.UnregisterAllOwnedBy(ComponentOwner::Game) == first.registered);
+        CHECK(registry.Count() == 0);
 
         const RegisterAllResult again = RegisterAllComponents(registry, ComponentOwner::Game);
-        CHECK(again.registered == 4);
-        CHECK(registry.Count() == 4);
+        CHECK(again.registered == first.registered);
+        CHECK(registry.Count() == first.registered);
         CHECK(FindField(*registry.Find<TestMeta>(), "fov")->hasRange);
     }
 
     TEST_CASE("RegisterAllComponents twice reports duplicates, keeps the first") {
         ComponentRegistry registry;
-        RegisterAllComponents(registry, ComponentOwner::Engine);
+        const RegisterAllResult first  = RegisterAllComponents(registry, ComponentOwner::Engine);
         const RegisterAllResult second = RegisterAllComponents(registry, ComponentOwner::Engine);
         CHECK(second.registered == 0);
-        CHECK(registry.Count() == 4);
+        CHECK(registry.Count() == first.registered);
     }
 }

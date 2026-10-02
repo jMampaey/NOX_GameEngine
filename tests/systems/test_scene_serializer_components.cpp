@@ -64,6 +64,21 @@ namespace serializer_components_test {
     constexpr const char* NoxComponentName(const Marker*) { return "test.Marker"; }
     inline void NoxDescribeFields(const Marker*, ComponentFieldList<Marker>& f) { f.Add("value", &Marker::value); }
 
+    // A component that references a material (Phase 17, Step 5a)
+    struct Paint {
+        uint32_t material = INVALID_MATERIAL;
+        uint32_t tint     = 0xFFFFFFFF;
+    };
+    constexpr const char* NoxComponentName(const Paint*) { return "test.Paint"; }
+    inline void NoxDescribeFields(const Paint*, ComponentFieldList<Paint>& f) {
+        f.Add("material", &Paint::material);
+        f.Add("tint", &Paint::tint);
+    }
+    NOX_META(Paint) {
+        r.Meta(&Paint::material).Material();
+        r.Meta(&Paint::tint).Color();
+    }
+
     const AssetID k_icon = {0x50f43bc6afc345a2ull, 0xb14d19633300de37ull};
 
     template <typename T>
@@ -84,6 +99,7 @@ namespace serializer_components_test {
             scene.Init();
             RegisterType<Stats>(registry);
             RegisterType<Marker>(registry);
+            RegisterType<Paint>(registry);
             scene.SetComponentRegistry(&registry);
         }
     };
@@ -318,6 +334,82 @@ TEST_SUITE("SceneSerializer - components") {
 
         CHECK(SceneSerializer::ResolveUnresolvedComponents(&scene) == 0); // idempotent
         CHECK(SceneSerializer::ResolveUnresolvedComponents(nullptr) == 0);
+    }
+
+    TEST_CASE("A material field is saved as an index into the materials table and loads as a handle") {
+        World source;
+        const MaterialHandle stone = source.materials.Create("Stone", INVALID_ASSET, 0xFF0000FF);
+        source.materials.Create("Unused");
+        Paint* paint = source.scene.Add<Paint>(source.scene.CreateEntity("Wall"));
+        paint->material = stone;
+
+        std::string text;
+        REQUIRE(SceneSerializer::SaveToString(text, &source.scene, &source.materials).ok);
+        CHECK(text.find(R"("material": 0)") != std::string::npos); // first (and only) material used
+        CHECK(text.find(R"("Stone")") != std::string::npos);
+        CHECK(text.find(R"("Unused")") == std::string::npos);      // only used materials are saved
+
+        World target;
+        const SceneResult loaded = Load(target, text);
+        REQUIRE_MESSAGE(loaded.ok, loaded.message);
+        const Paint* copy = target.scene.Get<Paint>(OnlyEntity(target.scene));
+        REQUIRE(copy != nullptr);
+        const MaterialAsset* asset = target.materials.Get(copy->material);
+        REQUIRE(asset != nullptr);
+        CHECK(std::strcmp(asset->name, "Stone") == 0);
+        CHECK(asset->tint == 0xFF0000FFu);
+    }
+
+    TEST_CASE("No material and a deleted material are saved as null") {
+        World world;
+        const EntityID none    = world.scene.CreateEntity("None");
+        const EntityID deleted = world.scene.CreateEntity("Deleted");
+        world.scene.Add<Paint>(none); // INVALID_MATERIAL by default
+        world.scene.Add<Paint>(deleted)->material = 1234; // not a material in the registry
+
+        std::string text;
+        REQUIRE(SceneSerializer::SaveToString(text, &world.scene, &world.materials).ok);
+        CHECK(text.find(R"("material": null)") != std::string::npos);
+        CHECK(text.find(R"("material": 0)") == std::string::npos);
+
+        World target;
+        REQUIRE(Load(target, text).ok);
+        EntityID entities[2];
+        REQUIRE(target.scene.GetAllEntities(entities, 2) == 2);
+        for (const EntityID e : entities) CHECK(target.scene.Get<Paint>(e)->material == INVALID_MATERIAL);
+    }
+
+    TEST_CASE("A material index outside the file's materials table rejects the file") {
+        World world;
+        const SceneResult loaded = Load(world, SceneWith(R"({"test.Paint": {"material": 0}})")); // no materials
+        CHECK_FALSE(loaded.ok);
+        CHECK(std::strstr(loaded.message, "test.Paint.material") != nullptr);
+        CHECK(std::strstr(loaded.message, "out of range") != nullptr);
+    }
+
+    TEST_CASE("Resolving later accepts a null material but not an index (no table to look it up in)") {
+        SceneManager      scene;
+        MaterialRegistry  materials;
+        ComponentRegistry registry;
+        scene.Init();
+        scene.SetComponentRegistry(&registry);
+
+        const std::string file = R"({"format": "noxscene", "version": 1, "materials": [{"name": "M"}], "entities": [)"
+                                 R"({"name": "A", "parent": -1, "transform": {"position": [0,0,0], "rotation": [0,0,0], "scale": [1,1,1]},)"
+                                 R"( "components": {"test.Paint": {"material": null}}},)"
+                                 R"({"name": "B", "parent": -1, "transform": {"position": [0,0,0], "rotation": [0,0,0], "scale": [1,1,1]},)"
+                                 R"( "components": {"test.Paint": {"material": 0}}}]})";
+        REQUIRE(SceneSerializer::LoadFromString(file.data(), file.size(), &scene, &materials).ok);
+
+        RegisterType<Paint>(registry);
+        CHECK(SceneSerializer::ResolveUnresolvedComponents(&scene) == 1);
+
+        const EntityID a = scene.FindEntityByName("A");
+        const EntityID b = scene.FindEntityByName("B");
+        REQUIRE(scene.Get<Paint>(a) != nullptr);
+        CHECK(scene.Get<Paint>(a)->material == INVALID_MATERIAL);
+        CHECK_FALSE(scene.Has<Paint>(b));
+        CHECK(scene.GetUnresolvedComponentCount(b) == 1);
     }
 
     TEST_CASE("Duplicate (subtree save + additive load) copies components") {

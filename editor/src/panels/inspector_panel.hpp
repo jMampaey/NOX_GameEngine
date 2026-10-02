@@ -10,6 +10,8 @@
 #include "mesh_registry.hpp"
 
 #include <string>
+
+struct ComponentExtensionContext;
 #include <vector>
 
 // ── InspectorPanel ─────────────────────────────────────────────────────────
@@ -75,6 +77,9 @@ private:
     // One field's widget, editing the value at `fieldData` (inside a copy of
     // the component). True if the user changed it this frame.
     bool DrawField(const FieldInfo& field, void* fieldData) const;
+
+    // What the component extensions' hooks get (component_extensions.hpp)
+    [[nodiscard]] ComponentExtensionContext ExtensionContext() const;
 
     // "Name" of an asset, or a short UUID when the database doesn't know it
     [[nodiscard]] std::string AssetName(const AssetID& id) const;

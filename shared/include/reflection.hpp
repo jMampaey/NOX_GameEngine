@@ -102,6 +102,8 @@ namespace FieldFlags {
     constexpr uint32_t ReadOnly = 1u << 1;  // drawn but not editable
     constexpr uint32_t Angle    = 1u << 2;  // Float / Vec3, stored and shown in degrees
     constexpr uint32_t Color    = 1u << 3;  // UInt32 as packed RGBA8, or Vec4 as RGBA
+    constexpr uint32_t Material = 1u << 4;  // UInt32 holding a MaterialHandle (Phase 17, Step 5a):
+                                            // saved as an index into the file's materials table
 }
 
 struct EnumInfo {
@@ -364,6 +366,15 @@ public:
     FieldMeta& Color() {
         if (!IsOneOf(FieldType::UInt32, FieldType::Vec4)) return Fail("Color() needs a uint32_t or vec4 field");
         m_field->flags |= FieldFlags::Color;
+        return *this;
+    }
+
+    // A MaterialHandle (a uint32_t alias). The serializer writes it as an index
+    // into the scene file's materials table and the Inspector shows the
+    // MaterialRegistry combo; INVALID_MATERIAL is "no material".
+    FieldMeta& Material() {
+        if (!IsOneOf(FieldType::UInt32)) return Fail("Material() needs a uint32_t (MaterialHandle) field");
+        m_field->flags |= FieldFlags::Material;
         return *this;
     }
 

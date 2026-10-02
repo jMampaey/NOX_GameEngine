@@ -165,6 +165,10 @@ struct EditorApp {
         scene->Init();
         // The serializer reads and writes generic components through it (Phase 17)
         scene->SetComponentRegistry(&componentRegistry);
+        // The engine's components (declared in engine.scene) — before any
+        // scene is opened and before game.dll registers its own, so they come
+        // first in the registry's order
+        scene->RegisterComponents(componentRegistry);
 
         // ── Physics ───────────────────────────────────────────────────────
         physics = physicsMod.Create();
@@ -288,10 +292,6 @@ struct EditorApp {
 
         // ── Game ──────────────────────────────────────────────────────────
         // game.dll only adds behaviour now — it no longer creates the scene
-
-        // Engine components first, so they come before the game's in the
-        // registry's order. (None yet: they move over in Phase 17, Step 5.)
-        RegisterAllComponents(componentRegistry, ComponentOwner::Engine);
 
         GameContext ctx;
         ctx.scene            = scene;

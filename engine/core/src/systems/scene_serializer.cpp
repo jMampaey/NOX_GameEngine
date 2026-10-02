@@ -219,6 +219,23 @@ std::string CollapseNumberArrays(const std::string& text) {
     return out;
 }
 
+// ── Material fields (Phase 17, Step 5a) ────────────────────────────────────
+// A uint32_t field with FieldFlags::Material holds a MaterialHandle in the
+// live scene and an index into the file's materials table in SceneData /
+// JSON (null in JSON = kNoMaterialIndex = no material). Capture converts
+// handle → index, ApplyEntities converts index → handle.
+
+constexpr uint32_t kNoMaterialIndex = UINT32_MAX;
+
+template <typename Fn>
+void ForEachMaterialField(const ComponentInfo& info, void* value, Fn&& fn) {
+    for (uint32_t i = 0; i < info.fieldCount; ++i) {
+        const FieldInfo& field = info.fields[i];
+        if (field.type == FieldType::UInt32 && (field.flags & FieldFlags::Material))
+            fn(*static_cast<uint32_t*>(FieldPtr(field, value)));
+    }
+}
+
 // ── Capture (live scene → SceneData) ───────────────────────────────────────
 
 // Walks entities depth-first by sibling order, so every parent is recorded
@@ -297,6 +314,13 @@ private:
             component.info = info;
             component.bytes.assign(static_cast<const unsigned char*>(value),
                                    static_cast<const unsigned char*>(value) + info->size);
+
+            // Material fields hold runtime handles: store the file's table index
+            // instead (kNoMaterialIndex for none or a deleted material)
+            ForEachMaterialField(*info, component.bytes.data(), [&](uint32_t& slot) {
+                const MaterialAsset* asset = m_materials ? m_materials->Get(slot) : nullptr;
+                slot = asset ? MaterialIndex(slot, *asset) : kNoMaterialIndex;
+            });
             data.components.push_back(std::move(component));
         }
 
@@ -348,10 +372,14 @@ OrderedJson ComponentJson(const ComponentData& component) {
         switch (field.type) {
             case FieldType::Bool:  out[field.name] = *static_cast<const bool*>(p); break;
             case FieldType::Int32: out[field.name] = *static_cast<const int32_t*>(p); break;
-            case FieldType::UInt32:
-                if (field.flags & FieldFlags::Color) out[field.name] = TintText(*static_cast<const uint32_t*>(p));
-                else out[field.name] = *static_cast<const uint32_t*>(p);
+            case FieldType::UInt32: {
+                const uint32_t v = *static_cast<const uint32_t*>(p);
+                if (field.flags & FieldFlags::Color) out[field.name] = TintText(v);
+                else if (field.flags & FieldFlags::Material)
+                    out[field.name] = v == kNoMaterialIndex ? OrderedJson(nullptr) : OrderedJson(v);
+                else out[field.name] = v;
                 break;
+            }
             case FieldType::Float: out[field.name] = *static_cast<const float*>(p); break;
             case FieldType::Vec3:  out[field.name] = Vec3Json(*static_cast<const vec3*>(p)); break;
             case FieldType::Vec4: {
@@ -494,7 +522,8 @@ bool ReadOptionalFloat(const Json& object, const char* key, float* inOut) {
 
 // Reads one field from JSON into the component value at `value`. Returns an
 // empty string on success, or what was wrong (without the location prefix).
-std::string ReadField(const FieldInfo& field, const Json& json, void* value) {
+// materialCount: entries in the file's materials table, for material fields.
+std::string ReadField(const FieldInfo& field, const Json& json, void* value, const size_t materialCount) {
     void* p = FieldPtr(field, value);
 
     auto checkRange = [&](const float v) -> std::string {
@@ -522,6 +551,18 @@ std::string ReadField(const FieldInfo& field, const Json& json, void* value) {
         }
 
         case FieldType::UInt32: {
+            if (field.flags & FieldFlags::Material) {
+                if (json.is_null()) {
+                    *static_cast<uint32_t*>(p) = kNoMaterialIndex;
+                    return {};
+                }
+                if (!json.is_number_unsigned()) return "expected a materials index or null";
+                if (json.get<uint64_t>() >= materialCount)
+                    return std::to_string(json.get<uint64_t>()) + " is out of range (" +
+                           std::to_string(materialCount) + " materials)";
+                *static_cast<uint32_t*>(p) = static_cast<uint32_t>(json.get<uint64_t>());
+                return {};
+            }
             if (field.flags & FieldFlags::Color) {
                 uint32_t tint = 0;
                 if (!json.is_string() || !ParseTint(json.get_ref<const std::string&>(), &tint))
@@ -601,7 +642,7 @@ std::string ReadField(const FieldInfo& field, const Json& json, void* value) {
 // unknown names are kept as raw JSON. Unknown FIELDS of a known component are
 // skipped with a warning — the code dropped them, the rest still loads.
 SceneResult ParseComponents(const Json& components, const size_t entityIndex, const ComponentRegistry* registry,
-                            std::vector<ComponentData>* out) {
+                            const size_t materialCount, std::vector<ComponentData>* out) {
     if (!components.is_object()) return Fail("entities[%zu].components: not an object", entityIndex);
 
     for (const auto& item : components.items()) {
@@ -638,7 +679,8 @@ SceneResult ParseComponents(const Json& components, const size_t entityIndex, co
                              entityIndex, name, fieldName);
                 continue;
             }
-            if (const std::string error = ReadField(*field, fieldValue, component.bytes.data()); !error.empty())
+            if (const std::string error = ReadField(*field, fieldValue, component.bytes.data(), materialCount);
+                !error.empty())
                 return Fail("entities[%zu].components.%s.%s: %s", entityIndex, cname, fieldName.c_str(),
                             error.c_str());
         }
@@ -832,7 +874,7 @@ SceneResult Parse(const char* text, const size_t length, const ComponentRegistry
 
             // components: optional (an optional key, so no format version bump)
             if (const auto components = e.find("components"); components != e.end()) {
-                if (const SceneResult parsed = ParseComponents(*components, i, registry, &entity.components);
+                if (const SceneResult parsed = ParseComponents(*components, i, registry, data.materials.size(), &entity.components);
                     !parsed.ok)
                     return parsed;
             }
@@ -892,6 +934,9 @@ EntityID ApplyEntities(const SceneData& data, IScene* scene, const std::vector<M
                 continue;
             }
             std::memcpy(value, component.bytes.data(), component.bytes.size());
+            ForEachMaterialField(*component.info, value, [&](uint32_t& slot) {
+                slot = slot == kNoMaterialIndex ? INVALID_MATERIAL : materialHandles[slot];
+            });
         }
     }
     return firstRoot;
@@ -1007,13 +1052,17 @@ uint32_t ResolveUnresolvedComponents(IScene* scene) {
             if (wrapped[name].is_discarded()) continue;
 
             std::vector<ComponentData> parsed;
-            if (const SceneResult result = ParseComponents(wrapped, e, registry, &parsed); !result.ok) {
+            if (const SceneResult result = ParseComponents(wrapped, e, registry, 0, &parsed); !result.ok) {
                 Log::Warning("Component '{}' stays unresolved: {}", name, result.message);
                 continue;
             }
 
             void* value = scene->AddComponent(entity, *parsed[0].info);
             if (!value) continue; // layout clash with an existing pool; leave it as it was
+            // Only null material fields get past ParseComponents here (no table
+            // to look indices up in): those mean "no material"
+            ForEachMaterialField(*parsed[0].info, parsed[0].bytes.data(),
+                                 [](uint32_t& slot) { slot = INVALID_MATERIAL; });
             std::memcpy(value, parsed[0].bytes.data(), parsed[0].bytes.size());
             scene->SetUnresolvedComponent(entity, name.c_str(), nullptr);
             ++resolved;

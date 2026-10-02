@@ -2,6 +2,7 @@
 #include "panel_utils.hpp"
 #include "math.hpp"
 #include "component_edit.hpp"
+#include "component_extensions.hpp"
 #include <imgui.h>
 
 #include <algorithm>
@@ -373,16 +374,23 @@ void InspectorPanel::DrawComponentSections(const EntityID selected) {
         void* live = info ? m_scene->GetComponentData(selected, type, info->size) : nullptr;
         if (!info || !live) continue; // only mid-reload: the type isn't described right now
 
+        const ComponentExtension* extension = FindComponentExtension(info->name);
+        const bool playing = m_play && !m_play->IsEditing();
+        const bool locked  = playing && extension && !extension->editableWhilePlaying;
+
         ImGui::Spacing();
         ImGui::PushID(info->name);
 
+        // A null p_visible draws no close button: required components can't be removed
         bool keep = true;
-        if (ImGui::CollapsingHeader(info->name, &keep, ImGuiTreeNodeFlags_DefaultOpen)) {
+        bool* closable = extension && extension->required ? nullptr : &keep;
+        if (ImGui::CollapsingHeader(info->name, closable, ImGuiTreeNodeFlags_DefaultOpen)) {
             // Widgets edit a copy; Commit validates it before it reaches the scene
             m_scratch.assign(static_cast<const unsigned char*>(live),
                              static_cast<const unsigned char*>(live) + info->size);
 
             bool changed = false;
+            ImGui::BeginDisabled(locked);
             for (uint32_t i = 0; i < info->fieldCount; ++i) {
                 const FieldInfo& field = info->fields[i];
                 if ((field.flags & FieldFlags::Hidden) || !IsFieldActive(field, m_scratch.data())) continue;
@@ -391,10 +399,13 @@ void InspectorPanel::DrawComponentSections(const EntityID selected) {
                 changed |= DrawField(field, FieldPtr(field, m_scratch.data()));
                 ImGui::PopID();
             }
+            ImGui::EndDisabled();
+            if (locked) ImGui::TextDisabled("Stop playing to change this component");
 
             if (changed) {
                 if (ValidationError error; ComponentEdit::Commit(*m_scene, selected, *info, m_scratch.data(), error)) {
                     if (m_rejected.type == type) m_rejected = {};
+                    if (extension && extension->onEdited) extension->onEdited(ExtensionContext(), selected);
                     MarkDirty();
                 } else {
                     m_rejected = {selected, type, error.message};
@@ -406,11 +417,13 @@ void InspectorPanel::DrawComponentSections(const EntityID selected) {
                 ImGui::TextColored(kError, "Not applied: %s", m_rejected.message.c_str());
                 ImGui::PopTextWrapPos();
             }
+
+            if (extension && extension->drawAfter) extension->drawAfter(ExtensionContext(), selected);
         }
 
         ImGui::PopID();
 
-        if (!keep) { // the header's close button
+        if (!keep && !locked) { // the header's close button
             m_scene->RemoveComponent(selected, type);
             if (m_rejected.type == type) m_rejected = {};
             MarkDirty();
@@ -424,7 +437,11 @@ void InspectorPanel::DrawComponentSections(const EntityID selected) {
     ImGui::Separator();
     if (!registry) return;
 
-    const std::vector<const ComponentInfo*> addable = ComponentEdit::Addable(*m_scene, selected);
+    std::vector<const ComponentInfo*> addable = ComponentEdit::Addable(*m_scene, selected);
+    std::erase_if(addable, [](const ComponentInfo* info) {
+        const ComponentExtension* extension = FindComponentExtension(info->name);
+        return extension && extension->required;
+    });
     ImGui::BeginDisabled(addable.empty());
     if (ImGui::Button("Add Component")) ImGui::OpenPopup("AddComponentPopup");
     ImGui::EndDisabled();
@@ -434,7 +451,11 @@ void InspectorPanel::DrawComponentSections(const EntityID selected) {
     if (ImGui::BeginPopup("AddComponentPopup")) {
         for (const ComponentInfo* info : addable) {
             if (ImGui::Selectable(info->name)) {
-                m_scene->AddComponent(selected, *info);
+                if (m_scene->AddComponent(selected, *info)) {
+                    if (const ComponentExtension* extension = FindComponentExtension(info->name);
+                        extension && extension->onAdded)
+                        extension->onAdded(ExtensionContext(), selected);
+                }
                 MarkDirty();
             }
         }
@@ -505,6 +526,28 @@ bool InspectorPanel::DrawField(const FieldInfo& field, void* fieldData) const {
 
         case FieldType::UInt32: {
             auto* v = static_cast<uint32_t*>(fieldData);
+            if (field.flags & FieldFlags::Material) {
+                const MaterialAsset* current = m_materialRegistry ? m_materialRegistry->Get(*v) : nullptr;
+                const char* preview = *v == INVALID_MATERIAL ? "(none)" : current ? current->name : "(deleted)";
+                if (ImGui::BeginCombo(label, preview)) {
+                    if (ImGui::Selectable("(none)", *v == INVALID_MATERIAL)) {
+                        *v      = INVALID_MATERIAL;
+                        changed = true;
+                    }
+                    if (m_materialRegistry) {
+                        m_materialRegistry->ForEach([&](const MaterialHandle handle, const MaterialAsset& asset) {
+                            ImGui::PushID(static_cast<int>(handle)); // names are not unique; handles are
+                            if (ImGui::Selectable(asset.name, handle == *v) && handle != *v) {
+                                *v      = handle;
+                                changed = true;
+                            }
+                            ImGui::PopID();
+                        });
+                    }
+                    ImGui::EndCombo();
+                }
+                break;
+            }
             if (color) {
                 float rgba[4];
                 PanelUtils::UnpackTint(*v, rgba);
@@ -600,6 +643,15 @@ bool InspectorPanel::DrawField(const FieldInfo& field, void* fieldData) const {
     if (field.tooltip && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
         ImGui::SetTooltip("%s", field.tooltip);
     return changed && !readOnly;
+}
+
+ComponentExtensionContext InspectorPanel::ExtensionContext() const {
+    ComponentExtensionContext ctx;
+    ctx.scene     = m_scene;
+    ctx.play      = m_play;
+    ctx.materials = m_materialRegistry;
+    ctx.assets    = m_assetDatabase;
+    return ctx;
 }
 
 std::string InspectorPanel::AssetName(const AssetID& id) const {

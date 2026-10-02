@@ -1624,26 +1624,132 @@ Agreed order after Phase 15 (2026-09-30). Each item builds on the one before it.
 - [x] `SceneSerializer::ResolveUnresolvedComponents(scene)` turns unresolved components into real ones for every type registered now. Needed because the editor opens the default scene *before* `game.dll` registers its components: `main.cpp` calls it right after `LoadGame`, and `EditorUI::OnGameReloaded` after every hot reload (a rebuild may add types). A component that fails validation stays unresolved, with a warning.
 - [x] Tests (`tests/systems/test_scene_serializer_components.cpp`, 13 cases): exact round trip of every field type, JSON encoding, no `components` key when empty, `VisibleIf`, defaults for missing fields, unknown fields, 13 invalid-value cases (each leaves the scene untouched), unresolved kept and written back, unresolved becoming real, Duplicate, the Play snapshot round trip, unresolved bookkeeping
 
-### Step 4b — Reflected Inspector ✅
-- [x] Inspector component sections: every generic component on the entity, one widget per field chosen by `FieldType` and metadata — checkbox; `SliderInt` / `SliderFloat` with `Range`, drags without; `DragFloat3/4` (clamped with `Range`); degrees format for `Angle`; colour picker for `.Color()` (`uint32_t` packed like the tint override, or `vec4`); enum combo of its names; `InputText` for `char[N]`; asset combo of the field's `AssetKind` from the AssetDatabase (mesh picks are `Request`ed like the Mesh section), a label when the field has no kind. Tooltips shown, `ReadOnly` greyed out, `Hidden` and inactive `VisibleIf` fields skipped.
-- [x] The header's close button removes the component; *Add Component* lists every registered component the entity doesn't have, in registry order
-- [x] Edits never touch the scene directly: the widgets edit a copy, and `ComponentEdit::Commit` (`editor/src/component_edit.cpp`) runs the component's `Validate` before copying it in. A rejected edit is not applied and its reason is shown under the component ("Not applied: current must not exceed max") — the scene always stays in a state that saves and loads.
-- [x] Unresolved components are listed read-only with their stored JSON and a "not registered" note; the close button removes them
-- [x] Every accepted edit, add and remove calls `SceneDocument::MarkDirty`. Editable in Play mode, like the Camera section (Stop restores).
-- [x] Tests (`tests/systems/test_component_edit.cpp`, 6 cases): the Add Component list, `Commit` applying a valid edit, rejecting an invalid one with the scene unchanged, failing for a removed component, resetting its error
+### Step 4b — Reflected Inspector
+- [ ] Inspector: one generic `DrawComponent(info, data)` drawing every field from its `FieldType` and metadata (range, angle, colour, enum combo, tooltip, read-only, `VisibleIf`)
+- [ ] *Add Component* / *Remove* driven by the registry; unresolved components listed read-only with their name
+- [ ] Edits call `SceneDocument::MarkDirty`, like the existing Inspector fields
 
-### Step 5 — Migrate the engine components (one per commit)
-**Where engine declarations live:** `NOX_COMPONENT` adds a component to the list of every DLL that compiles it. Engine component declarations must therefore sit in headers or sources that `game.dll` never compiles — otherwise `game.dll` registers `nox.Transform` a second time and gets `DuplicateName`. Game code that needs an engine component's type gets it from a header without the macro. Decide the exact split at the start of this step.
+### Step 5 — Migrate the engine components
 
-Order, simplest first:
-- [ ] `nox.Transform` — position, rotation (angle, degrees), scale. Run the serializer, gizmo and play-controller tests and the scene soak after this one before continuing: it proves the pattern.
-- [ ] `nox.Mesh` — `AssetID` with `AssetKind::Mesh`
-- [ ] `nox.Camera` — fovY (0–180), near, far, primary. Keep the `far > near` check as a component-level validation hook.
-- [ ] `nox.Material` — material index + tint override
-- [ ] `nox.RigidBody` — shape and motion as `Enum` fields; shape-dependent fields hidden in the Inspector by a visibility hook; mass only for non-static
-- [ ] `nox.DebugShowcase` — tag component (no fields)
-- [ ] Switch saving to v2 (`NOX_SCENE_VERSION = 2`); v1 files still load. Add a test that loads every v1 test fixture and re-saves it as v2 with identical content.
-- [ ] Remove the per-component hand-written serializer and Inspector code once all six are migrated
+**Goal:** the six engine components — Transform, Mesh, Material, RigidBody, Camera, DebugShowcase — are described by reflection like `game.Health`. The serializer and the Inspector then have one code path for every component, the six hand-written serializer and Inspector sections go away, and `.noxscene` moves to version 2.
+
+**What does not change:** the typed `IScene` calls (`GetWorldTransform`, `GetMesh`, `SetRigidBody`, …) stay, and stay as fast as they are. RenderSystem, PhysicsSync, the gizmo, picking and game code keep using them. This step changes how the six components are *described*, not how the engine reads them every frame.
+
+Three decisions come first. Each lists the options considered; the recommended one is marked, and the choice is recorded here before code is written.
+
+#### Decision A — Where engine component data lives
+
+The generic API (Step 3) reads components through `GetComponentData(entity, typeId, size)`. Today that only reaches the pools; the six engine components are EnTT components.
+
+| | A1. Keep EnTT storage, add a native-component table **(recommended)** | A2. Move them into the generic pools |
+|---|---|---|
+| How | `SceneManager` keeps a small table: type ID → `{get, add, remove, has}` function pointers, instantiated once per EnTT type (`try_get<TransformComponent>` …). Every generic call checks this table before the pools. | `TransformComponent` etc. become pool components; the typed calls read through the pools. |
+| Per-frame cost | Unchanged: typed calls still use EnTT directly. | Every typed read becomes an `unordered_map` lookup (Transform is read for every entity, every frame, and recursively for world transforms). |
+| Code | ~100 lines in `SceneManager`, no change to any system. | Rewrite of every typed accessor and of the hierarchy walk. |
+| Two storage paths? | Yes — engine types in EnTT, game types in pools. Hidden behind the same `IScene` calls. | No — one path. |
+
+**Recommended: A1.** The two paths are invisible to callers, and the per-frame cost of A2 lands exactly where the engine is busiest. Requirement on the six structs: the reflected struct must be the EnTT component itself (so `GetComponentData` returns a pointer straight into EnTT storage). `RigidBodyComponent { RigidBodyDesc desc; }` and `CameraComponent { CameraDesc desc; }` therefore become the `Desc` types themselves (or wrap exactly one member at offset 0, which is the same bytes); the typed `SetRigidBody` / `GetCamera` calls keep working unchanged.
+
+Generic order: `GetComponentTypes` lists the native components first, in a fixed order (Transform, Mesh, Material, RigidBody, Camera, DebugShowcase), then the pools in creation order. That is the Inspector's section order and the order in saved files.
+
+#### Decision B — Where the `NOX_COMPONENT` declarations live
+
+`NOX_COMPONENT` adds a component to the list of every module that compiles it. `nox.Transform` must be registered exactly once, and never as `Game`.
+
+| | B1. In `engine.scene`, registered by the scene **(recommended)** | B2. In a header the editor compiles |
+|---|---|---|
+| How | The six declarations sit in `engine/scene/src/engine_components.cpp`, next to the EnTT types. A new `IScene::RegisterComponents(ComponentRegistry&)` calls `RegisterAllComponents(registry, ComponentOwner::Engine)` *inside* `engine.scene.dll`, so it registers that DLL's list. `main.cpp` calls it once, before `LoadGame`. | The declarations sit in an editor-side header; the editor's `RegisterAllComponents(…, Engine)` (already in `main.cpp`) picks them up. |
+| Where the `ComponentInfo`s live | In `engine.scene.dll`, which is loaded for the editor's whole lifetime. | In `editor.exe`. |
+| Risk of double registration | `game.dll` never compiles `engine/scene/src`. | Anything else including the header registers them again. |
+| Description next to the data | Yes — same module as the EnTT types. | No — described in one module, stored in another. |
+
+**Recommended: B1.** It keeps the description next to the storage it describes, and `game.dll` cannot reach the file.
+
+Consequence for the tests: `engine.scene.objects` is linked into `engine.tests` and `engine.soak`, so their component lists also gain the six `nox.*` components. `test_reflection.cpp` counts `registered == 4` — it changes to look up its own `test.*` components by name instead of counting everything.
+
+Game code that wants an engine component generically (`scene->Get<T>`) would need `NoxComponentName` visible; it doesn't need it now (the typed calls exist), so the engine types stay out of `shared/include`.
+
+#### Decision C — The Material component
+
+`MaterialComponent { MaterialHandle handle; uint32_t tintOverride; }` stores a **runtime handle** into `MaterialRegistry` — something reflection can't save on its own. v1 files save it as an index into the file's `materials` table, which is built while saving.
+
+| | C1. A `.Material()` field flag **(recommended)** | C2. Materials get a permanent ID | C3. Leave Material hand-written |
+|---|---|---|---|
+| How | A `uint32_t` field (a `MaterialHandle`) with `.Material()` metadata, the same way `.Color()` marks a packed colour — `MaterialHandle` is a `uint32_t` alias, so a separate field type couldn't tell them apart. The serializer writes it as an index into the file's `materials` table — exactly what v1 does today — and the Inspector draws a combo of the `MaterialRegistry`, like the Material section does. | Materials become assets with a UUID (`.mat` files with `.meta`); components store the ID like `AssetID`. | Material keeps its own serializer and Inspector code; the other five migrate. |
+| Work | Small: one branch in the `UInt32` case of each `switch` (write, read, Inspector). | Large: a new asset type in the cooker, the database, the watcher and the Materials panel. | None now. |
+| Game components | Can reference materials too (e.g. a weapon trail's material). | Same. | No. |
+| Leaves special cases | None. | None. | One component the generic paths skip. |
+
+**Recommended: C1.** It reuses the existing `materials` table and the existing Material combo; the file layout of materials doesn't change. C2 is the better long-term model and fits the asset browser (roadmap item 3) — it can replace C1 later without touching components, because only the `.Material()` field's read/write would change.
+
+#### `.noxscene` version 2
+
+```json
+{
+  "format": "noxscene",
+  "version": 2,
+  "materials": [ { "name": "Grid", "texture": "e40e…", "tint": "FFFFFFFF" } ],
+  "entities": [
+    {
+      "name": "Box", "parent": -1, "order": 1,
+      "components": {
+        "nox.Transform": { "position": [0.0, 5.0, 0.0], "rotation": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0] },
+        "nox.Mesh":      { "mesh": "50f43bc6-…" },
+        "nox.Material":  { "material": 1, "tintOverride": "FFFFFFFF" },
+        "nox.RigidBody": { "shape": "Box", "motion": "Dynamic", "halfExtents": [0.5, 0.5, 0.5], "mass": 1.0 },
+        "game.Health":   { "current": 80.0, "max": 100.0, "invulnerable": false }
+      }
+    }
+  ]
+}
+```
+
+- `name`, `parent`, `order` stay entity fields; `materials` stays top-level.
+- Every entity has `nox.Transform` (required). A v2 file without it is rejected.
+- Enums are saved by their reflected names (`"Box"`, `"Dynamic"`), not the v1 lowercase strings.
+- **Loading:** version 1 and 2 are both accepted. The v1 parser stays and fills the same `SceneData`; v1 keys (`transform`, `mesh`, `material`, `rigidbody`, `camera`, `debugShowcase`) are converted into the corresponding `nox.*` components. Saving always writes version 2. Opening and saving a v1 scene is the upgrade path; no converter tool.
+- `NOX_SCENE_VERSION` becomes 2; the reader accepts `1..NOX_SCENE_VERSION`.
+
+#### Editor behaviour the generic Inspector must keep
+
+The hand-written sections do things beyond drawing fields. Each survives as a small per-type **editor extension** (`editor/src/component_extensions.cpp`): a table from component name to optional hooks, used by the generic Inspector. Game components can get entries too.
+
+| Component | Hook | Behaviour kept |
+|---|---|---|
+| `nox.Transform` | `required` | No ✕ button, not in *Add Component* |
+| `nox.Transform` | `onEdited` | While playing: `PlayController::OnTransformEdited` (teleport the body) |
+| `nox.Mesh` | — | Mesh `Request` on pick is already done by the generic `AssetID` field (Step 4b) |
+| `nox.Material` | `drawAfter` | "texture asset no longer exists" warning |
+| `nox.RigidBody` | `editableWhilePlaying = false` | Disabled while playing, with "Stop playing to change rigidbodies" |
+| `nox.RigidBody` | `drawAfter` | "Not simulated: only root entities get a physics body" |
+| `nox.Camera` | `onAdded` | The first camera in the scene becomes primary |
+| `nox.Camera` | `drawAfter` | Several-primaries / no-primary warnings |
+| `nox.DebugShowcase` | `drawAfter` | Explanation text, several-showcases warning |
+
+Camera's `far > near` rule moves into its `NOX_META` `Validate` (the serializer already runs it). The near/far drag bounds that keep them apart are replaced by the Validate rejection ("Not applied: far must be greater than near").
+
+### Step 5 — Checklist (after Decisions A–C are confirmed)
+
+**5a — Infrastructure** ✅
+- [x] `.Material()` field flag (Decision C): `FieldFlags::Material` on `uint32_t` fields. Saving converts the handle into an index into the file's `materials` table (adding the material to it, as the v1 Material section does); `null` = no material or a deleted one. Loading checks the index against the table and converts it back to a handle. An unresolved component resolved later (no table at hand) accepts `null` but keeps an index unresolved. Inspector: combo of the `MaterialRegistry`, like the Material section.
+- [x] `engine/scene/src/engine_components.cpp` (empty until 5b) + `IScene::RegisterComponents(ComponentRegistry&)`, which runs `RegisterAllComponents(…, Engine)` inside `engine.scene.dll` (Decision B). `main.cpp` calls it right after creating the scene — before any scene is opened and before `LoadGame` — replacing the editor-side `RegisterAllComponents` call.
+- [x] `test_reflection.cpp` looks up its own components by name instead of counting the whole list
+- [x] Editor extension table (`editor/src/component_extensions.hpp/.cpp`, empty until 5b) and its use in the Inspector: `required` hides the close button and the *Add Component* entry, `editableWhilePlaying = false` greys the section out while playing, `onAdded` / `onEdited` / `drawAfter` hooks
+- [ ] *(→ 5b, with `nox.Transform`)* Native-component table in `SceneManager` (Decision A). Moved: it is only testable once a native component is registered, so it lands together with the first one.
+- [x] Tests: `Material()` only on `uint32_t` (`test_reflection.cpp`); material field saved as a table index and loaded as a handle, none/deleted as `null`, out-of-range index rejected, resolving later (`test_scene_serializer_components.cpp`)
+
+**5b — Migrate, one component per commit** (first: the native-component table from 5a; then each: register it, delete its hand-written serializer and Inspector code, run the serializer, play-controller and scene-soak tests)
+- [ ] `nox.Transform` — position, rotation (`Angle`), scale; `required`. Proves the pattern; check gizmo and picking still work.
+- [ ] `nox.Mesh` — `AssetID` with `Asset(AssetType::Mesh)`
+- [ ] `nox.Camera` — fovY (`Range(1, 179)`, `Angle`), near, far, primary; `Validate` far > near
+- [ ] `nox.Material` — material (`.Material()`), tintOverride (`.Color()`)
+- [ ] `nox.RigidBody` — shape and motion as enums, sizes with `VisibleIf` per shape, mass with `VisibleIf` motion != Static
+- [ ] `nox.DebugShowcase` — tag component
+
+**5c — Format v2**
+- [ ] `NOX_SCENE_VERSION = 2`; reader accepts 1 and 2; writer writes 2
+- [ ] Test: every v1 fixture in `test_scene_serializer.cpp` loads, and re-saving produces a v2 file that loads to an identical scene
+- [ ] Re-save `game/assets/scenes/*.noxscene` as v2
 
 ### Step 6 — Hot reload of game components
 - [ ] Before unloading `game.dll` (after `StageDLL` succeeds, before `Shutdown`): serialize every game-owned component on every entity into a JSON snapshot, then remove them and `UnregisterAllOwnedBy(ComponentOwner::Game)`

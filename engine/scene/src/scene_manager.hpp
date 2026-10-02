@@ -117,6 +117,7 @@ public:
 
     void SetComponentRegistry(const ComponentRegistry* registry) override { m_componentRegistry = registry; }
     const ComponentRegistry* GetComponentRegistry() override { return m_componentRegistry; }
+    uint32_t RegisterComponents(ComponentRegistry& registry) override;
 
     void SetUnresolvedComponent(EntityID entity, const char* name, const char* json) override;
     uint32_t GetUnresolvedComponentCount(EntityID entity) override;

@@ -3,6 +3,7 @@
 add_library(engine.scene.objects OBJECT
         src/scene_manager.cpp
         src/scene_manager.hpp
+        src/engine_components.cpp
 )
 
 target_include_directories(engine.scene.objects PUBLIC

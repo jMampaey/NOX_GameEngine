@@ -1,6 +1,7 @@
 ﻿#include "scene_manager.hpp"
 
 #include "math.hpp"
+#include "component_registry.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -470,6 +471,12 @@ bool SceneManager::GetComponentLayout(const ComponentTypeID type, uint32_t* outS
     if (outSize) *outSize = pool->size;
     if (outAlignment) *outAlignment = pool->alignment;
     return true;
+}
+
+uint32_t SceneManager::RegisterComponents(ComponentRegistry& registry) {
+    // Inline in component_registry.hpp: reads the list of the module this
+    // code is compiled into — engine.scene.dll (engine_components.cpp)
+    return RegisterAllComponents(registry, ComponentOwner::Engine).registered;
 }
 
 void SceneManager::SetUnresolvedComponent(const EntityID entity, const char* name, const char* json) {

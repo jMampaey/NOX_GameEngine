@@ -161,6 +161,13 @@ struct IScene : IModule {
     // it to read and write components by field name. nullptr is allowed: the
     // serializer then keeps every component it loads as unresolved.
     virtual void SetComponentRegistry(const ComponentRegistry* registry) = 0;
+
+    // Registers the engine's own components (nox.Transform, …; declared in
+    // engine.scene, Phase 17 Step 5) into `registry` as ComponentOwner::Engine.
+    // Call once at startup, before loading a scene or game.dll. Their
+    // descriptions live in engine.scene.dll, so the scene module must outlive
+    // the registration. Returns how many were registered.
+    virtual uint32_t RegisterComponents(ComponentRegistry& registry) = 0;
     virtual const ComponentRegistry* GetComponentRegistry() = 0;
 
     // A component loaded from a file whose type isn't registered (game.dll not

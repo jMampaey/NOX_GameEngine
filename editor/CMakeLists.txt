@@ -37,6 +37,8 @@ target_sources(editor PRIVATE
         src/scene_edit.hpp
         src/component_edit.cpp
         src/component_edit.hpp
+        src/component_extensions.cpp
+        src/component_extensions.hpp
         src/panels/i_panel.hpp
         src/panels/panel_utils.hpp
         src/panels/scene_tree_panel.cpp
