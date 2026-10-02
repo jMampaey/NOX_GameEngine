@@ -587,4 +587,101 @@ TEST_SUITE("Scene - native components") {
         scene.GetMaterial(e, &handle, nullptr);
         CHECK(handle == INVALID_MATERIAL);
     }
+
+    TEST_CASE("nox.RigidBody: enums by name, sizes and mass only where they apply") {
+        SceneManager scene;
+        scene.Init();
+        ComponentRegistry registry;
+        scene.RegisterComponents(registry);
+
+        const ComponentInfo* info = registry.Find("nox.RigidBody");
+        REQUIRE(info != nullptr);
+        CHECK(info->size == sizeof(RigidBodyDesc));
+        REQUIRE(info->fieldCount == 6);
+
+        const FieldInfo* shape = FindField(*info, "shape");
+        REQUIRE(shape->type == FieldType::Enum);
+        CHECK(std::strcmp(shape->enumInfo->names[2], "Capsule") == 0);
+        const FieldInfo* motion = FindField(*info, "motion");
+        REQUIRE(motion->type == FieldType::Enum);
+        CHECK(std::strcmp(motion->enumInfo->names[1], "Dynamic") == 0); // types.hpp order
+
+        const FieldInfo* halfExtents = FindField(*info, "halfExtents");
+        const FieldInfo* radius      = FindField(*info, "radius");
+        const FieldInfo* halfHeight  = FindField(*info, "halfHeight");
+        const FieldInfo* mass        = FindField(*info, "mass");
+
+        RigidBodyDesc body; // dynamic box
+        CHECK(IsFieldActive(*halfExtents, &body));
+        CHECK_FALSE(IsFieldActive(*radius, &body));
+        CHECK_FALSE(IsFieldActive(*halfHeight, &body));
+        CHECK(IsFieldActive(*mass, &body));
+
+        body.shape = ShapeType::Capsule;
+        CHECK_FALSE(IsFieldActive(*halfExtents, &body));
+        CHECK(IsFieldActive(*radius, &body));
+        CHECK(IsFieldActive(*halfHeight, &body));
+
+        body.shape  = ShapeType::Sphere;
+        body.motion = MotionType::Static;
+        CHECK(IsFieldActive(*radius, &body));
+        CHECK_FALSE(IsFieldActive(*halfHeight, &body));
+        CHECK_FALSE(IsFieldActive(*mass, &body));
+    }
+
+    TEST_CASE("A generic nox.RigidBody and the typed rigidbody calls agree") {
+        SceneManager scene;
+        scene.Init();
+        ComponentRegistry registry;
+        scene.RegisterComponents(registry);
+        const ComponentInfo& info = *registry.Find("nox.RigidBody");
+        const EntityID e = scene.CreateEntity("Body");
+
+        auto* body = static_cast<RigidBodyDesc*>(scene.AddComponent(e, info));
+        REQUIRE(body != nullptr);
+        RigidBodyDesc read;
+        REQUIRE(scene.GetRigidBody(e, &read));
+        CHECK(read.shape == ShapeType::Box);
+        CHECK(read.motion == MotionType::Dynamic);
+
+        body->shape  = ShapeType::Sphere;
+        body->radius = 2.f;
+        REQUIRE(scene.GetRigidBody(e, &read));
+        CHECK(read.shape == ShapeType::Sphere);
+        CHECK(read.radius == 2.f);
+
+        read.motion = MotionType::Kinematic;
+        scene.SetRigidBody(e, &read);
+        CHECK(static_cast<RigidBodyDesc*>(scene.GetComponentData(e, info.id, info.size))->motion ==
+              MotionType::Kinematic);
+
+        CHECK(scene.RemoveComponent(e, info.id));
+        CHECK_FALSE(scene.GetRigidBody(e, nullptr));
+    }
+
+    TEST_CASE("Every engine component is now registered, in table order") {
+        SceneManager scene;
+        scene.Init();
+        ComponentRegistry registry;
+        CHECK(scene.RegisterComponents(registry) == 6);
+
+        const EntityID e = scene.CreateEntity("Everything");
+        const RigidBodyDesc body;
+        const CameraDesc    camera;
+        scene.SetDebugShowcase(e, true);
+        scene.SetCamera(e, &camera);
+        scene.SetRigidBody(e, &body);
+        scene.SetMaterial(e, 0);
+        scene.SetMesh(e, {0x50f43bc6afc345a2ull, 0xb14d19633300de37ull});
+
+        const char* expected[] = {"nox.Transform", "nox.Mesh",   "nox.Material",
+                                  "nox.RigidBody", "nox.Camera", "nox.DebugShowcase"};
+        ComponentTypeID types[8] = {};
+        REQUIRE(scene.GetComponentTypes(e, types, 8) == 6);
+        for (uint32_t i = 0; i < 6; ++i) {
+            CAPTURE(expected[i]);
+            CHECK(types[i] == HashComponentName(expected[i]));
+            CHECK(registry.IsOwnedBy(types[i], ComponentOwner::Engine));
+        }
+    }
 }

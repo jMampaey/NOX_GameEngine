@@ -60,6 +60,23 @@ namespace {
         return e;
     }
 
+    // ── nox.RigidBody ──────────────────────────────────────────────────────
+    // Decision 9 (Phase 14): only root entities are simulated
+    void RigidBodyDrawAfter(const ComponentExtensionContext& ctx, const EntityID entity) {
+        if (ctx.scene->GetParent(entity) != INVALID_ENTITY)
+            ImGui::TextColored(kWarning, "Not simulated: only root entities get a physics body");
+    }
+
+    ComponentExtension RigidBody() {
+        ComponentExtension e;
+        e.component = "nox.RigidBody";
+        // Bodies are created from these settings when Play starts; changing
+        // them mid-play wouldn't reach the running body
+        e.editableWhilePlaying = false;
+        e.drawAfter            = &RigidBodyDrawAfter;
+        return e;
+    }
+
     // ── nox.Camera ─────────────────────────────────────────────────────────
 
     // A camera added from the Inspector starts primary (CameraDesc's default).
@@ -129,6 +146,7 @@ namespace {
     const std::vector<ComponentExtension> kExtensions = {
         Transform(),
         Material(),
+        RigidBody(),
         Camera(),
         DebugShowcase(),
     };

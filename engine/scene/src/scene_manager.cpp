@@ -278,14 +278,14 @@ void SceneManager::SetRigidBody(const EntityID entity, const RigidBodyDesc* desc
         return;
     }
 
-    if (auto* component = m_registry.GetComponent<RigidBodyComponent>(entity)) component->desc = *desc;
-    else m_registry.AddComponent<RigidBodyComponent>(entity).desc = *desc;
+    if (auto* component = m_registry.GetComponent<RigidBodyComponent>(entity)) *component = *desc;
+    else m_registry.AddComponent<RigidBodyComponent>(entity, *desc);
 }
 
 bool SceneManager::GetRigidBody(const EntityID entity, RigidBodyDesc* outDesc) {
     const auto* component = m_registry.GetComponent<RigidBodyComponent>(entity);
     if (!component) return false;
-    if (outDesc) *outDesc = component->desc;
+    if (outDesc) *outDesc = *component;
     return true;
 }
 

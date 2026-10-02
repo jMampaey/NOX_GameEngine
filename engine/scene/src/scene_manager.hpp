@@ -50,10 +50,9 @@ struct MeshComponent {
     AssetID mesh = INVALID_ASSET;
 };
 
-// Authored rigidbody settings — the body itself only exists in Play mode
-struct RigidBodyComponent {
-    RigidBodyDesc desc;
-};
+// Authored rigidbody settings — the body itself only exists in Play mode.
+// The EnTT component IS the RigidBodyDesc (Phase 17, Step 5b), like the camera.
+using RigidBodyComponent = RigidBodyDesc;
 
 // Authored camera settings — the view comes from the entity's world transform.
 // The EnTT component IS the CameraDesc (Phase 17, Step 5b): reflection lists

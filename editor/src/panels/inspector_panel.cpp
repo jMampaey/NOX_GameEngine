@@ -30,98 +30,15 @@ void InspectorPanel::Draw() {
         ImGui::TextUnformatted(name);
         ImGui::Separator();
 
-        // Reflected engine components first (nox.Transform, …), then the
-        // hand-written sections not migrated yet (Phase 17, Step 5b), then
-        // game components
+        // Engine components (nox.*) first, then game components — every
+        // section drawn from reflection (Phase 17)
         DrawComponentSections(selected, ComponentOwner::Engine);
-        DrawRigidBodySection(selected);
         DrawComponentSections(selected, ComponentOwner::Game);
         DrawUnresolvedComponents(selected);
         DrawAddComponent(selected);
     }
 
     ImGui::End();
-}
-
-// ── Rigidbody ──────────────────────────────────────────────────────────────
-
-void InspectorPanel::DrawRigidBodySection(const EntityID selected) {
-    ImGui::Spacing();
-    if (!ImGui::CollapsingHeader("Rigidbody", ImGuiTreeNodeFlags_DefaultOpen)) return;
-
-    // Bodies are created from these settings when Play starts; changing them
-    // mid-play wouldn't reach the running body
-    const bool playing = m_play && !m_play->IsEditing();
-    ImGui::BeginDisabled(playing);
-
-    RigidBodyDesc desc;
-    if (!m_scene->GetRigidBody(selected, &desc)) {
-        if (ImGui::Button("Add Rigidbody")) {
-            const RigidBodyDesc defaults; // a dynamic 1 kg box, half-extent 0.5
-            m_scene->SetRigidBody(selected, &defaults);
-            MarkDirty();
-        }
-        ImGui::EndDisabled();
-        if (playing) ImGui::TextDisabled("Stop playing to change rigidbodies");
-        return;
-    }
-
-    bool changed = false;
-
-    static const char* kShapes[]  = {"Box", "Sphere", "Capsule"};
-    static const char* kMotions[] = {"Static", "Dynamic", "Kinematic"};
-
-    int shape = static_cast<int>(desc.shape);
-    if (ImGui::Combo("Shape", &shape, kShapes, IM_ARRAYSIZE(kShapes))) {
-        desc.shape = static_cast<ShapeType>(shape);
-        changed    = true;
-    }
-
-    // Only the sizes the shape uses; the others keep their values
-    constexpr float kMinSize = 0.001f;
-    switch (desc.shape) {
-        case ShapeType::Box: {
-            float half[3] = {desc.halfExtents.x, desc.halfExtents.y, desc.halfExtents.z};
-            if (ImGui::DragFloat3("Half extents", half, 0.01f, kMinSize, 1000.f)) {
-                desc.halfExtents = {half[0], half[1], half[2]};
-                changed          = true;
-            }
-            break;
-        }
-        case ShapeType::Sphere:
-            changed |= ImGui::DragFloat("Radius", &desc.radius, 0.01f, kMinSize, 1000.f);
-            break;
-        case ShapeType::Capsule:
-            changed |= ImGui::DragFloat("Radius", &desc.radius, 0.01f, kMinSize, 1000.f);
-            changed |= ImGui::DragFloat("Half height", &desc.halfHeight, 0.01f, kMinSize, 1000.f);
-            break;
-    }
-
-    int motion = static_cast<int>(desc.motion);
-    if (ImGui::Combo("Motion", &motion, kMotions, IM_ARRAYSIZE(kMotions))) {
-        desc.motion = static_cast<MotionType>(motion);
-        changed     = true;
-    }
-
-    if (desc.motion != MotionType::Static)
-        changed |= ImGui::DragFloat("Mass (kg)", &desc.mass, 0.05f, kMinSize, 100000.f);
-
-    if (changed) {
-        m_scene->SetRigidBody(selected, &desc);
-        MarkDirty();
-    }
-
-    if (ImGui::Button("Remove Rigidbody")) {
-        m_scene->SetRigidBody(selected, nullptr);
-        MarkDirty();
-    }
-
-    ImGui::EndDisabled();
-    if (playing) ImGui::TextDisabled("Stop playing to change rigidbodies");
-
-    // Decision 9: only root entities are simulated
-    if (m_scene->GetParent(selected) != INVALID_ENTITY)
-        ImGui::TextColored(kWarning, "Not simulated: only root entities get a physics body");
 }
 
 // ── Generic components (Phase 17, Step 4b) ────────────────────────────────
@@ -206,9 +123,12 @@ void InspectorPanel::DrawAddComponent(const EntityID selected) {
     if (!m_scene->GetComponentRegistry()) return;
 
     std::vector<const ComponentInfo*> addable = ComponentEdit::Addable(*m_scene, selected);
-    std::erase_if(addable, [](const ComponentInfo* info) {
+    // Not offered: required components (every entity already has them), and
+    // while playing, components that can't be changed in Play mode
+    const bool playing = m_play && !m_play->IsEditing();
+    std::erase_if(addable, [playing](const ComponentInfo* info) {
         const ComponentExtension* extension = FindComponentExtension(info->name);
-        return extension && extension->required;
+        return extension && (extension->required || (playing && !extension->editableWhilePlaying));
     });
     ImGui::BeginDisabled(addable.empty());
     if (ImGui::Button("Add Component")) ImGui::OpenPopup("AddComponentPopup");
