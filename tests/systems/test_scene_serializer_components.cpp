@@ -187,12 +187,14 @@ TEST_SUITE("SceneSerializer - components") {
         CHECK(text.find(R"("icon": null)") != std::string::npos);
     }
 
-    TEST_CASE("An entity without components writes no components key") {
+    TEST_CASE("A plain entity is saved with just its nox.Transform") {
         World world;
         world.scene.CreateEntity("Plain");
         std::string text;
         REQUIRE(SceneSerializer::SaveToString(text, &world.scene, &world.materials).ok);
-        CHECK(text.find("components") == std::string::npos);
+        CHECK(text.find(R"("nox.Transform")") != std::string::npos);
+        CHECK(text.find(R"("nox.Mesh")") == std::string::npos);
+        CHECK(text.find(R"("test.)") == std::string::npos);
     }
 
     TEST_CASE("Fields hidden by VisibleIf are not written") {
@@ -413,20 +415,22 @@ TEST_SUITE("SceneSerializer - components") {
         CHECK(scene.GetUnresolvedComponentCount(b) == 1);
     }
 
-    TEST_CASE("A nox.Mesh without an asset is saved as no mesh and the file loads") {
-        // v1 writes the mesh by its "mesh" key; "(none)" must not become an
-        // all-zero UUID, which the loader rejects
+    TEST_CASE("A nox.Mesh without an asset is saved as null and loads as an empty nox.Mesh") {
+        // "(none)" must not become an all-zero UUID, which the loader rejects
         World world;
         const EntityID e = world.scene.CreateEntity("Empty");
         REQUIRE(world.scene.AddComponent(e, *world.registry.Find("nox.Mesh")) != nullptr);
 
         std::string text;
         REQUIRE(SceneSerializer::SaveToString(text, &world.scene, &world.materials).ok);
-        CHECK(text.find(R"("mesh")") == std::string::npos);
+        CHECK(text.find(R"("mesh": null)") != std::string::npos);
 
         World target;
         const SceneResult loaded = Load(target, text);
-        CHECK_MESSAGE(loaded.ok, loaded.message);
+        REQUIRE_MESSAGE(loaded.ok, loaded.message);
+        const EntityID copy = OnlyEntity(target.scene);
+        CHECK(target.scene.HasComponent(copy, HashComponentName("nox.Mesh")));
+        CHECK_FALSE(target.scene.GetMesh(copy, nullptr));
     }
 
     TEST_CASE("Duplicate (subtree save + additive load) copies components") {

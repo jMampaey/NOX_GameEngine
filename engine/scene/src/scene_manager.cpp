@@ -41,6 +41,12 @@ void SceneManager::DestroyEntity(const EntityID entity) {
     m_registry.DestroyEntity(entity);
 }
 
+SceneManager::SceneManager() {
+    // The scene's own registry: the engine components, always available to
+    // the serializer even when nobody called SetComponentRegistry (Step 5c)
+    RegisterComponents(m_engineComponents);
+}
+
 void SceneManager::Clear() {
     m_registry.Raw().clear();
     // Instances go; pool layouts stay, so a reloaded game.dll can still be

@@ -3,6 +3,7 @@
 #include "i_scene.hpp"
 #include <types.hpp>
 #include "ecs/registry.hpp"
+#include "component_registry.hpp"
 
 #include <span>
 #include <string>
@@ -76,6 +77,10 @@ struct SceneNodeComponent {
 class SceneManager : public IScene {
 public:
     // IModule
+    // Fills the scene's own registry with the engine components, so every
+    // SceneManager — Init or not — can save and load (Step 5c)
+    SceneManager();
+
     bool Init() override { return true; }
     void Shutdown() override;
 
@@ -135,7 +140,13 @@ public:
     uint32_t RemoveComponentType(ComponentTypeID type) override;
 
     void SetComponentRegistry(const ComponentRegistry* registry) override { m_componentRegistry = registry; }
-    const ComponentRegistry* GetComponentRegistry() override { return m_componentRegistry; }
+
+    // The registry set with SetComponentRegistry (the editor's: engine + game
+    // components), or else the scene's own, holding the engine components
+    // only — so a bare scene can still be saved and loaded (Step 5c)
+    const ComponentRegistry* GetComponentRegistry() override {
+        return m_componentRegistry ? m_componentRegistry : &m_engineComponents;
+    }
     uint32_t RegisterComponents(ComponentRegistry& registry) override;
 
     void SetUnresolvedComponent(EntityID entity, const char* name, const char* json) override;
@@ -164,6 +175,7 @@ private:
     std::vector<ComponentPool> m_pools;
 
     const ComponentRegistry* m_componentRegistry = nullptr;
+    ComponentRegistry        m_engineComponents;  // filled by Init
 
     struct UnresolvedComponent {
         std::string name;

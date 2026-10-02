@@ -361,7 +361,8 @@ TEST_SUITE("SceneSerializer - rejected files leave the scene untouched") {
     }
 
     TEST_CASE("Wrong version") {
-        CheckRejected(R"({ "format": "noxscene", "version": 2, "entities": [] })", "version: 2 is not supported");
+        CheckRejected(R"({ "format": "noxscene", "version": 3, "entities": [] })", "version: 3 is not supported");
+        CheckRejected(R"({ "format": "noxscene", "version": 0, "entities": [] })", "version: 0 is not supported");
     }
 
     TEST_CASE("Malformed mesh UUID") { CheckRejected(MinimalFile(R"(, "mesh": "not-a-uuid")"), "mesh"); }
@@ -589,7 +590,7 @@ TEST_SUITE("SceneSerializer - debug showcase") {
         original.scene.SetDebugShowcase(marked, true);
 
         const std::string text = Save(original);
-        CHECK(text.find("debugShowcase") != std::string::npos);
+        CHECK(text.find(R"("nox.DebugShowcase")") != std::string::npos);
 
         Scene loaded;
         REQUIRE(Load(loaded, text).ok);
@@ -608,5 +609,94 @@ TEST_SUITE("SceneSerializer - debug showcase") {
         REQUIRE(Load(target, MinimalFile(R"(, "debugShowcase": false)")).ok);
         CHECK_FALSE(target.scene.HasDebugShowcase(target.scene.FindEntityByName("E")));
         CheckRejected(MinimalFile(R"(, "debugShowcase": 1)"), "debugShowcase");
+    }
+}
+
+// ── Format version 2 (Phase 17, Step 5c) ───────────────────────────────────
+
+TEST_SUITE("SceneSerializer - version 2") {
+
+    TEST_CASE("Saving writes version 2: every component under components, no v1 keys") {
+        Scene original;
+        BuildRichScene(original);
+        const std::string text = Save(original);
+
+        CHECK(text.find(R"("version": 2)") != std::string::npos);
+        // ("mesh" is also nox.Mesh's field name, so it can't be checked this way)
+        for (const char* v1Key : {R"("transform")", R"("rigidbody")", R"("camera")", R"("debugShowcase")",
+                                  R"("material":)"}) {
+            CAPTURE(v1Key);
+            CHECK(text.find(v1Key) == std::string::npos);
+        }
+        for (const char* name : {"nox.Transform", "nox.Mesh", "nox.Material", "nox.RigidBody"}) {
+            CAPTURE(name);
+            CHECK(text.find(name) != std::string::npos);
+        }
+        CHECK(text.find(R"("shape": "Sphere")") != std::string::npos);    // reflected enum names
+        CHECK(text.find(R"("motion": "Kinematic")") != std::string::npos);
+    }
+
+    TEST_CASE("A version 1 file upgrades: v1 -> load -> save (v2) -> load gives the same scene") {
+        // One v1 entity using every v1 key; the upgrade must keep all of it
+        const std::string v1 = MinimalFile(
+            R"(, "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+                 "material": { "index": 0, "tintOverride": "FF0000FF" },
+                 "rigidbody": { "shape": "capsule", "motion": "kinematic", "radius": 0.25, "halfHeight": 0.75 },
+                 "camera": { "fovY": 75, "near": 0.5, "far": 250, "primary": false },
+                 "debugShowcase": true)",
+            "", R"("transform": { "position": [1,2,3], "rotation": [0,45,0], "scale": [2,2,2] })");
+
+        Scene fromV1;
+        REQUIRE(Load(fromV1, v1).ok);
+
+        const std::string v2 = Save(fromV1);
+        CHECK(v2.find(R"("version": 2)") != std::string::npos);
+
+        Scene fromV2;
+        const SceneResult loaded = Load(fromV2, v2);
+        REQUIRE_MESSAGE(loaded.ok, loaded.message);
+        CheckSameScene(fromV1, fromV2);
+        CHECK(Save(fromV2) == v2); // and v2 is stable from here on
+    }
+
+    TEST_CASE("The rich scene survives a v2 round trip exactly") {
+        Scene original;
+        BuildRichScene(original);
+        Scene loaded;
+        REQUIRE(Load(loaded, Save(original)).ok);
+        CheckSameScene(original, loaded);
+    }
+
+    TEST_CASE("A version 2 entity without nox.Transform is rejected") {
+        CheckRejected(R"({ "format": "noxscene", "version": 2, "entities": [
+            { "name": "E", "parent": -1, "components": { "nox.Mesh": { "mesh": null } } } ] })",
+                      "nox.Transform is missing");
+        CheckRejected(R"({ "format": "noxscene", "version": 2, "entities": [ { "name": "E", "parent": -1 } ] })",
+                      "nox.Transform is missing");
+    }
+
+    TEST_CASE("Version 2 ignores the v1 keys") {
+        Scene target;
+        const SceneResult loaded = Load(target, R"({ "format": "noxscene", "version": 2, "entities": [
+            { "name": "E", "parent": -1,
+              "transform": { "position": [9, 9, 9], "rotation": [0, 0, 0], "scale": [1, 1, 1] },
+              "components": { "nox.Transform": { "position": [1, 2, 3] } } } ] })");
+        REQUIRE_MESSAGE(loaded.ok, loaded.message);
+        vec3 pos, rot, scale;
+        target.scene.GetLocalTransform(target.scene.FindEntityByName("E"), &pos, &rot, &scale);
+        CHECK(pos == vec3(1.f, 2.f, 3.f));
+        CHECK(scale == vec3(1.f, 1.f, 1.f)); // a missing field keeps its default
+    }
+
+    TEST_CASE("Version 2 checks engine components like any other: ranges, enums, Validate") {
+        CheckRejected(R"({ "format": "noxscene", "version": 2, "entities": [ { "name": "E", "parent": -1,
+            "components": { "nox.Transform": {}, "nox.Camera": { "nearPlane": 10, "farPlane": 5 } } } ] })",
+                      "far must be greater than near");
+        CheckRejected(R"({ "format": "noxscene", "version": 2, "entities": [ { "name": "E", "parent": -1,
+            "components": { "nox.Transform": {}, "nox.RigidBody": { "shape": "box" } } } ] })",
+                      "nox.RigidBody.shape");
+        CheckRejected(R"({ "format": "noxscene", "version": 2, "materials": [], "entities": [ { "name": "E", "parent": -1,
+            "components": { "nox.Transform": {}, "nox.Material": { "handle": 0 } } } ] })",
+                      "nox.Material.handle");
     }
 }

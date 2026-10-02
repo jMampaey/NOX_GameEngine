@@ -1751,10 +1751,14 @@ Camera's `far > near` rule moves into its `NOX_META` `Validate` (the serializer 
 - [x] `nox.DebugShowcase` — tag component (`NOX_TAG_COMPONENT`); extension `drawAfter`: explanation and several-showcases warning. Added and removed like any component now, instead of the section's own Add / Remove buttons. Hand-written section removed.
 - [x] Tests: registration and metadata, generic ↔ typed agreement for both (including Mesh "(none)"), table order, a "(none)" mesh saving and loading (`test_scene_components.cpp`, `test_scene_serializer_components.cpp`)
 
-**5c — Format v2**
-- [ ] `NOX_SCENE_VERSION = 2`; reader accepts 1 and 2; writer writes 2
-- [ ] Test: every v1 fixture in `test_scene_serializer.cpp` loads, and re-saving produces a v2 file that loads to an identical scene
-- [ ] Re-save `game/assets/scenes/*.noxscene` as v2
+**5c — Format v2** ✅
+- [x] `NOX_SCENE_VERSION = 2`, new `NOX_SCENE_MIN_VERSION = 1`; the reader accepts 1 and 2, the writer always writes 2
+- [x] Writer: an entity is `name`, `parent`, `order` and `components` — every component, engine ones first in the scene's order. The v1 keys are no longer written; the v1 enum-name helpers for writing are gone (v2 uses the reflected names `"Box"`, `"Dynamic"`, …). Capture no longer reads the typed calls: everything goes through `GetComponentTypes` + reflection.
+- [x] Reader: the v1 keys (`transform`, `mesh`, `material`, `rigidbody`, `camera`, `debugShowcase`) are only read for version 1 files (and applied with the typed calls, as before); version 2 ignores them. A v2 entity must have a registered `nox.Transform` — missing or unresolved is a rejection, not an entity silently at the origin.
+- [x] Decision for bare scenes: every `SceneManager` fills its own registry with the engine components in its constructor. `GetComponentRegistry` returns the registry set with `SetComponentRegistry` (the editor's: engine + game), otherwise that one — so tests, the soak and tools that never set a registry can still save and load.
+- [x] Field names in v2 are the C++ member names: `nox.Camera` writes `fovYDegrees` / `nearPlane` / `farPlane`, `nox.Material` writes `handle` (the materials-table index)
+- [x] Tests (`test_scene_serializer.cpp`, `SceneSerializer - version 2`, 6 cases): v2 has every component and no v1 keys, a v1 entity using every v1 key upgrades to an identical scene and is stable from then on, the rich scene round-trips exactly, missing `nox.Transform` rejected, v1 keys ignored in v2, engine-component validation (Validate, enum names, material index). Existing tests updated for v2 output: wrong version is now 3 / 0, the showcase marker is `nox.DebugShowcase`, a plain entity writes just `nox.Transform`, an empty `nox.Mesh` saves as `null`, and `Addable` on a bare scene offers the engine components.
+- [ ] Re-save `game/assets/scenes/*.noxscene` as v2 (open + save in the editor)
 
 ### Step 6 — Hot reload of game components
 - [ ] Before unloading `game.dll` (after `StageDLL` succeeds, before `Shutdown`): serialize every game-owned component on every entity into a JSON snapshot, then remove them and `UnregisterAllOwnedBy(ComponentOwner::Game)`

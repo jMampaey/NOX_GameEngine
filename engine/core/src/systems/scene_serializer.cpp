@@ -5,6 +5,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdint>
@@ -135,31 +136,13 @@ bool ParseTint(const std::string& text, uint32_t* out) {
     return true;
 }
 
-// Enums are stored as strings, so reordering a C++ enum can never silently
-// change what a saved scene means
-const char* ShapeName(const ShapeType shape) {
-    switch (shape) {
-        case ShapeType::Box:     return "box";
-        case ShapeType::Sphere:  return "sphere";
-        case ShapeType::Capsule: return "capsule";
-    }
-    return "box";
-}
-
+// v1 rigidbody enums (lowercase names). v2 uses the reflected enum names
+// (NOX_REFLECT_ENUM in engine_components.cpp): "Box", "Dynamic", …
 bool ParseShape(const std::string& text, ShapeType* out) {
     if (text == "box")     { *out = ShapeType::Box;     return true; }
     if (text == "sphere")  { *out = ShapeType::Sphere;  return true; }
     if (text == "capsule") { *out = ShapeType::Capsule; return true; }
     return false;
-}
-
-const char* MotionName(const MotionType motion) {
-    switch (motion) {
-        case MotionType::Static:    return "static";
-        case MotionType::Dynamic:   return "dynamic";
-        case MotionType::Kinematic: return "kinematic";
-    }
-    return "dynamic";
 }
 
 bool ParseMotion(const std::string& text, MotionType* out) {
@@ -253,24 +236,8 @@ public:
         data.name   = name;
         data.parent = parentIndex;
         data.order  = order;
-        m_scene->GetLocalTransform(entity, &data.position, &data.rotation, &data.scale);
-
-        data.hasMesh      = m_scene->GetMesh(entity, &data.mesh);
-        data.hasRigidBody = m_scene->GetRigidBody(entity, &data.rigidBody);
-        data.hasCamera    = m_scene->GetCamera(entity, &data.camera);
-        data.debugShowcase = m_scene->HasDebugShowcase(entity);
+        // Everything else, engine components included, is a component (v2)
         CaptureComponents(entity, data);
-
-        MaterialHandle handle = INVALID_MATERIAL;
-        m_scene->GetMaterial(entity, &handle, &data.tintOverride);
-        if (handle != INVALID_MATERIAL) {
-            // A handle whose material was deleted resolves to white at draw
-            // time; there's nothing meaningful to save for it
-            if (const MaterialAsset* asset = m_materials ? m_materials->Get(handle) : nullptr) {
-                data.hasMaterial   = true;
-                data.materialIndex = MaterialIndex(handle, *asset);
-            }
-        }
 
         m_data.entities.push_back(std::move(data));
 
@@ -300,17 +267,11 @@ private:
         if (typeCount > 0) m_scene->GetComponentTypes(entity, types.data(), typeCount);
 
         for (const ComponentTypeID type : types) {
-            // Engine components are still written by their v1 keys
-            // ("transform", …) until the format moves to version 2 (Phase 17,
-            // Step 5c); writing them here as well would save them twice
-            if (registry && registry->IsOwnedBy(type, ComponentOwner::Engine)) continue;
-
             const ComponentInfo* info = registry ? registry->Find(type) : nullptr;
             const void* value = info ? m_scene->GetComponentData(entity, type, info->size) : nullptr;
             if (!value) {
-                // No registry: the scene's generic components can't be described
-                // (engine components included). With one, this only happens
-                // while game.dll is unloaded: bytes exist but nothing describes them.
+                // Only while game.dll is unloaded: the bytes exist but nothing
+                // describes them (the scene always has a registry, Step 5c)
                 if (registry)
                     Log::Warning("Scene save: entity '{}' has a component that is not registered; it is not saved",
                                  data.name);
@@ -439,58 +400,11 @@ std::string Write(const SceneData& data) {
         entity["parent"] = e.parent;
         entity["order"]  = e.order;
 
-        OrderedJson transform;
-        transform["position"] = Vec3Json(e.position);
-        transform["rotation"] = Vec3Json(e.rotation);
-        transform["scale"]    = Vec3Json(e.scale);
-        entity["transform"]   = std::move(transform);
-
-        if (e.hasMesh) entity["mesh"] = IdText(e.mesh);
-
-        if (e.hasMaterial) {
-            OrderedJson material;
-            material["index"]        = e.materialIndex;
-            material["tintOverride"] = TintText(e.tintOverride);
-            entity["material"]       = std::move(material);
-        }
-
-        if (e.hasRigidBody) {
-            const RigidBodyDesc& rb = e.rigidBody;
-            OrderedJson body;
-            body["shape"]  = ShapeName(rb.shape);
-            body["motion"] = MotionName(rb.motion);
-            switch (rb.shape) {
-                case ShapeType::Box:
-                    body["halfExtents"] = Vec3Json(rb.halfExtents);
-                    break;
-                case ShapeType::Sphere:
-                    body["radius"] = rb.radius;
-                    break;
-                case ShapeType::Capsule:
-                    body["radius"]     = rb.radius;
-                    body["halfHeight"] = rb.halfHeight;
-                    break;
-            }
-            if (rb.motion != MotionType::Static) body["mass"] = rb.mass;
-            entity["rigidbody"] = std::move(body);
-        }
-
-        if (e.hasCamera) {
-            OrderedJson camera;
-            camera["fovY"]    = e.camera.fovYDegrees;
-            camera["near"]    = e.camera.nearPlane;
-            camera["far"]     = e.camera.farPlane;
-            camera["primary"] = e.camera.primary;
-            entity["camera"]  = std::move(camera);
-        }
-
-        if (e.debugShowcase) entity["debugShowcase"] = true;
-
-        if (!e.components.empty()) {
-            OrderedJson components = OrderedJson::object();
-            for (const ComponentData& component : e.components) components[component.name] = ComponentJson(component);
-            entity["components"] = std::move(components);
-        }
+        // v2: every component, engine ones first (the scene's order). Every
+        // entity has at least nox.Transform.
+        OrderedJson components = OrderedJson::object();
+        for (const ComponentData& component : e.components) components[component.name] = ComponentJson(component);
+        entity["components"] = std::move(components);
 
         entities.push_back(std::move(entity));
     }
@@ -716,9 +630,10 @@ SceneResult Parse(const char* text, const size_t length, const ComponentRegistry
     const auto version = root.find("version");
     if (version == root.end() || !version->is_number_integer())
         return Fail("version: missing or not an integer");
-    if (version->get<int64_t>() != static_cast<int64_t>(NOX_SCENE_VERSION))
-        return Fail("version: %lld is not supported (expected %u)", static_cast<long long>(version->get<int64_t>()),
-                    NOX_SCENE_VERSION);
+    const int64_t fileVersion = version->get<int64_t>();
+    if (fileVersion < NOX_SCENE_MIN_VERSION || fileVersion > NOX_SCENE_VERSION)
+        return Fail("version: %lld is not supported (expected %u to %u)", static_cast<long long>(fileVersion),
+                    NOX_SCENE_MIN_VERSION, NOX_SCENE_VERSION);
 
     SceneData data;
 
@@ -783,107 +698,125 @@ SceneResult Parse(const char* text, const size_t length, const ComponentRegistry
                 entity.order = order->get<uint32_t>();
             }
 
-            // transform: required, three 3-element number arrays
-            const auto transform = e.find("transform");
-            if (transform == e.end() || !transform->is_object())
-                return Fail("entities[%zu].transform: missing or not an object", i);
-            if (!ReadVec3(*transform, "position", &entity.position))
-                return Fail("entities[%zu].transform.position: expected 3 numbers", i);
-            if (!ReadVec3(*transform, "rotation", &entity.rotation))
-                return Fail("entities[%zu].transform.rotation: expected 3 numbers", i);
-            if (!ReadVec3(*transform, "scale", &entity.scale))
-                return Fail("entities[%zu].transform.scale: expected 3 numbers", i);
+            // ── Version 1: fixed keys per engine component ─────────────────
+            // Read into EntityData's v1 fields, applied with the typed IScene
+            // calls. Version 2 has none of these keys: everything is a component.
+            if (fileVersion == 1) {
+                // transform: required, three 3-element number arrays
+                const auto transform = e.find("transform");
+                if (transform == e.end() || !transform->is_object())
+                    return Fail("entities[%zu].transform: missing or not an object", i);
+                if (!ReadVec3(*transform, "position", &entity.position))
+                    return Fail("entities[%zu].transform.position: expected 3 numbers", i);
+                if (!ReadVec3(*transform, "rotation", &entity.rotation))
+                    return Fail("entities[%zu].transform.rotation: expected 3 numbers", i);
+                if (!ReadVec3(*transform, "scale", &entity.scale))
+                    return Fail("entities[%zu].transform.scale: expected 3 numbers", i);
 
-            // mesh: optional. A malformed UUID rejects the file; a well-formed
-            // one that no asset has is kept (it just won't resolve when drawn)
-            if (const auto mesh = e.find("mesh"); mesh != e.end()) {
-                if (!mesh->is_string() || !AssetID::FromString(mesh->get_ref<const std::string&>().c_str(), &entity.mesh) ||
-                    !entity.mesh.IsValid())
-                    return Fail("entities[%zu].mesh: not a UUID string", i);
-                entity.hasMesh = true;
-            }
-
-            // material: optional
-            if (const auto material = e.find("material"); material != e.end()) {
-                if (!material->is_object()) return Fail("entities[%zu].material: not an object", i);
-
-                const auto index = material->find("index");
-                if (index == material->end() || !index->is_number_unsigned())
-                    return Fail("entities[%zu].material.index: missing or not a non-negative integer", i);
-                if (index->get<uint64_t>() >= data.materials.size())
-                    return Fail("entities[%zu].material.index: %llu is out of range (%zu materials)", i,
-                                static_cast<unsigned long long>(index->get<uint64_t>()), data.materials.size());
-                entity.materialIndex = index->get<uint32_t>();
-
-                if (const auto tint = material->find("tintOverride"); tint != material->end()) {
-                    if (!tint->is_string() || !ParseTint(tint->get_ref<const std::string&>(), &entity.tintOverride))
-                        return Fail("entities[%zu].material.tintOverride: expected 8 hex digits", i);
-                }
-                entity.hasMaterial = true;
-            }
-
-            // rigidbody: optional
-            if (const auto body = e.find("rigidbody"); body != e.end()) {
-                if (!body->is_object()) return Fail("entities[%zu].rigidbody: not an object", i);
-                RigidBodyDesc& rb = entity.rigidBody;
-
-                const auto shape = body->find("shape");
-                if (shape == body->end() || !shape->is_string() ||
-                    !ParseShape(shape->get_ref<const std::string&>(), &rb.shape))
-                    return Fail("entities[%zu].rigidbody.shape: expected \"box\", \"sphere\" or \"capsule\"", i);
-
-                const auto motion = body->find("motion");
-                if (motion == body->end() || !motion->is_string() ||
-                    !ParseMotion(motion->get_ref<const std::string&>(), &rb.motion))
-                    return Fail("entities[%zu].rigidbody.motion: expected \"static\", \"dynamic\" or \"kinematic\"", i);
-
-                if (body->contains("halfExtents") && !ReadVec3(*body, "halfExtents", &rb.halfExtents))
-                    return Fail("entities[%zu].rigidbody.halfExtents: expected 3 numbers", i);
-                if (!ReadOptionalFloat(*body, "radius", &rb.radius))
-                    return Fail("entities[%zu].rigidbody.radius: not a number", i);
-                if (!ReadOptionalFloat(*body, "halfHeight", &rb.halfHeight))
-                    return Fail("entities[%zu].rigidbody.halfHeight: not a number", i);
-                if (!ReadOptionalFloat(*body, "mass", &rb.mass))
-                    return Fail("entities[%zu].rigidbody.mass: not a number", i);
-
-                entity.hasRigidBody = true;
-            }
-
-            // camera: optional (an optional key, so no format version bump)
-            if (const auto camera = e.find("camera"); camera != e.end()) {
-                if (!camera->is_object()) return Fail("entities[%zu].camera: not an object", i);
-                CameraDesc& cam = entity.camera;
-
-                if (!ReadOptionalFloat(*camera, "fovY", &cam.fovYDegrees))
-                    return Fail("entities[%zu].camera.fovY: not a number", i);
-                if (!ReadOptionalFloat(*camera, "near", &cam.nearPlane))
-                    return Fail("entities[%zu].camera.near: not a number", i);
-                if (!ReadOptionalFloat(*camera, "far", &cam.farPlane))
-                    return Fail("entities[%zu].camera.far: not a number", i);
-                if (const auto primary = camera->find("primary"); primary != camera->end()) {
-                    if (!primary->is_boolean()) return Fail("entities[%zu].camera.primary: not true or false", i);
-                    cam.primary = primary->get<bool>();
+                // mesh: optional. A malformed UUID rejects the file; a well-formed
+                // one that no asset has is kept (it just won't resolve when drawn)
+                if (const auto mesh = e.find("mesh"); mesh != e.end()) {
+                    if (!mesh->is_string() || !AssetID::FromString(mesh->get_ref<const std::string&>().c_str(), &entity.mesh) ||
+                        !entity.mesh.IsValid())
+                        return Fail("entities[%zu].mesh: not a UUID string", i);
+                    entity.hasMesh = true;
                 }
 
-                if (cam.fovYDegrees <= 0.f || cam.fovYDegrees >= 180.f)
-                    return Fail("entities[%zu].camera.fovY: %g is not between 0 and 180", i, cam.fovYDegrees);
-                if (cam.nearPlane <= 0.f || cam.farPlane <= cam.nearPlane)
-                    return Fail("entities[%zu].camera: near must be > 0 and far > near", i);
+                // material: optional
+                if (const auto material = e.find("material"); material != e.end()) {
+                    if (!material->is_object()) return Fail("entities[%zu].material: not an object", i);
 
-                entity.hasCamera = true;
+                    const auto index = material->find("index");
+                    if (index == material->end() || !index->is_number_unsigned())
+                        return Fail("entities[%zu].material.index: missing or not a non-negative integer", i);
+                    if (index->get<uint64_t>() >= data.materials.size())
+                        return Fail("entities[%zu].material.index: %llu is out of range (%zu materials)", i,
+                                    static_cast<unsigned long long>(index->get<uint64_t>()), data.materials.size());
+                    entity.materialIndex = index->get<uint32_t>();
+
+                    if (const auto tint = material->find("tintOverride"); tint != material->end()) {
+                        if (!tint->is_string() || !ParseTint(tint->get_ref<const std::string&>(), &entity.tintOverride))
+                            return Fail("entities[%zu].material.tintOverride: expected 8 hex digits", i);
+                    }
+                    entity.hasMaterial = true;
+                }
+
+                // rigidbody: optional
+                if (const auto body = e.find("rigidbody"); body != e.end()) {
+                    if (!body->is_object()) return Fail("entities[%zu].rigidbody: not an object", i);
+                    RigidBodyDesc& rb = entity.rigidBody;
+
+                    const auto shape = body->find("shape");
+                    if (shape == body->end() || !shape->is_string() ||
+                        !ParseShape(shape->get_ref<const std::string&>(), &rb.shape))
+                        return Fail("entities[%zu].rigidbody.shape: expected \"box\", \"sphere\" or \"capsule\"", i);
+
+                    const auto motion = body->find("motion");
+                    if (motion == body->end() || !motion->is_string() ||
+                        !ParseMotion(motion->get_ref<const std::string&>(), &rb.motion))
+                        return Fail("entities[%zu].rigidbody.motion: expected \"static\", \"dynamic\" or \"kinematic\"", i);
+
+                    if (body->contains("halfExtents") && !ReadVec3(*body, "halfExtents", &rb.halfExtents))
+                        return Fail("entities[%zu].rigidbody.halfExtents: expected 3 numbers", i);
+                    if (!ReadOptionalFloat(*body, "radius", &rb.radius))
+                        return Fail("entities[%zu].rigidbody.radius: not a number", i);
+                    if (!ReadOptionalFloat(*body, "halfHeight", &rb.halfHeight))
+                        return Fail("entities[%zu].rigidbody.halfHeight: not a number", i);
+                    if (!ReadOptionalFloat(*body, "mass", &rb.mass))
+                        return Fail("entities[%zu].rigidbody.mass: not a number", i);
+
+                    entity.hasRigidBody = true;
+                }
+
+                // camera: optional (an optional key, so no format version bump)
+                if (const auto camera = e.find("camera"); camera != e.end()) {
+                    if (!camera->is_object()) return Fail("entities[%zu].camera: not an object", i);
+                    CameraDesc& cam = entity.camera;
+
+                    if (!ReadOptionalFloat(*camera, "fovY", &cam.fovYDegrees))
+                        return Fail("entities[%zu].camera.fovY: not a number", i);
+                    if (!ReadOptionalFloat(*camera, "near", &cam.nearPlane))
+                        return Fail("entities[%zu].camera.near: not a number", i);
+                    if (!ReadOptionalFloat(*camera, "far", &cam.farPlane))
+                        return Fail("entities[%zu].camera.far: not a number", i);
+                    if (const auto primary = camera->find("primary"); primary != camera->end()) {
+                        if (!primary->is_boolean()) return Fail("entities[%zu].camera.primary: not true or false", i);
+                        cam.primary = primary->get<bool>();
+                    }
+
+                    if (cam.fovYDegrees <= 0.f || cam.fovYDegrees >= 180.f)
+                        return Fail("entities[%zu].camera.fovY: %g is not between 0 and 180", i, cam.fovYDegrees);
+                    if (cam.nearPlane <= 0.f || cam.farPlane <= cam.nearPlane)
+                        return Fail("entities[%zu].camera: near must be > 0 and far > near", i);
+
+                    entity.hasCamera = true;
+                }
+
+                // debugShowcase: optional marker, written only as true
+                if (const auto showcase = e.find("debugShowcase"); showcase != e.end()) {
+                    if (!showcase->is_boolean()) return Fail("entities[%zu].debugShowcase: not true or false", i);
+                    entity.debugShowcase = showcase->get<bool>();
+                }
+
             }
 
-            // debugShowcase: optional marker, written only as true
-            if (const auto showcase = e.find("debugShowcase"); showcase != e.end()) {
-                if (!showcase->is_boolean()) return Fail("entities[%zu].debugShowcase: not true or false", i);
-                entity.debugShowcase = showcase->get<bool>();
-            }
-
-            // components: optional (an optional key, so no format version bump)
+            // components: optional in v1 (game components only), the entity's
+            // whole content in v2
             if (const auto components = e.find("components"); components != e.end()) {
                 if (const SceneResult parsed = ParseComponents(*components, i, registry, data.materials.size(), &entity.components);
                     !parsed.ok)
                     return parsed;
+            }
+
+            // v2: every entity has a transform, and it must be understood —
+            // an unresolved one would silently put the entity at the origin
+            if (fileVersion >= 2) {
+                const auto transform = std::find_if(entity.components.begin(), entity.components.end(),
+                                                    [](const ComponentData& c) { return c.name == "nox.Transform"; });
+                if (transform == entity.components.end())
+                    return Fail("entities[%zu].components: nox.Transform is missing", i);
+                if (!transform->info)
+                    return Fail("entities[%zu].components.nox.Transform: not registered", i);
             }
 
             data.entities.push_back(std::move(entity));

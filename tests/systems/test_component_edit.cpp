@@ -82,10 +82,16 @@ TEST_SUITE("ComponentEdit") {
         CHECK(ComponentEdit::Addable(world.scene, e).empty());
     }
 
-    TEST_CASE("Addable is empty without a registry") {
+    TEST_CASE("Without the editor's registry, Addable offers the scene's own engine components") {
+        // SceneManager always has the engine components (Phase 17, Step 5c)
         SceneManager scene;
         scene.Init();
-        CHECK(ComponentEdit::Addable(scene, scene.CreateEntity("E")).empty());
+        const std::vector<const ComponentInfo*> addable = ComponentEdit::Addable(scene, scene.CreateEntity("E"));
+        CHECK_FALSE(addable.empty());
+        for (const ComponentInfo* info : addable) {
+            CHECK(std::strncmp(info->name, "nox.", 4) == 0);
+            CHECK(std::strcmp(info->name, "nox.Transform") != 0); // the entity already has one
+        }
     }
 
     TEST_CASE("Commit writes a valid edit into the scene") {

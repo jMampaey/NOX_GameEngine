@@ -1,6 +1,6 @@
 {
   "format": "noxscene",
-  "version": 1,
+  "version": 2,
   "materials": [
     {
       "name": "Grid",
@@ -18,99 +18,115 @@
       "name": "Floor",
       "parent": -1,
       "order": 0,
-      "transform": {
-        "position": [0.0, -1.0, 0.0],
-        "rotation": [0.0, 0.0, 0.0],
-        "scale": [1.0, 1.0, 1.0]
-      },
-      "mesh": "0900a0ed-5798-4027-b34f-94868db7b885",
-      "material": {
-        "index": 0,
-        "tintOverride": "FFFFFFFF"
-      },
-      "rigidbody": {
-        "shape": "box",
-        "motion": "static",
-        "halfExtents": [10.0, 0.5, 10.0]
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, -1.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.Mesh": {
+          "mesh": "0900a0ed-5798-4027-b34f-94868db7b885"
+        },
+        "nox.Material": {
+          "handle": 0,
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [10.0, 0.5, 10.0]
+        }
       }
     },
     {
       "name": "Box",
       "parent": -1,
       "order": 1,
-      "transform": {
-        "position": [0.0, 5.0, 0.0],
-        "rotation": [0.0, 0.0, 0.0],
-        "scale": [1.0, 1.0, 1.0]
-      },
-      "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
-      "material": {
-        "index": 1,
-        "tintOverride": "FFFFFFFF"
-      },
-      "rigidbody": {
-        "shape": "box",
-        "motion": "dynamic",
-        "halfExtents": [0.5, 0.5, 0.5],
-        "mass": 1.0
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 5.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+        },
+        "nox.Material": {
+          "handle": 1,
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Dynamic",
+          "halfExtents": [0.5, 0.5, 0.5],
+          "mass": 1.0
+        }
       }
     },
     {
       "name": "Camera",
       "parent": -1,
       "order": 2,
-      "transform": {
-        "position": [0.0, 0.0, 5.0],
-        "rotation": [0.0, 0.0, 0.0],
-        "scale": [1.0, 1.0, 1.0]
-      },
-      "camera": {
-        "fovY": 60.0,
-        "near": 0.1,
-        "far": 1000.0,
-        "primary": true
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.0, 5.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.Camera": {
+          "fovYDegrees": 60.0,
+          "nearPlane": 0.1,
+          "farPlane": 1000.0,
+          "primary": true
+        }
       }
     },
     {
       "name": "parent",
       "parent": -1,
       "order": 3,
-      "transform": {
-        "position": [0.0, 0.0, 0.0],
-        "rotation": [0.0, 0.0, 0.0],
-        "scale": [1.0, 1.0, 1.0]
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
       }
     },
     {
       "name": "child1",
       "parent": 3,
       "order": 0,
-      "transform": {
-        "position": [0.0, 0.0, 0.0],
-        "rotation": [0.0, 0.0, 0.0],
-        "scale": [1.0, 1.0, 1.0]
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
       }
     },
     {
       "name": "child2",
       "parent": 4,
       "order": 0,
-      "transform": {
-        "position": [0.0, 0.0, 0.0],
-        "rotation": [0.0, 0.0, 0.0],
-        "scale": [1.0, 1.0, 1.0]
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
       }
     },
     {
       "name": "Player",
       "parent": -1,
       "order": 4,
-      "transform": {
-        "position": [0.0, 0.0, 0.0],
-        "rotation": [0.0, 0.0, 0.0],
-        "scale": [1.0, 1.0, 1.0]
-      },
       "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
         "game.Health": {
           "current": 100.0,
           "max": 100.0,

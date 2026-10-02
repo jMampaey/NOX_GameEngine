@@ -7,11 +7,19 @@
 // A scene file is JSON (Phase 14, Decision 3), written and read by
 // SceneSerializer. The format is documented in engine_design.md, Phase 14.
 //
-// Versioning: bump NOX_SCENE_VERSION on any incompatible change. A file with a
-// different version is rejected — the same rule as the cooked formats. Adding
-// an OPTIONAL key is compatible: unknown keys are ignored by older readers.
+// Versioning: bump NOX_SCENE_VERSION on any incompatible change. Adding an
+// OPTIONAL key is compatible: unknown keys are ignored by older readers.
+//
+//   1  Phase 14: fixed keys per entity (transform, mesh, material, rigidbody,
+//      camera, debugShowcase), plus optional "components" from Phase 17.
+//   2  Phase 17, Step 5c: every component in "components", keyed by its
+//      registered name ("nox.Transform", "game.Health", …), fields by name.
+//
+// Saving always writes NOX_SCENE_VERSION. Loading accepts every version from
+// NOX_SCENE_MIN_VERSION up; older files are upgraded by opening and saving.
 
-constexpr uint32_t NOX_SCENE_VERSION = 1;
+constexpr uint32_t NOX_SCENE_VERSION     = 2;
+constexpr uint32_t NOX_SCENE_MIN_VERSION = 1;
 
 // Result of a scene operation. On failure, message says what was wrong and
 // where, e.g. "entities[3].parent: 7 is not < 3". POD — safe to pass around
