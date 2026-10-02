@@ -55,10 +55,10 @@ struct RigidBodyComponent {
     RigidBodyDesc desc;
 };
 
-// Authored camera settings — the view comes from the entity's world transform
-struct CameraComponent {
-    CameraDesc desc;
-};
+// Authored camera settings — the view comes from the entity's world transform.
+// The EnTT component IS the CameraDesc (Phase 17, Step 5b): reflection lists
+// fields by member pointer, which can't reach into a nested `desc` member.
+using CameraComponent = CameraDesc;
 
 // Marks the entity game.dll centres its debug-draw demo on. Not an empty
 // struct: the registry's AddComponent returns a reference, which EnTT doesn't

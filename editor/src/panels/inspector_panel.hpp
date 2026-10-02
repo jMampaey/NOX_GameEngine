@@ -69,7 +69,6 @@ public:
 private:
     void DrawMaterialSection(EntityID selected);
     void DrawRigidBodySection(EntityID selected);
-    void DrawCameraSection(EntityID selected);
     // The generic sections of one owner's components (Engine at the top,
     // Game at the bottom), in the scene's component order
     void DrawComponentSections(EntityID selected, ComponentOwner owner);

@@ -485,4 +485,60 @@ TEST_SUITE("Scene - native components") {
         CHECK(types[1] == HashComponentName("nox.Mesh"));
         CHECK(types[2] == HashComponentName("nox.DebugShowcase")); // ...but listed last
     }
+
+    TEST_CASE("nox.Camera is registered with its ranges and the far > near rule") {
+        SceneManager scene;
+        scene.Init();
+        ComponentRegistry registry;
+        scene.RegisterComponents(registry);
+
+        const ComponentInfo* info = registry.Find("nox.Camera");
+        REQUIRE(info != nullptr);
+        CHECK(info->size == sizeof(CameraDesc));
+        REQUIRE(info->fieldCount == 4);
+        const FieldInfo* fov = FindField(*info, "fovYDegrees");
+        REQUIRE(fov != nullptr);
+        CHECK(fov->hasRange);
+        CHECK((fov->flags & FieldFlags::Angle) != 0);
+        CHECK(FindField(*info, "primary")->type == FieldType::Bool);
+
+        CameraDesc good;
+        ValidationError error;
+        CHECK(ValidateComponent(*info, &good, error));
+
+        CameraDesc bad;
+        bad.nearPlane = 10.f;
+        bad.farPlane  = 5.f;
+        CHECK_FALSE(ValidateComponent(*info, &bad, error));
+        CHECK(std::strcmp(error.message, "far must be greater than near") == 0);
+    }
+
+    TEST_CASE("A generic nox.Camera and the typed camera calls agree") {
+        SceneManager scene;
+        scene.Init();
+        ComponentRegistry registry;
+        scene.RegisterComponents(registry);
+        const ComponentInfo& info = *registry.Find("nox.Camera");
+        const EntityID e = scene.CreateEntity("Cam");
+
+        // Added generically: CameraDesc defaults (primary)
+        auto* camera = static_cast<CameraDesc*>(scene.AddComponent(e, info));
+        REQUIRE(camera != nullptr);
+        CHECK(scene.GetPrimaryCamera() == e);
+
+        // Generic write → typed read
+        camera->fovYDegrees = 75.f;
+        CameraDesc read;
+        REQUIRE(scene.GetCamera(e, &read));
+        CHECK(read.fovYDegrees == 75.f);
+
+        // Typed write → generic read
+        read.primary = false;
+        scene.SetCamera(e, &read);
+        CHECK_FALSE(static_cast<CameraDesc*>(scene.GetComponentData(e, info.id, info.size))->primary);
+        CHECK(scene.GetPrimaryCamera() == INVALID_ENTITY);
+
+        CHECK(scene.RemoveComponent(e, info.id));
+        CHECK_FALSE(scene.GetCamera(e, nullptr));
+    }
 }

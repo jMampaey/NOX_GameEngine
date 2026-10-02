@@ -88,6 +88,25 @@ NOX_META(MeshComponent) {
     r.Meta(&MeshComponent::mesh).Asset(AssetType::Mesh);
 }
 
+// ── nox.Camera ─────────────────────────────────────────────────────────────
+// Lens settings; the view comes from the entity's world transform. The Game
+// view looks through the primary camera (lowest entity ID if several).
+
+NOX_COMPONENT(CameraComponent, "nox.Camera", fovYDegrees, nearPlane, farPlane, primary)
+NOX_META(CameraComponent) {
+    r.Meta(&CameraComponent::fovYDegrees).Range(1.f, 179.f).Angle().Tooltip("Vertical field of view");
+    r.Meta(&CameraComponent::nearPlane).Range(0.001f, 1000000.f);
+    r.Meta(&CameraComponent::farPlane).Range(0.01f, 10000000.f);
+    r.Meta(&CameraComponent::primary).Tooltip("The Game view looks through the primary camera");
+    r.Validate([](const CameraComponent& camera, ValidationError& error) {
+        if (camera.farPlane <= camera.nearPlane) {
+            error.Set("far must be greater than near");
+            return false;
+        }
+        return true;
+    });
+}
+
 // ── nox.DebugShowcase ──────────────────────────────────────────────────────
 // Marker: game.dll centres its debug-draw demo on this entity in Play mode.
 // No reflected fields (DebugShowcaseComponent's bool only exists because EnTT
@@ -102,6 +121,7 @@ std::span<const NativeComponent> NativeComponents() {
     static const NativeComponent table[] = {
         Native<TransformComponent>(&NeverRemove),
         Native<MeshComponent>(),
+        Native<CameraComponent>(),
         Native<DebugShowcaseComponent>(),
     };
     return table;

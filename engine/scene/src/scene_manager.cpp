@@ -299,14 +299,14 @@ void SceneManager::SetCamera(const EntityID entity, const CameraDesc* desc) {
         return;
     }
 
-    if (auto* component = m_registry.GetComponent<CameraComponent>(entity)) component->desc = *desc;
-    else m_registry.AddComponent<CameraComponent>(entity).desc = *desc;
+    if (auto* component = m_registry.GetComponent<CameraComponent>(entity)) *component = *desc;
+    else m_registry.AddComponent<CameraComponent>(entity, *desc);
 }
 
 bool SceneManager::GetCamera(const EntityID entity, CameraDesc* outDesc) {
     const auto* component = m_registry.GetComponent<CameraComponent>(entity);
     if (!component) return false;
-    if (outDesc) *outDesc = component->desc;
+    if (outDesc) *outDesc = *component;
     return true;
 }
 
@@ -320,7 +320,7 @@ EntityID SceneManager::GetPrimaryCamera(uint32_t* outPrimaryCount) {
     uint32_t count = 0;
     for (const EntityID entity : entities) {
         const auto* component = m_registry.GetComponent<CameraComponent>(entity);
-        if (!component || !component->desc.primary) continue;
+        if (!component || !component->primary) continue;
         ++count;
         if (best == INVALID_ENTITY || entity < best) best = entity;
     }

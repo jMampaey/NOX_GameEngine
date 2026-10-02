@@ -26,6 +26,54 @@ namespace {
         return e;
     }
 
+    // ── nox.Camera ─────────────────────────────────────────────────────────
+    constexpr ImVec4 kWarning = {1.00f, 0.80f, 0.30f, 1.f};
+
+    // A camera added from the Inspector starts primary (CameraDesc's default).
+    // The first camera in a scene stays primary; later ones don't steal the
+    // Game view.
+    void CameraAdded(const ComponentExtensionContext& ctx, const EntityID entity) {
+        uint32_t primaryCount = 0;
+        ctx.scene->GetPrimaryCamera(&primaryCount);
+        if (primaryCount <= 1) return; // this is the only one
+
+        CameraDesc desc;
+        if (!ctx.scene->GetCamera(entity, &desc)) return;
+        desc.primary = false;
+        ctx.scene->SetCamera(entity, &desc);
+    }
+
+    // Several primaries: say which one actually wins; none: say nothing shows
+    void CameraDrawAfter(const ComponentExtensionContext& ctx, const EntityID entity) {
+        CameraDesc desc;
+        if (!ctx.scene->GetCamera(entity, &desc)) return;
+
+        uint32_t       primaryCount = 0;
+        const EntityID active       = ctx.scene->GetPrimaryCamera(&primaryCount);
+        ImGui::PushTextWrapPos(0.f);
+        if (desc.primary && primaryCount > 1) {
+            if (active == entity) {
+                ImGui::TextColored(kWarning, "%u primary cameras - this one is used (lowest entity ID)", primaryCount);
+            } else {
+                char activeName[64] = {};
+                ctx.scene->GetEntityName(active, activeName, sizeof(activeName));
+                ImGui::TextColored(kWarning, "%u primary cameras - '%s' is used instead of this one", primaryCount,
+                                   activeName);
+            }
+        } else if (!desc.primary && active == INVALID_ENTITY) {
+            ImGui::TextColored(kWarning, "No primary camera in the scene - the Game view has nothing to show");
+        }
+        ImGui::PopTextWrapPos();
+    }
+
+    ComponentExtension Camera() {
+        ComponentExtension e;
+        e.component = "nox.Camera";
+        e.onAdded   = &CameraAdded;
+        e.drawAfter = &CameraDrawAfter;
+        return e;
+    }
+
     // ── nox.DebugShowcase ──────────────────────────────────────────────────
     void ShowcaseDrawAfter(const ComponentExtensionContext& ctx, const EntityID entity) {
         ImGui::PushTextWrapPos(0.f);
@@ -33,8 +81,7 @@ namespace {
         if (const EntityID active = ctx.scene->FindDebugShowcase(); active != entity) {
             char activeName[64] = {};
             ctx.scene->GetEntityName(active, activeName, sizeof(activeName));
-            ImGui::TextColored({1.00f, 0.80f, 0.30f, 1.f},
-                               "Several showcase entities - '%s' is used instead of this one", activeName);
+            ImGui::TextColored(kWarning, "Several showcase entities - '%s' is used instead of this one", activeName);
         }
         ImGui::PopTextWrapPos();
     }
@@ -48,6 +95,7 @@ namespace {
 
     const std::vector<ComponentExtension> kExtensions = {
         Transform(),
+        Camera(),
         DebugShowcase(),
     };
 
