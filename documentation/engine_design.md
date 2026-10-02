@@ -1735,11 +1735,14 @@ Camera's `far > near` rule moves into its `NOX_META` `Validate` (the serializer 
 - [x] `engine/scene/src/engine_components.cpp` (empty until 5b) + `IScene::RegisterComponents(ComponentRegistry&)`, which runs `RegisterAllComponents(…, Engine)` inside `engine.scene.dll` (Decision B). `main.cpp` calls it right after creating the scene — before any scene is opened and before `LoadGame` — replacing the editor-side `RegisterAllComponents` call.
 - [x] `test_reflection.cpp` looks up its own components by name instead of counting the whole list
 - [x] Editor extension table (`editor/src/component_extensions.hpp/.cpp`, empty until 5b) and its use in the Inspector: `required` hides the close button and the *Add Component* entry, `editableWhilePlaying = false` greys the section out while playing, `onAdded` / `onEdited` / `drawAfter` hooks
-- [ ] *(→ 5b, with `nox.Transform`)* Native-component table in `SceneManager` (Decision A). Moved: it is only testable once a native component is registered, so it lands together with the first one.
+- [x] *(→ done in 5b, with `nox.Transform`)* Native-component table in `SceneManager` (Decision A)
 - [x] Tests: `Material()` only on `uint32_t` (`test_reflection.cpp`); material field saved as a table index and loaded as a handle, none/deleted as `null`, out-of-range index rejected, resolving later (`test_scene_serializer_components.cpp`)
 
 **5b — Migrate, one component per commit** (first: the native-component table from 5a; then each: register it, delete its hand-written serializer and Inspector code, run the serializer, play-controller and scene-soak tests)
-- [ ] `nox.Transform` — position, rotation (`Angle`), scale; `required`. Proves the pattern; check gizmo and picking still work.
+- [x] Native-component table (Decision A): `NativeComponent` entries (`get` / `add` / `remove` / `list` over EnTT, plus size and alignment) defined in `engine_components.cpp`; every generic `IScene` call checks it before the pools. `GetComponentTypes` lists natives first, in table order. `RemoveComponentType` and `DropMismatchedComponentTypes` never drop a native type.
+- [x] `SceneManager::RegisterComponents` registers exactly the components that have a native entry (not the module's whole list), so test executables that compile `engine.scene.objects` don't register their test components as `Engine`
+- [x] `nox.Transform` — position, rotation (`Angle`), scale. Extension: `required`, `onEdited` → `PlayController::OnTransformEdited`. The hand-written Transform section is gone; the Inspector draws Engine-owned components at the top and Game-owned ones at the bottom. Until 5c the serializer skips Engine-owned components in `components` (they are still written by their v1 keys). New `ComponentRegistry::IsOwnedBy`.
+- [x] Tests (`test_scene_components.cpp`, `Scene - native components`, 5 cases): registration as `Engine` and only engine components, generic data aliasing the typed transform both ways, no removal, entity listing and layout, never dropped after a reload
 - [ ] `nox.Mesh` — `AssetID` with `Asset(AssetType::Mesh)`
 - [ ] `nox.Camera` — fovY (`Range(1, 179)`, `Angle`), near, far, primary; `Validate` far > near
 - [ ] `nox.Material` — material (`.Material()`), tintOverride (`.Color()`)

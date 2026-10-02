@@ -97,6 +97,7 @@ namespace serializer_components_test {
 
         World() {
             scene.Init();
+            scene.RegisterComponents(registry); // nox.* first, like the editor
             RegisterType<Stats>(registry);
             RegisterType<Marker>(registry);
             RegisterType<Paint>(registry);

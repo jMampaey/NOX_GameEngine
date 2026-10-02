@@ -300,13 +300,20 @@ private:
         if (typeCount > 0) m_scene->GetComponentTypes(entity, types.data(), typeCount);
 
         for (const ComponentTypeID type : types) {
+            // Engine components are still written by their v1 keys
+            // ("transform", …) until the format moves to version 2 (Phase 17,
+            // Step 5c); writing them here as well would save them twice
+            if (registry && registry->IsOwnedBy(type, ComponentOwner::Engine)) continue;
+
             const ComponentInfo* info = registry ? registry->Find(type) : nullptr;
             const void* value = info ? m_scene->GetComponentData(entity, type, info->size) : nullptr;
             if (!value) {
-                // Only possible while game.dll is unloaded: the bytes exist but
-                // nothing describes them any more
-                Log::Warning("Scene save: entity '{}' has a component that is not registered; it is not saved",
-                             data.name);
+                // No registry: the scene's generic components can't be described
+                // (engine components included). With one, this only happens
+                // while game.dll is unloaded: bytes exist but nothing describes them.
+                if (registry)
+                    Log::Warning("Scene save: entity '{}' has a component that is not registered; it is not saved",
+                                 data.name);
                 continue;
             }
             ComponentData component;

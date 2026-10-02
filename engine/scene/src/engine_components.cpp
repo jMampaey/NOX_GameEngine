@@ -15,4 +15,76 @@
 // engine.soak link engine.scene.objects too, so their lists contain them as
 // well; tests never count the whole list.)
 //
-// Components are added here one at a time in Step 5b.
+
+#include <algorithm>
+
+namespace {
+
+    // ── Native-table helpers, one instantiation per EnTT component ──────────
+
+    template <typename T>
+    void* NativeGet(Registry& registry, const EntityID entity) {
+        return registry.GetComponent<T>(entity);
+    }
+
+    template <typename T>
+    void NativeAdd(Registry& registry, const EntityID entity) {
+        if (!registry.GetComponent<T>(entity)) registry.AddComponent<T>(entity);
+    }
+
+    template <typename T>
+    bool NativeRemove(Registry& registry, const EntityID entity) {
+        if (!registry.GetComponent<T>(entity)) return false;
+        registry.RemoveComponent<T>(entity);
+        return true;
+    }
+
+    // Every entity has it (CreateEntity adds it)
+    bool NeverRemove(Registry&, EntityID) { return false; }
+
+    template <typename T>
+    uint32_t NativeList(Registry& registry, EntityID* outBuffer, const uint32_t maxCount) {
+        auto view = registry.Raw().view<T>();
+        uint32_t count = 0;
+        for (const entt::entity handle : view) {
+            if (outBuffer) {
+                if (count >= maxCount) break;
+                outBuffer[count] = static_cast<EntityID>(handle);
+            }
+            ++count;
+        }
+        return count;
+    }
+
+    template <typename T>
+    constexpr NativeComponent Native(bool (*remove)(Registry&, EntityID) = &NativeRemove<T>) {
+        NativeComponent native;
+        native.id        = ComponentID<T>();
+        native.size      = static_cast<uint32_t>(sizeof(T));
+        native.alignment = static_cast<uint32_t>(alignof(T));
+        native.get       = &NativeGet<T>;
+        native.add       = &NativeAdd<T>;
+        native.remove    = remove;
+        native.list      = &NativeList<T>;
+        return native;
+    }
+
+} // namespace
+
+// ── nox.Transform ──────────────────────────────────────────────────────────
+// Local position, rotation (Euler degrees) and scale. Every entity has one.
+
+NOX_COMPONENT(TransformComponent, "nox.Transform", position, rotation, scale)
+NOX_META(TransformComponent) {
+    r.Meta(&TransformComponent::rotation).Angle();
+}
+
+// ── The native table ───────────────────────────────────────────────────────
+// One entry per engine component above, in Inspector / file order.
+
+std::span<const NativeComponent> NativeComponents() {
+    static const NativeComponent table[] = {
+        Native<TransformComponent>(&NeverRemove),
+    };
+    return table;
+}

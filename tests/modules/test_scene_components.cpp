@@ -169,7 +169,7 @@ TEST_SUITE("Scene - generic components") {
         CHECK(scene.Get<Health>(fresh)->current == 100.f);
     }
 
-    TEST_CASE("GetComponentTypes lists an entity's components in pool order") {
+    TEST_CASE("GetComponentTypes lists engine components first, then pools in creation order") {
         SceneManager scene;
         scene.Init();
         const EntityID first  = scene.CreateEntity("First");
@@ -178,15 +178,19 @@ TEST_SUITE("Scene - generic components") {
         scene.Add<Tag>(second);
         scene.Add<Tag>(first);
 
-        CHECK(scene.GetComponentTypes(first, nullptr, 0) == 2);
+        const ComponentTypeID transform = HashComponentName("nox.Transform"); // every entity has one
+
+        CHECK(scene.GetComponentTypes(first, nullptr, 0) == 3);
         ComponentTypeID types[4] = {};
-        REQUIRE(scene.GetComponentTypes(first, types, 4) == 2);
-        CHECK(types[0] == ComponentID<Health>());
-        CHECK(types[1] == ComponentID<Tag>());
+        REQUIRE(scene.GetComponentTypes(first, types, 4) == 3);
+        CHECK(types[0] == transform);
+        CHECK(types[1] == ComponentID<Health>());
+        CHECK(types[2] == ComponentID<Tag>());
 
         CHECK(scene.GetComponentTypes(first, types, 1) == 1); // capped by the buffer
-        CHECK(scene.GetComponentTypes(second, types, 4) == 1);
-        CHECK(types[0] == ComponentID<Tag>());
+        CHECK(types[0] == transform);
+        REQUIRE(scene.GetComponentTypes(second, types, 4) == 2);
+        CHECK(types[1] == ComponentID<Tag>());
     }
 
     TEST_CASE("GetEntitiesWith follows the GetAllEntities buffer convention") {
@@ -234,7 +238,7 @@ TEST_SUITE("Scene - generic components") {
         CHECK(scene.AddComponent(e, zeroSize) == nullptr);
 
         CHECK(scene.Add<OverAligned>(e) == nullptr);
-        CHECK(scene.GetComponentTypes(e, nullptr, 0) == 0);
+        CHECK(scene.GetComponentTypes(e, nullptr, 0) == 1); // only its Transform
     }
 
     TEST_CASE("Component data does not depend on the ComponentInfo after Add") {
@@ -296,5 +300,104 @@ TEST_SUITE("Scene - component layout after reload") {
         // The changed type can be used again with its new layout
         CHECK(scene.AddComponent(e, changedNew) != nullptr);
         CHECK(DropMismatchedComponentTypes(scene, registry) == 0);
+    }
+}
+
+// ── Engine components through the generic calls (Phase 17, Step 5b) ────────
+
+TEST_SUITE("Scene - native components") {
+    TEST_CASE("RegisterComponents registers the engine components as Engine, and only those") {
+        SceneManager scene;
+        scene.Init();
+        ComponentRegistry registry;
+
+        CHECK(scene.RegisterComponents(registry) >= 1);
+        const ComponentInfo* transform = registry.Find("nox.Transform");
+        REQUIRE(transform != nullptr);
+        CHECK(registry.IsOwnedBy(transform->id, ComponentOwner::Engine));
+        CHECK(transform->size == sizeof(TransformComponent));
+        REQUIRE(transform->fieldCount == 3);
+        CHECK((FindField(*transform, "rotation")->flags & FieldFlags::Angle) != 0);
+
+        // This test executable's list also holds test components: none of them
+        for (uint32_t i = 0; i < registry.Count(); ++i) CHECK(std::strncmp(registry.At(i)->name, "nox.", 4) == 0);
+    }
+
+    TEST_CASE("The generic data IS the transform the typed calls read and write") {
+        SceneManager scene;
+        scene.Init();
+        const EntityID e = scene.CreateEntity("E");
+        const ComponentTypeID id = HashComponentName("nox.Transform");
+
+        auto* data = static_cast<TransformComponent*>(scene.GetComponentData(e, id, sizeof(TransformComponent)));
+        REQUIRE(data != nullptr);
+        CHECK(scene.HasComponent(e, id));
+
+        // Typed write → generic read
+        scene.SetLocalPosition(e, {1.f, 2.f, 3.f});
+        CHECK(data->position == vec3(1.f, 2.f, 3.f));
+
+        // Generic write → typed read
+        data->rotation = {0.f, 90.f, 0.f};
+        data->scale    = {2.f, 2.f, 2.f};
+        vec3 pos, rot, scale;
+        scene.GetLocalTransform(e, &pos, &rot, &scale);
+        CHECK(rot == vec3(0.f, 90.f, 0.f));
+        CHECK(scale == vec3(2.f, 2.f, 2.f));
+
+        CHECK(scene.GetComponentData(e, id, sizeof(TransformComponent) + 4) == nullptr); // wrong size
+        CHECK(scene.GetComponentData(INVALID_ENTITY, id, sizeof(TransformComponent)) == nullptr);
+    }
+
+    TEST_CASE("The transform can't be removed, and adding it returns the existing one") {
+        SceneManager scene;
+        scene.Init();
+        ComponentRegistry registry;
+        scene.RegisterComponents(registry);
+        const ComponentInfo& info = *registry.Find("nox.Transform");
+
+        const EntityID e = scene.CreateEntity("E");
+        scene.SetLocalPosition(e, {5.f, 0.f, 0.f});
+
+        CHECK_FALSE(scene.RemoveComponent(e, info.id));
+        CHECK(scene.HasComponent(e, info.id));
+        CHECK(scene.RemoveComponentType(info.id) == 0);
+        CHECK(scene.HasComponent(e, info.id));
+
+        auto* added = static_cast<TransformComponent*>(scene.AddComponent(e, info));
+        REQUIRE(added != nullptr);
+        CHECK(added->position.x == 5.f); // unchanged
+    }
+
+    TEST_CASE("GetEntitiesWith and GetComponentLayout cover engine components") {
+        SceneManager scene;
+        scene.Init();
+        const EntityID a = scene.CreateEntity("A");
+        const EntityID b = scene.CreateEntity("B");
+        const ComponentTypeID id = HashComponentName("nox.Transform");
+
+        CHECK(scene.GetEntitiesWith(id, nullptr, 0) == 2);
+        EntityID out[4] = {};
+        REQUIRE(scene.GetEntitiesWith(id, out, 4) == 2);
+        CHECK(((out[0] == a && out[1] == b) || (out[0] == b && out[1] == a)));
+        CHECK(scene.GetEntitiesWith(id, out, 1) == 1);
+
+        uint32_t size = 0, alignment = 0;
+        REQUIRE(scene.GetComponentLayout(id, &size, &alignment));
+        CHECK(size == sizeof(TransformComponent));
+        CHECK(alignment == alignof(TransformComponent));
+
+        scene.DestroyEntity(a);
+        CHECK(scene.GetEntitiesWith(id, nullptr, 0) == 1);
+    }
+
+    TEST_CASE("DropMismatchedComponentTypes never drops an engine component") {
+        SceneManager scene;
+        scene.Init();
+        ComponentRegistry registry;
+        scene.RegisterComponents(registry);
+        const EntityID e = scene.CreateEntity("E");
+        CHECK(DropMismatchedComponentTypes(scene, registry) == 0);
+        CHECK(scene.HasComponent(e, HashComponentName("nox.Transform")));
     }
 }

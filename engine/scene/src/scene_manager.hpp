@@ -4,11 +4,31 @@
 #include <types.hpp>
 #include "ecs/registry.hpp"
 
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
 // Component stored on every scene entity
+// ── Native components (Phase 17, Step 5, Decision A) ───────────────────────
+// Engine components stay in EnTT storage (the typed calls below read them
+// every frame). This table lets the generic IScene calls reach them too:
+// GetComponentData returns a pointer straight into EnTT's storage, so the
+// reflected struct IS the EnTT component. Defined in engine_components.cpp,
+// next to the components' NOX_COMPONENT declarations. Table order is the
+// order GetComponentTypes reports them in (before the pools).
+struct NativeComponent {
+    ComponentTypeID id        = INVALID_COMPONENT_TYPE;
+    uint32_t        size      = 0;
+    uint32_t        alignment = 0;
+    void*    (*get)(Registry& registry, EntityID entity)    = nullptr; // nullptr if absent
+    void     (*add)(Registry& registry, EntityID entity)    = nullptr; // default value; no-op if present
+    bool     (*remove)(Registry& registry, EntityID entity) = nullptr; // false if absent or required
+    uint32_t (*list)(Registry& registry, EntityID* outBuffer, uint32_t maxCount) = nullptr;
+};
+
+std::span<const NativeComponent> NativeComponents();
+
 struct TransformComponent {
     vec3 position = {0.0f, 0.0f, 0.0f};
     vec3 rotation = {0.0f, 0.0f, 0.0f}; // Euler degrees
@@ -153,6 +173,7 @@ private:
     std::unordered_map<EntityID, std::vector<UnresolvedComponent>> m_unresolved;
 
     ComponentPool* FindPool(ComponentTypeID type);
+    static const NativeComponent* FindNative(ComponentTypeID type);
     static void RemoveFromPool(ComponentPool& pool, EntityID entity);
     void RemoveAllGenericComponents(EntityID entity);
     void ClearPools();

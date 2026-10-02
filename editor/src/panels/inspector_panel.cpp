@@ -30,50 +30,21 @@ void InspectorPanel::Draw() {
         ImGui::TextUnformatted(name);
         ImGui::Separator();
 
-        DrawTransformSection(selected);
+        // Reflected engine components first (nox.Transform, …), then the
+        // hand-written sections not migrated yet (Phase 17, Step 5b), then
+        // game components
+        DrawComponentSections(selected, ComponentOwner::Engine);
         DrawMeshSection(selected);
         DrawMaterialSection(selected);
         DrawRigidBodySection(selected);
         DrawCameraSection(selected);
         DrawDebugShowcaseSection(selected);
-        DrawComponentSections(selected);
+        DrawComponentSections(selected, ComponentOwner::Game);
+        DrawUnresolvedComponents(selected);
+        DrawAddComponent(selected);
     }
 
     ImGui::End();
-}
-
-// ── Transform ──────────────────────────────────────────────────────────────
-
-void InspectorPanel::DrawTransformSection(const EntityID selected) {
-    if (!ImGui::CollapsingHeader("Transform", ImGuiTreeNodeFlags_DefaultOpen)) return;
-
-    vec3 pos = {}, rot = {}, scale = {1.f, 1.f, 1.f};
-    m_scene->GetLocalTransform(selected, &pos, &rot, &scale);
-
-    float pos_f[3]   = {pos.x,   pos.y,   pos.z};
-    float rot_f[3]   = {rot.x,   rot.y,   rot.z};
-    float scale_f[3] = {scale.x, scale.y, scale.z};
-
-    bool edited = false;
-    if (ImGui::DragFloat3("Position", pos_f, 0.1f)) {
-        m_scene->SetLocalPosition(selected, {pos_f[0], pos_f[1], pos_f[2]});
-        edited = true;
-    }
-
-    if (ImGui::DragFloat3("Rotation", rot_f, 0.1f)) {
-        m_scene->SetLocalRotation(selected, {rot_f[0], rot_f[1], rot_f[2]});
-        edited = true;
-    }
-
-    if (ImGui::DragFloat3("Scale", scale_f, 0.01f)) {
-        m_scene->SetLocalScale(selected, {scale_f[0], scale_f[1], scale_f[2]});
-        edited = true;
-    }
-
-    // While playing, move the physics body along — the inspector knows it made
-    // an edit, so no guessing from float comparisons (Phase 14, Step 3)
-    if (edited && m_play) m_play->OnTransformEdited(selected);
-    if (edited) MarkDirty();
 }
 
 // ── Per-entity material ────────────────────────────────────────────────────
@@ -360,17 +331,19 @@ void InspectorPanel::DrawDebugShowcaseSection(const EntityID selected) {
 
 // ── Generic components (Phase 17, Step 4b) ────────────────────────────────
 
-void InspectorPanel::DrawComponentSections(const EntityID selected) {
+void InspectorPanel::DrawComponentSections(const EntityID selected, const ComponentOwner owner) {
     if (m_rejected.entity != selected) m_rejected = {};
 
     const ComponentRegistry* registry = m_scene->GetComponentRegistry();
+    if (!registry) return;
 
     const uint32_t typeCount = m_scene->GetComponentTypes(selected, nullptr, 0);
     std::vector<ComponentTypeID> types(typeCount);
     if (typeCount > 0) m_scene->GetComponentTypes(selected, types.data(), typeCount);
 
     for (const ComponentTypeID type : types) {
-        const ComponentInfo* info = registry ? registry->Find(type) : nullptr;
+        if (!registry->IsOwnedBy(type, owner)) continue;
+        const ComponentInfo* info = registry->Find(type);
         void* live = info ? m_scene->GetComponentData(selected, type, info->size) : nullptr;
         if (!info || !live) continue; // only mid-reload: the type isn't described right now
 
@@ -430,12 +403,12 @@ void InspectorPanel::DrawComponentSections(const EntityID selected) {
         }
     }
 
-    DrawUnresolvedComponents(selected);
+}
 
-    // ── Add Component ──────────────────────────────────────────────────────
+void InspectorPanel::DrawAddComponent(const EntityID selected) {
     ImGui::Spacing();
     ImGui::Separator();
-    if (!registry) return;
+    if (!m_scene->GetComponentRegistry()) return;
 
     std::vector<const ComponentInfo*> addable = ComponentEdit::Addable(*m_scene, selected);
     std::erase_if(addable, [](const ComponentInfo* info) {

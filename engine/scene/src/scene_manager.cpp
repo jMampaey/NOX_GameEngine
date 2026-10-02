@@ -352,6 +352,13 @@ EntityID SceneManager::FindDebugShowcase() {
 
 // ── Generic components (Phase 17, Step 3) ─────────────────────────────────
 
+const NativeComponent* SceneManager::FindNative(const ComponentTypeID type) {
+    for (const NativeComponent& native : NativeComponents()) {
+        if (native.id == type) return &native;
+    }
+    return nullptr;
+}
+
 SceneManager::ComponentPool* SceneManager::FindPool(const ComponentTypeID type) {
     for (ComponentPool& pool : m_pools) {
         if (pool.id == type) return &pool;
@@ -393,6 +400,14 @@ void* SceneManager::AddComponent(const EntityID entity, const ComponentInfo& inf
     if (entity == INVALID_ENTITY || !m_registry.IsValid(entity)) return nullptr;
     if (info.id == INVALID_COMPONENT_TYPE || info.size == 0 || info.alignment == 0 || info.construct == nullptr)
         return nullptr;
+
+    // Engine components: EnTT constructs them (same default as info.construct)
+    if (const NativeComponent* native = FindNative(info.id)) {
+        if (native->size != info.size || native->alignment != info.alignment) return nullptr;
+        native->add(m_registry, entity);
+        return native->get(m_registry, entity);
+    }
+
     // Pool storage comes from operator new, which aligns to this
     if (info.alignment > __STDCPP_DEFAULT_NEW_ALIGNMENT__) return nullptr;
 
@@ -423,6 +438,8 @@ void* SceneManager::AddComponent(const EntityID entity, const ComponentInfo& inf
 }
 
 bool SceneManager::RemoveComponent(const EntityID entity, const ComponentTypeID type) {
+    if (const NativeComponent* native = FindNative(type))
+        return m_registry.IsValid(entity) && native->remove(m_registry, entity);
     ComponentPool* pool = FindPool(type);
     if (!pool || !pool->index.contains(entity)) return false;
     RemoveFromPool(*pool, entity);
@@ -430,11 +447,17 @@ bool SceneManager::RemoveComponent(const EntityID entity, const ComponentTypeID 
 }
 
 bool SceneManager::HasComponent(const EntityID entity, const ComponentTypeID type) {
+    if (const NativeComponent* native = FindNative(type))
+        return m_registry.IsValid(entity) && native->get(m_registry, entity) != nullptr;
     const ComponentPool* pool = FindPool(type);
     return pool && pool->index.contains(entity);
 }
 
 void* SceneManager::GetComponentData(const EntityID entity, const ComponentTypeID type, const uint32_t expectedSize) {
+    if (const NativeComponent* native = FindNative(type)) {
+        if (native->size != expectedSize || !m_registry.IsValid(entity)) return nullptr;
+        return native->get(m_registry, entity);
+    }
     ComponentPool* pool = FindPool(type);
     if (!pool || pool->size != expectedSize) return nullptr;
     const auto it = pool->index.find(entity);
@@ -444,6 +467,17 @@ void* SceneManager::GetComponentData(const EntityID entity, const ComponentTypeI
 
 uint32_t SceneManager::GetComponentTypes(const EntityID entity, ComponentTypeID* outBuffer, const uint32_t maxCount) {
     uint32_t count = 0;
+    if (!m_registry.IsValid(entity)) return 0;
+
+    // Engine components first, in table order
+    for (const NativeComponent& native : NativeComponents()) {
+        if (!native.get(m_registry, entity)) continue;
+        if (outBuffer) {
+            if (count >= maxCount) return count;
+            outBuffer[count] = native.id;
+        }
+        ++count;
+    }
     for (const ComponentPool& pool : m_pools) {
         if (!pool.index.contains(entity)) continue;
         if (outBuffer) {
@@ -456,6 +490,7 @@ uint32_t SceneManager::GetComponentTypes(const EntityID entity, ComponentTypeID*
 }
 
 uint32_t SceneManager::GetEntitiesWith(const ComponentTypeID type, EntityID* outBuffer, const uint32_t maxCount) {
+    if (const NativeComponent* native = FindNative(type)) return native->list(m_registry, outBuffer, maxCount);
     const ComponentPool* pool = FindPool(type);
     if (!pool) return 0;
     const auto total = static_cast<uint32_t>(pool->entities.size());
@@ -466,6 +501,11 @@ uint32_t SceneManager::GetEntitiesWith(const ComponentTypeID type, EntityID* out
 }
 
 bool SceneManager::GetComponentLayout(const ComponentTypeID type, uint32_t* outSize, uint32_t* outAlignment) {
+    if (const NativeComponent* native = FindNative(type)) {
+        if (outSize) *outSize = native->size;
+        if (outAlignment) *outAlignment = native->alignment;
+        return true;
+    }
     const ComponentPool* pool = FindPool(type);
     if (!pool) return false;
     if (outSize) *outSize = pool->size;
@@ -474,9 +514,31 @@ bool SceneManager::GetComponentLayout(const ComponentTypeID type, uint32_t* outS
 }
 
 uint32_t SceneManager::RegisterComponents(ComponentRegistry& registry) {
-    // Inline in component_registry.hpp: reads the list of the module this
-    // code is compiled into — engine.scene.dll (engine_components.cpp)
-    return RegisterAllComponents(registry, ComponentOwner::Engine).registered;
+    // Registers exactly the engine components: every NOX_COMPONENT in this
+    // module's list that has a native-table entry (all engine components do,
+    // Decision A). Filtering on the table — rather than registering the whole
+    // list — matters in engine.tests / engine.soak, which compile this code
+    // into an executable whose list also holds test components.
+    uint32_t registered = 0;
+    const LocalComponentList& local = GetLocalComponentList();
+    for (uint32_t i = 0; i < local.componentCount; ++i) {
+        const LocalComponentList::ComponentEntry& entry = local.components[i];
+        if (!FindNative(entry.id)) continue;
+
+        ValidationError error;
+        const ComponentInfo* info = entry.build(error);
+        if (!info) {
+            Log::Error("Component '{}' not registered: {}", entry.name, error.message);
+            continue;
+        }
+        if (const RegisterResult result = registry.Register(info, ComponentOwner::Engine);
+            result != RegisterResult::Ok) {
+            Log::Error("Component '{}' not registered: {}", entry.name, ToString(result));
+            continue;
+        }
+        ++registered;
+    }
+    return registered;
 }
 
 void SceneManager::SetUnresolvedComponent(const EntityID entity, const char* name, const char* json) {
@@ -509,6 +571,9 @@ bool SceneManager::GetUnresolvedComponent(const EntityID entity, const uint32_t 
 }
 
 uint32_t SceneManager::RemoveComponentType(const ComponentTypeID type) {
+    // Engine components are part of the engine, not of a game build: never
+    // dropped as a type (their layout can't change under a running scene)
+    if (FindNative(type)) return 0;
     for (auto it = m_pools.begin(); it != m_pools.end(); ++it) {
         if (it->id != type) continue;
         const auto removed = static_cast<uint32_t>(it->entities.size());

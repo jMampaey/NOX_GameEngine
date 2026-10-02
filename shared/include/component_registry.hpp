@@ -65,6 +65,9 @@ public:
     [[nodiscard]] const ComponentInfo* At(uint32_t index) const;
     [[nodiscard]] ComponentOwner OwnerAt(uint32_t index) const;
 
+    // True if `id` is registered with this owner
+    [[nodiscard]] bool IsOwnedBy(ComponentTypeID id, ComponentOwner owner) const;
+
     template <typename T>
     [[nodiscard]] const ComponentInfo* Find() const { return Find(ComponentID<T>()); }
 

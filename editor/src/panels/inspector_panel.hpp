@@ -8,6 +8,7 @@
 #include "scene_document.hpp"
 #include "asset_database.hpp"
 #include "mesh_registry.hpp"
+#include "component_registry.hpp"
 
 #include <string>
 
@@ -56,7 +57,8 @@ public:
     void SetAssetDatabase(const AssetDatabase* d) { m_assetDatabase    = d; }
 
     // Optional: transform edits made while playing are forwarded to it, so the
-    // entity's physics body is teleported along (PlayController::OnTransformEdited)
+    // entity's physics body is teleported along (PlayController::OnTransformEdited,
+    // through the nox.Transform editor extension)
     void SetPlayController(PlayController* play) { m_play = play; }
 
     // Optional: every edit marks the scene document dirty
@@ -65,14 +67,16 @@ public:
     void Draw() override;
 
 private:
-    void DrawTransformSection(EntityID selected);
     void DrawMaterialSection(EntityID selected);
     void DrawMeshSection(EntityID selected);
     void DrawRigidBodySection(EntityID selected);
     void DrawCameraSection(EntityID selected);
     void DrawDebugShowcaseSection(EntityID selected);
-    void DrawComponentSections(EntityID selected);
+    // The generic sections of one owner's components (Engine at the top,
+    // Game at the bottom), in the scene's component order
+    void DrawComponentSections(EntityID selected, ComponentOwner owner);
     void DrawUnresolvedComponents(EntityID selected);
+    void DrawAddComponent(EntityID selected);
 
     // One field's widget, editing the value at `fieldData` (inside a copy of
     // the component). True if the user changed it this frame.

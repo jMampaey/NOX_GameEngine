@@ -94,6 +94,11 @@ ComponentOwner ComponentRegistry::OwnerAt(const uint32_t index) const {
     return index < m_count ? m_entries[index].owner : ComponentOwner::Engine;
 }
 
+bool ComponentRegistry::IsOwnedBy(const ComponentTypeID id, const ComponentOwner owner) const {
+    const int32_t index = IndexOf(id);
+    return index >= 0 && m_entries[index].owner == owner;
+}
+
 int32_t ComponentRegistry::IndexOf(const ComponentTypeID id) const {
     if (id == INVALID_COMPONENT_TYPE) return -1;
     for (uint32_t i = 0; i < m_count; ++i) {
