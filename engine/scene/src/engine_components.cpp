@@ -88,6 +88,18 @@ NOX_META(MeshComponent) {
     r.Meta(&MeshComponent::mesh).Asset(AssetType::Mesh);
 }
 
+// ── nox.Material ───────────────────────────────────────────────────────────
+// The shared material the entity is drawn with, and a per-entity tint
+// multiplied on top of the material's own. handle is a MaterialHandle: saved
+// as an index into the scene file's materials table (.Material(), Step 5a).
+// INVALID_MATERIAL ("(none)") draws with the white fallback.
+
+NOX_COMPONENT(MaterialComponent, "nox.Material", handle, tintOverride)
+NOX_META(MaterialComponent) {
+    r.Meta(&MaterialComponent::handle).Material();
+    r.Meta(&MaterialComponent::tintOverride).Color().Tooltip("Multiplied with the material's own tint");
+}
+
 // ── nox.Camera ─────────────────────────────────────────────────────────────
 // Lens settings; the view comes from the entity's world transform. The Game
 // view looks through the primary camera (lowest entity ID if several).
@@ -121,6 +133,7 @@ std::span<const NativeComponent> NativeComponents() {
     static const NativeComponent table[] = {
         Native<TransformComponent>(&NeverRemove),
         Native<MeshComponent>(),
+        Native<MaterialComponent>(),
         Native<CameraComponent>(),
         Native<DebugShowcaseComponent>(),
     };

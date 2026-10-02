@@ -1,5 +1,7 @@
 #include "component_extensions.hpp"
 #include "play_controller.hpp"
+#include "material_registry.hpp"
+#include "asset_database.hpp"
 
 #include <imgui.h>
 
@@ -26,8 +28,39 @@ namespace {
         return e;
     }
 
-    // ── nox.Camera ─────────────────────────────────────────────────────────
     constexpr ImVec4 kWarning = {1.00f, 0.80f, 0.30f, 1.f};
+
+    // ── nox.Material ───────────────────────────────────────────────────────
+    // What the assignment means when it isn't a normal, textured material
+    void MaterialDrawAfter(const ComponentExtensionContext& ctx, const EntityID entity) {
+        MaterialHandle handle = INVALID_MATERIAL;
+        ctx.scene->GetMaterial(entity, &handle, nullptr);
+
+        if (handle == INVALID_MATERIAL) {
+            ImGui::TextDisabled("No material - renders with the white fallback");
+            return;
+        }
+        const MaterialAsset* asset = ctx.materials ? ctx.materials->Get(handle) : nullptr;
+        if (!asset) {
+            ImGui::TextDisabled("Assigned material was deleted - using the white fallback");
+            return;
+        }
+        // The material's texture asset was deleted (Revision 9): it draws untextured
+        if (asset->texture.IsValid() && ctx.assets && !ctx.assets->Find(asset->texture)) {
+            char uuid[AssetID::kStringSize];
+            asset->texture.ToString(uuid, sizeof(uuid));
+            ImGui::TextColored(kWarning, "Texture asset %.8s... no longer exists - drawn untextured", uuid);
+        }
+    }
+
+    ComponentExtension Material() {
+        ComponentExtension e;
+        e.component = "nox.Material";
+        e.drawAfter = &MaterialDrawAfter;
+        return e;
+    }
+
+    // ── nox.Camera ─────────────────────────────────────────────────────────
 
     // A camera added from the Inspector starts primary (CameraDesc's default).
     // The first camera in a scene stays primary; later ones don't steal the
@@ -95,6 +128,7 @@ namespace {
 
     const std::vector<ComponentExtension> kExtensions = {
         Transform(),
+        Material(),
         Camera(),
         DebugShowcase(),
     };

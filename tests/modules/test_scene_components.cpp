@@ -541,4 +541,50 @@ TEST_SUITE("Scene - native components") {
         CHECK(scene.RemoveComponent(e, info.id));
         CHECK_FALSE(scene.GetCamera(e, nullptr));
     }
+
+    TEST_CASE("nox.Material is a material reference plus a colour") {
+        SceneManager scene;
+        scene.Init();
+        ComponentRegistry registry;
+        scene.RegisterComponents(registry);
+
+        const ComponentInfo* info = registry.Find("nox.Material");
+        REQUIRE(info != nullptr);
+        REQUIRE(info->fieldCount == 2);
+        CHECK(FindField(*info, "handle")->flags == FieldFlags::Material);
+        CHECK((FindField(*info, "tintOverride")->flags & FieldFlags::Color) != 0);
+    }
+
+    TEST_CASE("A generic nox.Material and the typed material calls agree") {
+        SceneManager scene;
+        scene.Init();
+        ComponentRegistry registry;
+        scene.RegisterComponents(registry);
+        const ComponentInfo& info = *registry.Find("nox.Material");
+        const EntityID e = scene.CreateEntity("E");
+
+        // Added generically: no material yet, white tint
+        auto* material = static_cast<MaterialComponent*>(scene.AddComponent(e, info));
+        REQUIRE(material != nullptr);
+        MaterialHandle handle = 0;
+        uint32_t       tint   = 0;
+        scene.GetMaterial(e, &handle, &tint);
+        CHECK(handle == INVALID_MATERIAL);
+        CHECK(tint == 0xFFFFFFFFu);
+
+        // Generic write → typed read
+        material->handle       = 3;
+        material->tintOverride = 0x11223344;
+        scene.GetMaterial(e, &handle, &tint);
+        CHECK(handle == 3);
+        CHECK(tint == 0x11223344u);
+
+        // Typed write → generic read
+        scene.SetMaterial(e, 5, 0xFF0000FF);
+        CHECK(static_cast<MaterialComponent*>(scene.GetComponentData(e, info.id, info.size))->handle == 5);
+
+        CHECK(scene.RemoveComponent(e, info.id));
+        scene.GetMaterial(e, &handle, nullptr);
+        CHECK(handle == INVALID_MATERIAL);
+    }
 }

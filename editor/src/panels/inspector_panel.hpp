@@ -67,7 +67,6 @@ public:
     void Draw() override;
 
 private:
-    void DrawMaterialSection(EntityID selected);
     void DrawRigidBodySection(EntityID selected);
     // The generic sections of one owner's components (Engine at the top,
     // Game at the bottom), in the scene's component order
