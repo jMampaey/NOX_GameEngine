@@ -34,11 +34,9 @@ void InspectorPanel::Draw() {
         // hand-written sections not migrated yet (Phase 17, Step 5b), then
         // game components
         DrawComponentSections(selected, ComponentOwner::Engine);
-        DrawMeshSection(selected);
         DrawMaterialSection(selected);
         DrawRigidBodySection(selected);
         DrawCameraSection(selected);
-        DrawDebugShowcaseSection(selected);
         DrawComponentSections(selected, ComponentOwner::Game);
         DrawUnresolvedComponents(selected);
         DrawAddComponent(selected);
@@ -106,54 +104,6 @@ void InspectorPanel::DrawMaterialSection(const EntityID selected) {
     if (currentAsset->texture.IsValid() && m_assetDatabase && !m_assetDatabase->Find(currentAsset->texture))
         ImGui::TextColored(kWarning, "Texture asset %s no longer exists - drawn untextured",
                            AssetName(currentAsset->texture).c_str());
-}
-
-// ── Mesh ───────────────────────────────────────────────────────────────────
-
-void InspectorPanel::DrawMeshSection(const EntityID selected) {
-    ImGui::Spacing();
-    if (!ImGui::CollapsingHeader("Mesh", ImGuiTreeNodeFlags_DefaultOpen)) return;
-
-    AssetID current;
-    const bool hasMesh = m_scene->GetMesh(selected, &current);
-    const std::string preview = hasMesh ? AssetName(current) : "(none)";
-
-    if (ImGui::BeginCombo("Mesh##picker", preview.c_str())) {
-        if (ImGui::Selectable("(none)", !hasMesh)) {
-            m_scene->SetMesh(selected, INVALID_ASSET);
-            MarkDirty();
-        }
-
-        if (m_assetDatabase) {
-            // Collect first: selecting writes to the scene and the registry,
-            // never while iterating the database
-            std::vector<const AssetRecord*> meshes;
-            m_assetDatabase->ForEach(AssetType::Mesh, [&](const AssetRecord& r) { meshes.push_back(&r); });
-            std::sort(meshes.begin(), meshes.end(),
-                      [](const AssetRecord* a, const AssetRecord* b) { return a->sourcePath < b->sourcePath; });
-
-            for (size_t i = 0; i < meshes.size(); ++i) {
-                const AssetRecord& record = *meshes[i];
-                ImGui::PushID(static_cast<int>(i)); // two assets may share a file name
-                const bool picked = ImGui::Selectable(AssetDatabase::DisplayName(record).c_str(),
-                                                      hasMesh && record.id == current);
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", record.sourcePath.c_str());
-                ImGui::PopID();
-
-                if (picked) {
-                    m_scene->SetMesh(selected, record.id);
-                    // Loaded at the next FlushPending — this panel runs mid-frame
-                    if (m_meshRegistry) m_meshRegistry->Request(record.id);
-                    MarkDirty();
-                }
-            }
-        }
-        ImGui::EndCombo();
-    }
-
-    // A reference to an asset that was deleted (Revision 9): not drawn, no error
-    if (hasMesh && m_assetDatabase && !m_assetDatabase->Find(current))
-        ImGui::TextColored(kWarning, "Mesh asset %s no longer exists - not drawn", AssetName(current).c_str());
 }
 
 // ── Rigidbody ──────────────────────────────────────────────────────────────
@@ -296,37 +246,6 @@ void InspectorPanel::DrawCameraSection(const EntityID selected) {
     } else if (!desc.primary && active == INVALID_ENTITY) {
         ImGui::TextColored(kWarning, "No primary camera in the scene - the Game view has nothing to show");
     }
-}
-
-// ── Debug showcase ─────────────────────────────────────────────────────────
-
-void InspectorPanel::DrawDebugShowcaseSection(const EntityID selected) {
-    ImGui::Spacing();
-    // Closed by default: a tool for the showcase scene, not everyday editing
-    if (!ImGui::CollapsingHeader("Debug Showcase")) return;
-
-    ImGui::PushTextWrapPos(0.f);
-    if (!m_scene->HasDebugShowcase(selected)) {
-        ImGui::TextDisabled("game.dll draws its debug-draw demo around an entity with this marker, in Play mode.");
-        if (ImGui::Button("Add Debug Showcase")) {
-            m_scene->SetDebugShowcase(selected, true);
-            MarkDirty();
-        }
-        ImGui::PopTextWrapPos();
-        return;
-    }
-
-    ImGui::TextDisabled("The debug-draw demo is centred on this entity in Play mode.");
-    if (const EntityID active = m_scene->FindDebugShowcase(); active != selected) {
-        char activeName[64] = {};
-        m_scene->GetEntityName(active, activeName, sizeof(activeName));
-        ImGui::TextColored(kWarning, "Several showcase entities - '%s' is used instead of this one", activeName);
-    }
-    if (ImGui::Button("Remove Debug Showcase")) {
-        m_scene->SetDebugShowcase(selected, false);
-        MarkDirty();
-    }
-    ImGui::PopTextWrapPos();
 }
 
 // ── Generic components (Phase 17, Step 4b) ────────────────────────────────

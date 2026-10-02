@@ -79,12 +79,30 @@ NOX_META(TransformComponent) {
     r.Meta(&TransformComponent::rotation).Angle();
 }
 
+// ── nox.Mesh ───────────────────────────────────────────────────────────────
+// The mesh asset drawn at the entity. An invalid ID ("(none)" in the
+// Inspector) draws nothing: GetMesh reports such an entity as having no mesh.
+
+NOX_COMPONENT(MeshComponent, "nox.Mesh", mesh)
+NOX_META(MeshComponent) {
+    r.Meta(&MeshComponent::mesh).Asset(AssetType::Mesh);
+}
+
+// ── nox.DebugShowcase ──────────────────────────────────────────────────────
+// Marker: game.dll centres its debug-draw demo on this entity in Play mode.
+// No reflected fields (DebugShowcaseComponent's bool only exists because EnTT
+// can't return a reference to an empty type).
+
+NOX_TAG_COMPONENT(DebugShowcaseComponent, "nox.DebugShowcase")
+
 // ── The native table ───────────────────────────────────────────────────────
 // One entry per engine component above, in Inspector / file order.
 
 std::span<const NativeComponent> NativeComponents() {
     static const NativeComponent table[] = {
         Native<TransformComponent>(&NeverRemove),
+        Native<MeshComponent>(),
+        Native<DebugShowcaseComponent>(),
     };
     return table;
 }

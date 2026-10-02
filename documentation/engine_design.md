@@ -1743,11 +1743,12 @@ Camera's `far > near` rule moves into its `NOX_META` `Validate` (the serializer 
 - [x] `SceneManager::RegisterComponents` registers exactly the components that have a native entry (not the module's whole list), so test executables that compile `engine.scene.objects` don't register their test components as `Engine`
 - [x] `nox.Transform` — position, rotation (`Angle`), scale. Extension: `required`, `onEdited` → `PlayController::OnTransformEdited`. The hand-written Transform section is gone; the Inspector draws Engine-owned components at the top and Game-owned ones at the bottom. Until 5c the serializer skips Engine-owned components in `components` (they are still written by their v1 keys). New `ComponentRegistry::IsOwnedBy`.
 - [x] Tests (`test_scene_components.cpp`, `Scene - native components`, 5 cases): registration as `Engine` and only engine components, generic data aliasing the typed transform both ways, no removal, entity listing and layout, never dropped after a reload
-- [ ] `nox.Mesh` — `AssetID` with `Asset(AssetType::Mesh)`
+- [x] `nox.Mesh` — `AssetID` with `Asset(AssetType::Mesh)`; no extension (the generic asset combo `Request`s the mesh and warns about a deleted asset). A `nox.Mesh` added from the Inspector starts as "(none)": `GetMesh` now reports an invalid ID as no mesh, so rendering, asset requests and the v1 serializer (which would otherwise write an all-zero UUID the loader rejects) treat it as absent. Hand-written Mesh section removed.
 - [ ] `nox.Camera` — fovY (`Range(1, 179)`, `Angle`), near, far, primary; `Validate` far > near
 - [ ] `nox.Material` — material (`.Material()`), tintOverride (`.Color()`)
 - [ ] `nox.RigidBody` — shape and motion as enums, sizes with `VisibleIf` per shape, mass with `VisibleIf` motion != Static
-- [ ] `nox.DebugShowcase` — tag component
+- [x] `nox.DebugShowcase` — tag component (`NOX_TAG_COMPONENT`); extension `drawAfter`: explanation and several-showcases warning. Added and removed like any component now, instead of the section's own Add / Remove buttons. Hand-written section removed.
+- [x] Tests: registration and metadata, generic ↔ typed agreement for both (including Mesh "(none)"), table order, a "(none)" mesh saving and loading (`test_scene_components.cpp`, `test_scene_serializer_components.cpp`)
 
 **5c — Format v2**
 - [ ] `NOX_SCENE_VERSION = 2`; reader accepts 1 and 2; writer writes 2

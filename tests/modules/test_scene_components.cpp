@@ -400,4 +400,89 @@ TEST_SUITE("Scene - native components") {
         CHECK(DropMismatchedComponentTypes(scene, registry) == 0);
         CHECK(scene.HasComponent(e, HashComponentName("nox.Transform")));
     }
+
+    TEST_CASE("nox.Mesh and nox.DebugShowcase are registered with their metadata") {
+        SceneManager scene;
+        scene.Init();
+        ComponentRegistry registry;
+        scene.RegisterComponents(registry);
+
+        const ComponentInfo* mesh = registry.Find("nox.Mesh");
+        REQUIRE(mesh != nullptr);
+        REQUIRE(mesh->fieldCount == 1);
+        CHECK(mesh->fields[0].type == FieldType::AssetID);
+        CHECK(mesh->fields[0].hasAssetType);
+        CHECK(mesh->fields[0].assetType == AssetType::Mesh);
+
+        const ComponentInfo* showcase = registry.Find("nox.DebugShowcase");
+        REQUIRE(showcase != nullptr);
+        CHECK(showcase->fieldCount == 0);
+        CHECK(registry.IsOwnedBy(showcase->id, ComponentOwner::Engine));
+    }
+
+    TEST_CASE("A generic nox.Mesh and the typed mesh calls agree") {
+        SceneManager scene;
+        scene.Init();
+        ComponentRegistry registry;
+        scene.RegisterComponents(registry);
+        const ComponentInfo& info = *registry.Find("nox.Mesh");
+        const AssetID cube = {0x50f43bc6afc345a2ull, 0xb14d19633300de37ull};
+        const EntityID e = scene.CreateEntity("E");
+
+        // Added from the Inspector: present, but "(none)" — typed callers see no mesh
+        auto* mesh = static_cast<MeshComponent*>(scene.AddComponent(e, info));
+        REQUIRE(mesh != nullptr);
+        CHECK(scene.HasComponent(e, info.id));
+        CHECK_FALSE(scene.GetMesh(e, nullptr));
+
+        // Generic write → typed read
+        mesh->mesh = cube;
+        AssetID read;
+        REQUIRE(scene.GetMesh(e, &read));
+        CHECK(read == cube);
+
+        CHECK(scene.RemoveComponent(e, info.id));
+        CHECK_FALSE(scene.GetMesh(e, nullptr));
+        CHECK_FALSE(scene.RemoveComponent(e, info.id)); // already gone
+
+        // Typed write → generic read
+        scene.SetMesh(e, cube);
+        REQUIRE(scene.HasComponent(e, info.id));
+        CHECK(static_cast<MeshComponent*>(scene.GetComponentData(e, info.id, info.size))->mesh == cube);
+        scene.SetMesh(e, INVALID_ASSET); // the typed call removes it
+        CHECK_FALSE(scene.HasComponent(e, info.id));
+    }
+
+    TEST_CASE("A generic nox.DebugShowcase and the typed showcase calls agree") {
+        SceneManager scene;
+        scene.Init();
+        ComponentRegistry registry;
+        scene.RegisterComponents(registry);
+        const ComponentInfo& info = *registry.Find("nox.DebugShowcase");
+        const EntityID e = scene.CreateEntity("E");
+
+        REQUIRE(scene.AddComponent(e, info) != nullptr);
+        CHECK(scene.HasDebugShowcase(e));
+        CHECK(scene.FindDebugShowcase() == e);
+
+        CHECK(scene.RemoveComponent(e, info.id));
+        CHECK_FALSE(scene.HasDebugShowcase(e));
+
+        scene.SetDebugShowcase(e, true);
+        CHECK(scene.HasComponent(e, info.id));
+    }
+
+    TEST_CASE("Engine components are listed in table order: Transform, Mesh, ..., DebugShowcase") {
+        SceneManager scene;
+        scene.Init();
+        const EntityID e = scene.CreateEntity("E");
+        scene.SetDebugShowcase(e, true); // added first...
+        scene.SetMesh(e, {0x50f43bc6afc345a2ull, 0xb14d19633300de37ull});
+
+        ComponentTypeID types[4] = {};
+        REQUIRE(scene.GetComponentTypes(e, types, 4) == 3);
+        CHECK(types[0] == HashComponentName("nox.Transform"));
+        CHECK(types[1] == HashComponentName("nox.Mesh"));
+        CHECK(types[2] == HashComponentName("nox.DebugShowcase")); // ...but listed last
+    }
 }

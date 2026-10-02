@@ -413,6 +413,22 @@ TEST_SUITE("SceneSerializer - components") {
         CHECK(scene.GetUnresolvedComponentCount(b) == 1);
     }
 
+    TEST_CASE("A nox.Mesh without an asset is saved as no mesh and the file loads") {
+        // v1 writes the mesh by its "mesh" key; "(none)" must not become an
+        // all-zero UUID, which the loader rejects
+        World world;
+        const EntityID e = world.scene.CreateEntity("Empty");
+        REQUIRE(world.scene.AddComponent(e, *world.registry.Find("nox.Mesh")) != nullptr);
+
+        std::string text;
+        REQUIRE(SceneSerializer::SaveToString(text, &world.scene, &world.materials).ok);
+        CHECK(text.find(R"("mesh")") == std::string::npos);
+
+        World target;
+        const SceneResult loaded = Load(target, text);
+        CHECK_MESSAGE(loaded.ok, loaded.message);
+    }
+
     TEST_CASE("Duplicate (subtree save + additive load) copies components") {
         World world;
         const EntityID original = world.scene.CreateEntity("Original");

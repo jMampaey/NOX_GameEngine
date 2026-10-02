@@ -260,8 +260,10 @@ void SceneManager::SetMesh(const EntityID entity, const AssetID mesh) {
 }
 
 bool SceneManager::GetMesh(const EntityID entity, AssetID* outMesh) {
+    // A nox.Mesh added in the Inspector starts with no asset ("(none)"): to every
+    // typed caller (rendering, asset requests, the v1 serializer) that is "no mesh"
     const auto* component = m_registry.GetComponent<MeshComponent>(entity);
-    if (!component) return false;
+    if (!component || !component->mesh.IsValid()) return false;
     if (outMesh) *outMesh = component->mesh;
     return true;
 }
