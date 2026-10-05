@@ -24,8 +24,9 @@
 16. [Phase 15 — Scene View Tools ✅](#phase-15--scene-view-tools-)
 17. [Roadmap](#roadmap)
 18. [Phase 16 — Static Analysis in CI](#phase-16--static-analysis-in-ci)
-19. [Editor UI — Theme & Notifications](#editor-ui--theme--notifications)
-20. [Asset Pipeline Architecture](#asset-pipeline-architecture)
+19. [Phase 17 — Component System & Reflection ✅](#phase-17--component-system--reflection-)
+20. [Editor UI — Theme & Notifications](#editor-ui--theme--notifications)
+21. [Asset Pipeline Architecture](#asset-pipeline-architecture)
 
 ---
 
@@ -127,6 +128,9 @@ extern "C" __declspec(dllexport) void       DestroyRenderer(IRenderer*);
 │       ├── i_game_module.hpp
 │       ├── i_scripting.hpp
 │       ├── i_debug_draw.hpp        # IDebugDraw, DebugDrawSettings, DebugDrawOptions
+│       ├── reflection.hpp          # Phase 17: ComponentInfo, FieldInfo, NOX_COMPONENT / NOX_META
+│       ├── component_registry.hpp  # ComponentRegistry, RegisterAllComponents
+│       ├── component_layout.hpp    # DropMismatchedComponentTypes (reload safety net)
 │       ├── game_context.hpp        # POD of interface pointers passed to IGameModule::Init
 │       ├── module_loader.hpp       # ScopedModule<T> RAII DLL loader
 │       ├── log.hpp                 # Header-only leveled logging (Log::Info, …)
@@ -171,7 +175,13 @@ extern "C" __declspec(dllexport) void       DestroyRenderer(IRenderer*);
 │   │       └── shaders/
 │   │           └── mesh_shader.hlsl
 │   ├── scene/
-│   │   └── src/scene_manager.cpp/.hpp
+│   │   ├── CMakeLists.txt          # generates the include-every-component .cpp
+│   │   └── src/
+│   │       ├── scene_manager.cpp/.hpp
+│   │       ├── native_component.hpp      # native table, NOX_ENGINE_COMPONENT
+│   │       └── components/               # one header per engine component (nox.*)
+│   │           ├── transform.hpp, mesh.hpp, material.hpp
+│   │           └── rigidbody.hpp, camera.hpp, debug_showcase.hpp
 │   ├── physics/
 │   │   └── src/physics_module.cpp/.hpp, jolt_config.hpp
 │   ├── audio/
@@ -204,6 +214,8 @@ extern "C" __declspec(dllexport) void       DestroyRenderer(IRenderer*);
 │       ├── play_controller.cpp/.hpp    # Play/Stop via serializer snapshot
 │       ├── scene_document.cpp/.hpp     # Open scene file, dirty state, save/load
 │       ├── scene_edit.cpp/.hpp         # Editor-side scene mutations
+│       ├── component_edit.cpp/.hpp     # Inspector edit logic: Add Component list, validated Commit
+│       ├── component_extensions.cpp/.hpp # Per-component editor hooks (required, onEdited, drawAfter, …)
 │       ├── debug_showcase.cpp/.hpp     # Debug-draw showcase scene
 │       └── panels/
 │           ├── i_panel.hpp                 # Base class: name, open flag, Tick/Draw
@@ -221,7 +233,9 @@ extern "C" __declspec(dllexport) void       DestroyRenderer(IRenderer*);
 ├── game/
 │   ├── CMakeLists.txt
 │   └── src/
-│       └── game_module.cpp/.hpp
+│       ├── game_module.cpp/.hpp
+│       └── components/             # one header per game component (game.*), compiled automatically
+│           └── health.hpp
 │
 ├── tools/
 │   └── cooker/
@@ -248,7 +262,7 @@ extern "C" __declspec(dllexport) void       DestroyRenderer(IRenderer*);
 │   │   ├── test_files.hpp
 │   │   ├── test_file_io.hpp
 │   │   └── test_paths.hpp
-│   ├── core/                   # allocators, ECS registry, events, math, log, file utils
+│   ├── core/                   # allocators, ECS registry, events, math, log, file utils, reflection
 │   ├── modules/                # renderer, scene, scripting, physics (+ baseline), audio
 │   ├── resources/              # loaders; mesh / texture / material / resource registries
 │   ├── assets/                 # OBJ import + handedness, winding, cooker, cooked formats,
@@ -736,7 +750,7 @@ Phases 0–9 are complete. All milestones met and verified by the test suite.
 - [x] 3D positional audio with listener transform
 - [x] Engine-managed sound instance lifetime via `SoundID`
 
-**Milestone:** Physics simulation running with Jolt, 3D audio via miniaudio. ✅ *(Test count as of Phase 8: 158 in `engine.tests`, 166 total. Current count as of the 2026-09-30 review: 531 in `engine.tests` + 18 in `engine.soak` = 549 total.)*
+**Milestone:** Physics simulation running with Jolt, 3D audio via miniaudio. ✅ *(Test count as of Phase 8: 158 in `engine.tests`, 166 total. Current count after Phase 17, 2026-10-05: 635 in `engine.tests` + 19 in `engine.soak` = 654 total.)*
 
 ---
 
@@ -767,7 +781,7 @@ Phases 0–9 are complete. All milestones met and verified by the test suite.
 
 Sixth code analysis run on 2026-09-25 at commit `4692a50` (14 commits, +3,147/−991 lines across 55 files since `fa5d8f5`). This cycle added `engine.debugdraw.dll`, leveled logging (`Log` / `LogCapture` / Console panel) and `IPhysics` debug readback (`GetDebugBodies`, `DebugBodyInfo`, `MotionType`). The review's findings and their fixes are recorded directly below; older items follow unchanged, with open ones carried forward. Earlier history: fifth review 2026-09-18 at `fa5d8f5`, fourth review 2026-07-13.
 
-Test count after these fixes: 286 in `engine.tests` + 14 in `engine.soak` = 300 total. *(As of the 2026-09-30 review: 531 in `engine.tests` + 18 in `engine.soak` = 549 total.)*
+Test count after these fixes: 286 in `engine.tests` + 14 in `engine.soak` = 300 total. *(Current count: see the Phase 8 milestone line — 654 total after Phase 17.)*
 
 ---
 
@@ -1505,7 +1519,7 @@ Following the [notification checklist](#checklist-for-new-features):
 Agreed order after Phase 15 (2026-09-30). Each item builds on the one before it.
 
 1. **Phase 16 — Static analysis in CI.** Done before the large refactor below, because a big mechanical change is exactly where silent regressions slip in.
-2. **Phase 17 — Component system & reflection.** One phase, designed together. Reflection describes a component (fields, types, metadata such as "this `AssetID` must be a Mesh"); a type-erased component registry lets both the engine and `game.dll` register components without touching engine code. Makes the serializer, the Inspector and `game.dll` hot reload generic. Design points:
+2. ✅ **Phase 17 — Component system & reflection** *(complete 2026-10-05, see the Phase 17 section)*. One phase, designed together. Reflection describes a component (fields, types, metadata such as "this `AssetID` must be a Mesh"); a type-erased component registry lets both the engine and `game.dll` register components without touching engine code. Makes the serializer, the Inspector and `game.dll` hot reload generic. Design points:
 - Stable, explicit component names (`"nox.Transform"`, `"game.Health"`) hashed for identity — never EnTT's default `type_id` across DLLs. The same name is the `.noxscene` key.
 - Hot reload: serialize game-owned components through reflection before `game.dll` unloads, re-register and restore after reload (fields matched by name).
 - Migrate the existing components one at a time; keep the `.noxscene` v1 loader until all are moved (format v2).
@@ -1551,7 +1565,7 @@ Agreed order after Phase 15 (2026-09-30). Each item builds on the one before it.
 
 ---
 
-## Phase 17 — Component System & Reflection
+## Phase 17 — Component System & Reflection ✅
 
 **Goal:** a component is declared once — in the engine or in `game.dll` — and from that one declaration the serializer, the Inspector, play mode and hot reload all handle it. No engine file changes when `game.dll` adds a component.
 
@@ -1784,32 +1798,44 @@ A component header only registers if some `.cpp` includes it, which used to mean
 - [x] The "field renamed" soak case is covered by the unit tests above instead: a soak reloads the same `game.dll` build, which can't change a struct between reloads. The existing *ReloadGame 200 times* soak keeps covering registration across reloads.
 - [x] The "Game-owned info after Shutdown" hard assert is the Step 2 shutdown check in `main.cpp` (Error log)
 
-### Step 7 — First real gameplay component
-- [ ] `game.Health` (current, max, invulnerable) defined only in `game/src/` — the struct plus one `NOX_COMPONENT` line, nothing else
-- [ ] Without changing any engine or editor file, it shows in *Add Component*, edits in the Inspector, saves and loads, survives Play → Stop, and survives a hot reload with its values intact
+### Step 7 — First real gameplay component ✅
+- [x] `game.Health` (current, max, invulnerable) defined only in `game/src/components/health.hpp` — the struct, one `NOX_COMPONENT` line, and an optional `NOX_META` (ranges, tooltip, `current <= max`)
+- [x] Without changing any engine or editor file, it shows in *Add Component*, edits in the Inspector, saves and loads, survives Play → Stop, and survives a hot reload with its values intact — including a reload that changed its struct (Step 6). Verified in the editor while testing Steps 4–6.
 
 ### Notifications for this phase
-- Duplicate component name / hash collision at registration → Error toast (feature names both components)
-- Unknown component in a loaded scene → Warning toast, once per load, listing the names
-- Hot reload dropped a field or a component → Warning toast with the count; details in the Console
-- Adding or removing a component in the Inspector → no toast (visible)
+- [x] Hot reload dropped a field or a component → Warning toast with the counts; details in the Console (Step 6)
+- [x] Adding or removing a component in the Inspector → no toast (visible); a rejected edit is shown under the component (Step 4b)
+- [ ] Duplicate component name / hash collision at registration → Error toast. *Not done:* logged as an Error (`RegisterAllComponents`) but no toast — registration happens inside `game.dll`, which has no access to the editor's notifications.
+- [ ] Unknown component in a loaded scene → Warning toast, once per load. *Not done:* unknown components are kept as unresolved data and shown in the Inspector as "(not registered)", but loading doesn't announce them.
 
 ### Project Layout additions
 ```
-game/src/components/
-└── health.hpp                # game.Health (first game component)
 shared/include/
 ├── reflection.hpp            # FieldType, FieldInfo, ComponentInfo, NOX_COMPONENT / NOX_META
-└── component_registry.hpp
+├── component_registry.hpp    # ComponentRegistry, RegisterAllComponents
+└── component_layout.hpp      # DropMismatchedComponentTypes
 engine/core/src/ecs/
 └── component_registry.cpp
+engine/scene/src/
+├── native_component.hpp      # native table, NOX_ENGINE_COMPONENT
+└── components/               # transform, mesh, material, rigidbody, camera, debug_showcase
+editor/src/
+├── component_edit.cpp/.hpp
+└── component_extensions.cpp/.hpp
+game/src/components/
+└── health.hpp                # game.Health (first game component)
 tests/core/
 └── test_reflection.cpp
 tests/modules/
 └── test_scene_components.cpp
+tests/systems/
+├── test_scene_serializer_components.cpp
+└── test_component_edit.cpp
 ```
 
-**Milestone:** every engine component is described by reflection, scenes save as `.noxscene` v2 and v1 files still load, the Inspector has no per-component code, and `game.Health` works end to end — Inspector, save/load, play mode and hot reload — without an engine change.
+**Milestone:** every engine component is described by reflection, scenes save as `.noxscene` v2 and v1 files still load, the Inspector has no per-component code, and `game.Health` works end to end — Inspector, save/load, play mode and hot reload — without an engine change. ✅
+
+- [x] Completion recorded: **Phase 17 complete on 2026-10-05**. Adding a component is one header with one macro, for game components (`game/src/components/`) and engine components (`engine/scene/src/components/`) alike. Test count: 635 in `engine.tests` + 19 in `engine.soak` = 654 total (up from 549).
 
 ---
 
