@@ -1992,13 +1992,17 @@ Designed 2026-10-05. A material becomes a file in `game/assets` with a `.meta` a
   - Import (dialog, Explorer drop, watcher) accepts every asset source type through `AssetTypeFromSourcePath` — including `.jpg` / `.tga`, which the watcher already cooked but the browser's filter used to skip.
 - [x] Tests (`tests/assets/test_material_asset.cpp`): type detection, cooked path and `.meta` name; valid, defaulted, 15 kinds of malformed and newer-version files; canonical write and round trip; cook output byte-exact; broken source leaves no file; `CookSourceFile` writes a material `.meta`; scanner adds and cooks a material, re-cooks an old binary version, finds an orphaned `.noxmtl`
 
-**Step 2 — Runtime registry**
-- [ ] `MaterialRegistry` keyed by `AssetID` (`ResourceRegistry` traits), `Resolve(AssetID)` with fallback, texture request on load, hot reload
-- [ ] `RenderSystem`, `SelectionOutline`, `CountEntityReferences` updated (the material-texture hop becomes a lookup by `AssetID`)
-- [ ] Tests: resolve, fallback, reload, texture dependency
+**Step 2 — Runtime registry** ✅
+- [x] A material cache keyed by `AssetID` (`ResourceRegistry` traits), `Resolve(AssetID)` with fallback, texture request on load, hot reload
+  - `shared/include/material_asset_registry.hpp`, `engine/core/src/resources/material_asset_registry.cpp`. Built on the same `ResourceRegistry` template as meshes and textures; the "handle" is a slot in a `MaterialDataPool` (one slot more than the capacity of 256, because a reload holds the old and new version for a moment). `Load` checks size (exactly 48 bytes), magic, version and the header's ID.
+  - `FlushPending(textures)` requests the textures of the materials it just loaded — call it before `TextureRegistry::FlushPending` so they load in the same frame. `Resolve` looks the texture up every time, so it follows a texture hot reload.
+  - Wired into the editor: `main.cpp` owns `materialAssets` (Init, per-frame flush, Shutdown); `AssetReloader` marks materials stale on `EVENT_ASSET_UPDATED` / `ADDED`.
+  - **Revised:** it is named `MaterialAssetRegistry` and lives **next to** the handle-based `MaterialRegistry` for one step. Entities hold `MaterialHandle`s until Step 3, so `RenderSystem`, `SelectionOutline` and `CountEntityReferences` can't switch yet — that moved to Step 3, which also deletes the old registry and gives this one the `MaterialRegistry` name.
+- [x] Tests (`tests/resources/test_material_asset_registry.cpp`, `test_asset_reloader.cpp`): request / flush / fallback, texture requested on load and followed through a texture reload, untextured materials request nothing, load after a late cook, hot reload and a broken reload keeping the old version, five kinds of invalid cooked file, unload / ForEach / Shutdown, a reload at full capacity, the reloader routing material events
 
 **Step 3 — Component and serializer v3**
 - [ ] `nox.Material.material` as `AssetID`; v3 save / load; v2 load returns the legacy table; `FieldFlags::Material` removed
+- [ ] Consumers switch to the material cache (moved here from Step 2): `RenderSystem`, `SelectionOutline`, `CountEntityReferences` (the material → texture hop becomes a lookup by `AssetID`), `SceneAssets::EnsureLoaded` requests materials; the handle-based `MaterialRegistry` is deleted and `MaterialAssetRegistry` takes its name
 - [ ] Tests: round trip, v2 → legacy table, soak (5,000 entities byte-identical on v3)
 
 **Step 4 — Watcher requests and migration**

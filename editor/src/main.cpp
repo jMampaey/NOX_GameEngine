@@ -123,6 +123,9 @@ struct EditorApp {
     EventBus         eventBus;
     MeshRegistry     meshRegistry;
     TextureRegistry  textureRegistry;
+    // Phase 19: materials as assets. Loaded and hot-reloaded from Step 2;
+    // entities switch from MaterialRegistry handles to it in Step 3.
+    MaterialAssetRegistry materialAssets;
     MaterialRegistry materialRegistry;
     // Every component type: the engine's, plus game.dll's while it is loaded
     // (Phase 17). Outlives scripting — see Shutdown.
@@ -291,7 +294,8 @@ struct EditorApp {
         // The asset registries resolve AssetIDs to "<cooked dir>/<uuid>.<ext>"
         meshRegistry.Init(cookedDir.c_str());
         textureRegistry.Init(cookedDir.c_str());
-        assetReloader.Init(&eventBus, &meshRegistry, &textureRegistry);
+        materialAssets.Init(cookedDir.c_str());
+        assetReloader.Init(&eventBus, &meshRegistry, &textureRegistry, &materialAssets);
 
         // The scene belongs to the editor (Phase 14, Decision 7): loaded from a
         // file, drawn by RenderSystem, independent of game.dll
@@ -416,6 +420,7 @@ struct EditorApp {
             // Must happen before BeginOffscreen — destroying old mesh handles
             // while command recording is in progress causes DEVICE_HUNG.
             meshRegistry.FlushPending(renderer);
+            materialAssets.FlushPending(&textureRegistry); // before textures: it requests the ones it uses
             textureRegistry.FlushPending(renderer);
 
             // ── Render ─────────────────────────────────────────────────────
@@ -519,6 +524,7 @@ struct EditorApp {
         assetReloader.Shutdown();
         meshRegistry.Shutdown(renderer);
         textureRegistry.Shutdown(renderer);
+        materialAssets.Shutdown();
         materialRegistry.Shutdown();
 
         // Debug draw holds renderer/physics pointers — release it before either

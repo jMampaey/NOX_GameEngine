@@ -1,13 +1,15 @@
 ﻿#include "asset_reloader.hpp"
 #include "asset_events.hpp"
 
-void AssetReloader::Init(EventBus* bus, MeshRegistry* meshes, TextureRegistry* textures) {
+void AssetReloader::Init(EventBus* bus, MeshRegistry* meshes, TextureRegistry* textures,
+                         MaterialAssetRegistry* materials) {
     Shutdown();
     if (!bus) return;
 
-    m_bus      = bus;
-    m_meshes   = meshes;
-    m_textures = textures;
+    m_bus       = bus;
+    m_meshes    = meshes;
+    m_textures  = textures;
+    m_materials = materials;
     m_bus->Subscribe(EVENT_ASSET_UPDATED, OnUpdated, this);
     m_bus->Subscribe(EVENT_ASSET_ADDED,   OnAdded,   this);
 }
@@ -38,6 +40,7 @@ void AssetReloader::MarkStale(const AssetID& id, const AssetType type) const {
             if (m_textures) m_textures->MarkStale(id);
             break;
         case AssetType::Material:
-            break; // no runtime cache yet — MaterialRegistry becomes one in Phase 19, Step 2
+            if (m_materials) m_materials->MarkStale(id); // its texture is requested when it reloads
+            break;
     }
 }

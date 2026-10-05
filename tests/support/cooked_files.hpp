@@ -3,6 +3,7 @@
 #include "asset_id.hpp"
 #include "nox_mesh.hpp"
 #include "nox_tex.hpp"
+#include "nox_mat.hpp"
 #include "types.hpp"
 
 #include <cstdio>
@@ -73,6 +74,27 @@ namespace TestFiles {
         FILE* f = nullptr;
         if (fopen_s(&f, path, "wb") != 0 || !f) return false;
         const bool ok = fwrite(&header, sizeof(header), 1, f) == 1 && fwrite(pixel, 1, 4, f) == 4;
+        fclose(f);
+        return ok;
+    }
+
+    // .noxmtl for `id` with this texture and tint. storedId, if valid, goes in
+    // the header instead — to fake a mismatched file.
+    inline bool WriteCookedMaterial(const std::string& root, const AssetID id, const AssetID texture = INVALID_ASSET,
+                                    const uint32_t tint = 0xFFFFFFFF, const AssetID storedId = INVALID_ASSET) {
+        char path[512];
+        if (!MakeCookedPath(path, sizeof(path), root.c_str(), id, AssetType::Material)) return false;
+
+        NoxMatFile file{};
+        file.magic   = NOX_MAT_MAGIC;
+        file.version = NOX_MAT_VERSION;
+        file.id      = storedId.IsValid() ? storedId : id;
+        file.texture = texture;
+        file.tint    = tint;
+
+        FILE* f = nullptr;
+        if (fopen_s(&f, path, "wb") != 0 || !f) return false;
+        const bool ok = fwrite(&file, sizeof(file), 1, f) == 1;
         fclose(f);
         return ok;
     }

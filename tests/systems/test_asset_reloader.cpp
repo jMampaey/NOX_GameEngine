@@ -16,13 +16,15 @@ struct Reload {
     EventBus              bus;
     MeshRegistry          meshes;
     TextureRegistry       textures;
+    MaterialAssetRegistry materials;
     RecordingRenderer     renderer;
     AssetReloader         reloader;
 
     Reload() {
         meshes.Init(dir.root.c_str());
         textures.Init(dir.root.c_str());
-        reloader.Init(&bus, &meshes, &textures);
+        materials.Init(dir.root.c_str());
+        reloader.Init(&bus, &meshes, &textures, &materials);
     }
 };
 
@@ -75,5 +77,24 @@ TEST_SUITE("AssetReloader") {
         r.bus.Publish(EVENT_ASSET_UPDATED, &updated);
         r.meshes.FlushPending(&r.renderer);
         CHECK(r.meshes.Get(mesh) == before);
+    }
+
+    TEST_CASE("EVENT_ASSET_UPDATED hot-reloads a material (Phase 19)") {
+        Reload r;
+        const AssetID material = AssetID::Generate();
+        REQUIRE(TestFiles::WriteCookedMaterial(r.dir.root, material, INVALID_ASSET, 0x11111111));
+        REQUIRE(r.materials.Load(material));
+
+        REQUIRE(TestFiles::WriteCookedMaterial(r.dir.root, material, INVALID_ASSET, 0x22222222));
+        const AssetUpdatedEvent asMesh{material, AssetType::Mesh}; // wrong type: ignored
+        r.bus.Publish(EVENT_ASSET_UPDATED, &asMesh);
+        r.materials.FlushPending(&r.textures);
+        CHECK(r.materials.Get(material)->tint == 0x11111111u);
+
+        const AssetUpdatedEvent asMaterial{material, AssetType::Material};
+        r.bus.Publish(EVENT_ASSET_UPDATED, &asMaterial);
+        r.materials.FlushPending(&r.textures);
+        REQUIRE(r.materials.Get(material) != nullptr);
+        CHECK(r.materials.Get(material)->tint == 0x22222222u);
     }
 }

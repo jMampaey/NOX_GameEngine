@@ -42,6 +42,7 @@ target_sources(engine.tests PRIVATE
         resources/test_mesh_registry.cpp
         resources/test_texture.cpp
         resources/test_material_registry.cpp
+        resources/test_material_asset_registry.cpp
 
         # assets
         assets/test_obj_handedness.cpp
