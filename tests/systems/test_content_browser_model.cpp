@@ -303,6 +303,75 @@ TEST_SUITE("ContentBrowserModel") {
         CHECK(ListSourceTree("does_not_exist").folders.empty());
         fs::remove_all(root, error);
     }
+
+    TEST_CASE("UniquePath picks the first free name, case-insensitively") {
+        Project p;
+        CHECK(p.model.UniquePath("", "New Folder", "") == "New Folder");
+        CHECK(p.model.UniquePath("", "Meshes", "") == "Meshes (1)"); // "meshes" exists
+        CHECK(p.model.UniquePath("scenes", "Arena", ".noxscene") == "scenes/Arena (1).noxscene");
+        CHECK(p.model.UniquePath("scenes", "New Scene", ".noxscene") == "scenes/New Scene.noxscene");
+    }
+
+    TEST_CASE("RenameTarget keeps the extension and refuses bad or taken names") {
+        Project p;
+        REQUIRE(p.model.SetCurrentFolder("meshes"));
+        const BrowserItem crate = p.model.Items()[2];  // meshes/crate.obj
+        const BrowserItem props = p.model.Items()[0];  // meshes/props
+        std::string target, error;
+
+        CHECK(p.model.RenameTarget(crate, "  box ", &target, &error));
+        CHECK(target == "meshes/box.obj");
+        CHECK(p.model.RenameTarget(crate, "Crate", &target, &error)); // case-only
+        CHECK(target == "meshes/Crate.obj");
+        CHECK(p.model.RenameTarget(crate, "crate", &target, &error)); // unchanged
+        CHECK(target == crate.path);
+        CHECK(p.model.RenameTarget(props, "furniture", &target, &error));
+        CHECK(target == "meshes/furniture");
+
+        CHECK_FALSE(p.model.RenameTarget(crate, "barrel", &target, &error)); // taken
+        CHECK_FALSE(p.model.RenameTarget(crate, "BARREL", &target, &error)); // taken, other case
+        CHECK_FALSE(p.model.RenameTarget(crate, "", &target, &error));
+        CHECK_FALSE(p.model.RenameTarget(crate, "   ", &target, &error));
+        CHECK_FALSE(p.model.RenameTarget(crate, "a/b", &target, &error));
+        CHECK_FALSE(p.model.RenameTarget(crate, "what?", &target, &error));
+        CHECK_FALSE(p.model.RenameTarget(crate, "dots.", &target, &error));
+        CHECK_FALSE(p.model.RenameTarget(props, "..", &target, &error));
+        CHECK_FALSE(error.empty());
+
+        // A texture with the same stem in another folder doesn't clash
+        CHECK(p.model.RenameTarget(crate, "wood", &target, &error));
+    }
+}
+
+TEST_SUITE("Content Browser paths") {
+
+    TEST_CASE("RelativeToRoot accepts paths inside the root, case-insensitively") {
+        std::string relative;
+        CHECK(RelativeToRoot("game/assets/scenes/default.noxscene", "game/assets", &relative));
+        CHECK(relative == "scenes/default.noxscene");
+        CHECK(RelativeToRoot("game/assets/./scenes/../a.noxscene", "game/assets/", &relative));
+        CHECK(relative == "a.noxscene");
+        CHECK(RelativeToRoot(fs::absolute("Game/Assets/x.noxscene").string(), "game/assets", &relative));
+        CHECK(relative == "x.noxscene");
+
+        CHECK_FALSE(RelativeToRoot("game/assets", "game/assets", &relative));
+        CHECK_FALSE(RelativeToRoot("game/assetsX/a.noxscene", "game/assets", &relative));
+        CHECK_FALSE(RelativeToRoot("other/a.noxscene", "game/assets", &relative));
+    }
+
+    TEST_CASE("RemapMovedPath follows a moved file or a moved folder") {
+        std::string result;
+        CHECK(RemapMovedPath("scenes/a.noxscene", "scenes/a.noxscene", "scenes/b.noxscene", &result));
+        CHECK(result == "scenes/b.noxscene");
+        CHECK(RemapMovedPath("scenes/levels/a.noxscene", "scenes", "maps", &result));
+        CHECK(result == "maps/levels/a.noxscene");
+        CHECK(RemapMovedPath("Scenes/a.noxscene", "scenes", "maps", &result));
+        CHECK(result == "maps/a.noxscene");
+
+        CHECK_FALSE(RemapMovedPath("scenes2/a.noxscene", "scenes", "maps", &result));
+        CHECK_FALSE(RemapMovedPath("scenes/a.noxscene", "scenes/b.noxscene", "x.noxscene", &result));
+        CHECK_FALSE(RemapMovedPath("scenes/a.noxscene", "", "x", &result));
+    }
 }
 
 TEST_SUITE("CountEntityReferences") {

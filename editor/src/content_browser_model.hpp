@@ -127,6 +127,22 @@ public:
     // Every scene file at or under the given paths — what a delete would remove
     [[nodiscard]] std::vector<std::string> ScenesUnder(const std::vector<std::string>& paths) const;
 
+    // A path in folder that nothing uses yet (case-insensitive): "New Folder",
+    // then "New Folder (1)", "New Folder (2)", ... extension: "" for a folder,
+    // ".noxscene" for a scene. Checked against the last Rebuild.
+    [[nodiscard]] std::string UniquePath(const std::string& folder, const std::string& stem,
+                                         const std::string& extension) const;
+
+    // Where renaming item to newName goes. newName is the tile name: the
+    // whole folder name, or a file's name WITHOUT its extension (the
+    // extension is kept, the type can't change). Refused, with *error set,
+    // for an empty name, characters Windows doesn't allow (backslash / : * ? quote < > |),
+    // "." / "..", a trailing dot or space, or a name another item in the same
+    // folder already has. A case-only change is allowed. Returns true with
+    // *target == item.path when nothing would change.
+    bool RenameTarget(const BrowserItem& item, const std::string& newName, std::string* target,
+                      std::string* error) const;
+
 private:
     void RebuildView();
     void PruneSelection(); // drop paths that are no longer tiles
@@ -143,6 +159,16 @@ private:
     std::vector<std::string> m_selection; // paths
     std::string              m_anchor;    // last clicked path, for Shift ranges
 };
+
+// path as a source-relative path ("scenes/default.noxscene") if it lies
+// inside root, compared case-insensitively. Both may be relative to the
+// working directory or absolute. False for a path outside root (or root itself).
+bool RelativeToRoot(const std::string& path, const std::string& root, std::string* relative);
+
+// Where path ends up when from is moved to to: path itself (from was a file)
+// or something under it (from was a folder). False if the move doesn't affect
+// path. Case-insensitive, relative paths, '/' separators.
+bool RemapMovedPath(const std::string& path, const std::string& from, const std::string& to, std::string* result);
 
 // How many entities in the open scene refer to each of ids: through any
 // AssetID field of any reflected component (nox.Mesh and game components

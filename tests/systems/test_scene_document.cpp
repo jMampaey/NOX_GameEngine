@@ -155,4 +155,20 @@ TEST_SUITE("SceneDocument") {
         CHECK_FALSE(d.document.SaveAs(d.Path("no_such_folder/other.noxscene").c_str()).ok);
         CHECK(d.document.Path() == path);
     }
+
+    TEST_CASE("SetPath follows a moved file and keeps the unsaved state") {
+        Doc d;
+        d.document.SetPath(d.Path("ignored.noxscene")); // no file yet: ignored
+        CHECK_FALSE(d.document.HasPath());
+
+        d.SaveSample("level.noxscene");
+        d.scene.CreateEntity("Unsaved");
+        d.document.MarkDirty();
+
+        d.document.SetPath(d.Path("renamed.noxscene"));
+        CHECK(d.document.Path() == d.Path("renamed.noxscene"));
+        CHECK(d.document.DisplayName() == "renamed");
+        CHECK(d.document.IsMarkedDirty());
+        CHECK(d.document.HasUnsavedChanges());
+    }
 }

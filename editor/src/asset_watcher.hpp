@@ -99,7 +99,7 @@ public:
     // then sees the result normally (a moved asset becomes a MOVED event, a
     // deleted one REMOVED, an imported one ADDED).
     //
-    // Every Move / Delete / CreateFolder / Import request also produces one
+    // Every Move / Delete / CreateFolder / Import / CreateScene request produces one
     // EVENT_ASSET_FILE_OP per path, success or failure — the only event for
     // folders and scene files, which aren't assets. Failures are logged too.
     //
@@ -129,6 +129,13 @@ public:
     // NOT copied — each import is a new asset with a new UUID. Other file
     // types, missing files and an unsafe target folder are refused.
     void RequestImport(std::vector<std::string> externalPaths, std::string targetFolder);
+
+    // Write a new, empty scene file (no entities, no materials) at the
+    // relative path. Refused if the path is unsafe, doesn't end in
+    // .noxscene, or anything already exists there. Scenes aren't assets, but
+    // the source tree has one writer, so the Content Browser's New Scene comes
+    // through here too.
+    void RequestCreateScene(std::string relativePath);
 
     // Delete the given files — but only those that are STILL orphaned when
     // the request runs (FindOrphanedFiles against the watcher's own table),
@@ -164,6 +171,7 @@ private:
     bool MoveEntry(const std::string& fromRelative, const std::string& toRelative, std::string* reason);
     bool DeleteEntry(const std::string& relative, std::string* reason);
     bool CreateFolder(const std::string& relative, std::string* reason);
+    bool CreateScene(const std::string& relative, std::string* reason);
     bool ImportFile(const std::string& external, const std::string& targetFolder,
                     std::string* importedRelative, std::string* reason);
 
@@ -198,7 +206,7 @@ private:
     mutable std::mutex m_warningsLock;
 
     // Move: paths = {from}, target = to. Delete: paths. CreateFolder: target.
-    // Import: paths = external files, target = folder.
+    // Import: paths = external files, target = folder. CreateScene: target.
     struct FileRequest {
         AssetFileOp              op = AssetFileOp::Move;
         std::vector<std::string> paths;

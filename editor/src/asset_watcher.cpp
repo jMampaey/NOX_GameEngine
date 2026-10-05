@@ -2,12 +2,14 @@
 #include "asset_events.hpp"
 #include "cooker.hpp"
 #include "log.hpp"
+#include "nox_scene.hpp"
 #include "recycle_bin.hpp"
 
 #include <algorithm>
 #include <cctype>
 #include <chrono>
 #include <cstring>
+#include <fstream>
 #include <system_error>
 
 namespace fs = std::filesystem;
@@ -274,6 +276,11 @@ void AssetWatcher::RequestImport(std::vector<std::string> externalPaths, std::st
     m_fileRequests.push_back({AssetFileOp::Import, std::move(externalPaths), std::move(targetFolder)});
 }
 
+void AssetWatcher::RequestCreateScene(std::string relativePath) {
+    std::lock_guard lock(m_requestsLock);
+    m_fileRequests.push_back({AssetFileOp::CreateScene, {}, std::move(relativePath)});
+}
+
 void AssetWatcher::RequestCleanOrphans(std::vector<std::string> paths) {
     std::lock_guard lock(m_requestsLock);
     m_cleanRequests.insert(m_cleanRequests.end(), std::make_move_iterator(paths.begin()),
@@ -316,6 +323,11 @@ void AssetWatcher::ProcessRequests() {
                 ReportFileOp(AssetFileOp::CreateFolder, ok, Normalise(request.target), reason);
                 break;
             }
+            case AssetFileOp::CreateScene: {
+                const bool ok = CreateScene(request.target, &reason);
+                ReportFileOp(AssetFileOp::CreateScene, ok, Normalise(request.target), reason);
+                break;
+            }
             case AssetFileOp::Import:
                 for (const std::string& external : request.paths) {
                     reason.clear();
@@ -333,7 +345,7 @@ void AssetWatcher::ProcessRequests() {
 
 void AssetWatcher::ReportFileOp(const AssetFileOp op, const bool succeeded, const std::string& path,
                                 const std::string& reason) {
-    static constexpr const char* k_names[] = {"move", "delete", "create folder", "import"};
+    static constexpr const char* k_names[] = {"move", "delete", "create folder", "import", "create scene"};
     const char* name = k_names[static_cast<uint8_t>(op)];
 
     if (succeeded) Log::Info("[AssetWatcher] {}: '{}'", name, path);
@@ -485,6 +497,32 @@ bool AssetWatcher::CreateFolder(const std::string& relative, std::string* reason
         *reason = error.message();
         return false;
     }
+    return true;
+}
+
+bool AssetWatcher::CreateScene(const std::string& relative, std::string* reason) {
+    auto refuse = [&](std::string why) {
+        *reason = std::move(why);
+        return false;
+    };
+
+    AssetType type{};
+    if (!IsSafeRelativePath(relative)) return refuse("invalid path");
+    if (ClassifyFile(relative, &type) != ManagedKind::Scene) return refuse("a scene file must end in .noxscene");
+
+    const fs::path  path = m_scanner->SourcePath(relative);
+    std::error_code error;
+    if (fs::exists(path, error)) return refuse("a file with that name already exists");
+    fs::create_directories(path.parent_path(), error);
+    if (error) return refuse("cannot create the folder: " + error.message());
+
+    // The smallest file SceneSerializer accepts: the header and two empty
+    // tables. Opening it gives an empty scene; the first save fills it in.
+    std::ofstream file(path, std::ios::binary);
+    if (!file) return refuse("cannot open the file for writing");
+    file << "{\n  \"format\": \"noxscene\",\n  \"version\": " << NOX_SCENE_VERSION
+         << ",\n  \"materials\": [],\n  \"entities\": []\n}\n";
+    if (!file) return refuse("could not write the file");
     return true;
 }
 

@@ -134,6 +134,8 @@ namespace {
                                                           "aborted (a file may be in use)");
             if (ImGui::MenuItem("Import Failed"))  n.Push(ToastType::Error, "Import failed",
                                                           "notes.txt - only .obj and .png files can be imported");
+            if (ImGui::MenuItem("Rename Refused")) n.Push(ToastType::Warning, "Rename refused",
+                                                          "crate.obj - Something with that name already exists here.");
             ImGui::Separator();
             if (ImGui::MenuItem("Game Loaded"))    n.Push(ToastType::Success, "Game module loaded", "game.dll");
             if (ImGui::MenuItem("Game Reloaded"))  n.Push(ToastType::Success, "Game module reloaded", "game.dll");
@@ -266,6 +268,11 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
     materials.SetAssetDatabase(&m_assetDatabase);
     inspector.SetAssetDatabase(&m_assetDatabase); // mesh picker, missing-asset warnings
 
+    // The Content Browser's tile size lives in imgui.ini, which the first
+    // NewFrame loads — so its handler is registered now, pipeline or not
+    contentBrowser.RegisterSettingsHandler();
+    contentBrowser.SetWindowHandle(hwnd);
+
     // ── Asset pipeline ─────────────────────────────────────────────────────
     // BeginFrame drains the watcher's queue into this bus every frame, so it
     // must be stored before anything can queue an event.
@@ -297,6 +304,14 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
         assets.SetWatcher(&m_assetWatcher);
         assets.SetAssetDatabase(&m_assetDatabase);
 
+        // The Content Browser follows the same events and queues its file
+        // operations on the same watcher (Phase 18, Decision 2)
+        contentBrowser.Init(&m_assetWatcher, &m_assetDatabase, eventBus);
+        contentBrowser.onShowInAssets = [this](const AssetID id) { assets.RevealAsset(id); };
+        contentBrowser.onRefused      = [this](const char* title, const std::string& message) {
+            notifications.Push(ToastType::Warning, title, message);
+        };
+
         // 4. Toasts for asset changes. The watcher's synchronous first poll has
         //    already queued its events; they are flushed (and toasted) in the
         //    first BeginFrame, so startup cook failures show up too.
@@ -314,7 +329,8 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
     }
 
     // Register panels in draw order — also the order of the Window menu
-    m_panels = {&sceneTree, &inspector, &materials, &sceneView, &gameView, &performance, &assets, &console};
+    m_panels = {&sceneTree,   &inspector, &materials,      &sceneView, &gameView,
+                &performance, &assets,    &contentBrowser, &console};
 
     // Clicking in the Scene view selects like clicking in the Scene Tree;
     // a click on empty space clears the selection
@@ -333,6 +349,7 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
 }
 
 void EditorUI::Shutdown() {
+    contentBrowser.Shutdown(); // unsubscribes from the bus
     if (m_eventBus) {
         m_eventBus->Unsubscribe(EVENT_ASSET_UPDATED,     &EditorUI::OnAssetUpdated);
         m_eventBus->Unsubscribe(EVENT_ASSET_ADDED,       &EditorUI::OnAssetAdded);
@@ -431,6 +448,10 @@ void EditorUI::SetupDockspace() {
         ImGui::DockBuilderDockWindow(performance.GetName(), dock_right_top);
         ImGui::DockBuilderDockWindow(inspector.GetName(),   dock_right_bottom);
         ImGui::DockBuilderDockWindow(console.GetName(),     dock_bottom);
+        // The Content Browser needs width for its tree + grid, so it gets the
+        // bottom strip as a tab next to the Console (the Assets panel's
+        // column is too narrow)
+        ImGui::DockBuilderDockWindow(contentBrowser.GetName(), dock_bottom);
         ImGui::DockBuilderDockWindow(sceneView.GetName(),    dockspace_id);
         ImGui::DockBuilderDockWindow(gameView.GetName(),    dockspace_id); // tab next to Scene
         ImGui::DockBuilderFinish(dockspace_id);
@@ -567,6 +588,15 @@ void EditorUI::SetSceneDocument(SceneDocument* document, const char* sceneDirect
     assets.SetSceneDirectory(m_sceneDirectory.c_str());
     assets.onOpenScene = [this](const std::string& path) {
         if (IsEditing()) RequestSceneAction(SceneAction::OpenPath, path);
+    };
+
+    contentBrowser.SetSceneDocument(document);
+    contentBrowser.isEditing   = [this] { return IsEditing(); };
+    contentBrowser.onOpenScene = [this](const std::string& path) {
+        if (IsEditing()) RequestSceneAction(SceneAction::OpenPath, path); // asks about unsaved changes
+    };
+    contentBrowser.onSceneFileMoved = [this](const std::string& path) {
+        if (m_document) m_document->SetPath(path);
     };
 
     if (document) {
@@ -814,7 +844,7 @@ void EditorUI::OnAssetFileOp(const void* data, void* user) {
     if (event->succeeded) return;
 
     static constexpr const char* k_titles[] = {"Move failed", "Delete failed", "Create folder failed",
-                                               "Import failed"};
+                                               "Import failed", "Create scene failed"};
     static_cast<EditorUI*>(user)->notifications.Push(
         ToastType::Error, k_titles[static_cast<uint8_t>(event->op)],
         std::string(event->path) + " - " + event->reason);

@@ -1,0 +1,165 @@
+﻿#pragma once
+
+#include "i_panel.hpp"
+#include "asset_database.hpp"
+#include "asset_watcher.hpp"
+#include "content_browser_model.hpp"
+#include "scene_document.hpp"
+
+#include <chrono>
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <vector>
+
+// ── ContentBrowserPanel (Phase 18, Step 3) ─────────────────────────────────
+//
+// Unreal-style browser over the source tree (game/assets): a folder tree on
+// the left, a tile grid of the current folder on the right, a toolbar with
+// New / Import / breadcrumb / search on top, and a status line with the tile
+// size slider at the bottom. Layout and behaviour: engine_design.md, Phase 18.
+//
+// All state and logic lives in ContentBrowserModel; this class draws it and
+// turns input into model calls and AssetWatcher requests. It never writes to
+// disk itself (Decision 2): every file operation is queued on the watcher and
+// the panel updates when the resulting events arrive.
+//
+// Refreshing: asset events and EVENT_ASSET_FILE_OP mark the model dirty; Tick
+// rebuilds it (outside the ImGui frame's item loops, so the tile list never
+// changes under a loop). It also rebuilds every couple of seconds, because
+// folders and scene files created outside the editor send no events.
+//
+// The open scene: it can't be deleted (stop or switch first), and when it is
+// renamed or moved — directly or inside a folder — onSceneFileMoved reports
+// its new path so the SceneDocument follows it.
+//
+// The tile size is saved in imgui.ini ([NoxContentBrowser][Settings]).
+//
+// Main thread only.
+
+class ContentBrowserPanel : public IPanel {
+public:
+    ContentBrowserPanel() : IPanel("Content Browser") {}
+    ~ContentBrowserPanel() override { Shutdown(); }
+
+    ContentBrowserPanel(const ContentBrowserPanel&)            = delete; // the bus holds a pointer to this
+    ContentBrowserPanel& operator=(const ContentBrowserPanel&) = delete;
+
+    // Starts following the watcher's events on bus. Call once the asset
+    // pipeline is running; without it the panel says so and draws nothing else.
+    void Init(AssetWatcher* watcher, const AssetDatabase* database, EventBus* bus);
+    void Shutdown(); // unsubscribes; safe to call more than once
+
+    // Registers the imgui.ini handler that remembers the tile size. Call once
+    // after ImGui::CreateContext and before the first NewFrame (which loads
+    // the ini file).
+    void RegisterSettingsHandler();
+
+    void SetWindowHandle(void* hwnd)                        { m_hwnd = hwnd; } // Import dialog owner
+    void SetScene(IScene* scene)                            { m_scene = scene; }
+    void SetMaterialRegistry(const MaterialRegistry* reg)   { m_materials = reg; }
+    void SetSceneDocument(const SceneDocument* document)    { m_document = document; }
+
+    // ── Callbacks (set by EditorUI) ────────────────────────────────────────
+    std::function<void(const std::string& fullPath)> onOpenScene;      // double-click / Open on a scene
+    std::function<void(const std::string& fullPath)> onSceneFileMoved; // the open scene's file moved
+    std::function<void(AssetID)>                     onShowInAssets;   // mesh / texture double-click
+    std::function<bool()>                            isEditing;        // false while playing
+    // Something the user tried was refused and nothing on screen says so
+    // (an invalid rename) — EditorUI turns it into a Warning toast
+    std::function<void(const char* title, const std::string& message)> onRefused;
+
+    void Tick() override;
+    void Draw() override;
+
+    [[nodiscard]] const ContentBrowserModel& Model() const { return m_model; }
+
+private:
+    // ── Drawing ────────────────────────────────────────────────────────────
+    void DrawToolbar();
+    void DrawFolderTree();
+    void DrawFolderNode(uint32_t index);
+    void DrawGrid();
+    void DrawTile(uint32_t index, float tileSize, float labelHeight);
+    void DrawStatusBar();
+    void DrawTileContextMenu();
+    void DrawGridContextMenu();
+    void DrawDeletePopup();
+    void HandleGridKeys();
+
+    // ── Actions ────────────────────────────────────────────────────────────
+    void Activate(const BrowserItem& item); // double-click / Enter
+    void NewFolder(const std::string& parent);
+    void NewScene(const std::string& folder);
+    void Import();
+    void BeginRename(const std::string& path);
+    void CommitRename();
+    void BeginDelete(const std::vector<std::string>& paths);
+    void RevealInExplorer(const std::string& relative, bool isFolder) const;
+
+    // Queue a move; remembers it if it affects the open scene
+    void RequestMove(const std::string& from, const std::string& to);
+
+    [[nodiscard]] bool Editing() const { return !isEditing || isEditing(); }
+    [[nodiscard]] std::string FullPath(const std::string& relative) const;
+    // The open scene's path relative to the source root; false if none / outside it
+    [[nodiscard]] bool OpenSceneRelative(std::string* relative) const;
+
+    // ── Events ─────────────────────────────────────────────────────────────
+    static void OnAssetEvent(const void* data, void* user);
+    static void OnFileOp(const void* data, void* user);
+
+    AssetWatcher*           m_watcher   = nullptr;
+    const AssetDatabase*    m_database  = nullptr;
+    EventBus*               m_bus       = nullptr;
+    IScene*                 m_scene     = nullptr;
+    const MaterialRegistry* m_materials = nullptr;
+    const SceneDocument*    m_document  = nullptr;
+    void*                   m_hwnd      = nullptr;
+
+    ContentBrowserModel m_model;
+    bool                m_dirty = true;
+    std::chrono::steady_clock::time_point m_lastRebuild{};
+
+    // Applied after the frame's item loops (navigation rebuilds the tile list)
+    bool        m_navigatePending = false;
+    std::string m_navigateTo;
+    bool        m_expandToCurrent = true; // open the tree down to the current folder once
+
+    // Waiting for a tile to appear after a rebuild
+    std::string m_selectAfterRebuild; // rename / move target
+    std::string m_renameAfterCreate;  // New Folder / New Scene: select it and start renaming
+
+    // Moves that affect the open scene, until their EVENT_ASSET_FILE_OP arrives
+    struct PendingMove {
+        std::string from;
+        std::string to;
+    };
+    std::vector<PendingMove> m_pendingMoves;
+
+    // ── Inline rename ──────────────────────────────────────────────────────
+    std::string m_renamePath;
+    char        m_renameBuffer[128] = {};
+    bool        m_renameFocus       = false;
+
+    // ── Search ─────────────────────────────────────────────────────────────
+    char m_searchBuffer[128] = {};
+
+    // ── Popups (opened at window level, see AssetsPanel for why) ───────────
+    bool m_openTileContext = false;
+    bool m_openGridContext = false;
+    bool m_openDelete      = false;
+
+    struct DeleteEntry {
+        std::string label;  // "crate.obj", "props/ (3 assets, 1 scene)"
+        std::string inUse;  // "used by 2 entities in the open scene", or empty
+    };
+    struct DeletePlan {
+        std::vector<std::string> paths;
+        std::vector<DeleteEntry> entries;
+        bool                     blocked = false; // the open scene is in it
+    } m_deletePlan;
+
+    // ── Settings ───────────────────────────────────────────────────────────
+    float m_tileSize = 80.f; // at 100% scaling; GetDpiScale() applies on top
+};

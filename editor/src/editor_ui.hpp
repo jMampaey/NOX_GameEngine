@@ -17,6 +17,7 @@
 #include "game_view_panel.hpp"
 #include "performance_panel.hpp"
 #include "assets_panel.hpp"
+#include "content_browser_panel.hpp"
 #include "console_panel.hpp"
 #include "log_capture.hpp"
 #include "asset_database.hpp"
@@ -48,6 +49,7 @@ struct EditorUI {
     GameViewPanel   gameView;   // "Game": the scene's primary camera
     PerformancePanel performance;
     AssetsPanel     assets;
+    ContentBrowserPanel contentBrowser; // Phase 18: tree + tiles, file management
     ConsolePanel    console;
 
     // Toasts in the bottom-right corner (save / load / reload feedback).
@@ -82,6 +84,7 @@ struct EditorUI {
         inspector.SetScene(scene);
         gameView.SetScene(scene);
         sceneView.SetScene(scene); // picking
+        contentBrowser.SetScene(scene); // delete confirmation: references in the open scene
     }
 
     void SetRenderer(IRenderer* renderer) {
@@ -120,6 +123,7 @@ struct EditorUI {
         inspector.SetMaterialRegistry(materialRegistry);
         materials.SetMaterialRegistry(materialRegistry);
         sceneTree.SetMaterialRegistry(materialRegistry); // Duplicate reuses materials
+        contentBrowser.SetMaterialRegistry(materialRegistry); // textures referenced through materials
     }
 
     // The inspector's mesh picker requests the chosen mesh from it

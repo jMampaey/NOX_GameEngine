@@ -53,6 +53,11 @@ public:
     // Save to a new file, which becomes the current one
     SceneResult SaveAs(const char* path);
 
+    // The current file was moved or renamed on disk (Content Browser): the
+    // document follows it. Unsaved changes and the baseline stay as they are.
+    // Ignored while there is no file yet.
+    void SetPath(std::string path);
+
     void MarkDirty();
     [[nodiscard]] bool IsMarkedDirty() const { return m_dirty; }
     [[nodiscard]] bool HasUnsavedChanges() const;

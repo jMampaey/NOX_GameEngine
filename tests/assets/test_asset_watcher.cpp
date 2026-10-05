@@ -5,6 +5,8 @@
 #include "asset_meta.hpp"
 #include "event_bus.hpp"
 #include "nox_mesh.hpp"
+#include "scene_manager.hpp"
+#include "scene_serializer.hpp"
 
 #include <chrono>
 #include <cstdio>
@@ -631,6 +633,35 @@ TEST_SUITE("AssetWatcher") {
         CHECK(fx.recorder.fileOps[0].succeeded);
         CHECK(fx.recorder.fileOps[0].path == "crate.obj");
         CHECK(fs::exists(fx.dir.SrcFile("crate.obj.meta")));
+    }
+
+    TEST_CASE("RequestCreateScene writes an empty scene and refuses clashes and wrong extensions") {
+        Fixture fx("watch_create_scene");
+        fx.Start();
+        fx.watcher.FlushEvents(&fx.bus);
+
+        fx.watcher.RequestCreateScene("scenes/New Scene.noxscene");
+        fx.watcher.RequestCreateScene("scenes/New Scene.noxscene"); // exists now
+        fx.watcher.RequestCreateScene("scenes/level.obj");
+        fx.Poll();
+
+        CHECK(fx.recorder.events.empty());
+        REQUIRE(fx.recorder.fileOps.size() == 3);
+        CHECK(fx.recorder.fileOps[0].op == AssetFileOp::CreateScene);
+        CHECK(fx.recorder.fileOps[0].succeeded);
+        CHECK(fx.recorder.fileOps[0].path == "scenes/New Scene.noxscene");
+        CHECK(fx.recorder.Failures() == 2);
+        CHECK(fs::file_size(fx.dir.SrcFile("scenes/New Scene.noxscene")) > 0);
+        CHECK_FALSE(fs::exists(fx.dir.SrcFile("scenes/level.obj")));
+
+        // ...and it is a scene the serializer opens, with nothing in it
+        SceneManager     scene;
+        MaterialRegistry materials;
+        scene.Init();
+        const std::string path = fx.dir.SrcFile("scenes/New Scene.noxscene").string();
+        const SceneResult loaded = SceneSerializer::LoadFromFile(path.c_str(), &scene, &materials);
+        CHECK_MESSAGE(loaded.ok, loaded.message);
+        CHECK(scene.GetAllEntities(nullptr, 0) == 0);
     }
 
     TEST_CASE("CurrentWarnings reflects the latest poll, known warnings aren't repeated") {

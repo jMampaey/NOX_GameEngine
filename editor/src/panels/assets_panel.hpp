@@ -38,6 +38,11 @@ public:
     // Folder listed under "Scenes" (game/assets/scenes)
     void SetSceneDirectory(const char* directory)   { m_sceneDirectory = directory ? directory : ""; }
 
+    // Focus the panel and highlight this asset's row (scrolled into view,
+    // filter cleared) — the Content Browser's "Show in Assets panel". Opens
+    // the panel if it was closed.
+    void RevealAsset(AssetID id);
+
     // Double-clicked scene file (full path)
     std::function<void(const std::string&)> onOpenScene;
 
@@ -79,4 +84,9 @@ private:
     char          m_folderBuffer[200] = {};
     std::string   m_popupError;
     OrphanedFiles m_orphans; // snapshot shown in the clean-up confirmation
+
+    // ── Reveal (RevealAsset) ───────────────────────────────────────────────
+    AssetID m_revealed;             // highlighted row until another is revealed
+    bool    m_focusNextDraw = false;
+    bool    m_scrollToRevealed = false;
 };

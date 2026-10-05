@@ -60,6 +60,12 @@ SceneResult SceneDocument::SaveAs(const char* path) {
     return result;
 }
 
+void SceneDocument::SetPath(std::string path) {
+    if (m_path.empty() || path.empty()) return;
+    Log::Info("Scene: file moved '{}' -> '{}'", m_path, path);
+    m_path = std::move(path);
+}
+
 void SceneDocument::MarkDirty() {
     if (isEditing && !isEditing()) return; // Stop throws play-time edits away
     m_dirty = true;

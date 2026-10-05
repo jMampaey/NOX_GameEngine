@@ -42,7 +42,19 @@ namespace {
 
 // ── Frame ──────────────────────────────────────────────────────────────────
 
+void AssetsPanel::RevealAsset(const AssetID id) {
+    m_revealed         = id;
+    m_focusNextDraw    = true;
+    m_scrollToRevealed = true;
+    m_filter.Clear(); // a filter could hide the row
+    SetOpen(true);
+}
+
 void AssetsPanel::Draw() {
+    if (m_focusNextDraw) {
+        ImGui::SetNextWindowFocus(); // also brings a docked tab to the front
+        m_focusNextDraw = false;
+    }
     if (!ImGui::Begin(GetName(), OpenFlag())) {
         ImGui::End();
         return;
@@ -192,7 +204,12 @@ void AssetsPanel::DrawAssetTable() {
 
         ImGui::TableSetColumnIndex(0);
         const std::string name = AssetDatabase::DisplayName(record);
-        ImGui::Selectable(name.c_str(), false, ImGuiSelectableFlags_SpanAllColumns);
+        const bool revealed = m_revealed.IsValid() && record.id == m_revealed;
+        ImGui::Selectable(name.c_str(), revealed, ImGuiSelectableFlags_SpanAllColumns);
+        if (revealed && m_scrollToRevealed) {
+            ImGui::SetScrollHereY(0.5f);
+            m_scrollToRevealed = false;
+        }
 
         if (ImGui::IsItemHovered()) {
             char uuid[AssetID::kStringSize];

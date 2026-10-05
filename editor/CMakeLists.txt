@@ -55,6 +55,8 @@ target_sources(editor PRIVATE
         src/panels/play_toolbar.hpp
         src/panels/performance_panel.cpp
         src/panels/assets_panel.cpp
+        src/panels/content_browser_panel.cpp
+        src/panels/content_browser_panel.hpp
         src/panels/console_panel.cpp
         src/panels/console_panel.hpp
 )

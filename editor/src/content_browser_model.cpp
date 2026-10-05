@@ -325,6 +325,72 @@ std::vector<std::string> ContentBrowserModel::ScenesUnder(const std::vector<std:
     return found;
 }
 
+std::string ContentBrowserModel::UniquePath(const std::string& folder, const std::string& stem,
+                                            const std::string& extension) const {
+    const std::string base = Normalise(folder);
+    auto taken = [&](const std::string& path) {
+        return std::any_of(m_all.begin(), m_all.end(),
+                           [&](const BrowserItem& item) { return EqualNoCase(item.path, path); });
+    };
+    for (uint32_t n = 0;; ++n) {
+        const std::string name = n == 0 ? stem + extension : stem + " (" + std::to_string(n) + ")" + extension;
+        const std::string path = base.empty() ? name : base + "/" + name;
+        if (!taken(path) || n >= 10000) return path; // the watcher refuses the (absurd) last case
+    }
+}
+
+bool ContentBrowserModel::RenameTarget(const BrowserItem& item, const std::string& newName, std::string* target,
+                                       std::string* error) const {
+    auto refuse = [&](const char* why) {
+        *error = why;
+        return false;
+    };
+
+    // Leading/trailing spaces are almost always accidental
+    const size_t first = newName.find_first_not_of(' ');
+    if (first == std::string::npos) return refuse("The name can't be empty.");
+    const std::string name = newName.substr(first, newName.find_last_not_of(' ') - first + 1);
+
+    if (name.find_first_of("\\/:*?\"<>|") != std::string::npos)
+        return refuse("A name can't contain \\ / : * ? \" < > |");
+    for (const char c : name)
+        if (static_cast<unsigned char>(c) < 32) return refuse("A name can't contain control characters.");
+    if (name == "." || name == "..") return refuse("That name is reserved.");
+    if (name.back() == '.') return refuse("A name can't end with a dot.");
+
+    const std::string fileName =
+        item.kind == BrowserItemKind::Folder ? name : name + item.fileName.substr(StemOf(item.fileName).size());
+    const std::string folder = ParentOf(item.path);
+    const std::string path   = folder.empty() ? fileName : folder + "/" + fileName;
+    *target = path;
+    if (path == item.path) return true; // unchanged
+
+    if (!EqualNoCase(path, item.path)) // a case-only rename names the same file
+        for (const BrowserItem& other : m_all)
+            if (EqualNoCase(other.path, path)) return refuse("Something with that name already exists here.");
+    return true;
+}
+
+bool RelativeToRoot(const std::string& path, const std::string& root, std::string* relative) {
+    std::error_code error;
+    const std::string full = fs::absolute(path, error).lexically_normal().generic_string();
+    if (error) return false;
+    std::string base = fs::absolute(root, error).lexically_normal().generic_string();
+    if (error) return false;
+    if (base.empty() || base.back() != '/') base += '/';
+
+    if (full.size() <= base.size() || !EqualNoCase(full.substr(0, base.size()), base)) return false;
+    *relative = full.substr(base.size());
+    return true;
+}
+
+bool RemapMovedPath(const std::string& path, const std::string& from, const std::string& to, std::string* result) {
+    const std::string p = Normalise(path), f = Normalise(from), t = Normalise(to);
+    if (f.empty() || !IsAtOrUnder(p, f)) return false;
+    *result = t + p.substr(f.size());
+    return true;
+}
+
 // ── Reference counting ─────────────────────────────────────────────────────
 
 std::vector<uint32_t> CountEntityReferences(IScene* scene, const MaterialRegistry* materials,

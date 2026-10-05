@@ -47,7 +47,7 @@ constexpr auto EVENT_ASSET_MOVED = EVENT_ID(19);
 constexpr auto EVENT_ASSET_COOK_FAILED = EVENT_ID(20);
 
 // An editor file operation (AssetWatcher::RequestMove / RequestDelete /
-// RequestCreateFolder / RequestImport) finished — one event per path, success
+// RequestCreateFolder / RequestImport / RequestCreateScene) finished — one event per path, success
 // or failure (Phase 18). Asset files ALSO produce the normal ADDED / MOVED /
 // REMOVED events on the same poll; folders and scene files produce only this
 // one, so the Content Browser listens to it to refresh. The editor toasts the
@@ -59,6 +59,7 @@ enum class AssetFileOp : uint8_t {
     Delete,       // to the Recycle Bin
     CreateFolder,
     Import,       // copy in from outside the source tree
+    CreateScene,  // a new, empty .noxscene
 };
 
 constexpr uint32_t ASSET_FILE_OP_PATH_SIZE   = 128;
