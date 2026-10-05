@@ -51,14 +51,15 @@ namespace reflection_test {
         });
     }
 
-    // A uint32_t marked as a material reference (Phase 17, Step 5a)
+    // A material reference: an AssetID of type Material (Phase 19; until then
+    // a uint32_t MaterialHandle marked .Material())
     struct TestMaterialRef {
-        uint32_t material = 0xFFFFFFFF;
+        AssetID  material = INVALID_ASSET;
         uint32_t tint     = 0xFFFFFFFF;
     };
     NOX_COMPONENT(TestMaterialRef, "test.MaterialRef", material, tint)
     NOX_META(TestMaterialRef) {
-        r.Meta(&TestMaterialRef::material).Material();
+        r.Meta(&TestMaterialRef::material).Asset(AssetType::Material);
         r.Meta(&TestMaterialRef::tint).Color();
     }
 
@@ -339,20 +340,20 @@ TEST_SUITE("Reflection") {
         CHECK(std::strstr(error.message, "Range()") != nullptr);
     }
 
-    TEST_CASE("Material() marks a uint32_t field and only a uint32_t field") {
+    TEST_CASE("A material reference is an AssetID field of asset type Material") {
         const ComponentInfo* info = Build(&BuildComponentInfo<TestMaterialRef>);
-        CHECK(FindField(*info, "material")->flags == FieldFlags::Material);
-        CHECK(FindField(*info, "material")->type == FieldType::UInt32);
+        CHECK(FindField(*info, "material")->type == FieldType::AssetID);
+        CHECK(FindField(*info, "material")->assetType == AssetType::Material);
+        CHECK(FindField(*info, "material")->flags == FieldFlags::None);
         CHECK(FindField(*info, "tint")->flags == FieldFlags::Color);
 
-        // Material() on anything else is a build error (same path as Range() on a bool)
+        // Asset() on anything but an AssetID is a build error (same path as Range() on a bool)
         FieldInfo floatField;
         floatField.name = "speed";
         floatField.type = FieldType::Float;
         ValidationError error;
-        FieldMeta<TestBasic>(&floatField, &error).Material();
-        CHECK(std::strstr(error.message, "Material()") != nullptr);
-        CHECK(floatField.flags == FieldFlags::None);
+        FieldMeta<TestBasic>(&floatField, &error).Asset(AssetType::Material);
+        CHECK(std::strstr(error.message, "Asset()") != nullptr);
     }
 
     TEST_CASE("Metadata for an unlisted field fails the build") {

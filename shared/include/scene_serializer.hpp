@@ -2,7 +2,6 @@
 
 #include "nox_scene.hpp"
 #include "i_scene.hpp"
-#include "material_registry.hpp"
 #include "component_registry.hpp"
 
 #include <cstddef>
@@ -11,12 +10,11 @@
 
 // ── SceneSerializer ────────────────────────────────────────────────────────
 //
-// Saves the scene (entities, hierarchy, transforms, mesh / material /
-// rigidbody components, and the materials they use) to .noxscene JSON, and
-// loads it back. Phase 14, Decisions 1–6:
-//   - Runtime handles are never written: meshes and textures are stored as
-//     AssetID strings, materials as an index into the file's own table,
-//     parents as an index into the entity array.
+// Saves the scene (entities, hierarchy and every component) to .noxscene JSON,
+// and loads it back. Phase 14, Decisions 1–6:
+//   - Runtime handles are never written: meshes, textures and (since v3,
+//     Phase 19) materials are stored as AssetID strings, parents as an index
+//     into the entity array.
 //   - Parents are written before their children, and a parent index must be
 //     smaller than the entity's own index — which also makes cycles impossible.
 //   - Loading is transactional: the whole file is parsed and validated first,
@@ -44,9 +42,7 @@ namespace SceneSerializer {
     // values its Validate now rejects — is kept as an unresolved component,
     // so nothing is lost.
     //
-    // Material fields are snapshotted as live MaterialHandles (the material
-    // registry doesn't change across a reload), every field is written
-    // regardless of VisibleIf.
+    // Every field is written regardless of VisibleIf.
 
     struct ComponentSnapshot {
         struct Entry {
@@ -72,32 +68,58 @@ namespace SceneSerializer {
     // Entities that no longer exist are skipped.
     RestoreResult RestoreComponents(IScene* scene, const ComponentSnapshot& snapshot);
 
-    // Serialize the whole scene. Materials that no entity uses are not saved;
-    // the file's material indices are assigned in first-use order.
-    SceneResult SaveToString(std::string& out, IScene* scene, const MaterialRegistry* materials);
+    // ── Old-style materials (Phase 19, Step 3) ──────────────────────────────
+    // Before v3 a scene file had its own "materials" table and material
+    // fields held an index into it. Such a file still loads: those fields
+    // load as INVALID_ASSET (the entity draws white), and LegacyMaterials says
+    // what the table held and where it was used, so the editor can turn the
+    // table into .noxmat assets and fill the fields in (Step 4).
+    struct LegacyMaterials {
+        struct Material {
+            std::string name;
+            AssetID     texture = INVALID_ASSET;
+            uint32_t    tint    = 0xFFFFFFFF;
+        };
+        // An AssetID field (nox.Material.material, or a game component's
+        // material field) that held materials[materialIndex]
+        struct Reference {
+            EntityID    entity = INVALID_ENTITY;
+            std::string component;         // registered name, e.g. "nox.Material"
+            uint32_t    fieldOffset   = 0; // byte offset of the AssetID in the component
+            uint32_t    materialIndex = 0; // into materials
+        };
+        std::vector<Material>  materials;
+        std::vector<Reference> references;
 
-    // Replace the whole scene: on success the scene is cleared, the material
-    // registry is emptied (MaterialRegistry::Shutdown), and both are rebuilt
-    // from the file. On failure nothing is touched.
-    SceneResult LoadFromString(const char* text, size_t length, IScene* scene, MaterialRegistry* materials);
+        [[nodiscard]] bool Empty() const { return materials.empty(); }
+    };
+
+    // Serialize the whole scene
+    SceneResult SaveToString(std::string& out, IScene* scene);
+
+    // Replace the whole scene: on success the scene is cleared and rebuilt from
+    // the file. On failure nothing is touched. legacy (optional) is cleared and
+    // receives a v1 / v2 file's materials table; without it, such a table is
+    // only logged as a warning.
+    SceneResult LoadFromString(const char* text, size_t length, IScene* scene, LegacyMaterials* legacy = nullptr);
 
     // File wrappers. SaveToFile writes atomically (WriteFileAtomic), so a crash
     // mid-save never destroys the previous file.
-    SceneResult SaveToFile(const char* path, IScene* scene, const MaterialRegistry* materials);
-    SceneResult LoadFromFile(const char* path, IScene* scene, MaterialRegistry* materials);
+    SceneResult SaveToFile(const char* path, IScene* scene);
+    SceneResult LoadFromFile(const char* path, IScene* scene, LegacyMaterials* legacy = nullptr);
 
     // Serialize one entity and its descendants (the root is written as a root).
     // Used by Duplicate in the editor.
-    SceneResult SaveSubtreeToString(std::string& out, EntityID root, IScene* scene, const MaterialRegistry* materials);
+    SceneResult SaveSubtreeToString(std::string& out, EntityID root, IScene* scene);
 
     // Add the file's entities to the scene WITHOUT clearing it. Root entities of
     // the file become children of `parent` (or roots for INVALID_ENTITY), placed
-    // after the existing siblings. A file material identical to an existing one
-    // (same name, texture and tint) reuses that material instead of creating a
-    // copy, so duplicating an entity doesn't duplicate its material.
+    // after the existing siblings. Material fields are asset IDs, so a copy
+    // shares its materials with the original.
     // outFirstRoot (optional) receives the first created root entity.
-    // Transactional like LoadFromString: on failure nothing is added.
-    SceneResult LoadAdditiveFromString(const char* text, size_t length, IScene* scene, MaterialRegistry* materials,
+    // Transactional like LoadFromString: on failure nothing is added. An old
+    // file's materials table is ignored with a warning.
+    SceneResult LoadAdditiveFromString(const char* text, size_t length, IScene* scene,
                                        EntityID parent = INVALID_ENTITY, EntityID* outFirstRoot = nullptr);
 
     // Turns unresolved components (kept as raw JSON because their type wasn't

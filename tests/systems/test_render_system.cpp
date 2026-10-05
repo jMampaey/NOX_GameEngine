@@ -6,6 +6,8 @@
 #include "mesh_registry.hpp"
 #include "texture_registry.hpp"
 #include "math.hpp"
+#include "reflection.hpp"
+#include "component_registry.hpp"
 
 #include "support/cooked_files.hpp"
 #include "support/stub_renderer.hpp"
@@ -28,6 +30,15 @@ struct World {
     World() {
         meshes.Init(dir.root.c_str());
         textures.Init(dir.root.c_str());
+        materials.Init(dir.root.c_str());
+    }
+
+    // A material asset (Phase 19) with a cooked file, loaded into the registry
+    AssetID LoadedMaterial(const AssetID texture = INVALID_ASSET, const uint32_t tint = 0xFFFFFFFF) {
+        const AssetID id = AssetID::Generate();
+        REQUIRE(TestFiles::WriteCookedMaterial(dir.root, id, texture, tint));
+        REQUIRE(materials.Load(id));
+        return id;
     }
 
     // A mesh asset with a cooked file, loaded into the registry
@@ -69,7 +80,7 @@ TEST_SUITE("RenderSystem") {
         w.scene.CreateEntity("Empty");
         const EntityID onlyMaterial = w.scene.CreateEntity("OnlyMaterial");
         w.scene.SetMesh(withMesh, w.LoadedMesh());
-        w.scene.SetMaterial(onlyMaterial, w.materials.Create("m"));
+        w.scene.SetMaterial(onlyMaterial, w.LoadedMaterial());
 
         w.Draw();
         CHECK(w.renderer.draws.size() == 1);
@@ -112,7 +123,7 @@ TEST_SUITE("RenderSystem") {
         World w;
         const AssetID texture = w.LoadedTexture();
         const AssetID mesh    = w.LoadedMesh();
-        const MaterialHandle material = w.materials.Create("wood", texture, 0xFF8080FF);
+        const AssetID material = w.LoadedMaterial(texture, 0xFF8080FF);
         const EntityID e = w.scene.CreateEntity("E");
         w.scene.SetMesh(e, mesh);
         w.scene.SetMaterial(e, material, 0x80FFFFFF);
@@ -124,20 +135,24 @@ TEST_SUITE("RenderSystem") {
         CHECK(draw->material.tint == Math::CombineTint(0xFF8080FF, 0x80FFFFFF));
     }
 
-    TEST_CASE("No material, or a deleted one, draws the white fallback") {
+    TEST_CASE("No material, an unloaded one or a deleted one draws the white fallback") {
         World w;
         const AssetID meshA = w.LoadedMesh();
         const AssetID meshB = w.LoadedMesh();
-        const EntityID plain   = w.scene.CreateEntity("Plain");
-        const EntityID deleted = w.scene.CreateEntity("Deleted");
+        const AssetID meshC = w.LoadedMesh();
+        const EntityID plain    = w.scene.CreateEntity("Plain");
+        const EntityID unloaded = w.scene.CreateEntity("Unloaded");
+        const EntityID deleted  = w.scene.CreateEntity("Deleted");
         w.scene.SetMesh(plain, meshA);
-        w.scene.SetMesh(deleted, meshB);
-        const MaterialHandle gone = w.materials.Create("gone", w.LoadedTexture(), 0xFF0000FF);
+        w.scene.SetMesh(unloaded, meshB);
+        w.scene.SetMesh(deleted, meshC);
+        w.scene.SetMaterial(unloaded, AssetID::Generate()); // never cooked
+        const AssetID gone = w.LoadedMaterial(w.LoadedTexture(), 0xFF0000FF);
         w.scene.SetMaterial(deleted, gone);
-        w.materials.Destroy(gone);
+        w.materials.Unload(gone);
 
         w.Draw();
-        for (const AssetID mesh : {meshA, meshB}) {
+        for (const AssetID mesh : {meshA, meshB, meshC}) {
             const auto* draw = w.DrawOf(mesh);
             REQUIRE(draw != nullptr);
             CHECK(draw->material.texture == INVALID_TEXTURE);
@@ -159,26 +174,55 @@ TEST_SUITE("RenderSystem") {
     }
 }
 
+namespace render_system_test {
+    // A game-style component with one asset field of each kind, described by
+    // hand (not NOX_COMPONENT) so it stays out of engine.tests' component list
+    struct Props {
+        AssetID mesh;
+        AssetID texture;
+        AssetID material;
+    };
+    constexpr const char* NoxComponentName(const Props*) { return "test.RenderProps"; }
+    inline void NoxDescribeFields(const Props*, ComponentFieldList<Props>& f) {
+        f.Add("mesh", &Props::mesh);
+        f.Add("texture", &Props::texture);
+        f.Add("material", &Props::material);
+    }
+    // NOX_META only adds metadata — the component itself isn't listed
+    NOX_META(Props) {
+        r.Meta(&Props::mesh).Asset(AssetType::Mesh);
+        r.Meta(&Props::texture).Asset(AssetType::Texture);
+        r.Meta(&Props::material).Asset(AssetType::Material);
+    }
+} // namespace render_system_test
+
 TEST_SUITE("SceneAssets") {
 
-    TEST_CASE("EnsureLoaded requests every mesh and material texture, they load at FlushPending") {
+    TEST_CASE("EnsureLoaded requests every mesh and material, and a material brings its texture") {
         World w;
-        const AssetID mesh    = AssetID::Generate();
-        const AssetID texture = AssetID::Generate();
+        const AssetID mesh     = AssetID::Generate();
+        const AssetID texture  = AssetID::Generate();
+        const AssetID material = AssetID::Generate();
         REQUIRE(TestFiles::WriteCookedMesh(w.dir.root, mesh));
         REQUIRE(TestFiles::WriteCookedTexture(w.dir.root, texture));
+        REQUIRE(TestFiles::WriteCookedMaterial(w.dir.root, material, texture));
 
         const EntityID e = w.scene.CreateEntity("E");
         w.scene.SetMesh(e, mesh);
-        w.scene.SetMaterial(e, w.materials.Create("m", texture));
+        w.scene.SetMaterial(e, material);
 
         SceneAssets::EnsureLoaded(&w.scene, &w.materials, &w.meshes, &w.textures);
         CHECK(w.renderer.meshUploads == 0); // nothing loaded yet — only requested
         CHECK(w.meshes.Get(mesh) == INVALID_MESH);
+        CHECK(w.materials.Get(material) == nullptr);
 
+        // The editor's frame order: meshes, materials (which request their
+        // textures), then textures
         w.meshes.FlushPending(&w.renderer);
+        w.materials.FlushPending(&w.textures);
         w.textures.FlushPending(&w.renderer);
         CHECK(w.meshes.Get(mesh) != INVALID_MESH);
+        CHECK(w.materials.Get(material) != nullptr);
         CHECK(w.textures.Get(texture) != INVALID_TEXTURE);
 
         w.Draw();
@@ -209,5 +253,30 @@ TEST_SUITE("SceneAssets") {
         w.meshes.MarkStale(mesh);                               // EVENT_ASSET_ADDED
         w.meshes.FlushPending(&w.renderer);
         CHECK(w.meshes.Get(mesh) != INVALID_MESH);
+    }
+
+    TEST_CASE("EnsureLoaded routes every AssetID field by its asset type, game components included") {
+        World             w;
+        ComponentRegistry registry;
+        w.scene.Init();
+        w.scene.RegisterComponents(registry);
+
+        ValidationError      error;
+        const ComponentInfo* info = BuildComponentInfo<render_system_test::Props>(error);
+        REQUIRE(info != nullptr);
+        REQUIRE(registry.Register(info, ComponentOwner::Game) == RegisterResult::Ok);
+        w.scene.SetComponentRegistry(&registry);
+
+        const EntityID e     = w.scene.CreateEntity("E");
+        auto*          props = static_cast<render_system_test::Props*>(w.scene.AddComponent(e, *info));
+        REQUIRE(props != nullptr);
+        props->mesh     = AssetID::Generate();
+        props->texture  = AssetID::Generate();
+        props->material = AssetID::Generate();
+
+        SceneAssets::EnsureLoaded(&w.scene, &w.materials, &w.meshes, &w.textures);
+        CHECK(w.meshes.Count() == 1);
+        CHECK(w.textures.Count() == 1);
+        CHECK(w.materials.Count() == 1);
     }
 }

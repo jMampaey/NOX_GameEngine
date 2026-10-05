@@ -28,14 +28,11 @@ struct ComponentExtensionContext;
 // shape, motion type, and mass (not for static bodies). Disabled while
 // playing — bodies are created from these settings when Play starts.
 //
-// Material section:
-//   - Shows the material currently assigned to the selected entity.
-//   - Combo lists all entries in the MaterialRegistry by name.
-//   - Selecting an entry calls IScene::SetMaterial on the entity.
-//   - ColorEdit4 controls the per-entity tint override independently.
-//
-// The shared material library (create / rename / texture / base tint /
-// delete) lives in MaterialsPanel, not here.
+// Material (nox.Material, Phase 19): an AssetID field like the mesh — a combo
+// of every material asset in the AssetDatabase; picking one asks the
+// MaterialRegistry to load it (and it requests its texture). The per-entity
+// tint override is a separate colour field. Materials themselves are .noxmat
+// assets, shown in MaterialsPanel and the Content Browser.
 //
 // Component sections (Phase 17, Step 4b): every generic component on the
 // entity (game.dll's and, after Step 5, the engine's), drawn from reflection
@@ -86,6 +83,13 @@ private:
     IScene*           m_scene            = nullptr;
     SceneTreePanel*   m_treePanel        = nullptr;
     MaterialRegistry* m_materialRegistry = nullptr;
+
+    // Ask the right registry to load an asset picked in an AssetID field (at
+    // its next FlushPending). Textures and unknown types: nothing to do here.
+    void RequestAsset(AssetType type, const AssetID& id) const {
+        if (type == AssetType::Mesh && m_meshRegistry) m_meshRegistry->Request(id);
+        if (type == AssetType::Material && m_materialRegistry) m_materialRegistry->Request(id);
+    }
     MeshRegistry*        m_meshRegistry  = nullptr;
     const AssetDatabase* m_assetDatabase = nullptr;
     PlayController*   m_play             = nullptr;

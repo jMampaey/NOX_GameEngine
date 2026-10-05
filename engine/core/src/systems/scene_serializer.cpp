@@ -15,8 +15,9 @@
 #include <vector>
 
 // ── scene_serializer.cpp ───────────────────────────────────────────────────
-// Save:  IScene + MaterialRegistry → SceneData → JSON text
-// Load:  JSON text → SceneData (parsed AND validated) → IScene + MaterialRegistry
+// Save:  IScene → SceneData → JSON text
+// Load:  JSON text → SceneData (parsed AND validated) → IScene
+//        (v1 / v2 files also hand back their old materials table — Phase 19)
 // SceneData is the plain intermediate form; nothing touches the live scene
 // until a file has been fully validated into it.
 //
@@ -43,11 +44,15 @@ constexpr size_t kMaxSceneFileSize = 64u * 1024u * 1024u;
 
 // ── Intermediate form ──────────────────────────────────────────────────────
 
+// A v1 / v2 file's materials table entry (Phase 19: materials are assets
+// now; the table is only read, for migration)
 struct MaterialData {
     std::string name;
     AssetID     texture = INVALID_ASSET;
     uint32_t    tint    = 0xFFFFFFFF;
 };
+
+constexpr uint32_t kFirstAssetMaterialVersion = 3; // older files have a materials table
 
 // One generic component of one entity. Exactly one form is used:
 //   info != nullptr  → registered: `bytes` holds the parsed, validated value
@@ -57,6 +62,9 @@ struct ComponentData {
     const ComponentInfo*       info = nullptr;
     std::vector<unsigned char> bytes;
     std::string                rawJson;
+    // v1 / v2 only: (field index, materials-table index) of material fields
+    // that held a table index. Those fields load as INVALID_ASSET.
+    std::vector<std::pair<uint32_t, uint32_t>> legacyMaterials;
 };
 
 struct EntityData {
@@ -86,7 +94,7 @@ struct EntityData {
 };
 
 struct SceneData {
-    std::vector<MaterialData> materials;
+    std::vector<MaterialData> materials; // v1 / v2 files only
     std::vector<EntityData>   entities;
 };
 
@@ -202,30 +210,15 @@ std::string CollapseNumberArrays(const std::string& text) {
     return out;
 }
 
-// ── Material fields (Phase 17, Step 5a) ────────────────────────────────────
-// A uint32_t field with FieldFlags::Material holds a MaterialHandle in the
-// live scene and an index into the file's materials table in SceneData /
-// JSON (null in JSON = kNoMaterialIndex = no material). Capture converts
-// handle → index, ApplyEntities converts index → handle.
-
-constexpr uint32_t kNoMaterialIndex = UINT32_MAX;
-
-template <typename Fn>
-void ForEachMaterialField(const ComponentInfo& info, void* value, Fn&& fn) {
-    for (uint32_t i = 0; i < info.fieldCount; ++i) {
-        const FieldInfo& field = info.fields[i];
-        if (field.type == FieldType::UInt32 && (field.flags & FieldFlags::Material))
-            fn(*static_cast<uint32_t*>(FieldPtr(field, value)));
-    }
-}
+constexpr uint32_t kNoMaterialIndex = UINT32_MAX; // a v1 / v2 material field that was null
 
 // ── Capture (live scene → SceneData) ───────────────────────────────────────
 
 // Walks entities depth-first by sibling order, so every parent is recorded
-// before its children (Decision 5). Materials are added in first-use order.
+// before its children (Decision 5).
 class Capture {
 public:
-    Capture(IScene* scene, const MaterialRegistry* materials) : m_scene(scene), m_materials(materials) {}
+    explicit Capture(IScene* scene) : m_scene(scene) {}
 
     void AddSubtree(const EntityID entity, const int32_t parentIndex, const uint32_t order) {
         const auto index = static_cast<int32_t>(m_data.entities.size());
@@ -282,13 +275,6 @@ private:
             component.info = info;
             component.bytes.assign(static_cast<const unsigned char*>(value),
                                    static_cast<const unsigned char*>(value) + info->size);
-
-            // Material fields hold runtime handles: store the file's table index
-            // instead (kNoMaterialIndex for none or a deleted material)
-            ForEachMaterialField(*info, component.bytes.data(), [&](uint32_t& slot) {
-                const MaterialAsset* asset = m_materials ? m_materials->Get(slot) : nullptr;
-                slot = asset ? MaterialIndex(slot, *asset) : kNoMaterialIndex;
-            });
             data.components.push_back(std::move(component));
         }
 
@@ -304,19 +290,8 @@ private:
         }
     }
 
-    uint32_t MaterialIndex(const MaterialHandle handle, const MaterialAsset& asset) {
-        for (uint32_t i = 0; i < m_handles.size(); ++i)
-            if (m_handles[i] == handle) return i;
-
-        m_handles.push_back(handle);
-        m_data.materials.push_back({asset.name, asset.texture, asset.tint});
-        return static_cast<uint32_t>(m_handles.size() - 1);
-    }
-
-    IScene*                     m_scene;
-    const MaterialRegistry*     m_materials;
-    SceneData                   m_data;
-    std::vector<MaterialHandle> m_handles; // file material index → registry handle
+    IScene*   m_scene;
+    SceneData m_data;
 };
 
 // ── Generic components: write ──────────────────────────────────────────────
@@ -344,8 +319,6 @@ OrderedJson ComponentJson(const ComponentData& component, const bool allFields =
             case FieldType::UInt32: {
                 const uint32_t v = *static_cast<const uint32_t*>(p);
                 if (field.flags & FieldFlags::Color) out[field.name] = TintText(v);
-                else if (field.flags & FieldFlags::Material)
-                    out[field.name] = v == kNoMaterialIndex ? OrderedJson(nullptr) : OrderedJson(v);
                 else out[field.name] = v;
                 break;
             }
@@ -383,16 +356,7 @@ std::string Write(const SceneData& data) {
     OrderedJson root;
     root["format"]  = "noxscene";
     root["version"] = NOX_SCENE_VERSION;
-
-    OrderedJson materials = OrderedJson::array();
-    for (const MaterialData& m : data.materials) {
-        OrderedJson material;
-        material["name"] = m.name;
-        if (m.texture.IsValid()) material["texture"] = IdText(m.texture);
-        material["tint"] = TintText(m.tint);
-        materials.push_back(std::move(material));
-    }
-    root["materials"] = std::move(materials);
+    // v3: no materials table — material fields are asset UUIDs like meshes
 
     OrderedJson entities = OrderedJson::array();
     for (const EntityData& e : data.entities) {
@@ -444,8 +408,15 @@ bool ReadOptionalFloat(const Json& object, const char* key, float* inOut) {
 
 // Reads one field from JSON into the component value at `value`. Returns an
 // empty string on success, or what was wrong (without the location prefix).
-// materialCount: entries in the file's materials table, for material fields.
-std::string ReadField(const FieldInfo& field, const Json& json, void* value, const size_t materialCount) {
+// legacyFile: a v1 / v2 file, whose material fields hold an index into its
+// materials table (legacyMaterialCount entries) or null. Such an index is
+// reported in *legacyIndex and the field loads as INVALID_ASSET. In v3 (and in
+// snapshot / unresolved JSON, which never had a table) material fields are
+// UUIDs like any AssetID. *legacyIndex is kNoMaterialIndex when nothing was
+// reported.
+std::string ReadField(const FieldInfo& field, const Json& json, void* value, const bool legacyFile,
+                      const size_t legacyMaterialCount, uint32_t* legacyIndex) {
+    *legacyIndex = kNoMaterialIndex;
     void* p = FieldPtr(field, value);
 
     auto checkRange = [&](const float v) -> std::string {
@@ -473,18 +444,6 @@ std::string ReadField(const FieldInfo& field, const Json& json, void* value, con
         }
 
         case FieldType::UInt32: {
-            if (field.flags & FieldFlags::Material) {
-                if (json.is_null()) {
-                    *static_cast<uint32_t*>(p) = kNoMaterialIndex;
-                    return {};
-                }
-                if (!json.is_number_unsigned()) return "expected a materials index or null";
-                if (json.get<uint64_t>() >= materialCount)
-                    return std::to_string(json.get<uint64_t>()) + " is out of range (" +
-                           std::to_string(materialCount) + " materials)";
-                *static_cast<uint32_t*>(p) = static_cast<uint32_t>(json.get<uint64_t>());
-                return {};
-            }
             if (field.flags & FieldFlags::Color) {
                 uint32_t tint = 0;
                 if (!json.is_string() || !ParseTint(json.get_ref<const std::string&>(), &tint))
@@ -528,6 +487,18 @@ std::string ReadField(const FieldInfo& field, const Json& json, void* value, con
                 *static_cast<AssetID*>(p) = INVALID_ASSET;
                 return {};
             }
+            // v1 / v2: a material field holds an index into the file's
+            // materials table. It loads as "no material" and is reported, so
+            // the editor's migration (Phase 19, Step 4) can fill it in.
+            if (legacyFile && field.assetType == AssetType::Material) {
+                if (!json.is_number_unsigned()) return "expected a materials index or null";
+                if (json.get<uint64_t>() >= legacyMaterialCount)
+                    return std::to_string(json.get<uint64_t>()) + " is out of range (" +
+                           std::to_string(legacyMaterialCount) + " materials)";
+                *legacyIndex                 = static_cast<uint32_t>(json.get<uint64_t>());
+                *static_cast<AssetID*>(p) = INVALID_ASSET;
+                return {};
+            }
             AssetID id;
             if (!json.is_string() || !AssetID::FromString(json.get_ref<const std::string&>().c_str(), &id))
                 return "expected a UUID string or null";
@@ -564,8 +535,9 @@ std::string ReadField(const FieldInfo& field, const Json& json, void* value, con
 // unknown names are kept as raw JSON. Unknown FIELDS of a known component are
 // skipped with a warning — the code dropped them, the rest still loads.
 // skippedFields (optional): incremented for every unknown field that was skipped
+// legacyFile / legacyMaterialCount: a v1 / v2 file and its materials table (see ReadField)
 SceneResult ParseComponents(const Json& components, const size_t entityIndex, const ComponentRegistry* registry,
-                            const size_t materialCount, std::vector<ComponentData>* out,
+                            const bool legacyFile, const size_t legacyMaterialCount, std::vector<ComponentData>* out,
                             uint32_t* skippedFields = nullptr) {
     if (!components.is_object()) return Fail("entities[%zu].components: not an object", entityIndex);
 
@@ -595,7 +567,9 @@ SceneResult ParseComponents(const Json& components, const size_t entityIndex, co
         info.construct(component.bytes.data()); // defaults for every field the file doesn't have
 
         for (const auto& fieldItem : value.items()) {
-            const std::string& fieldName  = fieldItem.key();
+            // nox.Material's field was "handle" (a table index) before v3
+            const bool         renamed    = legacyFile && name == "nox.Material" && fieldItem.key() == "handle";
+            const std::string  fieldName  = renamed ? std::string("material") : fieldItem.key();
             const Json&        fieldValue = fieldItem.value();
             const FieldInfo* field = FindField(info, fieldName.c_str());
             if (!field) {
@@ -604,10 +578,14 @@ SceneResult ParseComponents(const Json& components, const size_t entityIndex, co
                 if (skippedFields) ++*skippedFields;
                 continue;
             }
-            if (const std::string error = ReadField(*field, fieldValue, component.bytes.data(), materialCount);
+            uint32_t legacyIndex = kNoMaterialIndex;
+            if (const std::string error = ReadField(*field, fieldValue, component.bytes.data(), legacyFile,
+                                                    legacyMaterialCount, &legacyIndex);
                 !error.empty())
                 return Fail("entities[%zu].components.%s.%s: %s", entityIndex, cname, fieldName.c_str(),
                             error.c_str());
+            if (legacyIndex != kNoMaterialIndex)
+                component.legacyMaterials.emplace_back(static_cast<uint32_t>(field - info.fields), legacyIndex);
         }
 
         ValidationError error;
@@ -641,8 +619,11 @@ SceneResult Parse(const char* text, const size_t length, const ComponentRegistry
 
     SceneData data;
 
-    // materials
+    // materials: a table in v1 / v2; materials are assets from v3 on
+    const bool legacyFile = fileVersion < kFirstAssetMaterialVersion;
     if (const auto materials = root.find("materials"); materials != root.end()) {
+        if (!legacyFile) return Fail("materials: not part of version %lld (materials are assets)",
+                                     static_cast<long long>(fileVersion));
         if (!materials->is_array()) return Fail("materials: not an array");
 
         for (size_t i = 0; i < materials->size(); ++i) {
@@ -807,7 +788,8 @@ SceneResult Parse(const char* text, const size_t length, const ComponentRegistry
             // components: optional in v1 (game components only), the entity's
             // whole content in v2
             if (const auto components = e.find("components"); components != e.end()) {
-                if (const SceneResult parsed = ParseComponents(*components, i, registry, data.materials.size(), &entity.components);
+                if (const SceneResult parsed = ParseComponents(*components, i, registry, legacyFile,
+                                                               data.materials.size(), &entity.components);
                     !parsed.ok)
                     return parsed;
             }
@@ -833,11 +815,13 @@ SceneResult Parse(const char* text, const size_t length, const ComponentRegistry
 
 // ── Apply (SceneData → live scene) ─────────────────────────────────────────
 
-// Creates the file's entities. materialHandles maps file material index →
-// registry handle. Roots (parent -1) go under `rootParent`, their order offset
-// by rootOrderOffset. Returns the first created root, or INVALID_ENTITY.
-EntityID ApplyEntities(const SceneData& data, IScene* scene, const std::vector<MaterialHandle>& materialHandles,
-                       const EntityID rootParent, const uint32_t rootOrderOffset) {
+// Creates the file's entities. Roots (parent -1) go under `rootParent`, their
+// order offset by rootOrderOffset. Returns the first created root, or
+// INVALID_ENTITY. references (optional) receives where a v1 / v2 file used
+// its materials table.
+EntityID ApplyEntities(const SceneData& data, IScene* scene, const EntityID rootParent,
+                       const uint32_t rootOrderOffset,
+                       std::vector<SceneSerializer::LegacyMaterials::Reference>* references) {
     std::vector<EntityID> created;
     created.reserve(data.entities.size());
     EntityID firstRoot = INVALID_ENTITY;
@@ -860,7 +844,20 @@ EntityID ApplyEntities(const SceneData& data, IScene* scene, const std::vector<M
         scene->SetLocalScale(entity, e.scale);
 
         if (e.hasMesh) scene->SetMesh(entity, e.mesh);
-        if (e.hasMaterial) scene->SetMaterial(entity, materialHandles[e.materialIndex], e.tintOverride);
+        if (e.hasMaterial) {
+            // v1 "material" key: the component with its tint, no material yet
+            // (SetMaterial(INVALID_ASSET) would remove it) — the migration
+            // fills the field in
+            const ComponentRegistry* registry = scene->GetComponentRegistry();
+            const ComponentInfo*     info     = registry ? registry->Find("nox.Material") : nullptr;
+            void*                    value    = info ? scene->AddComponent(entity, *info) : nullptr;
+            const FieldInfo*         tint     = info ? FindField(*info, "tintOverride") : nullptr;
+            const FieldInfo*         material = info ? FindField(*info, "material") : nullptr;
+            if (value && tint && material) {
+                *static_cast<uint32_t*>(FieldPtr(*tint, value)) = e.tintOverride;
+                if (references) references->push_back({entity, "nox.Material", material->offset, e.materialIndex});
+            }
+        }
         if (e.hasRigidBody) scene->SetRigidBody(entity, &e.rigidBody);
         if (e.hasCamera) scene->SetCamera(entity, &e.camera);
         if (e.debugShowcase) scene->SetDebugShowcase(entity, true);
@@ -878,9 +875,10 @@ EntityID ApplyEntities(const SceneData& data, IScene* scene, const std::vector<M
                 continue;
             }
             std::memcpy(value, component.bytes.data(), component.bytes.size());
-            ForEachMaterialField(*component.info, value, [&](uint32_t& slot) {
-                slot = slot == kNoMaterialIndex ? INVALID_MATERIAL : materialHandles[slot];
-            });
+            if (references)
+                for (const auto& [fieldIndex, tableIndex] : component.legacyMaterials)
+                    references->push_back(
+                        {entity, component.name, component.info->fields[fieldIndex].offset, tableIndex});
         }
     }
     return firstRoot;
@@ -892,16 +890,15 @@ EntityID ApplyEntities(const SceneData& data, IScene* scene, const std::vector<M
 
 namespace SceneSerializer {
 
-SceneResult SaveToString(std::string& out, IScene* scene, const MaterialRegistry* materials) {
+SceneResult SaveToString(std::string& out, IScene* scene) {
     if (!scene) return Fail("no scene");
-    Capture capture(scene, materials);
+    Capture capture(scene);
     capture.AddAllRoots();
     out = Write(capture.Data());
     return Ok();
 }
 
-SceneResult SaveSubtreeToString(std::string& out, const EntityID root, IScene* scene,
-                                const MaterialRegistry* materials) {
+SceneResult SaveSubtreeToString(std::string& out, const EntityID root, IScene* scene) {
     if (!scene) return Fail("no scene");
     if (root == INVALID_ENTITY) return Fail("invalid root entity");
 
@@ -913,14 +910,15 @@ SceneResult SaveSubtreeToString(std::string& out, const EntityID root, IScene* s
     for (const EntityID e : all) exists |= e == root;
     if (!exists) return Fail("invalid root entity");
 
-    Capture capture(scene, materials);
+    Capture capture(scene);
     capture.AddSubtree(root, -1, 0);
     out = Write(capture.Data());
     return Ok();
 }
 
-SceneResult LoadFromString(const char* text, const size_t length, IScene* scene, MaterialRegistry* materials) {
-    if (!scene || !materials) return Fail("no scene or material registry");
+SceneResult LoadFromString(const char* text, const size_t length, IScene* scene, LegacyMaterials* legacy) {
+    if (!scene) return Fail("no scene");
+    if (legacy) *legacy = {};
 
     SceneData data;
     if (const SceneResult parsed = Parse(text, length, scene->GetComponentRegistry(), &data); !parsed.ok)
@@ -928,43 +926,40 @@ SceneResult LoadFromString(const char* text, const size_t length, IScene* scene,
 
     // Validated — only now is the live scene touched
     scene->Clear();
-    materials->Shutdown();
 
-    std::vector<MaterialHandle> handles;
-    handles.reserve(data.materials.size());
-    for (const MaterialData& m : data.materials)
-        handles.push_back(materials->Create(m.name.c_str(), m.texture, m.tint));
+    std::vector<LegacyMaterials::Reference> references;
+    ApplyEntities(data, scene, INVALID_ENTITY, 0, &references);
 
-    ApplyEntities(data, scene, handles, INVALID_ENTITY, 0);
+    if (!data.materials.empty()) {
+        if (legacy) {
+            for (const MaterialData& m : data.materials) legacy->materials.push_back({m.name, m.texture, m.tint});
+            legacy->references = std::move(references);
+        } else {
+            Log::Warning("Scene load: the file's {} old-style material(s) are not assets yet - open it in the "
+                         "editor to migrate them; until then those entities draw white",
+                         data.materials.size());
+        }
+    }
     return Ok();
 }
 
-SceneResult LoadAdditiveFromString(const char* text, const size_t length, IScene* scene, MaterialRegistry* materials,
-                                   const EntityID parent, EntityID* outFirstRoot) {
-    if (!scene || !materials) return Fail("no scene or material registry");
+SceneResult LoadAdditiveFromString(const char* text, const size_t length, IScene* scene, const EntityID parent,
+                                   EntityID* outFirstRoot) {
+    if (!scene) return Fail("no scene");
 
     SceneData data;
     if (const SceneResult parsed = Parse(text, length, scene->GetComponentRegistry(), &data); !parsed.ok)
         return parsed;
-
-    // Reuse an identical existing material rather than creating a copy
-    std::vector<MaterialHandle> handles;
-    handles.reserve(data.materials.size());
-    for (const MaterialData& m : data.materials) {
-        MaterialHandle match = INVALID_MATERIAL;
-        materials->ForEach([&](const MaterialHandle handle, const MaterialAsset& asset) {
-            if (match == INVALID_MATERIAL && m.name == asset.name && m.texture == asset.texture && m.tint == asset.tint)
-                match = handle;
-        });
-        handles.push_back(match != INVALID_MATERIAL ? match : materials->Create(m.name.c_str(), m.texture, m.tint));
-    }
+    if (!data.materials.empty())
+        Log::Warning("Scene load (additive): {} old-style material(s) are not assets and were left out",
+                     data.materials.size());
 
     // New roots go after the siblings that are already there
     uint32_t existingSiblings = 0;
     if (parent != INVALID_ENTITY) scene->GetChildren(parent, nullptr, 0, &existingSiblings);
     else existingSiblings = scene->GetRootEntities(nullptr, scene->GetAllEntities(nullptr, 0));
 
-    const EntityID firstRoot = ApplyEntities(data, scene, handles, parent, existingSiblings);
+    const EntityID firstRoot = ApplyEntities(data, scene, parent, existingSiblings, nullptr);
     if (outFirstRoot) *outFirstRoot = firstRoot;
     return Ok();
 }
@@ -996,7 +991,6 @@ uint32_t SnapshotComponents(IScene* scene, const ComponentOwner owner, Component
             component.info = info;
             component.bytes.assign(static_cast<const unsigned char*>(value),
                                    static_cast<const unsigned char*>(value) + info->size);
-            // Material fields stay live handles: valid again after the reload
             out->entries.push_back({entity, info->name,
                                     ComponentJson(component, true).dump(-1, ' ', false,
                                                                         OrderedJson::error_handler_t::replace)});
@@ -1028,10 +1022,9 @@ RestoreResult RestoreComponents(IScene* scene, const ComponentSnapshot& snapshot
             wrapped[entry.name] = Json::parse(entry.json, nullptr, false);
 
             std::vector<ComponentData> parsed;
-            // Material fields hold handles here, not table indices: accept any
             const SceneResult ok = wrapped[entry.name].is_discarded()
                 ? Fail("snapshot is not valid JSON")
-                : ParseComponents(wrapped, 0, registry, SIZE_MAX, &parsed, &result.skippedFields);
+                : ParseComponents(wrapped, 0, registry, false, 0, &parsed, &result.skippedFields);
             if (ok.ok) {
                 if (void* value = scene->AddComponent(entry.entity, *parsed[0].info)) {
                     std::memcpy(value, parsed[0].bytes.data(), parsed[0].bytes.size());
@@ -1078,17 +1071,13 @@ uint32_t ResolveUnresolvedComponents(IScene* scene) {
             if (wrapped[name].is_discarded()) continue;
 
             std::vector<ComponentData> parsed;
-            if (const SceneResult result = ParseComponents(wrapped, e, registry, 0, &parsed); !result.ok) {
+            if (const SceneResult result = ParseComponents(wrapped, e, registry, false, 0, &parsed); !result.ok) {
                 Log::Warning("Component '{}' stays unresolved: {}", name, result.message);
                 continue;
             }
 
             void* value = scene->AddComponent(entity, *parsed[0].info);
             if (!value) continue; // layout clash with an existing pool; leave it as it was
-            // Only null material fields get past ParseComponents here (no table
-            // to look indices up in): those mean "no material"
-            ForEachMaterialField(*parsed[0].info, parsed[0].bytes.data(),
-                                 [](uint32_t& slot) { slot = INVALID_MATERIAL; });
             std::memcpy(value, parsed[0].bytes.data(), parsed[0].bytes.size());
             scene->SetUnresolvedComponent(entity, name.c_str(), nullptr);
             ++resolved;
@@ -1097,22 +1086,22 @@ uint32_t ResolveUnresolvedComponents(IScene* scene) {
     return resolved;
 }
 
-SceneResult SaveToFile(const char* path, IScene* scene, const MaterialRegistry* materials) {
+SceneResult SaveToFile(const char* path, IScene* scene) {
     if (!path) return Fail("no file path");
 
     std::string text;
-    if (const SceneResult saved = SaveToString(text, scene, materials); !saved.ok) return saved;
+    if (const SceneResult saved = SaveToString(text, scene); !saved.ok) return saved;
     if (!WriteFileAtomic(path, text.data(), text.size())) return Fail("could not write '%s'", path);
     return Ok();
 }
 
-SceneResult LoadFromFile(const char* path, IScene* scene, MaterialRegistry* materials) {
+SceneResult LoadFromFile(const char* path, IScene* scene, LegacyMaterials* legacy) {
     if (!path) return Fail("no file path");
 
     std::string text;
     if (!ReadWholeFile(path, &text, kMaxSceneFileSize)) return Fail("could not read '%s'", path);
 
-    SceneResult result = LoadFromString(text.data(), text.size(), scene, materials);
+    SceneResult result = LoadFromString(text.data(), text.size(), scene, legacy);
     if (!result.ok) {
         // Prefix the file name so a log line says which scene was broken
         char message[sizeof(result.message)];

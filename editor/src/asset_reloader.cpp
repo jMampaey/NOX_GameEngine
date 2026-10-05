@@ -2,7 +2,7 @@
 #include "asset_events.hpp"
 
 void AssetReloader::Init(EventBus* bus, MeshRegistry* meshes, TextureRegistry* textures,
-                         MaterialAssetRegistry* materials) {
+                         MaterialRegistry* materials) {
     Shutdown();
     if (!bus) return;
 

@@ -655,13 +655,14 @@ TEST_SUITE("AssetWatcher") {
         CHECK_FALSE(fs::exists(fx.dir.SrcFile("scenes/level.obj")));
 
         // ...and it is a scene the serializer opens, with nothing in it
-        SceneManager     scene;
-        MaterialRegistry materials;
+        SceneManager scene;
         scene.Init();
         const std::string path = fx.dir.SrcFile("scenes/New Scene.noxscene").string();
-        const SceneResult loaded = SceneSerializer::LoadFromFile(path.c_str(), &scene, &materials);
+        SceneSerializer::LegacyMaterials legacy;
+        const SceneResult loaded = SceneSerializer::LoadFromFile(path.c_str(), &scene, &legacy);
         CHECK_MESSAGE(loaded.ok, loaded.message);
         CHECK(scene.GetAllEntities(nullptr, 0) == 0);
+        CHECK(legacy.Empty()); // written in the current format
     }
 
     TEST_CASE("CurrentWarnings reflects the latest poll, known warnings aren't repeated") {

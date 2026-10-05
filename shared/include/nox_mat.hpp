@@ -40,7 +40,7 @@ struct NoxMatFile {
     uint32_t version;  // must equal NOX_MAT_VERSION
     AssetID  id;       // the material this file was cooked from
     AssetID  texture;  // INVALID_ASSET = untextured
-    uint32_t tint;     // packed RGBA, as MaterialAsset::tint
+    uint32_t tint;     // packed RGBA (Math::PackRGBA layout)
     uint32_t reserved; // 0; keeps the struct a multiple of 8
 };
 static_assert(sizeof(NoxMatFile) == 48, "NoxMatFile must be 48 bytes");

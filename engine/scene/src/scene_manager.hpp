@@ -60,8 +60,8 @@ public:
 
     uint32_t GetRootEntities(EntityID* outBuffer, uint32_t maxCount) override;
 
-    void SetMaterial(EntityID entity, MaterialHandle handle, uint32_t tintOverride = 0xFFFFFFFF) override;
-    void GetMaterial(EntityID entity, MaterialHandle* outHandle, uint32_t* outTint) override;
+    void SetMaterial(EntityID entity, AssetID material, uint32_t tintOverride = 0xFFFFFFFF) override;
+    void GetMaterial(EntityID entity, AssetID* outMaterial, uint32_t* outTint) override;
 
     void Clear() override;
     void SetEntityName(EntityID entity, const char* name) override;

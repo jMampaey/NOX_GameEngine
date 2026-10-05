@@ -16,7 +16,7 @@ bool PlayController::Play() {
     if (m_mode != Mode::Edit || !m_scene) return false;
 
     // Snapshot first: if it can't be taken, Stop couldn't restore anything
-    if (const SceneResult saved = SceneSerializer::SaveToString(m_snapshot, m_scene, m_materials); !saved.ok) {
+    if (const SceneResult saved = SceneSerializer::SaveToString(m_snapshot, m_scene); !saved.ok) {
         Log::Error("Play: could not snapshot the scene ({}) - staying in Edit mode", saved.message);
         m_snapshot.clear();
         return false;
@@ -48,7 +48,7 @@ void PlayController::Stop() {
 
     // Everything that happened while playing is discarded (Decision 8)
     if (const SceneResult restored =
-            SceneSerializer::LoadFromString(m_snapshot.data(), m_snapshot.size(), m_scene, m_materials);
+            SceneSerializer::LoadFromString(m_snapshot.data(), m_snapshot.size(), m_scene);
         !restored.ok) {
         // Can't happen for a snapshot this build just wrote — but never leave
         // the editor in Play mode because of it

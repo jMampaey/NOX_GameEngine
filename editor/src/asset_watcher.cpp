@@ -516,12 +516,13 @@ bool AssetWatcher::CreateScene(const std::string& relative, std::string* reason)
     fs::create_directories(path.parent_path(), error);
     if (error) return refuse("cannot create the folder: " + error.message());
 
-    // The smallest file SceneSerializer accepts: the header and two empty
-    // tables. Opening it gives an empty scene; the first save fills it in.
+    // The smallest file SceneSerializer accepts: the header and an empty
+    // entity list (no materials table since v3 — materials are assets).
+    // Opening it gives an empty scene; the first save fills it in.
     std::ofstream file(path, std::ios::binary);
     if (!file) return refuse("cannot open the file for writing");
     file << "{\n  \"format\": \"noxscene\",\n  \"version\": " << NOX_SCENE_VERSION
-         << ",\n  \"materials\": [],\n  \"entities\": []\n}\n";
+         << ",\n  \"entities\": []\n}\n";
     if (!file) return refuse("could not write the file");
     return true;
 }

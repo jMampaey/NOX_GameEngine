@@ -100,8 +100,7 @@ TEST_SUITE("SceneEdit") {
     }
 
     TEST_CASE("Duplicate copies the subtree with its components under the same parent") {
-        SceneManager     scene;
-        MaterialRegistry materials;
+        SceneManager   scene;
         const EntityID parent = SceneEdit::CreateEntity(&scene, "Parent");
         const EntityID box    = SceneEdit::CreateEntity(&scene, "Box", parent);
         SceneEdit::CreateEntity(&scene, "Other", parent);
@@ -110,12 +109,13 @@ TEST_SUITE("SceneEdit") {
         const AssetID mesh = AssetID::Generate();
         scene.SetLocalPosition(box, {1.f, 2.f, 3.f});
         scene.SetMesh(box, mesh);
-        scene.SetMaterial(box, materials.Create("Wood"), 0xFF00FF00);
+        const AssetID wood = AssetID::Generate(); // a material asset
+        scene.SetMaterial(box, wood, 0xFF00FF00);
         const RigidBodyDesc body;
         scene.SetRigidBody(box, &body);
         scene.SetLocalPosition(lid, {0.f, 1.f, 0.f});
 
-        const EntityID copy = SceneEdit::Duplicate(&scene, &materials, box);
+        const EntityID copy = SceneEdit::Duplicate(&scene, box);
         REQUIRE(copy != INVALID_ENTITY);
         CHECK(copy != box);
         CHECK(scene.GetParent(copy) == parent);
@@ -130,27 +130,24 @@ TEST_SUITE("SceneEdit") {
         CHECK(copiedMesh == mesh);
         CHECK(scene.GetRigidBody(copy, nullptr));
 
-        MaterialHandle original, copied;
-        uint32_t       tint = 0;
-        scene.GetMaterial(box, &original, nullptr);
+        AssetID  copied;
+        uint32_t tint = 0;
         scene.GetMaterial(copy, &copied, &tint);
-        CHECK(copied == original);    // shared, not copied
+        CHECK(copied == wood); // the same material asset: shared, not copied
         CHECK(tint == 0xFF00FF00);
-        CHECK(materials.Count() == 1);
     }
 
     TEST_CASE("Duplicate of a root appends a root, of an unknown entity fails") {
-        SceneManager     scene;
-        MaterialRegistry materials;
+        SceneManager   scene;
         const EntityID a = SceneEdit::CreateEntity(&scene, "A");
         SceneEdit::CreateEntity(&scene, "B");
 
-        const EntityID copy = SceneEdit::Duplicate(&scene, &materials, a);
+        const EntityID copy = SceneEdit::Duplicate(&scene, a);
         REQUIRE(copy != INVALID_ENTITY);
         CHECK(scene.GetParent(copy) == INVALID_ENTITY);
         CHECK(RootNames(scene) == std::vector<std::string>{"A", "B", "A"});
 
-        CHECK(SceneEdit::Duplicate(&scene, &materials, 999u) == INVALID_ENTITY);
+        CHECK(SceneEdit::Duplicate(&scene, 999u) == INVALID_ENTITY);
         CHECK(scene.GetAllEntities(nullptr, 0) == 3);
     }
 }

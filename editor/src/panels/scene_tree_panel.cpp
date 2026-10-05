@@ -254,7 +254,7 @@ void SceneTreePanel::ApplyPendingAction() {
             break;
 
         case Action::Duplicate:
-            if (const EntityID copy = SceneEdit::Duplicate(m_scene, m_materials, target); copy != INVALID_ENTITY) {
+            if (const EntityID copy = SceneEdit::Duplicate(m_scene, target); copy != INVALID_ENTITY) {
                 m_selected = copy;
                 MarkDirty();
             }

@@ -66,17 +66,17 @@ bool IsInSubtree(IScene* scene, const EntityID root, const EntityID entity) {
     return false;
 }
 
-EntityID Duplicate(IScene* scene, MaterialRegistry* materials, const EntityID entity) {
-    if (!scene || !materials) return INVALID_ENTITY;
+EntityID Duplicate(IScene* scene, const EntityID entity) {
+    if (!scene) return INVALID_ENTITY;
 
     std::string text;
-    if (const SceneResult saved = SceneSerializer::SaveSubtreeToString(text, entity, scene, materials); !saved.ok) {
+    if (const SceneResult saved = SceneSerializer::SaveSubtreeToString(text, entity, scene); !saved.ok) {
         Log::Error("Duplicate: {}", saved.message);
         return INVALID_ENTITY;
     }
 
     EntityID copy = INVALID_ENTITY;
-    if (const SceneResult loaded = SceneSerializer::LoadAdditiveFromString(text.data(), text.size(), scene, materials,
+    if (const SceneResult loaded = SceneSerializer::LoadAdditiveFromString(text.data(), text.size(), scene,
                                                                          scene->GetParent(entity), &copy);
         !loaded.ok) {
         Log::Error("Duplicate: {}", loaded.message);

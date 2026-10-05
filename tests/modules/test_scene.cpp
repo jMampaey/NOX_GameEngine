@@ -512,33 +512,39 @@ TEST_SUITE("Scene - transforms") {
 }
 
 // ── Materials ──────────────────────────────────────────────────────────────
+// nox.Material refers to a material ASSET by AssetID (Phase 19). The scene
+// doesn't care whether the asset exists or is loaded — only the ID is stored.
+
+namespace {
+    AssetID Mat(const uint64_t n) { return AssetID{0x4D41540000000000ull + n, n}; }
+}
 
 TEST_SUITE("Scene - materials") {
-    TEST_CASE("Entity with no MaterialComponent returns INVALID_MATERIAL") {
+    TEST_CASE("Entity with no MaterialComponent returns INVALID_ASSET") {
         SceneManager scene;
         scene.Init();
 
         const EntityID e = scene.CreateEntity("A");
-        auto h = 42u;
+        AssetID material = Mat(42);
         auto tint = 0u;
-        scene.GetMaterial(e, &h, &tint);
+        scene.GetMaterial(e, &material, &tint);
 
-        CHECK(h    == INVALID_MATERIAL);
+        CHECK(material == INVALID_ASSET);
         CHECK(tint == 0xFFFFFFFF);
     }
 
-    TEST_CASE("SetMaterial / GetMaterial round-trip preserves handle and tint") {
+    TEST_CASE("SetMaterial / GetMaterial round-trip preserves the asset ID and tint") {
         SceneManager scene;
         scene.Init();
 
         const EntityID e = scene.CreateEntity("A");
-        scene.SetMaterial(e, 7u, 0xFF0000FF);
+        scene.SetMaterial(e, Mat(7), 0xFF0000FF);
 
-        MaterialHandle h = INVALID_MATERIAL;
+        AssetID material;
         auto tint = 0u;
-        scene.GetMaterial(e, &h, &tint);
+        scene.GetMaterial(e, &material, &tint);
 
-        CHECK(h    == 7u);
+        CHECK(material == Mat(7));
         CHECK(tint == 0xFF0000FF);
     }
 
@@ -547,46 +553,46 @@ TEST_SUITE("Scene - materials") {
         scene.Init();
 
         const EntityID e = scene.CreateEntity("A");
-        scene.SetMaterial(e, 1u, 0xFFFFFFFF);
-        scene.SetMaterial(e, 2u, 0xFF0000FF); // overwrite
+        scene.SetMaterial(e, Mat(1), 0xFFFFFFFF);
+        scene.SetMaterial(e, Mat(2), 0xFF0000FF); // overwrite
 
-        MaterialHandle h = INVALID_MATERIAL;
+        AssetID material;
         auto tint = 0u;
-        scene.GetMaterial(e, &h, &tint);
+        scene.GetMaterial(e, &material, &tint);
 
-        CHECK(h    == 2u);
+        CHECK(material == Mat(2));
         CHECK(tint == 0xFF0000FF);
     }
 
-    TEST_CASE("SetMaterial with INVALID_MATERIAL removes the component") {
+    TEST_CASE("SetMaterial with INVALID_ASSET removes the component") {
         SceneManager scene;
         scene.Init();
 
         const EntityID e = scene.CreateEntity("A");
-        scene.SetMaterial(e, 5u, 0xAABBCCDD);
-        scene.SetMaterial(e, INVALID_MATERIAL); // remove
+        scene.SetMaterial(e, Mat(5), 0xAABBCCDD);
+        scene.SetMaterial(e, INVALID_ASSET); // remove
 
-        auto h = 99u;
+        AssetID material = Mat(99);
         auto tint = 0u;
-        scene.GetMaterial(e, &h, &tint);
+        scene.GetMaterial(e, &material, &tint);
 
-        CHECK(h    == INVALID_MATERIAL);
+        CHECK(material == INVALID_ASSET);
         CHECK(tint == 0xFFFFFFFF);
     }
 
-    TEST_CASE("SetMaterial with INVALID_MATERIAL on entity with no component is a no-op") {
+    TEST_CASE("SetMaterial with INVALID_ASSET on entity with no component is a no-op") {
         SceneManager scene;
         scene.Init();
 
         const EntityID e = scene.CreateEntity("A");
         // Must not crash — entity never had a MaterialComponent
-        scene.SetMaterial(e, INVALID_MATERIAL);
+        scene.SetMaterial(e, INVALID_ASSET);
 
-        auto h = 99u;
+        AssetID material = Mat(99);
         auto tint = 0u;
-        scene.GetMaterial(e, &h, &tint);
+        scene.GetMaterial(e, &material, &tint);
 
-        CHECK(h    == INVALID_MATERIAL);
+        CHECK(material == INVALID_ASSET);
         CHECK(tint == 0xFFFFFFFF);
     }
 
@@ -595,7 +601,7 @@ TEST_SUITE("Scene - materials") {
         scene.Init();
 
         const EntityID e = scene.CreateEntity("A");
-        scene.SetMaterial(e, 3u); // no tint arg — should default to 0xFFFFFFFF
+        scene.SetMaterial(e, Mat(3)); // no tint arg — should default to 0xFFFFFFFF
 
         auto tint = 0u;
         scene.GetMaterial(e, nullptr, &tint);
@@ -608,28 +614,28 @@ TEST_SUITE("Scene - materials") {
         scene.Init();
 
         const EntityID e = scene.CreateEntity("A");
-        scene.SetMaterial(e, 1u, 0xFF0000FF);
+        scene.SetMaterial(e, Mat(1), 0xFF0000FF);
         scene.GetMaterial(e, nullptr, nullptr); // must not crash
     }
 
-    TEST_CASE("Two entities can hold the same material handle independently") {
+    TEST_CASE("Two entities can use the same material asset independently") {
         SceneManager scene;
         scene.Init();
 
         const EntityID a = scene.CreateEntity("A");
         const EntityID b = scene.CreateEntity("B");
 
-        // Both share handle 4, but with different tint overrides
-        scene.SetMaterial(a, 4u, 0xFF0000FF);
-        scene.SetMaterial(b, 4u, 0xFF00FF00);
+        // Both use material 4, with different tint overrides
+        scene.SetMaterial(a, Mat(4), 0xFF0000FF);
+        scene.SetMaterial(b, Mat(4), 0xFF00FF00);
 
-        MaterialHandle hA = INVALID_MATERIAL, hB = INVALID_MATERIAL;
+        AssetID materialA, materialB;
         auto tintA = 0u, tintB = 0u;
-        scene.GetMaterial(a, &hA, &tintA);
-        scene.GetMaterial(b, &hB, &tintB);
+        scene.GetMaterial(a, &materialA, &tintA);
+        scene.GetMaterial(b, &materialB, &tintB);
 
-        CHECK(hA == 4u);
-        CHECK(hB == 4u);
+        CHECK(materialA == Mat(4));
+        CHECK(materialB == Mat(4));
         CHECK(tintA == 0xFF0000FF);
         CHECK(tintB == 0xFF00FF00);
     }
@@ -755,13 +761,13 @@ TEST_SUITE("Scene - components and queries") {
         const RigidBodyDesc desc;
         scene.SetMesh(e, AssetID::Generate());
         scene.SetRigidBody(e, &desc);
-        scene.SetMaterial(e, 3u);
+        scene.SetMaterial(e, Mat(3));
 
         scene.SetMesh(e, INVALID_ASSET); // removing the mesh keeps the rest
         CHECK(scene.GetRigidBody(e, nullptr));
-        MaterialHandle material = INVALID_MATERIAL;
+        AssetID material;
         scene.GetMaterial(e, &material, nullptr);
-        CHECK(material == 3u);
+        CHECK(material == Mat(3));
     }
 
     TEST_CASE("GetParent returns the parent, INVALID_ENTITY for roots and unknown entities") {

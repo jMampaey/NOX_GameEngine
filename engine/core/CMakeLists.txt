@@ -14,7 +14,6 @@ target_sources(engine.core.objects PRIVATE
         src/ecs/component_registry.cpp
         src/events/event_bus.cpp
         src/resources/material_registry.cpp
-        src/resources/material_asset_registry.cpp
         src/resources/mesh_loader.cpp
         src/resources/mesh_registry.cpp
         src/resources/texture_loader.cpp

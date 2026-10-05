@@ -1,7 +1,6 @@
 ﻿#include <doctest/doctest.h>
 #include "scene_serializer.hpp"
 #include "scene_manager.hpp"
-#include "material_registry.hpp"
 #include "support/test_file_io.hpp"
 
 #include <cstdio>
@@ -11,7 +10,7 @@
 #include <vector>
 
 // ── SceneSerializer tests (Phase 14, Step 2) ───────────────────────────────
-// Real SceneManager + MaterialRegistry, no renderer. Round trips are compared
+// Real SceneManager, no renderer, no registries. Round trips are compared
 // field by field with exact == (floats survive JSON exactly), and every
 // rejection must leave the live scene untouched.
 
@@ -21,21 +20,22 @@ const AssetID k_cubeMesh    = {0x50f43bc6afc345a2ull, 0xb14d19633300de37ull};
 const AssetID k_floorMesh   = {0x0900a0ed57984027ull, 0xb34f94868db7b885ull};
 const AssetID k_checkerTex  = {0x5db91123181f43baull, 0xb75a792fa740a1b3ull};
 const AssetID k_gridTex     = {0xe40e4eb2b20c41dbull, 0x8bd8ebb71a1d847dull};
+// Material assets (Phase 19): only their IDs are in a scene
+const AssetID k_checkerMat  = {0x3a7c1e9d4b2f4c81ull, 0x9e05d6a2b7c84f13ull};
+const AssetID k_gridMat     = {0x71d4a0c8e93b4f26ull, 0xa18c5e7f2d6b4e90ull};
 
 // ── Scene builders ─────────────────────────────────────────────────────────
 
 struct Scene {
-    SceneManager     scene;
-    MaterialRegistry materials;
+    SceneManager scene;
 };
 
 // Floor + box like the game today, a small hierarchy with reordered siblings,
-// every rigidbody shape and motion type, a shared material, an unused
-// material, and floats that don't have short decimal forms
+// every rigidbody shape and motion type, a shared material, and floats that
+// don't have short decimal forms
 void BuildRichScene(Scene& s) {
-    const MaterialHandle checker = s.materials.Create("checker", k_checkerTex, 0xFFFFFFFF);
-    const MaterialHandle grid    = s.materials.Create("grid", k_gridTex, 0xFF8040C0);
-    s.materials.Create("unused", k_checkerTex, 0x12345678); // referenced by nothing — not saved
+    const AssetID checker = k_checkerMat;
+    const AssetID grid    = k_gridMat;
 
     const EntityID floor = s.scene.CreateEntity("Floor");
     s.scene.SetSiblingOrder(floor, 0);
@@ -94,12 +94,12 @@ void BuildRichScene(Scene& s) {
 
 std::string Save(Scene& s) {
     std::string text;
-    REQUIRE(SceneSerializer::SaveToString(text, &s.scene, &s.materials).ok);
+    REQUIRE(SceneSerializer::SaveToString(text, &s.scene).ok);
     return text;
 }
 
-SceneResult Load(Scene& s, const std::string& text) {
-    return SceneSerializer::LoadFromString(text.data(), text.size(), &s.scene, &s.materials);
+SceneResult Load(Scene& s, const std::string& text, SceneSerializer::LegacyMaterials* legacy = nullptr) {
+    return SceneSerializer::LoadFromString(text.data(), text.size(), &s.scene, legacy);
 }
 
 // ── Deep comparison ────────────────────────────────────────────────────────
@@ -141,21 +141,12 @@ void CheckSameEntity(Scene& a, const EntityID ea, Scene& b, const EntityID eb) {
     CHECK(hasMeshA == hasMeshB);
     if (hasMeshA && hasMeshB) CHECK(ma == mb);
 
-    MaterialHandle ha, hb;
+    AssetID  matA, matB;
     uint32_t ta, tb;
-    a.scene.GetMaterial(ea, &ha, &ta);
-    b.scene.GetMaterial(eb, &hb, &tb);
-    CHECK((ha == INVALID_MATERIAL) == (hb == INVALID_MATERIAL));
-    if (ha != INVALID_MATERIAL && hb != INVALID_MATERIAL) {
-        CHECK(ta == tb);
-        const MaterialAsset* assetA = a.materials.Get(ha);
-        const MaterialAsset* assetB = b.materials.Get(hb);
-        REQUIRE(assetA != nullptr);
-        REQUIRE(assetB != nullptr);
-        CHECK(strcmp(assetA->name, assetB->name) == 0);
-        CHECK(assetA->texture == assetB->texture);
-        CHECK(assetA->tint == assetB->tint);
-    }
+    a.scene.GetMaterial(ea, &matA, &ta);
+    b.scene.GetMaterial(eb, &matB, &tb);
+    CHECK(matA == matB); // the same material ASSET
+    CHECK(ta == tb);
 
     RigidBodyDesc da, db;
     const bool hasBodyA = a.scene.GetRigidBody(ea, &da), hasBodyB = b.scene.GetRigidBody(eb, &db);
@@ -187,9 +178,8 @@ void CheckSameScene(Scene& a, Scene& b) {
 void CheckRejected(const std::string& text, const char* expectedMessagePart = nullptr) {
     CAPTURE(text);
     Scene target;
-    const MaterialHandle keep = target.materials.Create("keep");
     const EntityID existing = target.scene.CreateEntity("Existing");
-    target.scene.SetMaterial(existing, keep);
+    target.scene.SetMaterial(existing, k_checkerMat);
 
     const SceneResult result = Load(target, text);
     CHECK_FALSE(result.ok);
@@ -198,8 +188,9 @@ void CheckRejected(const std::string& text, const char* expectedMessagePart = nu
 
     CHECK(target.scene.GetAllEntities(nullptr, 0) == 1);
     CHECK(target.scene.FindEntityByName("Existing") == existing);
-    CHECK(target.materials.Count() == 1);
-    CHECK(target.materials.Get(keep) != nullptr);
+    AssetID material;
+    target.scene.GetMaterial(existing, &material, nullptr);
+    CHECK(material == k_checkerMat);
 }
 
 // A minimal valid file with one entity; `entityExtra` is spliced into the
@@ -237,19 +228,20 @@ TEST_SUITE("SceneSerializer - round trip") {
         CHECK(Save(loaded) == first);
     }
 
-    TEST_CASE("A shared material stays shared, and unused materials aren't saved") {
+    TEST_CASE("Materials are saved as asset UUIDs, with no materials table") {
         Scene original;
         BuildRichScene(original);
+        const std::string text = Save(original);
+        CHECK(text.find(R"("materials")") == std::string::npos);
+        CHECK(text.find("3a7c1e9d-4b2f-4c81-9e05-d6a2b7c84f13") != std::string::npos); // k_checkerMat
 
         Scene loaded;
-        REQUIRE(Load(loaded, Save(original)).ok);
-        CHECK(loaded.materials.Count() == 2); // "unused" was dropped
-
-        MaterialHandle boxMaterial, ballMaterial;
+        REQUIRE(Load(loaded, text).ok);
+        AssetID boxMaterial, ballMaterial;
         loaded.scene.GetMaterial(loaded.scene.FindEntityByName("Box"), &boxMaterial, nullptr);
         loaded.scene.GetMaterial(loaded.scene.FindEntityByName("Ball"), &ballMaterial, nullptr);
-        CHECK(boxMaterial != INVALID_MATERIAL);
-        CHECK(boxMaterial == ballMaterial); // one handle, as before saving
+        CHECK(boxMaterial == k_checkerMat);
+        CHECK(ballMaterial == k_checkerMat); // shared, as before saving
     }
 
     TEST_CASE("Sibling order follows the order field, not creation order") {
@@ -271,36 +263,32 @@ TEST_SUITE("SceneSerializer - round trip") {
         loaded.scene.CreateEntity("Old"); // must be cleared by the load
         REQUIRE(Load(loaded, Save(empty)).ok);
         CHECK(loaded.scene.GetAllEntities(nullptr, 0) == 0);
-        CHECK(loaded.materials.Count() == 0);
     }
 
-    TEST_CASE("Loading replaces the previous scene and materials") {
+    TEST_CASE("Loading replaces the previous scene") {
         Scene original;
         BuildRichScene(original);
 
         Scene target;
         target.scene.CreateEntity("Leftover");
-        target.materials.Create("leftover");
 
         REQUIRE(Load(target, Save(original)).ok);
         CHECK(target.scene.FindEntityByName("Leftover") == INVALID_ENTITY);
-        CHECK(target.materials.Count() == 2);
         CheckSameScene(original, target);
     }
 
-    TEST_CASE("An entity whose material was deleted is saved without one") {
+    TEST_CASE("A reference to a material that doesn't exist is kept, like a mesh's") {
+        // Whether the asset exists is the editor's business (missing-asset
+        // warnings); the file keeps the reference so nothing is lost
         Scene original;
-        const MaterialHandle gone = original.materials.Create("gone");
-        const EntityID e = original.scene.CreateEntity("E");
-        original.scene.SetMaterial(e, gone);
-        original.materials.Destroy(gone);
+        const AssetID unknown = {0x1111222233334444ull, 0x8555666677778888ull};
+        original.scene.SetMaterial(original.scene.CreateEntity("E"), unknown);
 
         Scene loaded;
         REQUIRE(Load(loaded, Save(original)).ok);
-        MaterialHandle handle = 0;
-        loaded.scene.GetMaterial(loaded.scene.FindEntityByName("E"), &handle, nullptr);
-        CHECK(handle == INVALID_MATERIAL);
-        CHECK(loaded.materials.Count() == 0);
+        AssetID material;
+        loaded.scene.GetMaterial(loaded.scene.FindEntityByName("E"), &material, nullptr);
+        CHECK(material == unknown);
     }
 
     TEST_CASE("A well-formed but unknown mesh UUID still loads") {
@@ -337,9 +325,17 @@ TEST_SUITE("SceneSerializer - round trip") {
               "mesh": "3f2a9c1e-7b4d-4e21-9a0f-5c8d2e6b1a47",
               "material": { "index": 0, "tintOverride": "FFFFFFFF" },
               "rigidbody": { "shape": "box", "motion": "dynamic", "halfExtents": [0.5, 0.5, 0.5], "mass": 1.0 } } ] })";
-        Scene target;
-        REQUIRE(Load(target, example).ok);
+        Scene                            target;
+        SceneSerializer::LegacyMaterials legacy;
+        REQUIRE(Load(target, example, &legacy).ok);
         CHECK(target.scene.GetAllEntities(nullptr, 0) == 2);
+
+        // v1: the table comes back for migration (Phase 19)
+        REQUIRE(legacy.materials.size() == 2);
+        CHECK(legacy.materials[1].name == "grid");
+        REQUIRE(legacy.references.size() == 2);
+        CHECK(legacy.references[0].entity == target.scene.FindEntityByName("Floor"));
+        CHECK(legacy.references[0].materialIndex == 1);
 
         RigidBodyDesc body;
         REQUIRE(target.scene.GetRigidBody(target.scene.FindEntityByName("Floor"), &body));
@@ -361,7 +357,7 @@ TEST_SUITE("SceneSerializer - rejected files leave the scene untouched") {
     }
 
     TEST_CASE("Wrong version") {
-        CheckRejected(R"({ "format": "noxscene", "version": 3, "entities": [] })", "version: 3 is not supported");
+        CheckRejected(R"({ "format": "noxscene", "version": 4, "entities": [] })", "version: 4 is not supported");
         CheckRejected(R"({ "format": "noxscene", "version": 0, "entities": [] })", "version: 0 is not supported");
     }
 
@@ -417,22 +413,20 @@ TEST_SUITE("SceneSerializer - rejected files leave the scene untouched") {
 
 TEST_SUITE("SceneSerializer - subtree and additive load") {
 
-    TEST_CASE("Duplicating a subtree adds a copy after its siblings and reuses its materials") {
+    TEST_CASE("Duplicating a subtree adds a copy after its siblings and shares its materials") {
         Scene s;
         BuildRichScene(s);
-        const uint32_t entitiesBefore  = s.scene.GetAllEntities(nullptr, 0);
-        const uint32_t materialsBefore = s.materials.Count();
+        const uint32_t entitiesBefore = s.scene.GetAllEntities(nullptr, 0);
         const EntityID group = s.scene.FindEntityByName("Group");
         const EntityID b     = Children(s.scene, group)[1]; // "B", with child "Ball"
 
         std::string text;
-        REQUIRE(SceneSerializer::SaveSubtreeToString(text, b, &s.scene, &s.materials).ok);
+        REQUIRE(SceneSerializer::SaveSubtreeToString(text, b, &s.scene).ok);
 
         EntityID copy = INVALID_ENTITY;
-        REQUIRE(SceneSerializer::LoadAdditiveFromString(text.data(), text.size(), &s.scene, &s.materials, group, &copy).ok);
+        REQUIRE(SceneSerializer::LoadAdditiveFromString(text.data(), text.size(), &s.scene, group, &copy).ok);
 
         CHECK(s.scene.GetAllEntities(nullptr, 0) == entitiesBefore + 2); // B + Ball
-        CHECK(s.materials.Count() == materialsBefore);                    // "checker" reused, not copied
         REQUIRE(copy != INVALID_ENTITY);
         CHECK(NameOf(s.scene, copy) == "B");
 
@@ -444,10 +438,11 @@ TEST_SUITE("SceneSerializer - subtree and additive load") {
         REQUIRE(copyChildren.size() == 1);
         CHECK(NameOf(s.scene, copyChildren[0]) == "Ball");
 
-        MaterialHandle original, duplicated;
+        AssetID original, duplicated;
         s.scene.GetMaterial(Children(s.scene, b)[0], &original, nullptr);
         s.scene.GetMaterial(copyChildren[0], &duplicated, nullptr);
-        CHECK(original == duplicated);
+        CHECK(original == k_checkerMat);
+        CHECK(duplicated == original); // the same asset
     }
 
     TEST_CASE("Additive load of roots places them after the existing roots") {
@@ -459,7 +454,7 @@ TEST_SUITE("SceneSerializer - subtree and additive load") {
         BuildRichScene(target);
         const size_t rootsBefore = Roots(target.scene).size();
 
-        REQUIRE(SceneSerializer::LoadAdditiveFromString(text.data(), text.size(), &target.scene, &target.materials).ok);
+        REQUIRE(SceneSerializer::LoadAdditiveFromString(text.data(), text.size(), &target.scene).ok);
         const auto roots = Roots(target.scene);
         REQUIRE(roots.size() == rootsBefore + 1);
         CHECK(NameOf(target.scene, roots.back()) == "Extra");
@@ -470,15 +465,15 @@ TEST_SUITE("SceneSerializer - subtree and additive load") {
         BuildRichScene(s);
         const uint32_t before = s.scene.GetAllEntities(nullptr, 0);
         const std::string broken = "{ nope";
-        CHECK_FALSE(SceneSerializer::LoadAdditiveFromString(broken.data(), broken.size(), &s.scene, &s.materials).ok);
+        CHECK_FALSE(SceneSerializer::LoadAdditiveFromString(broken.data(), broken.size(), &s.scene).ok);
         CHECK(s.scene.GetAllEntities(nullptr, 0) == before);
     }
 
     TEST_CASE("SaveSubtreeToString rejects an entity that isn't in the scene") {
         Scene s;
         std::string text;
-        CHECK_FALSE(SceneSerializer::SaveSubtreeToString(text, INVALID_ENTITY, &s.scene, &s.materials).ok);
-        CHECK_FALSE(SceneSerializer::SaveSubtreeToString(text, 1234u, &s.scene, &s.materials).ok);
+        CHECK_FALSE(SceneSerializer::SaveSubtreeToString(text, INVALID_ENTITY, &s.scene).ok);
+        CHECK_FALSE(SceneSerializer::SaveSubtreeToString(text, 1234u, &s.scene).ok);
     }
 }
 
@@ -490,18 +485,18 @@ TEST_SUITE("SceneSerializer - files") {
         const char* path = "serializer_roundtrip.noxscene";
         Scene original;
         BuildRichScene(original);
-        REQUIRE(SceneSerializer::SaveToFile(path, &original.scene, &original.materials).ok);
+        REQUIRE(SceneSerializer::SaveToFile(path, &original.scene).ok);
         CHECK_FALSE(std::filesystem::exists("serializer_roundtrip.noxscene.tmp"));
 
         Scene loaded;
-        REQUIRE(SceneSerializer::LoadFromFile(path, &loaded.scene, &loaded.materials).ok);
+        REQUIRE(SceneSerializer::LoadFromFile(path, &loaded.scene).ok);
         CheckSameScene(original, loaded);
         std::remove(path);
     }
 
     TEST_CASE("LoadFromFile of a missing file fails and names the file") {
         Scene s;
-        const SceneResult result = SceneSerializer::LoadFromFile("no_such_scene.noxscene", &s.scene, &s.materials);
+        const SceneResult result = SceneSerializer::LoadFromFile("no_such_scene.noxscene", &s.scene);
         CHECK_FALSE(result.ok);
         CHECK(std::string(result.message).find("no_such_scene.noxscene") != std::string::npos);
     }
@@ -514,7 +509,7 @@ TEST_SUITE("SceneSerializer - files") {
         REQUIRE(file.Close());
 
         Scene s;
-        const SceneResult result = SceneSerializer::LoadFromFile(path, &s.scene, &s.materials);
+        const SceneResult result = SceneSerializer::LoadFromFile(path, &s.scene);
         CHECK_FALSE(result.ok);
         CHECK(std::string(result.message).find("serializer_broken.noxscene: version: 7") != std::string::npos);
         std::remove(path);
@@ -612,19 +607,21 @@ TEST_SUITE("SceneSerializer - debug showcase") {
     }
 }
 
-// ── Format version 2 (Phase 17, Step 5c) ───────────────────────────────────
+// ── Format versions 2 (Phase 17, Step 5c) and 3 (Phase 19, Step 3) ─────────
 
-TEST_SUITE("SceneSerializer - version 2") {
+TEST_SUITE("SceneSerializer - versions 2 and 3") {
 
-    TEST_CASE("Saving writes version 2: every component under components, no v1 keys") {
+    TEST_CASE("Saving writes version 3: every component under components, no v1 keys, no materials table") {
         Scene original;
         BuildRichScene(original);
         const std::string text = Save(original);
 
-        CHECK(text.find(R"("version": 2)") != std::string::npos);
-        // ("mesh" is also nox.Mesh's field name, so it can't be checked this way)
+        CHECK(text.find(R"("version": 3)") != std::string::npos);
+        CHECK(text.find(R"("materials")") == std::string::npos);
+        // ("mesh" and "material" are also nox.Mesh's and nox.Material's field
+        // names; v1's material key was an object, so that form is checked)
         for (const char* v1Key : {R"("transform")", R"("rigidbody")", R"("camera")", R"("debugShowcase")",
-                                  R"("material":)"}) {
+                                  R"("material": {)"}) {
             CAPTURE(v1Key);
             CHECK(text.find(v1Key) == std::string::npos);
         }
@@ -636,7 +633,9 @@ TEST_SUITE("SceneSerializer - version 2") {
         CHECK(text.find(R"("motion": "Kinematic")") != std::string::npos);
     }
 
-    TEST_CASE("A version 1 file upgrades: v1 -> load -> save (v2) -> load gives the same scene") {
+    TEST_CASE("A version 1 file upgrades: v1 -> load -> save (v3) -> load gives the same scene") {
+        // (Its material comes back as legacy data — the field itself loads
+        // empty, the tint override is kept — see the old-style materials suite)
         // One v1 entity using every v1 key; the upgrade must keep all of it
         const std::string v1 = MinimalFile(
             R"(, "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -649,17 +648,17 @@ TEST_SUITE("SceneSerializer - version 2") {
         Scene fromV1;
         REQUIRE(Load(fromV1, v1).ok);
 
-        const std::string v2 = Save(fromV1);
-        CHECK(v2.find(R"("version": 2)") != std::string::npos);
+        const std::string v3 = Save(fromV1);
+        CHECK(v3.find(R"("version": 3)") != std::string::npos);
 
-        Scene fromV2;
-        const SceneResult loaded = Load(fromV2, v2);
+        Scene fromV3;
+        const SceneResult loaded = Load(fromV3, v3);
         REQUIRE_MESSAGE(loaded.ok, loaded.message);
-        CheckSameScene(fromV1, fromV2);
-        CHECK(Save(fromV2) == v2); // and v2 is stable from here on
+        CheckSameScene(fromV1, fromV3);
+        CHECK(Save(fromV3) == v3); // and v3 is stable from here on
     }
 
-    TEST_CASE("The rich scene survives a v2 round trip exactly") {
+    TEST_CASE("The rich scene survives a v3 round trip exactly") {
         Scene original;
         BuildRichScene(original);
         Scene loaded;
@@ -697,6 +696,107 @@ TEST_SUITE("SceneSerializer - version 2") {
                       "nox.RigidBody.shape");
         CheckRejected(R"({ "format": "noxscene", "version": 2, "materials": [], "entities": [ { "name": "E", "parent": -1,
             "components": { "nox.Transform": {}, "nox.Material": { "handle": 0 } } } ] })",
-                      "nox.Material.handle");
+                      "nox.Material.material: 0 is out of range"); // "handle" is read as "material" in v2
+    }
+}
+
+// ── Old-style materials (Phase 19, Step 3) ─────────────────────────────────
+// v1 / v2 files had a materials table; it comes back as LegacyMaterials and
+// the material fields load empty, for the editor to migrate.
+
+TEST_SUITE("SceneSerializer - old-style materials") {
+
+    const char* const k_v2WithTable = R"({
+      "format": "noxscene", "version": 2,
+      "materials": [ { "name": "checker", "texture": "5db91123-181f-43ba-b75a-792fa740a1b3", "tint": "FFFFFFFF" },
+                     { "name": "red",     "tint": "FF0000FF" } ],
+      "entities": [
+        { "name": "A", "parent": -1, "order": 0,
+          "components": { "nox.Transform": {}, "nox.Material": { "handle": 1, "tintOverride": "80FFFFFF" } } },
+        { "name": "B", "parent": -1, "order": 1,
+          "components": { "nox.Transform": {}, "nox.Material": { "handle": 0 } } },
+        { "name": "C", "parent": -1, "order": 2,
+          "components": { "nox.Transform": {}, "nox.Material": { "handle": null } } } ] })";
+
+    TEST_CASE("A v2 table comes back with every reference; the fields load empty, tints are kept") {
+        Scene                            target;
+        SceneSerializer::LegacyMaterials legacy;
+        const SceneResult                loaded = Load(target, k_v2WithTable, &legacy);
+        REQUIRE_MESSAGE(loaded.ok, loaded.message);
+
+        REQUIRE(legacy.materials.size() == 2);
+        CHECK(legacy.materials[0].name == "checker");
+        CHECK(legacy.materials[0].texture == k_checkerTex);
+        CHECK(legacy.materials[1].name == "red");
+        CHECK_FALSE(legacy.materials[1].texture.IsValid());
+        CHECK(legacy.materials[1].tint == 0xFF0000FFu);
+
+        REQUIRE(legacy.references.size() == 2); // C's null is no reference
+        const EntityID a = target.scene.FindEntityByName("A");
+        const EntityID b = target.scene.FindEntityByName("B");
+        CHECK(legacy.references[0].entity == a);
+        CHECK(legacy.references[0].component == "nox.Material");
+        CHECK(legacy.references[0].materialIndex == 1);
+        CHECK(legacy.references[1].entity == b);
+        CHECK(legacy.references[1].materialIndex == 0);
+
+        // The reference points at the AssetID inside the component
+        const ComponentInfo* info = target.scene.GetComponentRegistry()->Find("nox.Material");
+        REQUIRE(info != nullptr);
+        CHECK(legacy.references[0].fieldOffset == FindField(*info, "material")->offset);
+
+        AssetID  material = k_checkerMat;
+        uint32_t tint     = 0;
+        target.scene.GetMaterial(a, &material, &tint);
+        CHECK(material == INVALID_ASSET);
+        CHECK(tint == 0x80FFFFFFu);
+    }
+
+    TEST_CASE("A v1 material key becomes a nox.Material with its tint and a reference") {
+        Scene                            target;
+        SceneSerializer::LegacyMaterials legacy;
+        REQUIRE(Load(target, MinimalFile(R"(, "material": { "index": 0, "tintOverride": "FF00FF00" })"), &legacy).ok);
+        REQUIRE(legacy.references.size() == 1);
+        const EntityID e = target.scene.FindEntityByName("E");
+        CHECK(legacy.references[0].entity == e);
+        CHECK(legacy.references[0].component == "nox.Material");
+
+        AssetID  material;
+        uint32_t tint = 0;
+        target.scene.GetMaterial(e, &material, &tint);
+        CHECK(tint == 0xFF00FF00u); // the component is there, waiting for its material
+        CHECK(target.scene.GetComponentData(e, target.scene.GetComponentRegistry()->Find("nox.Material")->id,
+                                            sizeof(MaterialComponent)) != nullptr);
+    }
+
+    TEST_CASE("Without a LegacyMaterials the table is only warned about") {
+        Scene target;
+        REQUIRE(Load(target, k_v2WithTable).ok);
+        CHECK(target.scene.GetAllEntities(nullptr, 0) == 3);
+    }
+
+    TEST_CASE("A v3 file has none") {
+        Scene original;
+        BuildRichScene(original);
+        Scene                            loaded;
+        SceneSerializer::LegacyMaterials legacy;
+        legacy.materials.push_back({"stale", INVALID_ASSET, 0}); // cleared by the load
+        REQUIRE(Load(loaded, Save(original), &legacy).ok);
+        CHECK(legacy.Empty());
+        CHECK(legacy.references.empty());
+    }
+
+    TEST_CASE("A v3 file with a materials table, or an index in a material field, is rejected") {
+        CheckRejected(R"({ "format": "noxscene", "version": 3, "materials": [], "entities": [] })",
+                      "materials: not part of version 3");
+        CheckRejected(R"({ "format": "noxscene", "version": 3, "entities": [ { "name": "E", "parent": -1,
+            "components": { "nox.Transform": {}, "nox.Material": { "material": 0 } } } ] })",
+                      "nox.Material.material: expected a UUID string or null");
+    }
+
+    TEST_CASE("An additive load of an old file adds the entities and leaves the table out") {
+        Scene target;
+        REQUIRE(SceneSerializer::LoadAdditiveFromString(k_v2WithTable, std::strlen(k_v2WithTable), &target.scene).ok);
+        CHECK(target.scene.GetAllEntities(nullptr, 0) == 3);
     }
 }

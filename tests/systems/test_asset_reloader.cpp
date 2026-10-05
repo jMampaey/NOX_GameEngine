@@ -16,7 +16,7 @@ struct Reload {
     EventBus              bus;
     MeshRegistry          meshes;
     TextureRegistry       textures;
-    MaterialAssetRegistry materials;
+    MaterialRegistry materials;
     RecordingRenderer     renderer;
     AssetReloader         reloader;
 

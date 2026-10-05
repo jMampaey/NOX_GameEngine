@@ -595,7 +595,6 @@ void EditorUI::SetSceneDocument(SceneDocument* document, const char* sceneDirect
 
     inspector.SetSceneDocument(document);
     sceneTree.SetSceneDocument(document);
-    materials.SetSceneDocument(document);
     assets.SetSceneDirectory(m_sceneDirectory.c_str());
     assets.onOpenScene = [this](const std::string& path) {
         if (IsEditing()) RequestSceneAction(SceneAction::OpenPath, path);
@@ -801,11 +800,11 @@ void EditorUI::ReportMissingAssets(const std::string& sceneName) {
         AssetID mesh;
         if (m_scene->GetMesh(entities[i], &mesh)) note(mesh);
 
-        if (!m_materials) continue;
-        MaterialHandle material = INVALID_MATERIAL;
-        uint32_t       tint     = 0;
+        AssetID  material;
+        uint32_t tint = 0;
         m_scene->GetMaterial(entities[i], &material, &tint);
-        if (const MaterialAsset* asset = m_materials->Get(material)) note(asset->texture);
+        note(material); // the material asset itself
+        if (const MaterialData* data = m_materials ? m_materials->Get(material) : nullptr) note(data->texture);
     }
 
     if (missing.empty()) return;

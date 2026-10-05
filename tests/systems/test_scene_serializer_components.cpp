@@ -1,14 +1,14 @@
 #include <doctest/doctest.h>
 #include "scene_serializer.hpp"
 #include "scene_manager.hpp"
-#include "material_registry.hpp"
 #include "component_registry.hpp"
 
+#include <cstddef>
 #include <cstring>
 #include <string>
 
 // ── Generic components in .noxscene (Phase 17, Step 4a) ────────────────────
-// Real SceneManager + MaterialRegistry + ComponentRegistry. The test
+// Real SceneManager + ComponentRegistry. The test
 // components define NoxComponentName / NoxDescribeFields by hand instead of
 // using NOX_COMPONENT, which keeps them out of engine.tests' component list
 // (test_reflection.cpp counts it). NOX_META is fine: it only adds metadata.
@@ -64,9 +64,10 @@ namespace serializer_components_test {
     constexpr const char* NoxComponentName(const Marker*) { return "test.Marker"; }
     inline void NoxDescribeFields(const Marker*, ComponentFieldList<Marker>& f) { f.Add("value", &Marker::value); }
 
-    // A component that references a material (Phase 17, Step 5a)
+    // A component that references a material asset (Phase 19; a MaterialHandle
+    // marked .Material() before that)
     struct Paint {
-        uint32_t material = INVALID_MATERIAL;
+        AssetID  material = INVALID_ASSET;
         uint32_t tint     = 0xFFFFFFFF;
     };
     constexpr const char* NoxComponentName(const Paint*) { return "test.Paint"; }
@@ -75,7 +76,7 @@ namespace serializer_components_test {
         f.Add("tint", &Paint::tint);
     }
     NOX_META(Paint) {
-        r.Meta(&Paint::material).Material();
+        r.Meta(&Paint::material).Asset(AssetType::Material);
         r.Meta(&Paint::tint).Color();
     }
 
@@ -116,7 +117,8 @@ namespace serializer_components_test {
         f.Add("rage", &SnapV2::rage);
     }
 
-    const AssetID k_icon = {0x50f43bc6afc345a2ull, 0xb14d19633300de37ull};
+    const AssetID k_icon  = {0x50f43bc6afc345a2ull, 0xb14d19633300de37ull};
+    const AssetID k_stone = {0x2f6b9d0e1c4a4e57ull, 0x93a8c1d2e3f40516ull}; // a material asset
 
     template <typename T>
     void RegisterType(ComponentRegistry& registry) {
@@ -129,7 +131,6 @@ namespace serializer_components_test {
     // A scene whose registry knows Stats and Marker
     struct World {
         SceneManager      scene;
-        MaterialRegistry  materials;
         ComponentRegistry registry;
 
         World() {
@@ -143,15 +144,16 @@ namespace serializer_components_test {
     };
 
     // Wraps one entity's "components" object in a minimal valid scene file
-    std::string SceneWith(const std::string& components) {
-        return R"({"format": "noxscene", "version": 1, "materials": [], "entities": [)"
+    // (version 1, with an empty or the given old-style materials table)
+    std::string SceneWith(const std::string& components, const std::string& materials = "[]") {
+        return R"({"format": "noxscene", "version": 1, "materials": )" + materials + R"(, "entities": [)"
                R"({"name": "E", "parent": -1, "order": 0,)"
                R"( "transform": {"position": [0, 0, 0], "rotation": [0, 0, 0], "scale": [1, 1, 1]},)"
                R"( "components": )" + components + "}]}";
     }
 
-    SceneResult Load(World& world, const std::string& text) {
-        return SceneSerializer::LoadFromString(text.data(), text.size(), &world.scene, &world.materials);
+    SceneResult Load(World& world, const std::string& text, SceneSerializer::LegacyMaterials* legacy = nullptr) {
+        return SceneSerializer::LoadFromString(text.data(), text.size(), &world.scene, legacy);
     }
 
     EntityID OnlyEntity(SceneManager& scene) {
@@ -184,7 +186,7 @@ TEST_SUITE("SceneSerializer - components") {
         source.scene.Add<Marker>(e)->value = -17;
 
         std::string text;
-        REQUIRE(SceneSerializer::SaveToString(text, &source.scene, &source.materials).ok);
+        REQUIRE(SceneSerializer::SaveToString(text, &source.scene).ok);
 
         World target;
         const SceneResult loaded = Load(target, text);
@@ -216,7 +218,7 @@ TEST_SUITE("SceneSerializer - components") {
         stats->colour = 0xFF8000FF;
 
         std::string text;
-        REQUIRE(SceneSerializer::SaveToString(text, &world.scene, &world.materials).ok);
+        REQUIRE(SceneSerializer::SaveToString(text, &world.scene).ok);
         CHECK(text.find(R"("components")") != std::string::npos);
         CHECK(text.find(R"("test.Stats")") != std::string::npos);
         CHECK(text.find(R"("mood": "Angry")") != std::string::npos);
@@ -228,7 +230,7 @@ TEST_SUITE("SceneSerializer - components") {
         World world;
         world.scene.CreateEntity("Plain");
         std::string text;
-        REQUIRE(SceneSerializer::SaveToString(text, &world.scene, &world.materials).ok);
+        REQUIRE(SceneSerializer::SaveToString(text, &world.scene).ok);
         CHECK(text.find(R"("nox.Transform")") != std::string::npos);
         CHECK(text.find(R"("nox.Mesh")") == std::string::npos);
         CHECK(text.find(R"("test.)") == std::string::npos);
@@ -238,7 +240,7 @@ TEST_SUITE("SceneSerializer - components") {
         World world;
         world.scene.Add<Stats>(world.scene.CreateEntity("Calm")); // mood Calm → radius inactive
         std::string text;
-        REQUIRE(SceneSerializer::SaveToString(text, &world.scene, &world.materials).ok);
+        REQUIRE(SceneSerializer::SaveToString(text, &world.scene).ok);
         CHECK(text.find(R"("radius")") == std::string::npos);
         CHECK(text.find(R"("speed")") != std::string::npos);
     }
@@ -317,7 +319,7 @@ TEST_SUITE("SceneSerializer - components") {
         CHECK(std::strcmp(name, "game.Removed") == 0);
 
         std::string text;
-        REQUIRE(SceneSerializer::SaveToString(text, &world.scene, &world.materials).ok);
+        REQUIRE(SceneSerializer::SaveToString(text, &world.scene).ok);
         CHECK(text.find(R"("game.Removed")") != std::string::npos);
         CHECK(text.find(R"("armor": 12)") != std::string::npos);
         CHECK(text.find(R"("a")") != std::string::npos);
@@ -325,17 +327,16 @@ TEST_SUITE("SceneSerializer - components") {
 
     TEST_CASE("An unresolved component becomes real once its type is registered") {
         // Saved without game.dll: kept as JSON...
-        SceneManager     bare;
-        MaterialRegistry bareMaterials;
+        SceneManager bare;
         bare.Init();
         const std::string file = SceneWith(R"({"test.Marker": {"value": 21}})");
-        REQUIRE(SceneSerializer::LoadFromString(file.data(), file.size(), &bare, &bareMaterials).ok);
+        REQUIRE(SceneSerializer::LoadFromString(file.data(), file.size(), &bare).ok);
         const EntityID e = OnlyEntity(bare);
         CHECK(bare.GetUnresolvedComponentCount(e) == 1);
         CHECK_FALSE(bare.HasComponent(e, ComponentID<Marker>()));
 
         std::string text;
-        REQUIRE(SceneSerializer::SaveToString(text, &bare, &bareMaterials).ok);
+        REQUIRE(SceneSerializer::SaveToString(text, &bare).ok);
 
         // ...and loaded with the type registered: a real component again
         World world;
@@ -349,14 +350,13 @@ TEST_SUITE("SceneSerializer - components") {
     TEST_CASE("ResolveUnresolvedComponents turns them into real components once registered") {
         // The editor's startup order: the scene loads BEFORE game.dll registers
         SceneManager      scene;
-        MaterialRegistry  materials;
         ComponentRegistry registry;
         scene.Init();
         scene.SetComponentRegistry(&registry); // still empty
 
         const std::string file = SceneWith(
             R"({"test.Marker": {"value": 5}, "test.Stats": {"level": 500}, "game.Other": {"x": 1}})");
-        REQUIRE(SceneSerializer::LoadFromString(file.data(), file.size(), &scene, &materials).ok);
+        REQUIRE(SceneSerializer::LoadFromString(file.data(), file.size(), &scene).ok);
         const EntityID e = OnlyEntity(scene);
         REQUIRE(scene.GetUnresolvedComponentCount(e) == 3);
         CHECK(SceneSerializer::ResolveUnresolvedComponents(&scene) == 0); // nothing registered yet
@@ -376,47 +376,58 @@ TEST_SUITE("SceneSerializer - components") {
         CHECK(SceneSerializer::ResolveUnresolvedComponents(nullptr) == 0);
     }
 
-    TEST_CASE("A material field is saved as an index into the materials table and loads as a handle") {
+    TEST_CASE("A material field is saved as the material asset's UUID") {
         World source;
-        const MaterialHandle stone = source.materials.Create("Stone", INVALID_ASSET, 0xFF0000FF);
-        source.materials.Create("Unused");
-        Paint* paint = source.scene.Add<Paint>(source.scene.CreateEntity("Wall"));
-        paint->material = stone;
+        Paint* paint    = source.scene.Add<Paint>(source.scene.CreateEntity("Wall"));
+        paint->material = k_stone;
 
         std::string text;
-        REQUIRE(SceneSerializer::SaveToString(text, &source.scene, &source.materials).ok);
-        CHECK(text.find(R"("material": 0)") != std::string::npos); // first (and only) material used
-        CHECK(text.find(R"("Stone")") != std::string::npos);
-        CHECK(text.find(R"("Unused")") == std::string::npos);      // only used materials are saved
+        REQUIRE(SceneSerializer::SaveToString(text, &source.scene).ok);
+        CHECK(text.find(R"("material": "2f6b9d0e-1c4a-4e57-93a8-c1d2e3f40516")") != std::string::npos);
+        CHECK(text.find(R"("materials")") == std::string::npos);
 
         World target;
         const SceneResult loaded = Load(target, text);
         REQUIRE_MESSAGE(loaded.ok, loaded.message);
         const Paint* copy = target.scene.Get<Paint>(OnlyEntity(target.scene));
         REQUIRE(copy != nullptr);
-        const MaterialAsset* asset = target.materials.Get(copy->material);
-        REQUIRE(asset != nullptr);
-        CHECK(std::strcmp(asset->name, "Stone") == 0);
-        CHECK(asset->tint == 0xFF0000FFu);
+        CHECK(copy->material == k_stone);
     }
 
-    TEST_CASE("No material and a deleted material are saved as null") {
+    TEST_CASE("No material is saved as null") {
         World world;
-        const EntityID none    = world.scene.CreateEntity("None");
-        const EntityID deleted = world.scene.CreateEntity("Deleted");
-        world.scene.Add<Paint>(none); // INVALID_MATERIAL by default
-        world.scene.Add<Paint>(deleted)->material = 1234; // not a material in the registry
+        world.scene.Add<Paint>(world.scene.CreateEntity("None")); // INVALID_ASSET by default
 
         std::string text;
-        REQUIRE(SceneSerializer::SaveToString(text, &world.scene, &world.materials).ok);
+        REQUIRE(SceneSerializer::SaveToString(text, &world.scene).ok);
         CHECK(text.find(R"("material": null)") != std::string::npos);
-        CHECK(text.find(R"("material": 0)") == std::string::npos);
 
         World target;
         REQUIRE(Load(target, text).ok);
-        EntityID entities[2];
-        REQUIRE(target.scene.GetAllEntities(entities, 2) == 2);
-        for (const EntityID e : entities) CHECK(target.scene.Get<Paint>(e)->material == INVALID_MATERIAL);
+        CHECK(target.scene.Get<Paint>(OnlyEntity(target.scene))->material == INVALID_ASSET);
+    }
+
+    TEST_CASE("An old file's index in a game component's material field becomes a legacy reference") {
+        World                            world;
+        SceneSerializer::LegacyMaterials legacy;
+        const SceneResult loaded = Load(world, SceneWith(R"({"test.Paint": {"material": 0, "tint": "FF00FF00"}})",
+                                                         R"([{"name": "Stone", "tint": "FF0000FF"}])"),
+                                         &legacy);
+        REQUIRE_MESSAGE(loaded.ok, loaded.message);
+
+        REQUIRE(legacy.materials.size() == 1);
+        CHECK(legacy.materials[0].name == "Stone");
+        REQUIRE(legacy.references.size() == 1);
+        const EntityID e = OnlyEntity(world.scene);
+        CHECK(legacy.references[0].entity == e);
+        CHECK(legacy.references[0].component == "test.Paint");
+        CHECK(legacy.references[0].fieldOffset == offsetof(Paint, material));
+        CHECK(legacy.references[0].materialIndex == 0);
+
+        const Paint* paint = world.scene.Get<Paint>(e);
+        REQUIRE(paint != nullptr);
+        CHECK(paint->material == INVALID_ASSET); // until the editor migrates it
+        CHECK(paint->tint == 0xFF00FF00u);
     }
 
     TEST_CASE("A material index outside the file's materials table rejects the file") {
@@ -427,9 +438,11 @@ TEST_SUITE("SceneSerializer - components") {
         CHECK(std::strstr(loaded.message, "out of range") != nullptr);
     }
 
-    TEST_CASE("Resolving later accepts a null material but not an index (no table to look it up in)") {
+    TEST_CASE("Resolving later accepts a null material but not an old index (no table to look it up in)") {
+        // An unresolved component is kept as JSON; when its type is registered
+        // later the file's table is long gone, so an index can't be resolved —
+        // that component stays unresolved (and is saved back unchanged)
         SceneManager      scene;
-        MaterialRegistry  materials;
         ComponentRegistry registry;
         scene.Init();
         scene.SetComponentRegistry(&registry);
@@ -439,7 +452,7 @@ TEST_SUITE("SceneSerializer - components") {
                                  R"( "components": {"test.Paint": {"material": null}}},)"
                                  R"({"name": "B", "parent": -1, "transform": {"position": [0,0,0], "rotation": [0,0,0], "scale": [1,1,1]},)"
                                  R"( "components": {"test.Paint": {"material": 0}}}]})";
-        REQUIRE(SceneSerializer::LoadFromString(file.data(), file.size(), &scene, &materials).ok);
+        REQUIRE(SceneSerializer::LoadFromString(file.data(), file.size(), &scene).ok);
 
         RegisterType<Paint>(registry);
         CHECK(SceneSerializer::ResolveUnresolvedComponents(&scene) == 1);
@@ -447,7 +460,7 @@ TEST_SUITE("SceneSerializer - components") {
         const EntityID a = scene.FindEntityByName("A");
         const EntityID b = scene.FindEntityByName("B");
         REQUIRE(scene.Get<Paint>(a) != nullptr);
-        CHECK(scene.Get<Paint>(a)->material == INVALID_MATERIAL);
+        CHECK(scene.Get<Paint>(a)->material == INVALID_ASSET);
         CHECK_FALSE(scene.Has<Paint>(b));
         CHECK(scene.GetUnresolvedComponentCount(b) == 1);
     }
@@ -459,7 +472,7 @@ TEST_SUITE("SceneSerializer - components") {
         REQUIRE(world.scene.AddComponent(e, *world.registry.Find("nox.Mesh")) != nullptr);
 
         std::string text;
-        REQUIRE(SceneSerializer::SaveToString(text, &world.scene, &world.materials).ok);
+        REQUIRE(SceneSerializer::SaveToString(text, &world.scene).ok);
         CHECK(text.find(R"("mesh": null)") != std::string::npos);
 
         World target;
@@ -477,10 +490,10 @@ TEST_SUITE("SceneSerializer - components") {
         world.scene.SetUnresolvedComponent(original, "game.Later", R"({"x":1})");
 
         std::string text;
-        REQUIRE(SceneSerializer::SaveSubtreeToString(text, original, &world.scene, &world.materials).ok);
+        REQUIRE(SceneSerializer::SaveSubtreeToString(text, original, &world.scene).ok);
         EntityID copy = INVALID_ENTITY;
-        REQUIRE(SceneSerializer::LoadAdditiveFromString(text.data(), text.size(), &world.scene, &world.materials,
-                                                        INVALID_ENTITY, &copy).ok);
+        REQUIRE(SceneSerializer::LoadAdditiveFromString(text.data(), text.size(), &world.scene, INVALID_ENTITY,
+                                                        &copy).ok);
         REQUIRE(copy != INVALID_ENTITY);
         REQUIRE(world.scene.Get<Marker>(copy) != nullptr);
         CHECK(world.scene.Get<Marker>(copy)->value == 77);
@@ -496,9 +509,9 @@ TEST_SUITE("SceneSerializer - components") {
         world.scene.Add<Stats>(e)->level = 12;
 
         std::string snapshot;
-        REQUIRE(SceneSerializer::SaveToString(snapshot, &world.scene, &world.materials).ok);
+        REQUIRE(SceneSerializer::SaveToString(snapshot, &world.scene).ok);
         world.scene.Get<Stats>(e)->level = 99; // "gameplay" changes it
-        REQUIRE(SceneSerializer::LoadFromString(snapshot.data(), snapshot.size(), &world.scene, &world.materials).ok);
+        REQUIRE(SceneSerializer::LoadFromString(snapshot.data(), snapshot.size(), &world.scene).ok);
 
         const Stats* restored = world.scene.Get<Stats>(OnlyEntity(world.scene));
         REQUIRE(restored != nullptr);
@@ -647,19 +660,18 @@ TEST_SUITE("SceneSerializer - hot-reload snapshot") {
         CHECK(scene.GetUnresolvedComponentCount(e) == 2);
     }
 
-    TEST_CASE("Material fields keep their live handle across the snapshot") {
+    TEST_CASE("Material fields keep their asset ID across the snapshot") {
         World world;
-        const MaterialHandle stone = world.materials.Create("Stone");
         const EntityID e = world.scene.CreateEntity("Wall");
-        world.scene.Add<Paint>(e)->material = stone;
-        world.scene.Add<Paint>(world.scene.CreateEntity("Bare")); // INVALID_MATERIAL
+        world.scene.Add<Paint>(e)->material = k_stone;
+        world.scene.Add<Paint>(world.scene.CreateEntity("Bare")); // INVALID_ASSET
 
         SceneSerializer::ComponentSnapshot snapshot;
         CHECK(SceneSerializer::SnapshotComponents(&world.scene, ComponentOwner::Game, &snapshot) == 2);
         const SceneSerializer::RestoreResult result = SceneSerializer::RestoreComponents(&world.scene, snapshot);
         CHECK(result.restored == 2);
-        CHECK(world.scene.Get<Paint>(e)->material == stone);
-        CHECK(world.scene.Get<Paint>(world.scene.FindEntityByName("Bare"))->material == INVALID_MATERIAL);
+        CHECK(world.scene.Get<Paint>(e)->material == k_stone);
+        CHECK(world.scene.Get<Paint>(world.scene.FindEntityByName("Bare"))->material == INVALID_ASSET);
     }
 
     TEST_CASE("Entities destroyed between snapshot and restore are skipped") {

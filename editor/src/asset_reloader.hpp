@@ -3,7 +3,7 @@
 #include "event_bus.hpp"
 #include "mesh_registry.hpp"
 #include "texture_registry.hpp"
-#include "material_asset_registry.hpp"
+#include "material_registry.hpp"
 
 // ── AssetReloader ──────────────────────────────────────────────────────────
 //
@@ -28,9 +28,9 @@ public:
     AssetReloader(const AssetReloader&)            = delete; // the bus holds a pointer to this
     AssetReloader& operator=(const AssetReloader&) = delete;
 
-    // materials: the Phase 19 material cache (optional until every caller has one)
+    // materials: optional (Phase 19)
     void Init(EventBus* bus, MeshRegistry* meshes, TextureRegistry* textures,
-              MaterialAssetRegistry* materials = nullptr);
+              MaterialRegistry* materials = nullptr);
     void Shutdown();
 
 private:
@@ -41,5 +41,5 @@ private:
     EventBus*        m_bus      = nullptr;
     MeshRegistry*    m_meshes   = nullptr;
     TextureRegistry* m_textures = nullptr;
-    MaterialAssetRegistry* m_materials = nullptr;
+    MaterialRegistry* m_materials = nullptr;
 };

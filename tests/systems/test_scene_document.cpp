@@ -4,6 +4,7 @@
 
 #include "support/cooked_files.hpp"
 
+#include <cstdio>
 #include <filesystem>
 #include <string>
 
@@ -35,7 +36,7 @@ struct Doc {
     std::string SaveSample(const char* name) {
         const EntityID box = scene.CreateEntity("Box");
         scene.SetLocalPosition(box, {1.f, 2.f, 3.f});
-        scene.SetMaterial(box, materials.Create("Checker"));
+        scene.SetMaterial(box, AssetID::Generate()); // a material asset (only its ID is saved)
         REQUIRE(document.SaveAs(Path(name).c_str()).ok);
         return Path(name);
     }
@@ -170,5 +171,42 @@ TEST_SUITE("SceneDocument") {
         CHECK(d.document.DisplayName() == "renamed");
         CHECK(d.document.IsMarkedDirty());
         CHECK(d.document.HasUnsavedChanges());
+    }
+
+    TEST_CASE("A scene with an old-style materials table opens, but can't be saved until migrated") {
+        Doc d;
+        // Version 2: a materials table, nox.Material holding an index into it
+        const std::string v2 = R"({
+  "format": "noxscene", "version": 2,
+  "materials": [ { "name": "Checker", "tint": "FF0000FF" } ],
+  "entities": [
+    { "name": "Box", "parent": -1, "order": 0,
+      "components": { "nox.Transform": {}, "nox.Material": { "handle": 0, "tintOverride": "FFFFFFFF" } } }
+  ]
+})";
+        const std::string path = d.Path("old.noxscene");
+        {
+            FILE* f = nullptr;
+            REQUIRE(fopen_s(&f, path.c_str(), "wb") == 0);
+            fwrite(v2.data(), 1, v2.size(), f);
+            fclose(f);
+        }
+
+        REQUIRE(d.document.Open(path.c_str()).ok);
+        CHECK(d.document.HasLegacyMaterials());
+        REQUIRE(d.document.LegacyMaterials().materials.size() == 1);
+        CHECK(d.document.LegacyMaterials().materials[0].name == "Checker");
+        REQUIRE(d.document.LegacyMaterials().references.size() == 1);
+        CHECK(d.document.LegacyMaterials().references[0].entity == d.scene.FindEntityByName("Box"));
+
+        // Saving would drop the table: refused, and the file is untouched
+        CHECK_FALSE(d.document.Save().ok);
+        CHECK_FALSE(d.document.SaveAs(d.Path("other.noxscene").c_str()).ok);
+        CHECK_FALSE(std::filesystem::exists(d.Path("other.noxscene")));
+        CHECK(d.document.Path() == path);
+
+        d.document.New(); // a new scene has no table
+        CHECK_FALSE(d.document.HasLegacyMaterials());
+        CHECK(d.document.SaveAs(d.Path("new.noxscene").c_str()).ok);
     }
 }

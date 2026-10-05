@@ -28,6 +28,9 @@ struct CountingGame : IGameModule {
     void LoadState(const StateBlob&) override {}
 };
 
+// The box's material asset (only its ID matters: Stop must restore the reference)
+const AssetID kCheckerMaterial = {0xC4EC4E5000000001ull, 0x8000000000000001ull};
+
 struct PlayWorld {
     ScopedModule<IPhysics> module;
     IPhysics*              physics = nullptr;
@@ -60,7 +63,7 @@ struct PlayWorld {
         scene.SetSiblingOrder(box, 1);
         scene.SetLocalPosition(box, {0.25f, 5.f, -0.5f});
         scene.SetLocalRotation(box, {10.f, 20.f, 30.f});
-        scene.SetMaterial(box, materials.Create("Checker", INVALID_ASSET, 0xFF0000FF));
+        scene.SetMaterial(box, kCheckerMaterial, 0xFF0000FF);
         const RigidBodyDesc boxBody;
         scene.SetRigidBody(box, &boxBody);
     }
@@ -120,7 +123,8 @@ TEST_SUITE("PlayController") {
         // Play-time changes that must not survive
         w.scene.SetEntityName(w.scene.FindEntityByName("Floor"), "Renamed");
         w.scene.CreateEntity("SpawnedWhilePlaying");
-        w.materials.SetTint(0, 0xFF00FF00);
+        // (a material's own edits are asset edits, not scene state — Phase 19)
+        w.scene.SetMaterial(w.scene.FindEntityByName("Box"), AssetID::Generate(), 0xFF00FF00);
 
         w.play.Stop();
         CHECK(w.play.IsEditing());
@@ -133,10 +137,11 @@ TEST_SUITE("PlayController") {
         CHECK(w.scene.FindEntityByName("SpawnedWhilePlaying") == INVALID_ENTITY);
         CHECK(w.scene.GetAllEntities(nullptr, 0) == 2);
 
-        MaterialHandle material = INVALID_MATERIAL;
-        w.scene.GetMaterial(w.scene.FindEntityByName("Box"), &material, nullptr);
-        REQUIRE(w.materials.Get(material) != nullptr);
-        CHECK(w.materials.Get(material)->tint == 0xFF0000FF);
+        AssetID  material;
+        uint32_t tint = 0;
+        w.scene.GetMaterial(w.scene.FindEntityByName("Box"), &material, &tint);
+        CHECK(material == kCheckerMaterial);
+        CHECK(tint == 0xFF0000FF);
     }
 
     TEST_CASE("Pause freezes physics and the game, Step advances exactly one frame") {

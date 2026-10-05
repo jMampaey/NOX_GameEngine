@@ -14,9 +14,9 @@ void SceneDocument::Init(IScene* scene, MaterialRegistry* materials, MeshRegistr
 }
 
 void SceneDocument::New() {
-    if (!m_scene || !m_materials) return;
+    if (!m_scene) return;
     m_scene->Clear();
-    m_materials->Shutdown();
+    m_legacy = {};
     m_path.clear();
     ResetBaseline();
     Log::Info("Scene: new, untitled scene");
@@ -24,11 +24,17 @@ void SceneDocument::New() {
 }
 
 SceneResult SceneDocument::Open(const char* path) {
-    const SceneResult result = SceneSerializer::LoadFromFile(path, m_scene, m_materials);
+    SceneSerializer::LegacyMaterials legacy;
+    const SceneResult result = SceneSerializer::LoadFromFile(path, m_scene, &legacy);
     if (!result.ok) {
         Log::Error("Scene: {}", result.message); // scene, path and dirty state unchanged
         return result;
     }
+    m_legacy = std::move(legacy);
+    if (!m_legacy.Empty())
+        Log::Warning("Scene: '{}' has {} old-style material(s) - they draw white and the scene can't be saved "
+                     "until they are migrated to assets",
+                     path, m_legacy.materials.size());
 
     SceneAssets::EnsureLoaded(m_scene, m_materials, m_meshes, m_textures);
     m_path = path;
@@ -48,7 +54,16 @@ SceneResult SceneDocument::Save() {
 }
 
 SceneResult SceneDocument::SaveAs(const char* path) {
-    const SceneResult result = SceneSerializer::SaveToFile(path, m_scene, m_materials);
+    if (!m_legacy.Empty()) {
+        // A v3 file has no materials table: saving now would drop them
+        SceneResult refused;
+        snprintf(refused.message, sizeof(refused.message),
+                 "not saved - the scene still has %zu old-style material(s) to migrate to assets first",
+                 m_legacy.materials.size());
+        Log::Error("Scene: {}", refused.message);
+        return refused;
+    }
+    const SceneResult result = SceneSerializer::SaveToFile(path, m_scene);
     if (!result.ok) {
         Log::Error("Scene: could not save - {}", result.message);
         return result;
@@ -86,7 +101,7 @@ std::string SceneDocument::DisplayName() const {
 
 std::string SceneDocument::Serialize() const {
     std::string text;
-    if (m_scene) SceneSerializer::SaveToString(text, m_scene, m_materials);
+    if (m_scene) SceneSerializer::SaveToString(text, m_scene);
     return text;
 }
 

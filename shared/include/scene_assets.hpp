@@ -7,8 +7,10 @@
 
 // ── SceneAssets ────────────────────────────────────────────────────────────
 //
-// Makes sure every asset a scene refers to is (or will be) loaded: each
-// entity's mesh, and the texture of every material in the registry.
+// Makes sure every asset a scene refers to is (or will be) loaded: every
+// AssetID field of every component (Phase 19: generic, so game components'
+// asset fields count too), routed by the field's asset type. A material's
+// texture follows when the material loads (MaterialRegistry::FlushPending).
 //
 // It doesn't load anything itself — it Requests the IDs, and the registries
 // load them at their next FlushPending. That keeps all GPU uploads at the one
@@ -24,7 +26,7 @@
 
 namespace SceneAssets {
 
-    void EnsureLoaded(IScene* scene, const MaterialRegistry* materials, MeshRegistry* meshes,
-                      TextureRegistry* textures);
+    // Any registry may be null (its assets are skipped)
+    void EnsureLoaded(IScene* scene, MaterialRegistry* materials, MeshRegistry* meshes, TextureRegistry* textures);
 
 } // namespace SceneAssets

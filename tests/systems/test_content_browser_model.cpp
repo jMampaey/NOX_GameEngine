@@ -1,6 +1,7 @@
 ﻿#include <doctest/doctest.h>
 #include "content_browser_model.hpp"
 #include "scene_manager.hpp"
+#include "support/cooked_files.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -377,9 +378,11 @@ TEST_SUITE("Content Browser paths") {
 TEST_SUITE("CountEntityReferences") {
 
     TEST_CASE("Counts entities through meshes, materials and game AssetID fields, once per entity") {
-        SceneManager      scene;
-        ComponentRegistry registry;
-        MaterialRegistry  materials;
+        TestFiles::ScratchDir cooked("count_references");
+        SceneManager          scene;
+        ComponentRegistry     registry;
+        MaterialRegistry      materials;
+        materials.Init(cooked.root.c_str());
         scene.Init();
         scene.RegisterComponents(registry);
         ValidationError      error;
@@ -388,16 +391,19 @@ TEST_SUITE("CountEntityReferences") {
         REQUIRE(registry.Register(decal, ComponentOwner::Game) == RegisterResult::Ok);
         scene.SetComponentRegistry(&registry);
 
-        const AssetID crate = MakeId(1);
-        const AssetID wood  = MakeId(4);
-        const AssetID other = MakeId(9);
+        const AssetID crate  = MakeId(1);
+        const AssetID wood   = MakeId(4);
+        const AssetID other  = MakeId(9);
+        const AssetID planks = MakeId(20); // a material using the wood texture
+        REQUIRE(TestFiles::WriteCookedMaterial(cooked.root, planks, wood));
+        REQUIRE(materials.Load(planks));
 
         const EntityID a = scene.CreateEntity("A"); // mesh crate
         scene.SetMesh(a, crate);
 
         const EntityID b = scene.CreateEntity("B"); // mesh crate + material with wood
         scene.SetMesh(b, crate);
-        scene.SetMaterial(b, materials.Create("planks", wood));
+        scene.SetMaterial(b, planks);
 
         const EntityID c = scene.CreateEntity("C"); // decal: wood in BOTH fields → counts once
         auto* d = static_cast<Decal*>(scene.AddComponent(c, *decal));
@@ -407,8 +413,8 @@ TEST_SUITE("CountEntityReferences") {
 
         scene.CreateEntity("Empty");
 
-        const auto counts = CountEntityReferences(&scene, &materials, {crate, wood, other});
-        CHECK(counts == std::vector<uint32_t>{2, 2, 0});
+        const auto counts = CountEntityReferences(&scene, &materials, {crate, wood, other, planks});
+        CHECK(counts == std::vector<uint32_t>{2, 2, 0, 1}); // the material asset itself counts too
 
         // Without a material registry, textures through materials aren't seen
         CHECK(CountEntityReferences(&scene, nullptr, {wood}) == std::vector<uint32_t>{1});

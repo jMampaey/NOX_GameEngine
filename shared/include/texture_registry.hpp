@@ -13,8 +13,9 @@
 // resource_registry.hpp.
 //
 // Note: a hot reload issues a NEW TextureHandle, and freed slots are reused.
-// Anything that stores a texture handle (e.g. a MaterialAsset) must look it up
-// again — Phase 14 changes MaterialAsset to store an AssetID for this reason.
+// Anything that stores a texture handle must look it up again — which is why
+// materials store their texture's AssetID and MaterialRegistry::Resolve looks
+// the handle up every time.
 //
 // Usage:
 //   registry.Init("assets");

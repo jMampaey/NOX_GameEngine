@@ -1,110 +1,110 @@
 ﻿#include "material_registry.hpp"
+#include "nox_mat.hpp"
+#include "log.hpp"
 
-#include <cstring>
+#include <algorithm>
 #include <cstdio>
 
-// ── Private helpers ────────────────────────────────────────────────────────
+// ── MaterialDataPool ───────────────────────────────────────────────────────
 
-uint32_t MaterialRegistry::Find(const MaterialHandle handle) const {
-    if (handle == INVALID_MATERIAL) return MATERIAL_REGISTRY_CAPACITY;
-
-    for (uint32_t i = 0; i < MATERIAL_REGISTRY_CAPACITY; ++i) {
-        if (m_slots[i].occupied && m_slots[i].handle == handle) return i;
+uint32_t MaterialDataPool::Add(const MaterialData& data) {
+    for (uint32_t slot = 0; slot < kSlots; ++slot) {
+        if (m_used[slot]) continue;
+        m_used[slot] = true;
+        m_data[slot] = data;
+        return slot;
     }
-    return MATERIAL_REGISTRY_CAPACITY; // not found
+    return kInvalid;
 }
 
-// ── Public API ─────────────────────────────────────────────────────────────
+void MaterialDataPool::Remove(const uint32_t slot) {
+    if (slot >= kSlots) return;
+    m_used[slot] = false;
+    m_data[slot] = {};
+}
 
-MaterialHandle MaterialRegistry::Create(const char* name, const AssetID texture, const uint32_t tint) {
-    if (m_count >= MATERIAL_REGISTRY_CAPACITY) {
-        fprintf(stderr, "[MaterialRegistry] capacity exceeded — cannot create '%s'\n", name ? name : "<null>");
-        return INVALID_MATERIAL;
+const MaterialData* MaterialDataPool::Get(const uint32_t slot) const {
+    return slot < kSlots && m_used[slot] ? &m_data[slot] : nullptr;
+}
+
+void MaterialDataPool::NoteTexture(const AssetID& texture) {
+    if (texture.IsValid() && std::find(m_loadedTextures.begin(), m_loadedTextures.end(), texture) == m_loadedTextures.end())
+        m_loadedTextures.push_back(texture);
+}
+
+std::vector<AssetID> MaterialDataPool::TakeLoadedTextures() {
+    std::vector<AssetID> textures;
+    textures.swap(m_loadedTextures);
+    return textures;
+}
+
+// ── Loading ────────────────────────────────────────────────────────────────
+
+MaterialTraits::Handle MaterialTraits::Load(const AssetID& id, const char* cookedRoot,
+                                                      MaterialDataPool* pool) {
+    char path[1024];
+    if (!pool || !MakeCookedPath(path, sizeof(path), cookedRoot, id, AssetType::Material)) return kInvalid;
+
+    FILE* file = nullptr;
+    if (fopen_s(&file, path, "rb") != 0 || !file) return kInvalid; // not cooked (yet): the registry logs it
+
+    NoxMatFile cooked{};
+    const bool complete = fread(&cooked, sizeof(cooked), 1, file) == 1;
+    const bool trailing = complete && fgetc(file) != EOF;
+    fclose(file);
+
+    const std::string name = DescribeKey(id);
+    if (!complete || trailing) {
+        Log::Error("[{}] '{}': expected exactly {} bytes", kName, path, sizeof(NoxMatFile));
+        return kInvalid;
+    }
+    if (cooked.magic != NOX_MAT_MAGIC) {
+        Log::Error("[{}] '{}': not a cooked material (bad magic)", kName, path);
+        return kInvalid;
+    }
+    if (cooked.version != NOX_MAT_VERSION) {
+        Log::Error("[{}] '{}': version {} (expected {}) - recook it", kName, path, cooked.version, NOX_MAT_VERSION);
+        return kInvalid;
+    }
+    if (cooked.id != id) {
+        // A stray or mis-copied cooked file — never load it as the wrong asset
+        Log::Error("[{}] '{}': header says {}, expected {}", kName, path, DescribeKey(cooked.id), name);
+        return kInvalid;
     }
 
-    // Find the first free slot
-    uint32_t slot = MATERIAL_REGISTRY_CAPACITY;
-    for (uint32_t i = 0; i < MATERIAL_REGISTRY_CAPACITY; ++i) {
-        if (!m_slots[i].occupied) {
-            slot = i;
-            break;
-        }
+    const uint32_t slot = pool->Add({cooked.texture, cooked.tint});
+    if (slot == kInvalid) {
+        Log::Error("[{}] data pool full - cannot load '{}'", kName, name);
+        return kInvalid;
     }
-
-    if (slot == MATERIAL_REGISTRY_CAPACITY) {
-        // m_count said there was room: the count and the occupied flags disagree.
-        fprintf(stderr, "[MaterialRegistry] no free slot despite m_count=%u — cannot create '%s'\n",
-                m_count, name ? name : "<null>");
-        return INVALID_MATERIAL;
-    }
-
-    const MaterialHandle handle = m_nextHandle++;
-
-    auto& [currentHandle, asset, occupied] = m_slots[slot];
-    currentHandle = handle;
-    asset.texture = texture;
-    asset.tint = tint;
-    occupied = true;
-
-    if (name) strncpy_s(asset.name, sizeof(asset.name), name, sizeof(asset.name) - 1);
-    else strncpy_s(asset.name, sizeof(asset.name), "unnamed", sizeof(asset.name) - 1);
-
-    ++m_count;
-    printf("[MaterialRegistry] created '%s' (handle=%u)\n", asset.name, handle);
-    return handle;
+    pool->NoteTexture(cooked.texture);
+    return slot;
 }
 
-void MaterialRegistry::Destroy(const MaterialHandle handle) {
-    const uint32_t idx = Find(handle);
-    if (idx >= MATERIAL_REGISTRY_CAPACITY) return; // not found or INVALID — no-op
+// ── MaterialRegistry ──────────────────────────────────────────────────
 
-    printf("[MaterialRegistry] destroyed '%s' (handle=%u)\n", m_slots[idx].asset.name, handle);
-    m_slots[idx] = {};
-    --m_count;
+void MaterialRegistry::FlushPending(TextureRegistry* textures) {
+    m_registry.FlushPending(&m_pool);
+    for (const AssetID& texture : m_pool.TakeLoadedTextures())
+        if (textures) textures->Request(texture);
 }
 
-Material MaterialRegistry::Resolve(const MaterialHandle handle, const TextureRegistry* textures) const {
-    const uint32_t idx = Find(handle);
-    if (idx >= MATERIAL_REGISTRY_CAPACITY) return {};
-    // white fallback (INVALID_TEXTURE, tint=0xFFFFFFFF from Material defaults)
-
-    const MaterialAsset& asset = m_slots[idx].asset;
-    Material mat;
-    mat.tint = asset.tint;
-    // Looked up every time: a hot reload gives the texture a new handle, and
-    // an unregistered or not-yet-loaded texture resolves to INVALID_TEXTURE
-    if (textures && asset.texture.IsValid()) mat.texture = textures->Get(asset.texture);
-    return mat;
+bool MaterialRegistry::Load(const AssetID& id) {
+    return m_registry.Load(id, &m_pool) != MaterialTraits::kInvalid;
 }
 
-void MaterialRegistry::SetTexture(const MaterialHandle handle, const AssetID texture) {
-    const uint32_t idx = Find(handle);
-    if (idx >= MATERIAL_REGISTRY_CAPACITY) return;
-    m_slots[idx].asset.texture = texture;
+const MaterialData* MaterialRegistry::Get(const AssetID& id) const {
+    const uint32_t slot = m_registry.Get(id);
+    return slot == MaterialTraits::kInvalid ? nullptr : m_pool.Get(slot);
 }
 
-void MaterialRegistry::SetTint(const MaterialHandle handle, const uint32_t tint) {
-    const uint32_t idx = Find(handle);
-    if (idx >= MATERIAL_REGISTRY_CAPACITY) return;
-    m_slots[idx].asset.tint = tint;
-}
+Material MaterialRegistry::Resolve(const AssetID& id, const TextureRegistry* textures) const {
+    Material material; // white fallback: INVALID_TEXTURE, tint FFFFFFFF
+    const MaterialData* data = Get(id);
+    if (!data) return material;
 
-void MaterialRegistry::Rename(const MaterialHandle handle, const char* name) {
-    const uint32_t idx = Find(handle);
-    if (idx >= MATERIAL_REGISTRY_CAPACITY || !name) return;
-
-    strncpy_s(m_slots[idx].asset.name, sizeof(MaterialAsset::name), name, sizeof(MaterialAsset::name) - 1);
-}
-
-const MaterialAsset* MaterialRegistry::Get(const MaterialHandle handle) const {
-    const uint32_t idx = Find(handle);
-    if (idx >= MATERIAL_REGISTRY_CAPACITY) return nullptr;
-    return &m_slots[idx].asset;
-}
-
-void MaterialRegistry::Shutdown() {
-    for (auto & m_slot : m_slots) m_slot = {};
-    m_count = 0;
-    // m_nextHandle intentionally NOT reset — handles must stay unique for the
-    // lifetime of the process even across Shutdown/reinit cycles.
+    material.tint = data->tint;
+    // Looked up every time — a texture hot reload issues a new handle
+    if (textures && data->texture.IsValid()) material.texture = textures->Get(data->texture);
+    return material;
 }

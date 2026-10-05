@@ -1,380 +1,224 @@
 ﻿#include <doctest/doctest.h>
 #include "material_registry.hpp"
-#include "texture_registry.hpp"
-#include "types.hpp"
+#include "nox_mat.hpp"
 
 #include "support/cooked_files.hpp"
 #include "support/stub_renderer.hpp"
 
+#include <cstdio>
 #include <cstring>
+#include <vector>
 
-// ── MaterialRegistry tests ─────────────────────────────────────────────────
-// Since Phase 14 a material stores its texture's AssetID; Resolve looks the
-// current TextureHandle up in a TextureRegistry each call. The suites below
-// cover the registry's own bookkeeping (no textures needed) and the texture
-// resolution against a real TextureRegistry loading real cooked files.
+// ── MaterialRegistry (Phase 19) ───────────────────────────────
+// Cooked .noxmtl files written straight into a scratch folder (no cooker), and
+// a recording renderer behind the TextureRegistry.
 
 namespace {
 
-// Two arbitrary, distinct texture asset IDs and tints
-const AssetID k_redTexture   = {0x1111111111114111ull, 0x8111111111111111ull};
-const AssetID k_greenTexture = {0x2222222222224222ull, 0x8222222222222222ull};
-constexpr uint32_t k_red   = 0xFF0000FF;
-constexpr uint32_t k_green = 0xFF00FF00;
+    struct Cache {
+        TestFiles::ScratchDir dir{"material_registry"};
+        MaterialRegistry materials;
+        TextureRegistry       textures;
+        RecordingRenderer     renderer;
+
+        Cache() {
+            materials.Init(dir.root.c_str());
+            textures.Init(dir.root.c_str());
+        }
+        ~Cache() {
+            materials.Shutdown();
+            textures.Shutdown(&renderer);
+        }
+
+        // Rewrite a cooked file with one field broken
+        bool WriteRaw(const AssetID id, const void* data, const size_t size) const {
+            char path[512];
+            if (!MakeCookedPath(path, sizeof(path), dir.root.c_str(), id, AssetType::Material)) return false;
+            FILE* f = nullptr;
+            if (fopen_s(&f, path, "wb") != 0 || !f) return false;
+            const bool ok = fwrite(data, 1, size, f) == size;
+            fclose(f);
+            return ok;
+        }
+    };
+
+    NoxMatFile Valid(const AssetID id) {
+        NoxMatFile file{};
+        file.magic   = NOX_MAT_MAGIC;
+        file.version = NOX_MAT_VERSION;
+        file.id      = id;
+        file.tint    = 0xFFFFFFFF;
+        return file;
+    }
 
 } // namespace
 
 TEST_SUITE("MaterialRegistry") {
-    // ── Create / Get ───────────────────────────────────────────────────────
 
-    TEST_CASE("Create returns a valid handle") {
-        MaterialRegistry reg;
-        CHECK(reg.Create("test", k_redTexture, k_red) != INVALID_MATERIAL);
+    TEST_CASE("Request loads at FlushPending; until then Resolve is the white fallback") {
+        Cache         c;
+        const AssetID id = AssetID::Generate();
+        REQUIRE(TestFiles::WriteCookedMaterial(c.dir.root, id, INVALID_ASSET, 0x336699FF));
+
+        c.materials.Request(id);
+        CHECK(c.materials.Get(id) == nullptr);
+        CHECK(c.materials.Resolve(id, &c.textures).tint == 0xFFFFFFFFu);
+        CHECK(c.materials.Resolve(id, &c.textures).texture == INVALID_TEXTURE);
+
+        c.materials.FlushPending(&c.textures);
+        REQUIRE(c.materials.Get(id) != nullptr);
+        CHECK(c.materials.Get(id)->tint == 0x336699FFu);
+        CHECK(c.materials.Resolve(id, &c.textures).tint == 0x336699FFu);
     }
 
-    TEST_CASE("Create stores the texture asset and tint") {
-        MaterialRegistry reg;
-        const MaterialHandle h = reg.Create("red", k_redTexture, k_red);
+    TEST_CASE("Loading a material requests its texture; Resolve follows the texture's handle") {
+        Cache         c;
+        const AssetID texture  = AssetID::Generate();
+        const AssetID material = AssetID::Generate();
+        REQUIRE(TestFiles::WriteCookedTexture(c.dir.root, texture));
+        REQUIRE(TestFiles::WriteCookedMaterial(c.dir.root, material, texture));
 
-        const MaterialAsset* a = reg.Get(h);
-        REQUIRE(a != nullptr);
-        CHECK(a->texture == k_redTexture);
-        CHECK(a->tint == k_red);
+        c.materials.Request(material);
+        c.materials.FlushPending(&c.textures);
+        CHECK(c.textures.Count() == 1); // requested, not loaded yet
+        CHECK(c.materials.Resolve(material, &c.textures).texture == INVALID_TEXTURE);
+
+        c.textures.FlushPending(&c.renderer);
+        const TextureHandle first = c.textures.Get(texture);
+        REQUIRE(first != INVALID_TEXTURE);
+        CHECK(c.materials.Resolve(material, &c.textures).texture == first);
+
+        // A texture hot reload issues a new handle; the material follows it
+        c.textures.MarkStale(texture);
+        c.textures.FlushPending(&c.renderer);
+        CHECK(c.textures.Get(texture) != first);
+        CHECK(c.materials.Resolve(material, &c.textures).texture == c.textures.Get(texture));
     }
 
-    TEST_CASE("Create defaults to an untextured white material") {
-        MaterialRegistry reg;
-        const MaterialAsset* a = reg.Get(reg.Create("plain"));
-        REQUIRE(a != nullptr);
-        CHECK_FALSE(a->texture.IsValid());
-        CHECK(a->tint == 0xFFFFFFFF);
+    TEST_CASE("An untextured material requests no texture") {
+        Cache         c;
+        const AssetID id = AssetID::Generate();
+        REQUIRE(TestFiles::WriteCookedMaterial(c.dir.root, id));
+        c.materials.Request(id);
+        c.materials.FlushPending(&c.textures);
+        CHECK(c.materials.Get(id) != nullptr);
+        CHECK(c.textures.Count() == 0);
     }
 
-    TEST_CASE("Create with null name falls back to 'unnamed'") {
-        MaterialRegistry reg;
-        const MaterialHandle h = reg.Create(nullptr, k_redTexture, k_red);
-        REQUIRE(h != INVALID_MATERIAL);
+    TEST_CASE("A material requested before it was cooked loads once it is marked stale") {
+        Cache         c;
+        const AssetID id = AssetID::Generate();
+        c.materials.Request(id);
+        c.materials.FlushPending(&c.textures);
+        CHECK(c.materials.Get(id) == nullptr);
+        CHECK(c.materials.Count() == 1); // still registered
 
-        const MaterialAsset* a = reg.Get(h);
-        REQUIRE(a != nullptr);
-        CHECK(strcmp(a->name, "unnamed") == 0);
+        REQUIRE(TestFiles::WriteCookedMaterial(c.dir.root, id, INVALID_ASSET, 0x10203040));
+        c.materials.MarkStale(id);
+        c.materials.FlushPending(&c.textures);
+        REQUIRE(c.materials.Get(id) != nullptr);
+        CHECK(c.materials.Get(id)->tint == 0x10203040u);
     }
 
-    // ── Resolve without textures ───────────────────────────────────────────
+    TEST_CASE("Hot reload picks up a new version; a broken one keeps the old") {
+        Cache         c;
+        const AssetID id = AssetID::Generate();
+        REQUIRE(TestFiles::WriteCookedMaterial(c.dir.root, id, INVALID_ASSET, 0x11111111));
+        REQUIRE(c.materials.Load(id));
 
-    TEST_CASE("Resolve with INVALID_MATERIAL returns white fallback") {
-        const MaterialRegistry reg;
-        const auto [texture, tint] = reg.Resolve(INVALID_MATERIAL, nullptr);
-        CHECK(texture == INVALID_TEXTURE);
-        CHECK(tint == 0xFFFFFFFF);
+        REQUIRE(TestFiles::WriteCookedMaterial(c.dir.root, id, INVALID_ASSET, 0x22222222));
+        c.materials.MarkStale(id);
+        c.materials.FlushPending(&c.textures);
+        CHECK(c.materials.Get(id)->tint == 0x22222222u);
+
+        const uint8_t garbage[5] = {1, 2, 3, 4, 5};
+        REQUIRE(c.WriteRaw(id, garbage, sizeof(garbage)));
+        c.materials.MarkStale(id);
+        c.materials.FlushPending(&c.textures);
+        REQUIRE(c.materials.Get(id) != nullptr);
+        CHECK(c.materials.Get(id)->tint == 0x22222222u);
     }
 
-    TEST_CASE("Resolve with unknown handle returns white fallback") {
-        const MaterialRegistry reg;
-        const auto [texture, tint] = reg.Resolve(9999u, nullptr);
-        CHECK(texture == INVALID_TEXTURE);
-        CHECK(tint == 0xFFFFFFFF);
+    TEST_CASE("Invalid cooked files are refused") {
+        Cache         c;
+        const AssetID id = AssetID::Generate();
+
+        NoxMatFile badMagic = Valid(id);
+        badMagic.magic      = NOX_MAT_MAGIC + 1;
+        REQUIRE(c.WriteRaw(id, &badMagic, sizeof(badMagic)));
+        CHECK_FALSE(c.materials.Load(id));
+
+        NoxMatFile badVersion = Valid(id);
+        badVersion.version    = NOX_MAT_VERSION + 1;
+        REQUIRE(c.WriteRaw(id, &badVersion, sizeof(badVersion)));
+        CHECK_FALSE(c.materials.Load(id));
+
+        REQUIRE(TestFiles::WriteCookedMaterial(c.dir.root, id, INVALID_ASSET, 0xFFFFFFFF, AssetID::Generate()));
+        CHECK_FALSE(c.materials.Load(id)); // header names another asset
+
+        const NoxMatFile valid = Valid(id);
+        REQUIRE(c.WriteRaw(id, &valid, sizeof(valid) - 1)); // truncated
+        CHECK_FALSE(c.materials.Load(id));
+
+        uint8_t padded[sizeof(NoxMatFile) + 1] = {};
+        std::memcpy(padded, &valid, sizeof(valid));
+        REQUIRE(c.WriteRaw(id, padded, sizeof(padded))); // trailing bytes
+        CHECK_FALSE(c.materials.Load(id));
+
+        REQUIRE(c.WriteRaw(id, &valid, sizeof(valid)));
+        CHECK(c.materials.Load(id)); // and the same ID loads once the file is right
     }
 
-    TEST_CASE("Resolve without a texture registry keeps the tint, untextured") {
-        MaterialRegistry reg;
-        const MaterialHandle h = reg.Create("red", k_redTexture, k_red);
-
-        const auto [texture, tint] = reg.Resolve(h, nullptr);
-        CHECK(texture == INVALID_TEXTURE);
-        CHECK(tint == k_red);
+    TEST_CASE("Unknown, invalid and unloaded IDs resolve to white") {
+        Cache c;
+        CHECK(c.materials.Get(INVALID_ASSET) == nullptr);
+        CHECK(c.materials.Resolve(INVALID_ASSET, &c.textures).tint == 0xFFFFFFFFu);
+        CHECK(c.materials.Resolve(AssetID::Generate(), nullptr).texture == INVALID_TEXTURE);
     }
 
-    // ── Duplicate names ────────────────────────────────────────────────────
-
-    TEST_CASE("Duplicate names are allowed and get distinct handles") {
-        MaterialRegistry reg;
-        const MaterialHandle h1 = reg.Create("stone", k_redTexture, k_red);
-        const MaterialHandle h2 = reg.Create("stone", k_greenTexture, k_green);
-
-        CHECK(h1 != INVALID_MATERIAL);
-        CHECK(h2 != INVALID_MATERIAL);
-        CHECK(h1 != h2);
-
-        // Each resolves to its own material
-        CHECK(reg.Resolve(h1, nullptr).tint == k_red);
-        CHECK(reg.Resolve(h2, nullptr).tint == k_green);
-    }
-
-    // ── SetTexture / SetTint ───────────────────────────────────────────────
-
-    TEST_CASE("SetTexture and SetTint are visible through Get and Resolve") {
-        MaterialRegistry reg;
-        const MaterialHandle h = reg.Create("mut", k_redTexture, k_red);
-
-        reg.SetTexture(h, k_greenTexture);
-        reg.SetTint(h, k_green);
-
-        const MaterialAsset* a = reg.Get(h);
-        REQUIRE(a != nullptr);
-        CHECK(a->texture == k_greenTexture);
-        CHECK(reg.Resolve(h, nullptr).tint == k_green);
-
-        reg.SetTexture(h, INVALID_ASSET); // back to untextured
-        CHECK_FALSE(reg.Get(h)->texture.IsValid());
-    }
-
-    TEST_CASE("SetTexture / SetTint on INVALID_MATERIAL or unknown handles are no-ops") {
-        MaterialRegistry reg;
-        // Should not crash
-        reg.SetTexture(INVALID_MATERIAL, k_redTexture);
-        reg.SetTint(INVALID_MATERIAL, k_red);
-        reg.SetTexture(9999u, k_redTexture);
-        reg.SetTint(9999u, k_red);
-        CHECK(reg.Count() == 0);
-    }
-
-    // ── Destroy ────────────────────────────────────────────────────────────
-
-    TEST_CASE("Resolve after Destroy returns white fallback") {
-        MaterialRegistry reg;
-        const MaterialHandle h = reg.Create("temp", k_redTexture, k_red);
-        REQUIRE(h != INVALID_MATERIAL);
-
-        reg.Destroy(h);
-
-        const auto [texture, tint] = reg.Resolve(h, nullptr);
-        CHECK(texture == INVALID_TEXTURE);
-        CHECK(tint == 0xFFFFFFFF);
-    }
-
-    TEST_CASE("Destroy decrements Count") {
-        MaterialRegistry reg;
-        const MaterialHandle h = reg.Create("a", k_redTexture, k_red);
-        reg.Create("b", k_greenTexture, k_green);
-        CHECK(reg.Count() == 2);
-
-        reg.Destroy(h);
-        CHECK(reg.Count() == 1);
-    }
-
-    TEST_CASE("Destroy on INVALID_MATERIAL is a no-op") {
-        MaterialRegistry reg;
-        reg.Create("x", k_redTexture, k_red);
-        const uint32_t before = reg.Count();
-        reg.Destroy(INVALID_MATERIAL);
-        CHECK(reg.Count() == before);
-    }
-
-    TEST_CASE("Destroy on already-destroyed handle is a no-op") {
-        MaterialRegistry reg;
-        const MaterialHandle h = reg.Create("once", k_redTexture, k_red);
-        reg.Destroy(h);
-        const uint32_t before = reg.Count();
-        reg.Destroy(h); // second destroy — should not crash or double-decrement
-        CHECK(reg.Count() == before);
-    }
-
-    TEST_CASE("Slot can be reused after Destroy") {
-        MaterialRegistry reg;
-        const MaterialHandle h1 = reg.Create("first", k_redTexture, k_red);
-        reg.Destroy(h1);
-
-        // New entry should succeed (slot freed)
-        const MaterialHandle h2 = reg.Create("second", k_greenTexture, k_green);
-        CHECK(h2 != INVALID_MATERIAL);
-        CHECK(h2 != h1); // handle must differ — never reused
-        CHECK(reg.Resolve(h2, nullptr).tint == k_green);
-    }
-
-    // ── Rename ─────────────────────────────────────────────────────────────
-
-    TEST_CASE("Rename updates display name") {
-        MaterialRegistry reg;
-        const MaterialHandle h = reg.Create("old", k_redTexture, k_red);
-        reg.Rename(h, "new");
-
-        const MaterialAsset* a = reg.Get(h);
-        REQUIRE(a != nullptr);
-        CHECK(strcmp(a->name, "new") == 0);
-    }
-
-    TEST_CASE("Rename on INVALID_MATERIAL is a no-op") {
-        MaterialRegistry reg;
-        reg.Rename(INVALID_MATERIAL, "x"); // should not crash
-    }
-
-    // ── Get ────────────────────────────────────────────────────────────────
-
-    TEST_CASE("Get returns nullptr for INVALID_MATERIAL") {
-        const MaterialRegistry reg;
-        CHECK(reg.Get(INVALID_MATERIAL) == nullptr);
-    }
-
-    TEST_CASE("Get returns nullptr for unknown handle") {
-        const MaterialRegistry reg;
-        CHECK(reg.Get(9999u) == nullptr);
-    }
-
-    TEST_CASE("Get returns nullptr after Destroy") {
-        MaterialRegistry reg;
-        const MaterialHandle h = reg.Create("x", k_redTexture, k_red);
-        reg.Destroy(h);
-        CHECK(reg.Get(h) == nullptr);
-    }
-
-    // ── ForEach ────────────────────────────────────────────────────────────
-
-    TEST_CASE("ForEach visits all live entries") {
-        MaterialRegistry reg;
-        const MaterialHandle hA = reg.Create("a", k_redTexture, k_red);
-        const MaterialHandle hB = reg.Create("b", k_greenTexture, k_green);
+    TEST_CASE("Unload, ForEach, Count and Shutdown") {
+        Cache         c;
+        const AssetID a = AssetID::Generate();
+        const AssetID b = AssetID::Generate();
+        REQUIRE(TestFiles::WriteCookedMaterial(c.dir.root, a, INVALID_ASSET, 0xAAAAAAAA));
+        REQUIRE(TestFiles::WriteCookedMaterial(c.dir.root, b, INVALID_ASSET, 0xBBBBBBBB));
+        REQUIRE(c.materials.Load(a));
+        REQUIRE(c.materials.Load(b));
 
         uint32_t visited = 0;
-        auto sawA = false, sawB = false;
-        reg.ForEach([&](const MaterialHandle h, [[maybe_unused]] const MaterialAsset& asset) {
+        c.materials.ForEach([&](const AssetID& id, const MaterialData& data) {
             ++visited;
-            if (h == hA) sawA = true;
-            if (h == hB) sawB = true;
+            CHECK(data.tint == (id == a ? 0xAAAAAAAAu : 0xBBBBBBBBu));
         });
-
         CHECK(visited == 2);
-        CHECK(sawA);
-        CHECK(sawB);
+
+        c.materials.Unload(a);
+        CHECK(c.materials.Get(a) == nullptr);
+        CHECK(c.materials.Count() == 1);
+
+        c.materials.Shutdown();
+        CHECK(c.materials.Get(b) == nullptr);
+        CHECK(c.materials.Count() == 0);
     }
 
-    TEST_CASE("ForEach skips destroyed entries") {
-        MaterialRegistry reg;
-        const MaterialHandle hA = reg.Create("a", k_redTexture, k_red);
-        reg.Create("b", k_greenTexture, k_green);
-        reg.Destroy(hA);
+    TEST_CASE("At full capacity a hot reload still works, and one more material is refused") {
+        Cache                c;
+        std::vector<AssetID> ids;
+        for (uint32_t i = 0; i < MATERIAL_REGISTRY_CAPACITY; ++i) {
+            ids.push_back(AssetID::Generate());
+            REQUIRE(TestFiles::WriteCookedMaterial(c.dir.root, ids.back(), INVALID_ASSET, i));
+            REQUIRE(c.materials.Load(ids.back()));
+        }
 
-        uint32_t visited = 0;
-        auto sawA = false;
-        reg.ForEach([&](const MaterialHandle h, const MaterialAsset&) {
-            ++visited;
-            if (h == hA) sawA = true;
-        });
+        // The reload needs the old and the new version at once: the pool's spare slot
+        REQUIRE(TestFiles::WriteCookedMaterial(c.dir.root, ids[7], INVALID_ASSET, 0xDEADBEEF));
+        c.materials.MarkStale(ids[7]);
+        c.materials.FlushPending(&c.textures);
+        CHECK(c.materials.Get(ids[7])->tint == 0xDEADBEEFu);
 
-        CHECK(visited == 1);
-        CHECK(!sawA);
-    }
-
-    TEST_CASE("ForEach on empty registry visits nothing") {
-        const MaterialRegistry reg;
-        uint32_t visited = 0;
-        reg.ForEach([&](MaterialHandle, const MaterialAsset&) { ++visited; });
-        CHECK(visited == 0);
-    }
-
-    // ── Count ──────────────────────────────────────────────────────────────
-
-    TEST_CASE("Count reflects creates and destroys") {
-        MaterialRegistry reg;
-        CHECK(reg.Count() == 0);
-
-        const MaterialHandle h1 = reg.Create("x", k_redTexture, k_red);
-        CHECK(reg.Count() == 1);
-
-        const MaterialHandle h2 = reg.Create("y", k_greenTexture, k_green);
-        CHECK(reg.Count() == 2);
-
-        reg.Destroy(h1);
-        CHECK(reg.Count() == 1);
-
-        reg.Destroy(h2);
-        CHECK(reg.Count() == 0);
-    }
-
-    // ── Shutdown ───────────────────────────────────────────────────────────
-
-    TEST_CASE("Shutdown clears all entries") {
-        MaterialRegistry reg;
-        const MaterialHandle h1 = reg.Create("a", k_redTexture, k_red);
-        const MaterialHandle h2 = reg.Create("b", k_greenTexture, k_green);
-
-        reg.Shutdown();
-
-        CHECK(reg.Count() == 0);
-        CHECK(reg.Get(h1) == nullptr);
-        CHECK(reg.Get(h2) == nullptr);
-        CHECK(reg.Resolve(h1, nullptr).texture == INVALID_TEXTURE);
-    }
-
-    TEST_CASE("Handles are unique across Shutdown and reinit") {
-        MaterialRegistry reg;
-        const MaterialHandle h1 = reg.Create("first", k_redTexture, k_red);
-        reg.Shutdown();
-
-        // After shutdown, new creates must not reuse the old handle value
-        const MaterialHandle h2 = reg.Create("second", k_greenTexture, k_green);
-        CHECK(h2 != h1);
-    }
-}
-
-// ── Texture resolution ─────────────────────────────────────────────────────
-
-TEST_SUITE("MaterialRegistry - texture resolution") {
-
-    TEST_CASE("Resolve returns the registry's handle for a loaded texture") {
-        TestFiles::ScratchDir dir("material_resolve_loaded");
-        const AssetID texture = AssetID::Generate();
-        REQUIRE(TestFiles::WriteCookedTexture(dir.root, texture));
-
-        RecordingRenderer renderer;
-        TextureRegistry textures;
-        textures.Init(dir.root.c_str());
-        const TextureHandle loaded = textures.Load(texture, &renderer);
-        REQUIRE(loaded != INVALID_TEXTURE);
-
-        MaterialRegistry materials;
-        const MaterialHandle h = materials.Create("wood", texture, k_red);
-        const auto [resolvedTexture, tint] = materials.Resolve(h, &textures);
-        CHECK(resolvedTexture == loaded);
-        CHECK(tint == k_red);
-    }
-
-    TEST_CASE("Resolve of a texture that isn't loaded is untextured, not an error") {
-        const TextureRegistry textures;
-        MaterialRegistry materials;
-        const MaterialHandle h = materials.Create("wood", AssetID::Generate(), k_red);
-
-        const auto [texture, tint] = materials.Resolve(h, &textures);
-        CHECK(texture == INVALID_TEXTURE);
-        CHECK(tint == k_red);
-    }
-
-    TEST_CASE("An untextured material stays untextured with a registry") {
-        TestFiles::ScratchDir dir("material_resolve_untextured");
-        const AssetID texture = AssetID::Generate();
-        REQUIRE(TestFiles::WriteCookedTexture(dir.root, texture));
-
-        RecordingRenderer renderer;
-        TextureRegistry textures;
-        textures.Init(dir.root.c_str());
-        textures.Load(texture, &renderer);
-
-        MaterialRegistry materials;
-        CHECK(materials.Resolve(materials.Create("plain"), &textures).texture == INVALID_TEXTURE);
-    }
-
-    TEST_CASE("Resolve follows a texture hot reload to the new handle") {
-        // The reason MaterialAsset stores an AssetID: a hot reload issues a new
-        // handle, and a material that stored the old one would draw a destroyed
-        // (or, after slot reuse, a different) texture
-        TestFiles::ScratchDir dir("material_resolve_reload");
-        const AssetID texture = AssetID::Generate();
-        REQUIRE(TestFiles::WriteCookedTexture(dir.root, texture));
-
-        RecordingRenderer renderer;
-        TextureRegistry textures;
-        textures.Init(dir.root.c_str());
-        const TextureHandle before = textures.Load(texture, &renderer);
-
-        MaterialRegistry materials;
-        const MaterialHandle h = materials.Create("wood", texture);
-        REQUIRE(materials.Resolve(h, &textures).texture == before);
-
-        textures.MarkStale(texture);
-        textures.FlushPending(&renderer);
-
-        const TextureHandle after = textures.Get(texture);
-        REQUIRE(after != before);
-        CHECK(materials.Resolve(h, &textures).texture == after);
+        const AssetID extra = AssetID::Generate();
+        REQUIRE(TestFiles::WriteCookedMaterial(c.dir.root, extra));
+        CHECK_FALSE(c.materials.Load(extra));
+        CHECK(c.materials.Get(ids[0])->tint == 0u); // the rest untouched
     }
 }

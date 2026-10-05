@@ -25,12 +25,12 @@ namespace RenderSystem {
             const MeshHandle mesh = meshes->Get(meshId);
             if (mesh == INVALID_MESH) continue; // not loaded (yet) — skip quietly
 
-            MaterialHandle materialHandle = INVALID_MATERIAL;
-            uint32_t       tintOverride   = 0xFFFFFFFF;
-            scene->GetMaterial(entity, &materialHandle, &tintOverride);
+            AssetID  materialId;
+            uint32_t tintOverride = 0xFFFFFFFF;
+            scene->GetMaterial(entity, &materialId, &tintOverride);
 
-            // Resolve returns the white fallback for no / deleted materials
-            Material material = materials ? materials->Resolve(materialHandle, textures) : Material{};
+            // Resolve returns the white fallback for no, unloaded or deleted materials
+            Material material = materials ? materials->Resolve(materialId, textures) : Material{};
             material.tint     = Math::CombineTint(material.tint, tintOverride);
 
             mat4 world;

@@ -31,7 +31,6 @@ public:
     SceneTreePanel() : IPanel("Scene Tree") {}
 
     void SetScene(IScene* scene) { m_scene = scene; }
-    void SetMaterialRegistry(MaterialRegistry* materials) { m_materials = materials; }
     void SetPlayController(const PlayController* play) { m_play = play; }
     void SetSceneDocument(SceneDocument* document) { m_document = document; }
     void SetMeshRegistry(MeshRegistry* meshes) { m_meshes = meshes; } // a dropped mesh is requested
@@ -60,7 +59,6 @@ private:
     void MarkDirty() const { if (m_document) m_document->MarkDirty(); }
 
     IScene*               m_scene     = nullptr;
-    MaterialRegistry*     m_materials = nullptr;
     const PlayController* m_play      = nullptr;
     SceneDocument*        m_document  = nullptr;
     MeshRegistry*         m_meshes    = nullptr;

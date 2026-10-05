@@ -33,22 +33,25 @@ namespace {
     // ── nox.Material ───────────────────────────────────────────────────────
     // What the assignment means when it isn't a normal, textured material
     void MaterialDrawAfter(const ComponentExtensionContext& ctx, const EntityID entity) {
-        MaterialHandle handle = INVALID_MATERIAL;
-        ctx.scene->GetMaterial(entity, &handle, nullptr);
+        AssetID material;
+        ctx.scene->GetMaterial(entity, &material, nullptr);
 
-        if (handle == INVALID_MATERIAL) {
+        if (!material.IsValid()) {
             ImGui::TextDisabled("No material - renders with the white fallback");
             return;
         }
-        const MaterialAsset* asset = ctx.materials ? ctx.materials->Get(handle) : nullptr;
-        if (!asset) {
-            ImGui::TextDisabled("Assigned material was deleted - using the white fallback");
+        // A deleted material asset is already flagged by the field itself
+        // ("Asset ... no longer exists"); here only what the field can't show
+        const MaterialData* data = ctx.materials ? ctx.materials->Get(material) : nullptr;
+        if (!data) {
+            if (!ctx.assets || ctx.assets->Find(material))
+                ImGui::TextDisabled("Material not loaded yet - drawn white until it is");
             return;
         }
         // The material's texture asset was deleted (Revision 9): it draws untextured
-        if (asset->texture.IsValid() && ctx.assets && !ctx.assets->Find(asset->texture)) {
+        if (data->texture.IsValid() && ctx.assets && !ctx.assets->Find(data->texture)) {
             char uuid[AssetID::kStringSize];
-            asset->texture.ToString(uuid, sizeof(uuid));
+            data->texture.ToString(uuid, sizeof(uuid));
             ImGui::TextColored(kWarning, "Texture asset %.8s... no longer exists - drawn untextured", uuid);
         }
     }

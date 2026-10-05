@@ -430,15 +430,13 @@ std::vector<uint32_t> CountEntityReferences(IScene* scene, const MaterialRegistr
 
             for (uint32_t f = 0; f < info->fieldCount; ++f) {
                 const FieldInfo& field = info->fields[f];
-                if (field.type == FieldType::AssetID) {
-                    AssetID id;
-                    std::memcpy(&id, FieldPtr(field, data), sizeof(AssetID));
-                    note(id);
-                } else if (materials && (field.flags & FieldFlags::Material) && field.type == FieldType::UInt32) {
-                    MaterialHandle handle = INVALID_MATERIAL;
-                    std::memcpy(&handle, FieldPtr(field, data), sizeof(MaterialHandle));
-                    if (const MaterialAsset* material = materials->Get(handle)) note(material->texture);
-                }
+                if (field.type != FieldType::AssetID) continue;
+                AssetID id;
+                std::memcpy(&id, FieldPtr(field, data), sizeof(AssetID));
+                note(id);
+                // A material also brings its texture (when it is loaded)
+                if (field.assetType == AssetType::Material && materials)
+                    if (const MaterialData* material = materials->Get(id)) note(material->texture);
             }
         }
 

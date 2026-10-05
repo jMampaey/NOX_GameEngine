@@ -93,7 +93,7 @@ namespace Math {
     // Multiply two packed RGBA8 tints channel-by-channel.
     // Each byte is treated as a value in [0, 255] representing [0.0, 1.0].
     // White (0xFFFFFFFF) is the multiplicative identity — CombineTint(x, white) == x.
-    // Used to merge a MaterialAsset's base tint with a per-entity tint override.
+    // Used to merge a material's base tint with a per-entity tint override.
     inline uint32_t CombineTint(const uint32_t a, const uint32_t b) {
         const uint32_t r = ((a & 0x000000FF)       * ((b & 0x000000FF)       + 1)) >> 8;
         const uint32_t g = (((a & 0x0000FF00) >> 8) * (((b & 0x0000FF00) >> 8) + 1)) >> 8;

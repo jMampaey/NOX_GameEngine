@@ -1,111 +1,128 @@
 ﻿#pragma once
 
-#include "types.hpp"
+#include "resource_registry.hpp"
 #include "texture_registry.hpp"
+#include "types.hpp"
 
-// ── MaterialRegistry ───────────────────────────────────────────────────────
+#include <cstdint>
+#include <vector>
+
+// ── MaterialRegistry (Phase 19) ────────────────────────────────────────────
 //
-// Stores named, reusable MaterialAsset entries that any number of entities
-// can reference by MaterialHandle. Mutating an asset is immediately visible
-// to every entity that holds its handle.
+// Materials are assets (.noxmat source, cooked to .noxmtl). This is their
+// runtime cache, keyed by AssetID, with the same contract as MeshRegistry and
+// TextureRegistry — Request now, load at FlushPending, MarkStale to
+// hot-reload, a failed load stays registered and is retried when marked
+// stale. It is built on the same ResourceRegistry template; the "handle" is a
+// slot in a small data pool (MaterialDataPool) instead of a GPU handle,
+// because a material is just data.
 //
-// A material refers to its texture by AssetID (Phase 14, Decision 2), and the
-// TextureHandle is looked up every time the material is resolved. A texture
-// hot reload issues a new handle and the renderer reuses freed slots, so a
-// stored handle could silently start naming a different texture; a stored
-// AssetID can't.
+// A material refers to its texture by AssetID and that texture is looked up
+// on every Resolve (Phase 14, Decision 2: a texture hot reload issues a new
+// handle). FlushPending requests the textures of the materials it loaded, so
+// asking for a material is enough to get its texture too.
 //
-// This is intentionally NOT an asset cache (no file paths, no GPU handles,
-// no hot-reload). It is a runtime table of material definitions owned by
-// the editor / game layer.
+// Entities refer to materials by AssetID (nox.Material.material, Phase 19
+// Step 3). Until Step 3 this was a handle-based table of named materials
+// saved inside each scene; built as MaterialAssetRegistry in Step 2, it took
+// this name when that table was removed.
 //
-// Thread safety: all methods must be called from the main thread only.
+// Main thread only, like the other registries.
 //
 // Usage:
-//   // Create a shared material
-//   MaterialHandle stone = registry.Create("stone_wall", stoneTextureId);
-//
-//   // Assign to entities (via IScene::SetMaterial) using the same handle
-//   // — both entities see any future mutation automatically.
-//   registry.SetTint(stone, Math::PackRGBA(0.8f, 0.8f, 0.8f, 1.f));
-//
-//   // Resolve at draw time — looks the texture up in the texture registry
-//   Material mat = registry.Resolve(handle, &textureRegistry);
-//   renderer->DrawMesh(mesh, world, mat);
-//
-//   // Iterate (inspector material picker)
-//   registry.ForEach([](MaterialHandle h, const MaterialAsset& a) { ... });
+//   materials.Init(cookedDir);
+//   materials.Request(id);                    // e.g. SceneAssets::EnsureLoaded
+//   materials.FlushPending(&textures);        // top of the frame, before textures.FlushPending
+//   const Material m = materials.Resolve(id, &textures); // white fallback until loaded
 
-constexpr uint32_t MATERIAL_REGISTRY_CAPACITY = 128;
+constexpr uint32_t MATERIAL_REGISTRY_CAPACITY = 256;
+
+// What a material is at runtime (the cooked NoxMatFile without its header)
+struct MaterialData {
+    AssetID  texture = INVALID_ASSET; // untextured when invalid
+    uint32_t tint    = 0xFFFFFFFF;
+};
+
+// Fixed storage the registry's loads write into. One slot more than the
+// registry's capacity: a hot reload loads the new version before it frees
+// the old one, so for a moment both exist.
+class MaterialDataPool {
+public:
+    static constexpr uint32_t kInvalid = UINT32_MAX;
+    static constexpr uint32_t kSlots   = MATERIAL_REGISTRY_CAPACITY + 1;
+
+    uint32_t Add(const MaterialData& data); // kInvalid when full
+    void     Remove(uint32_t slot);         // no-op for a free or out-of-range slot
+
+    [[nodiscard]] const MaterialData* Get(uint32_t slot) const;
+
+    // Textures of materials loaded since the last call, each once — what
+    // MaterialRegistry::FlushPending requests from the TextureRegistry
+    std::vector<AssetID> TakeLoadedTextures();
+    void NoteTexture(const AssetID& texture);
+
+private:
+    MaterialData         m_data[kSlots] = {};
+    bool                 m_used[kSlots] = {};
+    std::vector<AssetID> m_loadedTextures;
+};
+
+struct MaterialTraits {
+    using Handle  = uint32_t; // a MaterialDataPool slot
+    using Context = MaterialDataPool;
+
+    static constexpr Handle      kInvalid  = MaterialDataPool::kInvalid;
+    static constexpr uint32_t    kCapacity = MATERIAL_REGISTRY_CAPACITY;
+    static constexpr const char* kName     = "MaterialRegistry";
+
+    // Reads "<cookedRoot>/<uuid>.noxmtl": exactly one NoxMatFile with the
+    // right magic, version and ID — anything else is logged and refused
+    static Handle Load(const AssetID& id, const char* cookedRoot, MaterialDataPool* pool);
+    static void   Destroy(const Handle slot, MaterialDataPool* pool) { pool->Remove(slot); }
+};
 
 class MaterialRegistry {
 public:
     MaterialRegistry() = default;
-    ~MaterialRegistry() = default;
-
-    // Non-copyable
-    MaterialRegistry(const MaterialRegistry&) = delete;
+    MaterialRegistry(const MaterialRegistry&)            = delete;
     MaterialRegistry& operator=(const MaterialRegistry&) = delete;
 
-    // Create a new named material and return its handle.
-    // Duplicate names are allowed — the handle is the unique identity.
-    // texture may be INVALID_ASSET (untextured) and doesn't have to be loaded.
-    // Returns INVALID_MATERIAL if the registry is full.
-    MaterialHandle Create(const char* name, AssetID texture = INVALID_ASSET, uint32_t tint = 0xFFFFFFFF);
+    void Init(const char* cookedRoot) { m_registry.Init(cookedRoot); }
 
-    // Remove an entry. Entities still holding this handle will receive the
-    // white fallback material from Resolve() next frame. No-op for
-    // INVALID_MATERIAL or any already-destroyed handle.
-    void Destroy(MaterialHandle handle);
+    void Request(const AssetID& id) { m_registry.Request(id); }
+    void MarkStale(const AssetID& id) { m_registry.MarkStale(id); }
 
-    // Resolve a handle to the Material DrawMesh needs: the texture's CURRENT
-    // handle from `textures`, plus the base tint.
-    //   - INVALID_MATERIAL / destroyed handle → white fallback
-    //     (INVALID_TEXTURE, 0xFFFFFFFF)
-    //   - untextured material, null registry, or a texture that isn't loaded
-    //     (yet) → INVALID_TEXTURE with the material's tint
-    Material Resolve(MaterialHandle handle, const TextureRegistry* textures) const;
+    // (Re)loads every requested or stale material, then requests the textures
+    // the newly loaded ones use (null textures: skipped). Call before
+    // TextureRegistry::FlushPending so those textures load in the same frame.
+    void FlushPending(TextureRegistry* textures);
 
-    // Change the texture asset / base tint of an existing entry. All entities
-    // using this handle reflect the change next frame. No-op for
-    // INVALID_MATERIAL or unknown handles.
-    void SetTexture(MaterialHandle handle, AssetID texture);
-    void SetTint(MaterialHandle handle, uint32_t tint);
+    // Loads now (for tests and tools; the editor uses Request + FlushPending).
+    // False if the cooked file is missing or invalid — the ID stays registered.
+    bool Load(const AssetID& id);
 
-    // Update the display name of an existing entry.
-    // No-op for INVALID_MATERIAL or unknown handles.
-    void Rename(MaterialHandle handle, const char* name);
+    // The loaded material, or nullptr when unknown, not loaded yet or failed
+    [[nodiscard]] const MaterialData* Get(const AssetID& id) const;
 
-    // Returns a const pointer to the asset for a handle, or nullptr if the
-    // handle is invalid / destroyed. Pointer is valid until the next call
-    // to Create() or Destroy()
-    [[nodiscard]] const MaterialAsset* Get(MaterialHandle handle) const;
+    // What the renderer needs: the texture's current handle and the tint. An
+    // invalid, unknown or unloaded material is the white fallback; an unloaded
+    // texture resolves to INVALID_TEXTURE (the renderer's white texture).
+    [[nodiscard]] Material Resolve(const AssetID& id, const TextureRegistry* textures) const;
 
-    // Returns the number of live entries
-    [[nodiscard]] uint32_t Count() const { return m_count; }
+    void Unload(const AssetID& id) { m_registry.Unload(id, &m_pool); }
+    void Shutdown() { m_registry.Shutdown(&m_pool); }
 
-    // Iterate all live entries.  Callback receives (handle, asset) for each.
-    // Do not call Create / Destroy inside the callback.
+    // Visits every loaded material as fn(const AssetID&, const MaterialData&)
     template<typename Fn>
     void ForEach(Fn&& fn) const {
-        for (const auto& [handle, asset, occupied]: m_slots) { if (occupied) fn(handle, asset); }
+        m_registry.ForEach([&](const AssetID& id, const uint32_t slot) {
+            if (const MaterialData* data = m_pool.Get(slot)) fn(id, *data);
+        });
     }
 
-    // Destroy all entries and reset to empty.
-    void Shutdown();
+    [[nodiscard]] uint32_t Count() const { return m_registry.Count(); } // registered, incl. failed loads
 
 private:
-    // Find a slot index by handle.  Returns MATERIAL_REGISTRY_CAPACITY if
-    // the handle is INVALID_MATERIAL or not found.
-    [[nodiscard]] uint32_t Find(MaterialHandle handle) const;
-
-    struct Slot {
-        MaterialHandle handle = INVALID_MATERIAL;
-        MaterialAsset asset = {};
-        bool occupied = false;
-    };
-
-    Slot m_slots[MATERIAL_REGISTRY_CAPACITY] = {};
-    uint32_t m_count = 0;
-    uint32_t m_nextHandle = 0; // monotonically increasing; never reused
+    MaterialDataPool                                m_pool;
+    ResourceRegistry<AssetID, MaterialTraits> m_registry;
 };

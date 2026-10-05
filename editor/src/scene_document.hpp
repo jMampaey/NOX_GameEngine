@@ -2,6 +2,7 @@
 
 #include "i_scene.hpp"
 #include "material_registry.hpp"
+#include "scene_serializer.hpp"
 #include "mesh_registry.hpp"
 #include "nox_scene.hpp"
 #include "texture_registry.hpp"
@@ -40,7 +41,7 @@ public:
     // Optional: returns false while the editor is playing
     std::function<bool()> isEditing;
 
-    // Clear the scene and its materials; no file yet ("Untitled")
+    // Clear the scene; no file yet ("Untitled"). Materials are assets and stay loaded.
     void New();
 
     // Load a scene file. On failure the current scene, path and dirty state
@@ -52,6 +53,16 @@ public:
 
     // Save to a new file, which becomes the current one
     SceneResult SaveAs(const char* path);
+
+    // ── Old-style materials (Phase 19) ──────────────────────────────────────
+    // A v1 / v2 scene's materials table, from the last Open (empty for v3 and
+    // after New). While it is not empty, Save and Save As refuse: a v3 file
+    // has no table, so saving would lose those materials. Step 4 migrates the
+    // table into .noxmat assets on Open and clears it.
+    // References name entities by ID, so they are only valid until the scene
+    // is next replaced (Open, New, Stop after Play).
+    [[nodiscard]] bool HasLegacyMaterials() const { return !m_legacy.Empty(); }
+    [[nodiscard]] const SceneSerializer::LegacyMaterials& LegacyMaterials() const { return m_legacy; }
 
     // The current file was moved or renamed on disk (Content Browser): the
     // document follows it. Unsaved changes and the baseline stay as they are.
@@ -79,6 +90,8 @@ private:
     MaterialRegistry* m_materials = nullptr;
     MeshRegistry*     m_meshes    = nullptr;
     TextureRegistry*  m_textures  = nullptr;
+
+    SceneSerializer::LegacyMaterials m_legacy;
 
     std::string m_path;
     std::string m_savedText; // the scene as last saved / opened, serialized

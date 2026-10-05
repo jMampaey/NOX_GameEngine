@@ -122,7 +122,6 @@ struct EditorUI {
         m_materials = materialRegistry; // ReportMissingAssets checks material textures
         inspector.SetMaterialRegistry(materialRegistry);
         materials.SetMaterialRegistry(materialRegistry);
-        sceneTree.SetMaterialRegistry(materialRegistry); // Duplicate reuses materials
         contentBrowser.SetMaterialRegistry(materialRegistry); // textures referenced through materials
     }
 

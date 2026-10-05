@@ -28,9 +28,9 @@
 
 namespace {
 
-std::string Serialize(IScene* scene, const MaterialRegistry* materials) {
+std::string Serialize(IScene* scene) {
     std::string text;
-    REQUIRE(SceneSerializer::SaveToString(text, scene, materials).ok);
+    REQUIRE(SceneSerializer::SaveToString(text, scene).ok);
     return text;
 }
 
@@ -42,9 +42,10 @@ DWORD HandleCount() {
 
 // The floor + box of default.noxscene, plus a few more boxes stacked above the
 // floor so that bodies actually collide during the cycles
-void BuildDefaultScene(IScene* scene, MaterialRegistry* materials) {
-    const MaterialHandle grid    = materials->Create("Grid");
-    const MaterialHandle checker = materials->Create("Checker");
+// (materials are asset IDs — no registry needed for the scene itself)
+void BuildDefaultScene(IScene* scene) {
+    const AssetID grid    = AssetID::Generate();
+    const AssetID checker = AssetID::Generate();
 
     const EntityID floor = SceneEdit::CreateEntity(scene, "Floor");
     scene->SetLocalPosition(floor, {0.f, -1.f, 0.f});
@@ -76,7 +77,7 @@ struct RandomScene {
     uint32_t Int(const uint32_t lo, const uint32_t hi) { return std::uniform_int_distribution<uint32_t>(lo, hi)(rng); }
     bool Chance(const float p) { return Float(0.f, 1.f) < p; }
 
-    void RandomComponents(IScene* scene, const EntityID e, const std::vector<MaterialHandle>& materials,
+    void RandomComponents(IScene* scene, const EntityID e, const std::vector<AssetID>& materials,
                           const std::vector<AssetID>& meshes) {
         scene->SetLocalPosition(e, {Float(-100.f, 100.f), Float(-100.f, 100.f), Float(-100.f, 100.f)});
         scene->SetLocalRotation(e, {Float(-180.f, 180.f), Float(-180.f, 180.f), Float(-180.f, 180.f)});
@@ -114,8 +115,8 @@ TEST_SUITE("Soak - scene") {
         MaterialRegistry materials;
         MeshRegistry     meshes;
         TextureRegistry  textures;
-        BuildDefaultScene(&scene, &materials);
-        const std::string authored = Serialize(&scene, &materials);
+        BuildDefaultScene(&scene);
+        const std::string authored = Serialize(&scene);
         const uint32_t    entities = scene.GetAllEntities(nullptr, 0);
 
         PlayController play;
@@ -136,14 +137,13 @@ TEST_SUITE("Soak - scene") {
             if (cycle % 100 == 0) {
                 CAPTURE(cycle);
                 // A full comparison every 100 cycles; counts every cycle below
-                REQUIRE(Serialize(&scene, &materials) == authored);
+                REQUIRE(Serialize(&scene) == authored);
             }
             REQUIRE(scene.GetAllEntities(nullptr, 0) == entities);
-            REQUIRE(materials.Count() == 2);
         }
         const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
 
-        CHECK(Serialize(&scene, &materials) == authored); // every transform exactly as authored
+        CHECK(Serialize(&scene) == authored); // every transform exactly as authored
         DebugBodyInfo bodies[16];
         CHECK(physics->GetDebugBodies(bodies, 16) == 0);
         CHECK(HandleCount() <= handlesWarm + 10);
@@ -155,17 +155,11 @@ TEST_SUITE("Soak - scene") {
     }
 
     TEST_CASE("5,000 random entities survive save -> load -> save byte-identically") {
-        SceneManager     scene;
-        MaterialRegistry materials;
-        RandomScene      random(20260928);
+        SceneManager scene;
+        RandomScene  random(20260928);
 
-        std::vector<MaterialHandle> handles;
-        for (int i = 0; i < 40; ++i) {
-            char name[32];
-            snprintf(name, sizeof(name), "Material %d", i);
-            handles.push_back(materials.Create(name, random.Chance(0.8f) ? AssetID::Generate() : INVALID_ASSET,
-                                               static_cast<uint32_t>(random.rng())));
-        }
+        std::vector<AssetID> handles(40); // material assets
+        for (AssetID& id : handles) id = AssetID::Generate();
         std::vector<AssetID> meshes(25);
         for (AssetID& id : meshes) id = AssetID::Generate();
 
@@ -184,16 +178,14 @@ TEST_SUITE("Soak - scene") {
         }
 
         const auto        start = std::chrono::steady_clock::now();
-        const std::string first = Serialize(&scene, &materials);
+        const std::string first = Serialize(&scene);
 
-        SceneManager     loadedScene;
-        MaterialRegistry loadedMaterials;
-        const SceneResult loaded =
-            SceneSerializer::LoadFromString(first.data(), first.size(), &loadedScene, &loadedMaterials);
+        SceneManager      loadedScene;
+        const SceneResult loaded = SceneSerializer::LoadFromString(first.data(), first.size(), &loadedScene);
         REQUIRE(loaded.ok);
         CHECK(loadedScene.GetAllEntities(nullptr, 0) == 5000);
 
-        const std::string second = Serialize(&loadedScene, &loadedMaterials);
+        const std::string second = Serialize(&loadedScene);
         const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
 
         CHECK(second.size() == first.size());
@@ -202,12 +194,10 @@ TEST_SUITE("Soak - scene") {
     }
 
     TEST_CASE("2,000 random scene-tree edits keep save -> load -> save exact") {
-        SceneManager     scene;
-        MaterialRegistry materials;
-        RandomScene      random(4242);
+        SceneManager scene;
+        RandomScene  random(4242);
 
-        std::vector<MaterialHandle> handles = {materials.Create("A", AssetID::Generate()),
-                                               materials.Create("B", INVALID_ASSET, 0xFF00FF00)};
+        const std::vector<AssetID> handles = {AssetID::Generate(), AssetID::Generate()}; // material assets
         const std::vector<AssetID> meshes = {AssetID::Generate(), AssetID::Generate()};
 
         auto randomEntity = [&]() -> EntityID {
@@ -236,7 +226,7 @@ TEST_SUITE("Soak - scene") {
                     }
                     break;
                 case 2: // duplicate
-                    if (target != INVALID_ENTITY) SceneEdit::Duplicate(&scene, &materials, target);
+                    if (target != INVALID_ENTITY) SceneEdit::Duplicate(&scene, target);
                     break;
                 case 3: // delete a subtree
                     if (target != INVALID_ENTITY) SceneEdit::DeleteSubtree(&scene, target);
@@ -251,15 +241,11 @@ TEST_SUITE("Soak - scene") {
             }
         }
 
-        // Duplicates share materials instead of copying them
-        CHECK(materials.Count() == 2);
-
-        const std::string first = Serialize(&scene, &materials);
-        SceneManager     loadedScene;
-        MaterialRegistry loadedMaterials;
-        REQUIRE(SceneSerializer::LoadFromString(first.data(), first.size(), &loadedScene, &loadedMaterials).ok);
+        const std::string first = Serialize(&scene);
+        SceneManager      loadedScene;
+        REQUIRE(SceneSerializer::LoadFromString(first.data(), first.size(), &loadedScene).ok);
         CHECK(loadedScene.GetAllEntities(nullptr, 0) == scene.GetAllEntities(nullptr, 0));
-        CHECK(Serialize(&loadedScene, &loadedMaterials) == first);
+        CHECK(Serialize(&loadedScene) == first);
         printf("Soak/Scene: 2000 edits, %u entities left\n", scene.GetAllEntities(nullptr, 0));
     }
 }

@@ -2,7 +2,7 @@
 #pragma warning(disable: 4201) // nameless struct/union — used for vec swizzle aliases
 #include <cstdint>
 
-// Permanent asset identity (Phase 13) — components and MaterialAsset hold
+// Permanent asset identity (Phase 13) — components and materials hold
 // AssetIDs, never runtime handles (Phase 14, Decision 2)
 #include "asset_id.hpp"
 
@@ -62,29 +62,6 @@ struct Vertex {
 struct Material {
     TextureHandle texture = INVALID_TEXTURE;
     uint32_t tint = 0xFFFFFFFF;
-};
-
-// ── Material asset types ────────────────────────────────────────────────────
-// MaterialHandle — opaque index into MaterialRegistry.
-// UINT32_MAX means invalid / unassigned (entity falls back to white default).
-
-using MaterialHandle = uint32_t;
-constexpr auto INVALID_MATERIAL = UINT32_MAX;
-
-// MaterialAsset — a named, reusable material stored in MaterialRegistry.
-// Multiple entities reference the same asset by handle; mutating the asset
-// affects every entity that uses it next frame with no per-entity update.
-// name    — human-readable label shown in the editor (not a unique key).
-// texture — the texture ASSET (Phase 13 AssetID), not a TextureHandle. The
-//           handle is looked up at draw time by MaterialRegistry::Resolve, so
-//           a texture hot reload (which issues a new handle) needs no fix-up.
-//           INVALID_ASSET = untextured (white fallback).
-// tint    — RGBA8 packed base tint, multiplied with any per-entity override.
-// NOTE: POD struct — safe to pass across DLL boundaries.
-struct MaterialAsset {
-    char     name[64] = {};
-    AssetID  texture  = INVALID_ASSET;
-    uint32_t tint     = 0xFFFFFFFF;
 };
 
 // ── Physics shape types ─────────────────────────────────────────────────────

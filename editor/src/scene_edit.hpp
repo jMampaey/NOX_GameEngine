@@ -1,7 +1,6 @@
 ﻿#pragma once
 
 #include "i_scene.hpp"
-#include "material_registry.hpp"
 
 // ── SceneEdit ──────────────────────────────────────────────────────────────
 //
@@ -26,8 +25,9 @@ namespace SceneEdit {
     bool IsInSubtree(IScene* scene, EntityID root, EntityID entity);
 
     // Copy an entity and its descendants — components, transforms, names —
-    // as the last child of the original's parent (or the last root). Materials are shared, not copied (same name, texture and tint →
-    // same material). Returns the copy's root, or INVALID_ENTITY on failure.
-    EntityID Duplicate(IScene* scene, MaterialRegistry* materials, EntityID entity);
+    // as the last child of the original's parent (or the last root). Materials
+    // are assets referenced by ID, so the copy shares them. Returns the copy's
+    // root, or INVALID_ENTITY on failure.
+    EntityID Duplicate(IScene* scene, EntityID entity);
 
 } // namespace SceneEdit

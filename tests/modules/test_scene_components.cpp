@@ -542,7 +542,7 @@ TEST_SUITE("Scene - native components") {
         CHECK_FALSE(scene.GetCamera(e, nullptr));
     }
 
-    TEST_CASE("nox.Material is a material reference plus a colour") {
+    TEST_CASE("nox.Material is a material asset reference plus a colour") {
         SceneManager scene;
         scene.Init();
         ComponentRegistry registry;
@@ -551,7 +551,9 @@ TEST_SUITE("Scene - native components") {
         const ComponentInfo* info = registry.Find("nox.Material");
         REQUIRE(info != nullptr);
         REQUIRE(info->fieldCount == 2);
-        CHECK(FindField(*info, "handle")->flags == FieldFlags::Material);
+        CHECK(FindField(*info, "material")->type == FieldType::AssetID);
+        CHECK(FindField(*info, "material")->assetType == AssetType::Material);
+        CHECK(FindField(*info, "handle") == nullptr); // the pre-v3 name
         CHECK((FindField(*info, "tintOverride")->flags & FieldFlags::Color) != 0);
     }
 
@@ -566,26 +568,28 @@ TEST_SUITE("Scene - native components") {
         // Added generically: no material yet, white tint
         auto* material = static_cast<MaterialComponent*>(scene.AddComponent(e, info));
         REQUIRE(material != nullptr);
-        MaterialHandle handle = 0;
-        uint32_t       tint   = 0;
-        scene.GetMaterial(e, &handle, &tint);
-        CHECK(handle == INVALID_MATERIAL);
+        const AssetID three = {0x3333ull, 3ull};
+        const AssetID five  = {0x5555ull, 5ull};
+        AssetID       id    = three;
+        uint32_t      tint  = 0;
+        scene.GetMaterial(e, &id, &tint);
+        CHECK(id == INVALID_ASSET);
         CHECK(tint == 0xFFFFFFFFu);
 
         // Generic write → typed read
-        material->handle       = 3;
+        material->material     = three;
         material->tintOverride = 0x11223344;
-        scene.GetMaterial(e, &handle, &tint);
-        CHECK(handle == 3);
+        scene.GetMaterial(e, &id, &tint);
+        CHECK(id == three);
         CHECK(tint == 0x11223344u);
 
         // Typed write → generic read
-        scene.SetMaterial(e, 5, 0xFF0000FF);
-        CHECK(static_cast<MaterialComponent*>(scene.GetComponentData(e, info.id, info.size))->handle == 5);
+        scene.SetMaterial(e, five, 0xFF0000FF);
+        CHECK(static_cast<MaterialComponent*>(scene.GetComponentData(e, info.id, info.size))->material == five);
 
         CHECK(scene.RemoveComponent(e, info.id));
-        scene.GetMaterial(e, &handle, nullptr);
-        CHECK(handle == INVALID_MATERIAL);
+        scene.GetMaterial(e, &id, nullptr);
+        CHECK(id == INVALID_ASSET);
     }
 
     TEST_CASE("nox.RigidBody: enums by name, sizes and mass only where they apply") {
@@ -671,7 +675,7 @@ TEST_SUITE("Scene - native components") {
         scene.SetDebugShowcase(e, true);
         scene.SetCamera(e, &camera);
         scene.SetRigidBody(e, &body);
-        scene.SetMaterial(e, 0);
+        scene.SetMaterial(e, {0x9e27c1d0a3b84f11ull, 0x8a2f6c5e7d103b49ull});
         scene.SetMesh(e, {0x50f43bc6afc345a2ull, 0xb14d19633300de37ull});
 
         const char* expected[] = {"nox.Transform", "nox.Mesh",   "nox.Material",

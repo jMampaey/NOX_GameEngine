@@ -214,28 +214,6 @@ bool InspectorPanel::DrawField(const FieldInfo& field, void* fieldData) const {
 
         case FieldType::UInt32: {
             auto* v = static_cast<uint32_t*>(fieldData);
-            if (field.flags & FieldFlags::Material) {
-                const MaterialAsset* current = m_materialRegistry ? m_materialRegistry->Get(*v) : nullptr;
-                const char* preview = *v == INVALID_MATERIAL ? "(none)" : current ? current->name : "(deleted)";
-                if (ImGui::BeginCombo(label, preview)) {
-                    if (ImGui::Selectable("(none)", *v == INVALID_MATERIAL)) {
-                        *v      = INVALID_MATERIAL;
-                        changed = true;
-                    }
-                    if (m_materialRegistry) {
-                        m_materialRegistry->ForEach([&](const MaterialHandle handle, const MaterialAsset& asset) {
-                            ImGui::PushID(static_cast<int>(handle)); // names are not unique; handles are
-                            if (ImGui::Selectable(asset.name, handle == *v) && handle != *v) {
-                                *v      = handle;
-                                changed = true;
-                            }
-                            ImGui::PopID();
-                        });
-                    }
-                    ImGui::EndCombo();
-                }
-                break;
-            }
             if (color) {
                 float rgba[4];
                 PanelUtils::UnpackTint(*v, rgba);
@@ -292,7 +270,7 @@ bool InspectorPanel::DrawField(const FieldInfo& field, void* fieldData) const {
                         &drop) &&
                     AssetDragDrop::AcceptsField(drop, wanted, id)) {
                     changed = true;
-                    if (wanted == AssetType::Mesh && m_meshRegistry) m_meshRegistry->Request(*id);
+                    RequestAsset(wanted, *id);
                 }
             }
 
@@ -310,8 +288,8 @@ bool InspectorPanel::DrawField(const FieldInfo& field, void* fieldData) const {
                     if (ImGui::Selectable(AssetDatabase::DisplayName(*assets[i]).c_str(), assets[i]->id == *id)) {
                         *id     = assets[i]->id;
                         changed = true;
-                        // Meshes are loaded at the next FlushPending, like the Mesh section
-                        if (field.assetType == AssetType::Mesh && m_meshRegistry) m_meshRegistry->Request(*id);
+                        // Loaded at the next FlushPending (a material brings its texture)
+                        RequestAsset(field.assetType, *id);
                     }
                     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", assets[i]->sourcePath.c_str());
                     ImGui::PopID();

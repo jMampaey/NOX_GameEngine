@@ -9,9 +9,9 @@
 // ── RenderSystem ───────────────────────────────────────────────────────────
 //
 // Draws every entity that has a MeshComponent: world transform from the
-// scene, mesh handle looked up by AssetID, material resolved through the
-// MaterialRegistry (texture looked up by AssetID) with the entity's tint
-// override folded in (Math::CombineTint).
+// scene, mesh handle looked up by AssetID, material asset resolved through
+// the MaterialRegistry by AssetID (its texture looked up by AssetID too) with
+// the entity's tint override folded in (Math::CombineTint).
 //
 //   - An entity without a MeshComponent isn't drawn.
 //   - A mesh that isn't loaded (not requested yet, not cooked yet, or an
