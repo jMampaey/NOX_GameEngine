@@ -25,6 +25,8 @@ target_sources(editor PRIVATE
         src/asset_reloader.cpp
         src/asset_reloader.hpp
         src/asset_watcher.cpp
+        src/recycle_bin.cpp
+        src/recycle_bin.hpp
         src/crash_handler.cpp
         src/crash_handler.hpp
         src/log_capture.cpp
@@ -77,6 +79,7 @@ target_link_libraries(editor PRIVATE
         DbgHelp
         Shell32     # ShellExecuteA — "Reveal Source in Explorer" in the Assets panel
         Comdlg32    # GetOpenFileNameA / GetSaveFileNameA — File > Open / Save As
+        Ole32       # CoCreateInstance(IFileOperation) — Content Browser delete to the Recycle Bin
 )
 
 # ── Runtime-loaded modules ────────────────────────────────────────────────

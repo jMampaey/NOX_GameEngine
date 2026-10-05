@@ -76,6 +76,7 @@ target_sources(engine.tests PRIVATE
         "${CMAKE_SOURCE_DIR}/editor/src/log_capture.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/asset_database.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/asset_watcher.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/recycle_bin.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/asset_reloader.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/play_controller.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/scene_document.cpp"
@@ -101,6 +102,8 @@ target_link_libraries(engine.tests PRIVATE
         engine.systems.objects
         doctest::doctest
         psapi
+        Ole32       # recycle_bin.cpp (the watcher links it; the tests replace it with a permanent delete)
+        Shell32
 )
 
 # ── Soak tests (run separately — too slow for the test panel) ─────────────
@@ -115,6 +118,7 @@ target_sources(engine.soak PRIVATE
         soak/test_scene_soak.cpp
         "${CMAKE_SOURCE_DIR}/editor/src/asset_database.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/asset_watcher.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/recycle_bin.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/play_controller.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/scene_edit.cpp"
 )
@@ -135,6 +139,8 @@ target_link_libraries(engine.soak PRIVATE
         engine.systems.objects
         doctest::doctest
         psapi
+        Ole32       # recycle_bin.cpp (the watcher links it; the tests replace it with a permanent delete)
+        Shell32
 )
 
 # ── ASan allocator tests ───────────────────────────────────────────────────

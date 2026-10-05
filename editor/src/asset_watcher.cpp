@@ -2,8 +2,10 @@
 #include "asset_events.hpp"
 #include "cooker.hpp"
 #include "log.hpp"
+#include "recycle_bin.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cstring>
 #include <system_error>
@@ -31,6 +33,42 @@ namespace {
         const auto metaTime   = fs::last_write_time(source + ".meta", error);
         return std::max(sourceTime, error ? fs::file_time_type::min() : metaTime);
     }
+
+    // ── Helpers for the editor file operations ─────────────────────────────
+
+    std::string Lowercase(std::string text) {
+        std::transform(text.begin(), text.end(), text.begin(),
+                       [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return text;
+    }
+
+    // Backslashes become '/', no trailing separator — so relative paths compare reliably
+    std::string Normalise(std::string path) {
+        std::replace(path.begin(), path.end(), '\\', '/');
+        while (!path.empty() && path.back() == '/') path.pop_back();
+        return path;
+    }
+
+    // What a file in the source tree is, by its extension
+    enum class ManagedKind : uint8_t { None, Asset, Scene };
+
+    ManagedKind ClassifyFile(const std::string& path, AssetType* assetType) {
+        const std::string name = fs::path(path).filename().string();
+        if (AssetTypeFromSourcePath(name.c_str(), assetType)) return ManagedKind::Asset;
+        if (Lowercase(fs::path(name).extension().string()) == ".noxscene") return ManagedKind::Scene;
+        return ManagedKind::None;
+    }
+
+    // Both paths exist and name the same file — on Windows a case-only rename
+    // ("Crate.obj" → "crate.obj") targets the file it renames
+    bool SameFile(const fs::path& a, const fs::path& b) {
+        std::error_code error;
+        return fs::exists(b, error) && fs::equivalent(a, b, error) && !error;
+    }
+
+    std::string JoinRelative(const std::string& folder, const std::string& name) {
+        return folder.empty() ? name : folder + "/" + name;
+    }
 }
 
 // ── Lifetime ───────────────────────────────────────────────────────────────
@@ -53,7 +91,7 @@ bool AssetWatcher::Init(const char* sourceRoot, const char* cookedDir, const Ass
     }
     {
         std::lock_guard lock(m_requestsLock);
-        m_moveRequests.clear();
+        m_fileRequests.clear();
         m_cleanRequests.clear();
     }
     m_recookAll = false;
@@ -218,7 +256,22 @@ std::vector<std::string> AssetWatcher::CurrentWarnings() const {
 
 void AssetWatcher::RequestMove(std::string fromRelative, std::string toRelative) {
     std::lock_guard lock(m_requestsLock);
-    m_moveRequests.push_back({std::move(fromRelative), std::move(toRelative)});
+    m_fileRequests.push_back({AssetFileOp::Move, {std::move(fromRelative)}, std::move(toRelative)});
+}
+
+void AssetWatcher::RequestDelete(std::vector<std::string> relativePaths) {
+    std::lock_guard lock(m_requestsLock);
+    m_fileRequests.push_back({AssetFileOp::Delete, std::move(relativePaths), {}});
+}
+
+void AssetWatcher::RequestCreateFolder(std::string relativePath) {
+    std::lock_guard lock(m_requestsLock);
+    m_fileRequests.push_back({AssetFileOp::CreateFolder, {}, std::move(relativePath)});
+}
+
+void AssetWatcher::RequestImport(std::vector<std::string> externalPaths, std::string targetFolder) {
+    std::lock_guard lock(m_requestsLock);
+    m_fileRequests.push_back({AssetFileOp::Import, std::move(externalPaths), std::move(targetFolder)});
 }
 
 void AssetWatcher::RequestCleanOrphans(std::vector<std::string> paths) {
@@ -227,19 +280,79 @@ void AssetWatcher::RequestCleanOrphans(std::vector<std::string> paths) {
                            std::make_move_iterator(paths.end()));
 }
 
+void AssetWatcher::SetDeleteFunction(const DeleteFunction function) {
+    m_delete = function;
+}
+
 void AssetWatcher::ProcessRequests() {
-    std::vector<MoveRequest> moves;
+    std::vector<FileRequest> requests;
     std::vector<std::string> cleans;
     {
         std::lock_guard lock(m_requestsLock);
-        moves.swap(m_moveRequests);
+        requests.swap(m_fileRequests);
         cleans.swap(m_cleanRequests);
     }
 
-    for (const MoveRequest& move : moves) MoveSource(move.from, move.to);
+    // In request order: "create folder, then move into it" must work
+    for (const FileRequest& request : requests) {
+        std::string reason;
+        switch (request.op) {
+            case AssetFileOp::Move: {
+                const bool ok = MoveEntry(request.paths[0], request.target, &reason);
+                ReportFileOp(AssetFileOp::Move, ok, ok ? Normalise(request.target) : Normalise(request.paths[0]),
+                             ok ? std::string() : "cannot move to '" + request.target + "': " + reason);
+                break;
+            }
+            case AssetFileOp::Delete:
+                for (const std::string& path : request.paths) {
+                    reason.clear();
+                    const bool ok = DeleteEntry(path, &reason);
+                    ReportFileOp(AssetFileOp::Delete, ok, Normalise(path), reason);
+                }
+                break;
 
-    if (cleans.empty()) return;
+            case AssetFileOp::CreateFolder: {
+                const bool ok = CreateFolder(request.target, &reason);
+                ReportFileOp(AssetFileOp::CreateFolder, ok, Normalise(request.target), reason);
+                break;
+            }
+            case AssetFileOp::Import:
+                for (const std::string& external : request.paths) {
+                    reason.clear();
+                    std::string imported;
+                    const bool  ok = ImportFile(external, request.target, &imported, &reason);
+                    ReportFileOp(AssetFileOp::Import, ok, ok ? imported : fs::path(external).filename().string(),
+                                 reason);
+                }
+                break;
+        }
+    }
 
+    if (!cleans.empty()) ProcessCleanOrphans(cleans);
+}
+
+void AssetWatcher::ReportFileOp(const AssetFileOp op, const bool succeeded, const std::string& path,
+                                const std::string& reason) {
+    static constexpr const char* k_names[] = {"move", "delete", "create folder", "import"};
+    const char* name = k_names[static_cast<uint8_t>(op)];
+
+    if (succeeded) Log::Info("[AssetWatcher] {}: '{}'", name, path);
+    else Log::Error("[AssetWatcher] {} failed for '{}': {}", name, path, reason);
+
+    AssetFileOpEvent event;
+    event.op        = op;
+    event.succeeded = succeeded;
+    CopyEventPath(event.path, path);
+    if (!succeeded) {
+        // The reason is a toast message; a cut-off one is fine (the Console has it all)
+        const size_t length = std::min(reason.size(), sizeof(event.reason) - 1);
+        memcpy(event.reason, reason.data(), length);
+        event.reason[length] = '\0';
+    }
+    Enqueue(EVENT_ASSET_FILE_OP, event);
+}
+
+void AssetWatcher::ProcessCleanOrphans(const std::vector<std::string>& paths) {
     // Delete only what is still orphaned now, against this thread's table
     const OrphanedFiles current = FindOrphanedFiles(*m_scanner, m_table);
     auto stillOrphaned = [&](const std::string& path) {
@@ -248,7 +361,7 @@ void AssetWatcher::ProcessRequests() {
     };
 
     uint32_t deleted = 0;
-    for (const std::string& path : cleans) {
+    for (const std::string& path : paths) {
         if (!stillOrphaned(path)) {
             Log::Info("[AssetWatcher] kept '{}' - it is no longer orphaned", path);
             continue;
@@ -260,26 +373,50 @@ void AssetWatcher::ProcessRequests() {
     Log::Info("[AssetWatcher] cleaned up {} orphaned file(s)", deleted);
 }
 
-bool AssetWatcher::MoveSource(const std::string& fromRelative, const std::string& toRelative) {
-    auto refuse = [&](const std::string& reason) {
-        Log::Error("[AssetWatcher] cannot move '{}' to '{}': {}", fromRelative, toRelative, reason);
+bool AssetWatcher::MoveEntry(const std::string& fromRelative, const std::string& toRelative, std::string* reason) {
+    auto refuse = [&](std::string why) {
+        *reason = std::move(why);
         return false;
     };
 
     if (!IsSafeRelativePath(fromRelative) || !IsSafeRelativePath(toRelative)) return refuse("invalid path");
-    if (fromRelative == toRelative) return true;
-
-    AssetType fromType, toType;
-    if (!AssetTypeFromSourcePath(fromRelative.c_str(), &fromType) ||
-        !AssetTypeFromSourcePath(toRelative.c_str(), &toType) || fromType != toType)
-        return refuse("the file extension (asset type) must stay the same");
+    if (Normalise(fromRelative) == Normalise(toRelative)) return true;
 
     const fs::path from = m_scanner->SourcePath(fromRelative);
     const fs::path to   = m_scanner->SourcePath(toRelative);
 
     std::error_code error;
-    if (!fs::exists(from, error)) return refuse("the source file does not exist");
-    if (fs::exists(to, error) || fs::exists(fs::path(to.string() + ".meta"), error))
+    if (!fs::exists(from, error)) return refuse("it does not exist");
+    const bool caseOnlyRename = SameFile(from, to);
+
+    // ── A folder: one rename moves every source and .meta inside it ────────
+    if (fs::is_directory(from, error)) {
+        // Case-insensitive like the file system: "Props" into "props/x" is
+        // still a move into itself
+        const std::string fromPrefix = Lowercase(Normalise(fromRelative)) + "/";
+        if (Lowercase(Normalise(toRelative)).rfind(fromPrefix, 0) == 0)
+            return refuse("a folder cannot be moved into itself");
+        if (!caseOnlyRename && fs::exists(to, error)) return refuse("something with that name already exists");
+
+        fs::create_directories(to.parent_path(), error);
+        if (error) return refuse("cannot create the folder: " + error.message());
+        fs::rename(from, to, error);
+        if (error) return refuse(error.message());
+        return true;
+    }
+
+    // ── A single file ──────────────────────────────────────────────────────
+    AssetType         fromType{}, toType{};
+    const ManagedKind fromKind = ClassifyFile(fromRelative, &fromType);
+    const ManagedKind toKind   = ClassifyFile(toRelative, &toType);
+    if (fromKind == ManagedKind::None) return refuse("it is not an asset or scene file");
+    if (fromKind != toKind || (fromKind == ManagedKind::Asset && fromType != toType))
+        return refuse("the file extension (file type) must stay the same");
+
+    const fs::path fromMeta = from.string() + ".meta";
+    const fs::path toMeta   = to.string() + ".meta";
+    if (!caseOnlyRename &&
+        (fs::exists(to, error) || (fromKind == ManagedKind::Asset && fs::exists(toMeta, error))))
         return refuse("a file with that name already exists");
 
     fs::create_directories(to.parent_path(), error);
@@ -290,14 +427,106 @@ bool AssetWatcher::MoveSource(const std::string& fromRelative, const std::string
     fs::rename(from, to, error);
     if (error) return refuse(error.message());
 
-    const fs::path fromMeta = from.string() + ".meta";
-    if (fs::exists(fromMeta, error)) {
-        fs::rename(fromMeta, fs::path(to.string() + ".meta"), error);
+    if (fromKind == ManagedKind::Asset && fs::exists(fromMeta, error)) {
+        fs::rename(fromMeta, toMeta, error);
         if (error) Log::Warning("[AssetWatcher] moved '{}' but not its .meta ({}) - the next scan picks it up",
                                 fromRelative, error.message());
     }
+    return true;
+}
 
-    Log::Info("[AssetWatcher] moved '{}' to '{}'", fromRelative, toRelative);
+bool AssetWatcher::DeleteEntry(const std::string& relative, std::string* reason) {
+    if (!IsSafeRelativePath(relative)) {
+        *reason = "invalid path";
+        return false;
+    }
+
+    const fs::path  path = m_scanner->SourcePath(relative);
+    std::error_code error;
+    if (!fs::exists(path, error)) {
+        *reason = "it does not exist";
+        return false;
+    }
+
+    // A folder goes as a whole, unknown files included — the user deleted
+    // the folder. A single file must be managed; its .meta goes with it.
+    std::vector<fs::path> targets{path};
+    if (!fs::is_directory(path, error)) {
+        AssetType         type{};
+        const ManagedKind kind = ClassifyFile(relative, &type);
+        if (kind == ManagedKind::None) {
+            *reason = "it is not an asset, scene or folder";
+            return false;
+        }
+        const fs::path meta = path.string() + ".meta";
+        if (kind == ManagedKind::Asset && fs::exists(meta, error)) targets.push_back(meta);
+    }
+
+    std::string deleteError;
+    const bool  ok = m_delete ? m_delete(targets, &deleteError) : MoveToRecycleBin(targets, &deleteError);
+    if (!ok) *reason = deleteError.empty() ? "could not delete it" : deleteError;
+    return ok;
+}
+
+bool AssetWatcher::CreateFolder(const std::string& relative, std::string* reason) {
+    if (!IsSafeRelativePath(relative)) {
+        *reason = "invalid path";
+        return false;
+    }
+
+    const fs::path  path = m_scanner->SourcePath(relative);
+    std::error_code error;
+    if (fs::exists(path, error)) {
+        *reason = "something with that name already exists";
+        return false;
+    }
+    fs::create_directories(path, error);
+    if (error) {
+        *reason = error.message();
+        return false;
+    }
+    return true;
+}
+
+bool AssetWatcher::ImportFile(const std::string& external, const std::string& targetFolder,
+                              std::string* importedRelative, std::string* reason) {
+    auto refuse = [&](std::string why) {
+        *reason = std::move(why);
+        return false;
+    };
+
+    const std::string folder = Normalise(targetFolder);
+    if (!folder.empty() && !IsSafeRelativePath(folder)) return refuse("invalid target folder");
+
+    const fs::path  source = external;
+    std::error_code error;
+    if (!fs::is_regular_file(source, error)) return refuse("the file does not exist");
+
+    AssetType type{};
+    if (ClassifyFile(source.filename().string(), &type) != ManagedKind::Asset)
+        return refuse("only .obj and .png files can be imported");
+
+    const fs::path folderPath = folder.empty() ? fs::path(m_sourceRoot) : fs::path(m_scanner->SourcePath(folder));
+    fs::create_directories(folderPath, error);
+    if (error) return refuse("cannot create the folder: " + error.message());
+
+    // "crate.obj", then "crate (1).obj", "crate (2).obj", ... — the .meta
+    // name must be free too, or the new file would adopt a stale identity
+    const std::string stem      = source.stem().string();
+    const std::string extension = source.extension().string();
+    std::string       name;
+    for (uint32_t n = 0; n < 1000 && name.empty(); ++n) {
+        std::string candidate = n == 0 ? stem + extension : stem + " (" + std::to_string(n) + ")" + extension;
+        if (!fs::exists(folderPath / candidate, error) && !fs::exists(folderPath / (candidate + ".meta"), error))
+            name = std::move(candidate);
+    }
+    if (name.empty()) return refuse("no free file name");
+
+    // Only the source: the watcher writes a new .meta (new UUID) on the next scan
+    fs::copy_file(source, folderPath / name, fs::copy_options::none, error);
+    if (error) return refuse(error.message());
+
+    *importedRelative = JoinRelative(folder, name);
     return true;
 }
 

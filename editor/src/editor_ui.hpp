@@ -208,6 +208,7 @@ private:
     static void OnAssetRemoved(const void* data, void* user);
     static void OnAssetMoved(const void* data, void* user);
     static void OnAssetCookFailed(const void* data, void* user);
+    static void OnAssetFileOp(const void* data, void* user); // toasts failed Content Browser file operations
     // IScripting callbacks (main thread, after a hot reload succeeds / fails)
     static void OnGameReloaded(void* user);
     static void OnGameReloadFailed(void* user, const char* reason);

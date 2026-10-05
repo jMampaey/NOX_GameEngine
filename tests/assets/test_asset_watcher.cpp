@@ -65,7 +65,23 @@ void TouchForward(const fs::path& path, const std::chrono::seconds delta) {
     REQUIRE_FALSE(error);
 }
 
-// Records every asset event published on the bus, in order
+// RequestDelete's stand-in for the Recycle Bin: tests delete permanently, so
+// running the suite doesn't fill the user's Recycle Bin with scratch files
+bool DeletePermanently(const std::vector<fs::path>& paths, std::string* error) {
+    for (const fs::path& path : paths) {
+        std::error_code ec;
+        fs::remove_all(path, ec);
+        if (ec) {
+            *error = ec.message();
+            return false;
+        }
+    }
+    return true;
+}
+
+// Records every asset event published on the bus, in order. File-operation
+// results (EVENT_ASSET_FILE_OP) go into their own list, so the asset-event
+// expectations stay exact.
 struct EventRecorder {
     struct Entry {
         EventID     id;
@@ -74,8 +90,15 @@ struct EventRecorder {
         bool        cookedExists; // UPDATED: was the cooked file there when the event arrived?
     };
 
-    std::vector<Entry> events;
-    std::string        cookedDir;
+    struct FileOp {
+        AssetFileOp op;
+        bool        succeeded;
+        std::string path;
+    };
+
+    std::vector<Entry>  events;
+    std::vector<FileOp> fileOps;
+    std::string         cookedDir;
 
     void Attach(EventBus& bus) {
         bus.Subscribe(EVENT_ASSET_ADDED, [](const void* d, void* u) {
@@ -98,6 +121,17 @@ struct EventRecorder {
                                 fs::exists(cooked);
             self->events.push_back({EVENT_ASSET_UPDATED, e->id, {}, exists});
         }, this);
+        bus.Subscribe(EVENT_ASSET_FILE_OP, [](const void* d, void* u) {
+            const auto* e = static_cast<const AssetFileOpEvent*>(d);
+            static_cast<EventRecorder*>(u)->fileOps.push_back({e->op, e->succeeded, e->path});
+        }, this);
+    }
+
+    [[nodiscard]] uint32_t Failures() const {
+        uint32_t count = 0;
+        for (const FileOp& op : fileOps)
+            if (!op.succeeded) ++count;
+        return count;
     }
 
     [[nodiscard]] uint32_t Count(const EventID id) const {
@@ -121,11 +155,15 @@ struct Fixture {
         recorder.Attach(bus);
     }
 
-    void Start() { REQUIRE(watcher.Init(dir.Src().c_str(), dir.Cooked().c_str(), AssetTable{}, 500, false)); }
+    void Start() {
+        watcher.SetDeleteFunction(&DeletePermanently);
+        REQUIRE(watcher.Init(dir.Src().c_str(), dir.Cooked().c_str(), AssetTable{}, 500, false));
+    }
 
     // One poll plus delivery — what one watcher tick + one editor frame do
     void Poll() {
         recorder.events.clear();
+        recorder.fileOps.clear();
         watcher.ScanOnce();
         watcher.FlushEvents(&bus);
     }
@@ -349,6 +387,250 @@ TEST_SUITE("AssetWatcher") {
 
         CHECK_FALSE(fs::exists(stray));
         CHECK(fs::exists(used));
+    }
+
+    // ── Phase 18, Step 1: Content Browser file operations ─────────────────
+
+    TEST_CASE("RequestDelete removes a source and its .meta: one REMOVED and one successful file op") {
+        Fixture fx("watch_delete");
+        REQUIRE(WriteText(fx.dir.SrcFile("cube.obj"), k_triangleObj));
+        fx.Start();
+        fx.watcher.FlushEvents(&fx.bus);
+        const AssetID id = MetaId(fx.dir.SrcFile("cube.obj.meta"));
+
+        fx.watcher.RequestDelete({"cube.obj"});
+        fx.Poll();
+
+        REQUIRE(fx.recorder.events.size() == 1);
+        CHECK(fx.recorder.events[0].id == EVENT_ASSET_REMOVED);
+        CHECK(fx.recorder.events[0].asset == id);
+        REQUIRE(fx.recorder.fileOps.size() == 1);
+        CHECK(fx.recorder.fileOps[0].op == AssetFileOp::Delete);
+        CHECK(fx.recorder.fileOps[0].succeeded);
+        CHECK(fx.recorder.fileOps[0].path == "cube.obj");
+        CHECK_FALSE(fs::exists(fx.dir.SrcFile("cube.obj")));
+        CHECK_FALSE(fs::exists(fx.dir.SrcFile("cube.obj.meta")));
+    }
+
+    TEST_CASE("RequestDelete on a folder removes everything in it") {
+        Fixture fx("watch_delete_folder");
+        REQUIRE(WriteText(fx.dir.SrcFile("props/a.obj"), k_triangleObj));
+        REQUIRE(WriteText(fx.dir.SrcFile("props/deep/b.obj"), k_triangleObj));
+        REQUIRE(WriteText(fx.dir.SrcFile("props/notes.txt"), "unknown files go with the folder"));
+        REQUIRE(WriteText(fx.dir.SrcFile("keep.obj"), k_triangleObj));
+        fx.Start();
+        fx.watcher.FlushEvents(&fx.bus);
+
+        fx.watcher.RequestDelete({"props"});
+        fx.Poll();
+
+        CHECK(fx.recorder.Count(EVENT_ASSET_REMOVED) == 2);
+        REQUIRE(fx.recorder.fileOps.size() == 1);
+        CHECK(fx.recorder.fileOps[0].succeeded);
+        CHECK_FALSE(fs::exists(fx.dir.SrcFile("props")));
+        CHECK(fs::exists(fx.dir.SrcFile("keep.obj")));
+    }
+
+    TEST_CASE("RequestDelete refuses unsafe paths, missing files and unknown file types") {
+        Fixture fx("watch_delete_refused");
+        REQUIRE(WriteText(fx.dir.SrcFile("cube.obj"), k_triangleObj));
+        REQUIRE(WriteText(fx.dir.SrcFile("readme.txt"), "not an asset"));
+        fx.Start();
+        fx.watcher.FlushEvents(&fx.bus);
+
+        fx.watcher.RequestDelete({"../cube.obj", "missing.obj", "readme.txt", ""});
+        fx.Poll();
+
+        CHECK(fx.recorder.events.empty());
+        CHECK(fx.recorder.fileOps.size() == 4);
+        CHECK(fx.recorder.Failures() == 4);
+        CHECK(fs::exists(fx.dir.SrcFile("cube.obj")));
+        CHECK(fs::exists(fx.dir.SrcFile("readme.txt")));
+    }
+
+    TEST_CASE("A failing delete function is reported as a failed file op and keeps the files") {
+        Fixture fx("watch_delete_fails");
+        REQUIRE(WriteText(fx.dir.SrcFile("cube.obj"), k_triangleObj));
+        fx.Start();
+        fx.watcher.FlushEvents(&fx.bus);
+        fx.watcher.SetDeleteFunction([](const std::vector<fs::path>&, std::string* error) {
+            *error = "file is in use";
+            return false;
+        });
+
+        fx.watcher.RequestDelete({"cube.obj"});
+        fx.Poll();
+
+        CHECK(fx.recorder.events.empty());
+        REQUIRE(fx.recorder.fileOps.size() == 1);
+        CHECK_FALSE(fx.recorder.fileOps[0].succeeded);
+        CHECK(fs::exists(fx.dir.SrcFile("cube.obj")));
+        CHECK(fs::exists(fx.dir.SrcFile("cube.obj.meta")));
+    }
+
+    TEST_CASE("RequestCreateFolder creates nested folders and refuses an existing name") {
+        Fixture fx("watch_create_folder");
+        REQUIRE(WriteText(fx.dir.SrcFile("cube.obj"), k_triangleObj));
+        fx.Start();
+        fx.watcher.FlushEvents(&fx.bus);
+
+        fx.watcher.RequestCreateFolder("meshes/props");
+        fx.watcher.RequestCreateFolder("meshes");     // exists now
+        fx.watcher.RequestCreateFolder("cube.obj");   // a file has that name
+        fx.watcher.RequestCreateFolder("bad|name");
+        fx.Poll();
+
+        CHECK(fx.recorder.events.empty());
+        REQUIRE(fx.recorder.fileOps.size() == 4);
+        CHECK(fx.recorder.fileOps[0].succeeded);
+        CHECK(fx.recorder.fileOps[0].path == "meshes/props");
+        CHECK(fx.recorder.Failures() == 3);
+        CHECK(fs::is_directory(fx.dir.SrcFile("meshes/props")));
+    }
+
+    TEST_CASE("Moving a folder keeps every UUID and publishes one MOVED per asset") {
+        Fixture fx("watch_move_folder");
+        REQUIRE(WriteText(fx.dir.SrcFile("props/a.obj"), k_triangleObj));
+        REQUIRE(WriteText(fx.dir.SrcFile("props/deep/b.obj"), k_triangleObj));
+        fx.Start();
+        fx.watcher.FlushEvents(&fx.bus);
+        const AssetID a = MetaId(fx.dir.SrcFile("props/a.obj.meta"));
+        const AssetID b = MetaId(fx.dir.SrcFile("props/deep/b.obj.meta"));
+
+        fx.watcher.RequestMove("props", "meshes/old_props");
+        fx.Poll();
+
+        CHECK(fx.recorder.Count(EVENT_ASSET_MOVED) == 2);
+        CHECK(fx.recorder.Count(EVENT_ASSET_ADDED) == 0);
+        CHECK(fx.recorder.Count(EVENT_ASSET_REMOVED) == 0);
+        REQUIRE(fx.recorder.fileOps.size() == 1);
+        CHECK(fx.recorder.fileOps[0].succeeded);
+        CHECK(fx.recorder.fileOps[0].path == "meshes/old_props");
+        CHECK(MetaId(fx.dir.SrcFile("meshes/old_props/a.obj.meta")) == a);
+        CHECK(MetaId(fx.dir.SrcFile("meshes/old_props/deep/b.obj.meta")) == b);
+        CHECK_FALSE(fs::exists(fx.dir.SrcFile("props")));
+    }
+
+    TEST_CASE("A folder move refuses a target inside itself and an existing target") {
+        Fixture fx("watch_move_folder_refused");
+        REQUIRE(WriteText(fx.dir.SrcFile("props/a.obj"), k_triangleObj));
+        REQUIRE(WriteText(fx.dir.SrcFile("other/b.obj"), k_triangleObj));
+        fx.Start();
+        fx.watcher.FlushEvents(&fx.bus);
+
+        fx.watcher.RequestMove("props", "props/inner");
+        fx.watcher.RequestMove("props", "PROPS/inner"); // the file system ignores case
+        fx.watcher.RequestMove("props", "other");
+        fx.Poll();
+
+        CHECK(fx.recorder.events.empty());
+        CHECK(fx.recorder.Failures() == 3);
+        CHECK(fs::exists(fx.dir.SrcFile("props/a.obj")));
+        CHECK(fs::exists(fx.dir.SrcFile("other/b.obj")));
+    }
+
+    TEST_CASE("Requests run in order: create a folder, then move into it") {
+        Fixture fx("watch_request_order");
+        REQUIRE(WriteText(fx.dir.SrcFile("cube.obj"), k_triangleObj));
+        fx.Start();
+        fx.watcher.FlushEvents(&fx.bus);
+
+        fx.watcher.RequestCreateFolder("crates");
+        fx.watcher.RequestMove("cube.obj", "crates/cube.obj");
+        fx.Poll();
+
+        CHECK(fx.recorder.Failures() == 0);
+        CHECK(fx.recorder.Count(EVENT_ASSET_MOVED) == 1);
+        CHECK(fs::exists(fx.dir.SrcFile("crates/cube.obj.meta")));
+    }
+
+    TEST_CASE("Scene files are moved and deleted without asset events") {
+        Fixture fx("watch_scene_files");
+        REQUIRE(WriteText(fx.dir.SrcFile("scenes/level.noxscene"), "version = 1\n"));
+        fx.Start();
+        fx.watcher.FlushEvents(&fx.bus);
+
+        fx.watcher.RequestMove("scenes/level.noxscene", "scenes/level_01.noxscene");
+        fx.watcher.RequestMove("scenes/level_01.noxscene", "scenes/level_01.obj"); // type change
+        fx.Poll();
+
+        CHECK(fx.recorder.events.empty());
+        REQUIRE(fx.recorder.fileOps.size() == 2);
+        CHECK(fx.recorder.fileOps[0].succeeded);
+        CHECK_FALSE(fx.recorder.fileOps[1].succeeded);
+        CHECK(fs::exists(fx.dir.SrcFile("scenes/level_01.noxscene")));
+
+        fx.watcher.RequestDelete({"scenes/level_01.noxscene"});
+        fx.Poll();
+
+        CHECK(fx.recorder.events.empty());
+        REQUIRE(fx.recorder.fileOps.size() == 1);
+        CHECK(fx.recorder.fileOps[0].succeeded);
+        CHECK_FALSE(fs::exists(fx.dir.SrcFile("scenes/level_01.noxscene")));
+    }
+
+    TEST_CASE("RequestImport copies in with name-clash suffixes and a new UUID per copy") {
+        Fixture fx("watch_import");
+        REQUIRE(WriteText(fx.dir.SrcFile("props/crate.obj"), k_triangleObj));
+        const fs::path external = fx.dir.root / "outside" / "crate.obj";
+        REQUIRE(WriteText(external, k_triangleObj));
+        REQUIRE(WriteText(external.string() + ".meta", "an external .meta must not be copied"));
+        fx.Start();
+        fx.watcher.FlushEvents(&fx.bus);
+        const AssetID original = MetaId(fx.dir.SrcFile("props/crate.obj.meta"));
+
+        fx.watcher.RequestImport({external.string(), external.string()}, "props");
+        fx.Poll();
+
+        REQUIRE(fx.recorder.fileOps.size() == 2);
+        CHECK(fx.recorder.fileOps[0].path == "props/crate (1).obj");
+        CHECK(fx.recorder.fileOps[1].path == "props/crate (2).obj");
+        CHECK(fx.recorder.Failures() == 0);
+        CHECK(fx.recorder.Count(EVENT_ASSET_ADDED) == 2);
+
+        const AssetID first  = MetaId(fx.dir.SrcFile("props/crate (1).obj.meta"));
+        const AssetID second = MetaId(fx.dir.SrcFile("props/crate (2).obj.meta"));
+        CHECK(first != INVALID_ASSET);
+        CHECK(second != INVALID_ASSET);
+        CHECK(first != original);
+        CHECK(second != original);
+        CHECK(first != second);
+    }
+
+    TEST_CASE("RequestImport refuses unknown types, missing files and an unsafe target folder") {
+        Fixture fx("watch_import_refused");
+        const fs::path text = fx.dir.root / "outside" / "notes.txt";
+        const fs::path mesh = fx.dir.root / "outside" / "crate.obj";
+        REQUIRE(WriteText(text, "not an asset"));
+        REQUIRE(WriteText(mesh, k_triangleObj));
+        fx.Start();
+        fx.watcher.FlushEvents(&fx.bus);
+
+        fx.watcher.RequestImport({text.string(), (fx.dir.root / "missing.obj").string()}, "");
+        fx.watcher.RequestImport({mesh.string()}, "../escape");
+        fx.Poll();
+
+        CHECK(fx.recorder.events.empty());
+        CHECK(fx.recorder.fileOps.size() == 3);
+        CHECK(fx.recorder.Failures() == 3);
+        CHECK_FALSE(fs::exists(fx.dir.SrcFile("notes.txt")));
+        CHECK_FALSE(fs::exists(fx.dir.root / "escape"));
+    }
+
+    TEST_CASE("RequestImport into the source root") {
+        Fixture fx("watch_import_root");
+        const fs::path mesh = fx.dir.root / "outside" / "crate.obj";
+        REQUIRE(WriteText(mesh, k_triangleObj));
+        fx.Start();
+        fx.watcher.FlushEvents(&fx.bus);
+
+        fx.watcher.RequestImport({mesh.string()}, "");
+        fx.Poll();
+
+        REQUIRE(fx.recorder.fileOps.size() == 1);
+        CHECK(fx.recorder.fileOps[0].succeeded);
+        CHECK(fx.recorder.fileOps[0].path == "crate.obj");
+        CHECK(fs::exists(fx.dir.SrcFile("crate.obj.meta")));
     }
 
     TEST_CASE("CurrentWarnings reflects the latest poll, known warnings aren't repeated") {

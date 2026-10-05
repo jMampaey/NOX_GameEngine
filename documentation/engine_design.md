@@ -25,8 +25,9 @@
 17. [Roadmap](#roadmap)
 18. [Phase 16 — Static Analysis in CI](#phase-16--static-analysis-in-ci)
 19. [Phase 17 — Component System & Reflection ✅](#phase-17--component-system--reflection-)
-20. [Editor UI — Theme & Notifications](#editor-ui--theme--notifications)
-21. [Asset Pipeline Architecture](#asset-pipeline-architecture)
+20. [Phase 18 — Content Browser](#phase-18--content-browser)
+21. [Editor UI — Theme & Notifications](#editor-ui--theme--notifications)
+22. [Asset Pipeline Architecture](#asset-pipeline-architecture)
 
 ---
 
@@ -1524,8 +1525,9 @@ Agreed order after Phase 15 (2026-09-30). Each item builds on the one before it.
 - Hot reload: serialize game-owned components through reflection before `game.dll` unloads, re-register and restore after reload (fields matched by name).
 - Migrate the existing components one at a time; keep the `.noxscene` v1 loader until all are moved (format v2).
 - Resolve the `GameContext` ownership item here.
-3. **Asset/content browser.** Backend exists (`AssetDatabase`). Drag-and-drop onto reflected `AssetID` fields, type-checked by the field metadata. Rendered thumbnails later, reusing the render-view path.
-4. **Editor billboards.** Icon per component type from reflection metadata; icons are assets; picking tests billboard screen rects before mesh bounds.
+3. **Phase 18 — Content Browser.** Designed 2026-10-05, see the Phase 18 section: Unreal-style browser next to the Assets panel, file and folder management, import, drag-and-drop onto fields / scene view / Scene Tree. Rendered thumbnails later, reusing the render-view path.
+4. **Materials as assets.** `.mat` files with a `.meta` and UUID (Phase 17 Decision C, option C2): a new asset type in the cooker, database and watcher; `nox.Material` references a material by asset ID; existing scenes' `materials` tables migrate to files; the Content Browser gains *New Material*.
+5. **Editor billboards.** Icon per component type from reflection metadata; icons are assets; picking tests billboard screen rects before mesh bounds.
 
 ---
 
@@ -1839,6 +1841,82 @@ tests/systems/
 
 ---
 
+## Phase 18 — Content Browser
+
+**Goal:** an Unreal-style Content Browser next to the existing Assets panel: browse the asset folders as a tree and a tile grid, manage files and folders (create, rename, move, delete, import), and drag assets onto Inspector fields, into the Scene view and onto Scene Tree entities. The Assets panel stays as it is (the flat list, Recook All, Clean Orphaned Files, watcher warnings).
+
+**Out of scope (later phases):** rendered thumbnails (the first version shows a type icon and the file name; thumbnails come later through the render-view path), and materials as assets (they stay in each scene's `materials` table, edited in the Materials panel — "materials as assets" is its own roadmap item, Phase 17's Decision C option C2).
+
+### Decisions
+
+1. **What the browser shows.** The tree under `NOX_ASSET_SOURCE_DIR` (`game/assets`): folders, meshes (`.obj`), textures (`.png`) and scenes (`.noxscene`). `.meta` files and cooked output are never shown — a `.meta` always travels with its source. Unknown file types are hidden.
+2. **One writer for the source tree.** Every file operation goes through `AssetWatcher`'s request queue and runs on the watcher thread, like `RequestMove` already does (Decision 7 of the asset pipeline). The browser never touches the disk itself; it queues a request and updates from the watcher's events. New requests: `RequestDelete`, `RequestCreateFolder`, `RequestImport` (copy in), and folder moves (one request that moves every source + `.meta` under it). Failures are logged and reported as an Error toast.
+3. **Identity survives everything but delete.** Rename and move keep the `.meta`, so the UUID — and every reference in every scene — is unchanged. The browser can say so in its confirmations.
+4. **Delete goes to the Recycle Bin.** There is no undo system, so delete is recoverable outside the editor: the source and its `.meta` (and, for a folder, everything in it) are sent to the Windows Recycle Bin (`IFileOperation` with `FOFX_RECYCLEONDELETE`). The confirmation lists what will go and how many entities in the **open scene** reference each asset (other scene files are not scanned). Deleted assets that are still referenced show the existing "no longer exists" warnings.
+5. **Import by drag from Explorer.** Dropping `.obj` / `.png` files from Windows Explorer onto the browser copies them into the folder being shown (Windows `WM_DROPFILES` on the editor window, routed to the browser when it's hovered). A name clash gets a suffix (`crate (1).obj`); the watcher then creates the `.meta` and cooks as usual. Other file types are refused with a toast.
+6. **Scenes are managed here too.** Scene files appear in the grid; double-click opens one (through the same unsaved-changes prompt as the Assets panel), *New Scene* creates an empty one in the current folder, and rename / move / delete work like any asset. The open scene can't be deleted (stop or switch first); renaming it updates the document's path.
+7. **Drag-and-drop payloads.** An ImGui payload `NOX_ASSETS` carries the dragged assets' IDs and types (multi-select drags several). Drop rules:
+- **Inspector `AssetID` field** → accepted only if exactly one asset of the field's `AssetKind` (`.Asset(AssetType::Mesh)`) is dragged; otherwise the field shows the drop as refused. Goes through `ComponentEdit::Commit` like any edit.
+- **Scene view** → each mesh creates an entity: named after the file, `nox.Mesh` set, no material; placed where the cursor ray hits the scene (`Picking::PickEntity`, hit point = origin + direction × distance), else on the ground plane y = 0, else 10 m in front of the camera. Several meshes are placed side by side. The new entities are selected. Not while playing.
+- **Scene Tree entity** → a mesh is assigned to that entity (adds `nox.Mesh` if missing). Other asset types are refused.
+- **Browser folder (tree or tile)** → move there.
+- Scenes can't be dropped onto the scene view or fields.
+8. **Selection.** Click selects, Ctrl+click toggles, Shift+click selects a range in the grid's order. Actions and drags apply to the whole selection.
+
+### Layout
+
+```
+┌ Content Browser ──────────────────────────────────────────────────────┐
+│ [+ New ▾] [Import…]   game/assets ▸ meshes ▸ props      [🔍 search  ] │
+├──────────────┬────────────────────────────────────────────────────────┤
+│ ▾ assets     │  ┌────┐  ┌────┐  ┌────┐  ┌────┐                        │
+│   ▸ meshes   │  │ 📁 │  │ ▲  │  │ ▲  │  │ 🖼 │                        │
+│   ▸ textures │  └────┘  └────┘  └────┘  └────┘                        │
+│   ▸ scenes   │  props    crate   barrel   wood                         │
+│              │                                                        │
+├──────────────┴────────────────────────────────────────────────────────┤
+│ 3 items · 1 selected                                   tile size ━━●━ │
+└───────────────────────────────────────────────────────────────────────┘
+```
+
+- **Left:** folder tree (drop target for moves; right-click: New Folder, Rename, Delete, Reveal in Explorer).
+- **Top:** *New* menu (Folder, Scene), *Import…* (file dialog, same copy-in as the Explorer drop), clickable breadcrumb path, search (filters the current folder and below by name, case-insensitive).
+- **Grid:** tiles with a per-type icon and the file name; folders first, then by name. Double-click: folder → enter, scene → open, mesh/texture → select it in the Assets panel. Right-click: Rename (inline), Delete, Copy UUID, Reveal in Explorer, Show in Assets panel. F2 renames, Delete deletes, Backspace goes up a folder.
+- **Bottom:** item / selection count and a tile-size slider (remembered in the editor's `imgui.ini`-side settings).
+
+### Steps
+
+**Step 1 — Watcher requests** ✅
+- [x] `RequestDelete(paths)` → Recycle Bin, source + `.meta`, folders recursively (`editor/src/recycle_bin.cpp/.hpp`, `IFileOperation`; replaceable through `AssetWatcher::SetDeleteFunction` — the tests delete permanently)
+- [x] `RequestCreateFolder(path)`, folder moves through `RequestMove` (a folder source moves everything under it with its `.meta` files; a case-only rename is allowed; a move into itself is refused)
+- [x] `RequestImport(externalPaths, targetFolder)` → copy with name-clash suffixes; refuses unknown extensions; an external `.meta` is never copied (every import is a new UUID)
+- [x] Scene files (`.noxscene`) are managed files too: `RequestMove` / `RequestDelete` accept them (no `.meta`, no asset events)
+- [x] All four requests share one queue and run in request order (create a folder, then move into it)
+- [x] Each completed request is visible as normal watcher events, plus one `EVENT_ASSET_FILE_OP` (`EVENT_ID(21)`, `AssetFileOpEvent { op, succeeded, path, reason }`) per path, success or failure — the only event for folders and scenes, which the browser uses to refresh; the editor turns failures into an Error toast
+- [x] Tests (`tests/assets/test_asset_watcher.cpp`): each request on a temp source tree, folder move keeps every UUID, refusals (unsafe paths, existing target, unknown type, move into itself), name-clash suffixes, request order, scene files, a failing delete
+
+**Step 2 — Browser model (no ImGui)**
+- [ ] `editor/src/content_browser_model.cpp/.hpp`: folder tree and folder contents from the AssetDatabase plus scene files, current folder, breadcrumb, search filter, sort order, selection (click / Ctrl / Shift)
+- [ ] Reference counting in the open scene for a set of asset IDs (for the delete confirmation)
+- [ ] Tests (`tests/systems/test_content_browser_model.cpp`)
+
+**Step 3 — The panel**
+- [ ] `editor/src/panels/content_browser_panel.cpp/.hpp`: layout above, type icons (ImGui-drawn shapes for now, no icon assets yet), inline rename, context menus, keyboard shortcuts, confirmations, New Folder / New Scene, opening scenes
+- [ ] Window menu entry; open by default, docked next to the Assets panel
+
+**Step 4 — Drag and drop**
+- [ ] `NOX_ASSETS` payload from tiles; drop onto browser folders (move)
+- [ ] Drop onto Inspector `AssetID` fields, type-checked by `AssetKind`
+- [ ] Drop onto the Scene view (create entities at the hit point) and onto Scene Tree entities (assign mesh)
+- [ ] Tests for the pure parts: placement (hit / ground plane / fallback) and the field type check
+
+**Step 5 — Import from Explorer**
+- [ ] `WM_DROPFILES` on the editor window → the browser's current folder when hovered; *Import…* file dialog
+
+**Milestone:** assets and scenes are browsed, organised and imported in the Content Browser; meshes are dragged into the scene, onto entities and onto fields; nothing is lost by a delete (Recycle Bin) and no rename or move breaks a reference.
+
+---
+
 ## Editor UI — Theme & Notifications
 
 The editor's look and its user-facing feedback live in two small files. Every new editor feature should follow the rules below — **when adding a feature, decide which of its outcomes need a toast** (see the checklist at the end).
@@ -1902,6 +1980,7 @@ Toasts are for outcomes the user **can't see otherwise** — things that happen 
 | `EVENT_ASSET_REMOVED` | Warning | Asset removed | `EditorUI::OnAssetRemoved` |
 | `EVENT_ASSET_MOVED` | Info | Asset moved | `EditorUI::OnAssetMoved` |
 | `EVENT_ASSET_COOK_FAILED` | Error | Cook failed | `EditorUI::OnAssetCookFailed` |
+| `EVENT_ASSET_FILE_OP` (failures only) | Error | Move / Delete / Create folder / Import failed | `EditorUI::OnAssetFileOp` |
 | `game.dll` first load | Success / Error | Game module loaded / not loaded | `main.cpp` (`LoadGame` result) |
 | `game.dll` hot reload | Success | Game module reloaded | `IScripting::SetReloadCallback` → `EditorUI::OnGameReloaded` |
 | `game.dll` reload gives up / new game won't start | Error | Game module reload failed | `IScripting::SetReloadFailedCallback` → `EditorUI::OnGameReloadFailed` |
@@ -1909,6 +1988,7 @@ Toasts are for outcomes the user **can't see otherwise** — things that happen 
 
 Interface additions made for these:
 - `EVENT_ASSET_COOK_FAILED` (`EVENT_ID(20)`) + `AssetCookFailedEvent { id, type, sourcePath }` in `asset_events.hpp`, sent from `AssetWatcher::TryCook` once per failure (the watcher only retries after the source or `.meta` changes).
+- `EVENT_ASSET_FILE_OP` (`EVENT_ID(21)`) + `AssetFileOpEvent { op, succeeded, path, reason }` in `asset_events.hpp`, sent from `AssetWatcher::ReportFileOp` once per path of every Content Browser file request (Phase 18).
 - `AssetRemovedEvent` carries the last known `sourcePath` (the database has already dropped the record by the time subscribers run).
 - `IScripting::SetReloadFailedCallback(ReloadFailedCallback, void*)` — `void(*)(void* userData, const char* reason)`, fired on the main thread. `SetReloadCallback` still only fires on successful *re*loads, not the first `LoadGame`.
 

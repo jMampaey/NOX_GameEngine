@@ -129,6 +129,11 @@ namespace {
             if (ImGui::MenuItem("Cook Failed"))    n.Push(ToastType::Error, "Cook failed",
                                                           "meshes/broken.obj - fix and save the file to retry. "
                                                           "See the Console for details.");
+            if (ImGui::MenuItem("Delete Failed"))  n.Push(ToastType::Error, "Delete failed",
+                                                          "meshes/crate.obj - the Recycle Bin operation was "
+                                                          "aborted (a file may be in use)");
+            if (ImGui::MenuItem("Import Failed"))  n.Push(ToastType::Error, "Import failed",
+                                                          "notes.txt - only .obj and .png files can be imported");
             ImGui::Separator();
             if (ImGui::MenuItem("Game Loaded"))    n.Push(ToastType::Success, "Game module loaded", "game.dll");
             if (ImGui::MenuItem("Game Reloaded"))  n.Push(ToastType::Success, "Game module reloaded", "game.dll");
@@ -300,6 +305,7 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
         eventBus->Subscribe(EVENT_ASSET_REMOVED,     &EditorUI::OnAssetRemoved,    this);
         eventBus->Subscribe(EVENT_ASSET_MOVED,       &EditorUI::OnAssetMoved,      this);
         eventBus->Subscribe(EVENT_ASSET_COOK_FAILED, &EditorUI::OnAssetCookFailed, this);
+        eventBus->Subscribe(EVENT_ASSET_FILE_OP,     &EditorUI::OnAssetFileOp,     this);
     } else {
         Log::Warning("EditorUI: asset pipeline not started (missing event bus or asset directories) "
                      "- asset hot-reload unavailable");
@@ -333,6 +339,7 @@ void EditorUI::Shutdown() {
         m_eventBus->Unsubscribe(EVENT_ASSET_REMOVED,     &EditorUI::OnAssetRemoved);
         m_eventBus->Unsubscribe(EVENT_ASSET_MOVED,       &EditorUI::OnAssetMoved);
         m_eventBus->Unsubscribe(EVENT_ASSET_COOK_FAILED, &EditorUI::OnAssetCookFailed);
+        m_eventBus->Unsubscribe(EVENT_ASSET_FILE_OP,     &EditorUI::OnAssetFileOp);
     }
 
     m_assetWatcher.Shutdown();
@@ -798,6 +805,19 @@ void EditorUI::OnAssetCookFailed(const void* data, void* user) {
     static_cast<EditorUI*>(user)->notifications.Push(
         ToastType::Error, "Cook failed",
         std::string(event->sourcePath) + " - fix and save the file to retry. See the Console for details.");
+}
+
+void EditorUI::OnAssetFileOp(const void* data, void* user) {
+    // Only failures: a success is visible in the Content Browser, and asset
+    // files already toast through ADDED / MOVED / REMOVED
+    const auto* event = static_cast<const AssetFileOpEvent*>(data);
+    if (event->succeeded) return;
+
+    static constexpr const char* k_titles[] = {"Move failed", "Delete failed", "Create folder failed",
+                                               "Import failed"};
+    static_cast<EditorUI*>(user)->notifications.Push(
+        ToastType::Error, k_titles[static_cast<uint8_t>(event->op)],
+        std::string(event->path) + " - " + event->reason);
 }
 
 void EditorUI::OnGameBeforeUnload(void* user) {

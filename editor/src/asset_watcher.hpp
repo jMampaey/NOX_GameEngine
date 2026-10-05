@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "asset_events.hpp"
 #include "asset_scanner.hpp"
 #include "event_bus.hpp"
 #include "event_payload.hpp"
@@ -44,7 +45,7 @@
 //
 // Usage:
 //   AssetWatcher watcher;
-//   watcher.Init("editor/assets", "assets", database.Snapshot());
+//   watcher.Init("game/assets", "assets", database.Snapshot());
 //   // top of each frame:
 //   watcher.FlushEvents(&eventBus);
 //   // ... editor runs ...
@@ -91,21 +92,54 @@ public:
     // Safe from any thread — the Assets panel shows them.
     [[nodiscard]] std::vector<std::string> CurrentWarnings() const;
 
-    // ── File operations for the editor (Decision 7) ────────────────────────
-    // Queued from any thread and carried out by the watcher at the start of
-    // its next poll, so every change to the source tree goes through the one
-    // thread that owns the table. The poll then sees the result normally —
-    // a move becomes a MOVED event. Failures are logged.
+    // ── File operations for the editor (Decision 7, Phase 18 Decision 2) ───
+    // Queued from any thread and carried out by the watcher, in the order they
+    // were requested, at the start of its next poll — so every change to the
+    // source tree goes through the one thread that owns the table. The poll
+    // then sees the result normally (a moved asset becomes a MOVED event, a
+    // deleted one REMOVED, an imported one ADDED).
+    //
+    // Every Move / Delete / CreateFolder / Import request also produces one
+    // EVENT_ASSET_FILE_OP per path, success or failure — the only event for
+    // folders and scene files, which aren't assets. Failures are logged too.
+    //
+    // All paths except RequestImport's external files are relative to the
+    // source root ('/' or backslash separators) and must pass IsSafeRelativePath.
+    // "Managed files" are asset sources (.obj, .png) and scenes (.noxscene);
+    // a source's .meta always travels with it and is never addressed itself.
 
-    // Move / rename a source AND its .meta. Both paths are relative to the
-    // source root. Refused if either path is unsafe, the source is missing,
-    // the target exists, or the extension (asset type) would change.
+    // Move / rename a managed file (with its .meta), or a folder with
+    // everything in it — every .meta moves along, so every UUID survives.
+    // Refused if a path is unsafe, the source is missing, the target exists
+    // (a case-only rename is allowed), a file's extension would change, or a
+    // folder would move into itself.
     void RequestMove(std::string fromRelative, std::string toRelative);
+
+    // Send managed files (with their .meta) or folders (recursively) to the
+    // Recycle Bin. Refused per path if it is unsafe, missing, or a file that
+    // isn't managed (an unknown file inside a deleted folder does go along).
+    void RequestDelete(std::vector<std::string> relativePaths);
+
+    // Create a folder (and any missing parents). Refused if the path is
+    // unsafe or anything already exists there.
+    void RequestCreateFolder(std::string relativePath);
+
+    // Copy external .obj / .png files into targetFolder ("" = the source
+    // root). A name clash gets a suffix: "crate (1).obj". An external .meta is
+    // NOT copied — each import is a new asset with a new UUID. Other file
+    // types, missing files and an unsafe target folder are refused.
+    void RequestImport(std::vector<std::string> externalPaths, std::string targetFolder);
 
     // Delete the given files — but only those that are STILL orphaned when
     // the request runs (FindOrphanedFiles against the watcher's own table),
     // so a file that was adopted or re-used in the meantime is kept.
     void RequestCleanOrphans(std::vector<std::string> paths);
+
+    // How RequestDelete deletes: MoveToRecycleBin unless replaced. Tests pass
+    // a permanent delete so they don't fill the Recycle Bin. Call before Init
+    // (the watcher thread reads it). Fills *error on failure.
+    using DeleteFunction = bool (*)(const std::vector<std::filesystem::path>& paths, std::string* error);
+    void SetDeleteFunction(DeleteFunction function);
 
 private:
     template<typename Payload>
@@ -122,9 +156,19 @@ private:
     // it is logged again.
     void ReportWarnings(std::vector<std::string> warnings);
 
-    // Carries out queued RequestMove / RequestCleanOrphans (watcher thread)
+    // Carries out the queued file requests and orphan cleanups (watcher thread)
     void ProcessRequests();
-    bool MoveSource(const std::string& fromRelative, const std::string& toRelative);
+    void ProcessCleanOrphans(const std::vector<std::string>& paths);
+
+    // One file operation each; false + *reason on refusal or failure
+    bool MoveEntry(const std::string& fromRelative, const std::string& toRelative, std::string* reason);
+    bool DeleteEntry(const std::string& relative, std::string* reason);
+    bool CreateFolder(const std::string& relative, std::string* reason);
+    bool ImportFile(const std::string& external, const std::string& targetFolder,
+                    std::string* importedRelative, std::string* reason);
+
+    // Logs the outcome and queues its EVENT_ASSET_FILE_OP
+    void ReportFileOp(AssetFileOp op, bool succeeded, const std::string& path, const std::string& reason);
 
     // uint64_t storage: 8-byte aligned without alignas (which MSVC flags
     // with C4324 under /W4 /WX) — subscribers read AssetIDs straight from it
@@ -153,13 +197,18 @@ private:
 
     mutable std::mutex m_warningsLock;
 
-    struct MoveRequest {
-        std::string from;
-        std::string to;
+    // Move: paths = {from}, target = to. Delete: paths. CreateFolder: target.
+    // Import: paths = external files, target = folder.
+    struct FileRequest {
+        AssetFileOp              op = AssetFileOp::Move;
+        std::vector<std::string> paths;
+        std::string              target;
     };
     std::mutex               m_requestsLock;
-    std::vector<MoveRequest> m_moveRequests;
+    std::vector<FileRequest> m_fileRequests;
     std::vector<std::string> m_cleanRequests;
+
+    DeleteFunction m_delete = nullptr; // nullptr = MoveToRecycleBin
 
     std::thread             m_thread;
     std::mutex              m_stopLock;
