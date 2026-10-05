@@ -72,7 +72,12 @@ namespace {
     }
 
     BrowserItemKind KindOf(const AssetType type) {
-        return type == AssetType::Texture ? BrowserItemKind::Texture : BrowserItemKind::Mesh;
+        switch (type) {
+            case AssetType::Mesh:     return BrowserItemKind::Mesh;
+            case AssetType::Texture:  return BrowserItemKind::Texture;
+            case AssetType::Material: return BrowserItemKind::Material;
+        }
+        return BrowserItemKind::Mesh;
     }
 }
 

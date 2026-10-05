@@ -2,6 +2,7 @@
 #include "cooker.hpp"
 #include "nox_mesh.hpp"
 #include "nox_tex.hpp"
+#include "nox_mat.hpp"
 #include "log.hpp"
 
 #include <algorithm>
@@ -116,8 +117,12 @@ bool AssetScanner::NeedsCook(const std::string& relativeSource, const AssetID id
     // Cooked in an older format (e.g. before a NOX_*_VERSION bump)?
     uint32_t magic = 0, version = 0;
     if (!ReadCookedFormat(cooked, &magic, &version)) return true;
-    return type == AssetType::Mesh ? (magic != NOX_MESH_MAGIC || version != NOX_MESH_VERSION)
-                                   : (magic != NOX_TEX_MAGIC  || version != NOX_TEX_VERSION);
+    switch (type) {
+        case AssetType::Mesh:     return magic != NOX_MESH_MAGIC || version != NOX_MESH_VERSION;
+        case AssetType::Texture:  return magic != NOX_TEX_MAGIC  || version != NOX_TEX_VERSION;
+        case AssetType::Material: return magic != NOX_MAT_MAGIC  || version != NOX_MAT_VERSION;
+    }
+    return true; // unknown type: cook, and let the cook report it
 }
 
 AssetScanResult AssetScanner::Scan(AssetTable& table) const {
@@ -388,8 +393,7 @@ bool AssetScanner::Cook(const AssetChange& change) const {
     }
 
     const std::string source = SourcePath(change.sourcePath);
-    return change.type == AssetType::Mesh ? CookMesh(source.c_str(), change.id, cooked.c_str())
-                                          : CookTexture(source.c_str(), change.id, cooked.c_str());
+    return CookByType(change.type, source.c_str(), change.id, cooked.c_str());
 }
 
 // ── Orphaned files ─────────────────────────────────────────────────────────
@@ -404,15 +408,18 @@ OrphanedFiles FindOrphanedFiles(const AssetScanner& scanner, const AssetTable& t
         std::error_code entryError;
         if (!it->is_regular_file(entryError)) continue;
 
-        const fs::path& path      = it->path();
-        const std::string ext     = path.extension().string();
-        const bool        isMesh  = ext == ".noxmesh";
-        if (!isMesh && ext != ".noxtex") continue;
+        const fs::path&   path = it->path();
+        const std::string ext  = path.extension().string();
+        AssetType         type;
+        if (ext == ".noxmesh")      type = AssetType::Mesh;
+        else if (ext == ".noxtex")  type = AssetType::Texture;
+        else if (ext == ".noxmtl")  type = AssetType::Material;
+        else continue;
 
         AssetID id;
         const std::string stem = path.stem().string();
         const AssetRecord* record = AssetID::FromString(stem.c_str(), &id) ? FindRecord(table, id) : nullptr;
-        const bool used = record && record->type == (isMesh ? AssetType::Mesh : AssetType::Texture);
+        const bool used = record && record->type == type;
         if (!used) orphans.cookedFiles.push_back(path.generic_string());
     }
 

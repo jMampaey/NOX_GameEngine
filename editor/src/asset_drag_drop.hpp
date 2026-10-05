@@ -27,6 +27,7 @@ enum class DraggedKind : uint8_t {
     Mesh,
     Texture,
     Scene,
+    Material, // same order as BrowserItemKind
 };
 
 struct DraggedAsset {
@@ -45,7 +46,8 @@ namespace AssetDragDrop {
     // Append an item; false (and nothing added) once the payload is full
     bool Add(AssetDragPayload& payload, DraggedKind kind, AssetID id, const char* name);
 
-    // Inspector AssetID field: exactly one asset, of the field's type.
+    // Inspector AssetID field: exactly one asset, of the field's type
+    // (mesh, texture or material).
     // *outId receives it.
     bool AcceptsField(const AssetDragPayload& payload, AssetType fieldType, AssetID* outId);
 

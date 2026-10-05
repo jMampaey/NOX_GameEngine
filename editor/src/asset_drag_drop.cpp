@@ -17,7 +17,12 @@ namespace AssetDragDrop {
     bool AcceptsField(const AssetDragPayload& payload, const AssetType fieldType, AssetID* outId) {
         if (payload.count != 1) return false;
         const DraggedAsset& item   = payload.items[0];
-        const DraggedKind   wanted = fieldType == AssetType::Texture ? DraggedKind::Texture : DraggedKind::Mesh;
+        DraggedKind wanted = DraggedKind::Mesh;
+        switch (fieldType) {
+            case AssetType::Mesh:     wanted = DraggedKind::Mesh;     break;
+            case AssetType::Texture:  wanted = DraggedKind::Texture;  break;
+            case AssetType::Material: wanted = DraggedKind::Material; break;
+        }
         if (item.kind != wanted || !item.id.IsValid()) return false;
         if (outId) *outId = item.id;
         return true;

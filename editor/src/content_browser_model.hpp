@@ -34,6 +34,7 @@ enum class BrowserItemKind : uint8_t {
     Mesh,
     Texture,
     Scene,
+    Material, // Phase 19 (appended: DraggedKind mirrors this order)
 };
 
 struct BrowserItem {

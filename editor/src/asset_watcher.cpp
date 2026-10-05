@@ -542,7 +542,7 @@ bool AssetWatcher::ImportFile(const std::string& external, const std::string& ta
 
     AssetType type{};
     if (ClassifyFile(source.filename().string(), &type) != ManagedKind::Asset)
-        return refuse("only .obj and .png files can be imported");
+        return refuse("only meshes, textures and materials can be imported");
 
     const fs::path folderPath = folder.empty() ? fs::path(m_sourceRoot) : fs::path(m_scanner->SourcePath(folder));
     fs::create_directories(folderPath, error);

@@ -1,6 +1,7 @@
 ﻿#include "content_browser_panel.hpp"
 #include "editor_theme.hpp"
 #include "panel_utils.hpp"
+#include "cooker.hpp" // AssetTypeFromSourcePath
 
 #include <imgui.h>
 #include <imgui_internal.h> // ImGuiSettingsHandler (tile size in imgui.ini)
@@ -69,7 +70,8 @@ namespace {
             case BrowserItemKind::Folder:  return "Folder";
             case BrowserItemKind::Mesh:    return "Mesh";
             case BrowserItemKind::Texture: return "Texture";
-            case BrowserItemKind::Scene:   return "Scene";
+            case BrowserItemKind::Scene:    return "Scene";
+            case BrowserItemKind::Material: return "Material";
         }
         return "";
     }
@@ -138,6 +140,17 @@ namespace {
                     points[i]     = {c.x + std::cos(t) * r * 0.45f, c.y + std::sin(t) * r};
                 }
                 draw->AddPolyline(points, 33, acc, ImDrawFlags_None, line);
+                break;
+            }
+            case BrowserItemKind::Material: {
+                // A shaded sphere: base, a darker lower-right crescent, a highlight
+                const ImVec2 c = {(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f};
+                const float  r = std::min(w, h) * 0.5f;
+                draw->AddCircleFilled(c, r, acc, 40);
+                draw->AddCircleFilled({c.x + r * 0.18f, c.y + r * 0.18f}, r * 0.80f, fill, 40);
+                draw->AddCircleFilled({c.x - r * 0.08f, c.y - r * 0.08f}, r * 0.78f, acc, 40);
+                draw->AddCircleFilled({c.x - r * 0.38f, c.y - r * 0.38f}, r * 0.16f, text, 20);
+                draw->AddCircle(c, r, muted, 40, line);
                 break;
             }
         }
@@ -516,7 +529,8 @@ void ContentBrowserPanel::BeginTileDrag(const uint32_t index) {
                 case BrowserItemKind::Folder:  kind = DraggedKind::Folder;  break;
                 case BrowserItemKind::Mesh:    kind = DraggedKind::Mesh;    break;
                 case BrowserItemKind::Texture: kind = DraggedKind::Texture; break;
-                case BrowserItemKind::Scene:   kind = DraggedKind::Scene;   break;
+                case BrowserItemKind::Scene:    kind = DraggedKind::Scene;    break;
+                case BrowserItemKind::Material: kind = DraggedKind::Material; break;
             }
             if (!AssetDragDrop::Add(m_dragPayload, kind, item->id, item->name.c_str())) break;
             m_dragPaths.push_back(item->path);
@@ -840,6 +854,7 @@ void ContentBrowserPanel::Activate(const BrowserItem& item) {
             break;
         case BrowserItemKind::Mesh:
         case BrowserItemKind::Texture:
+        case BrowserItemKind::Material: // until the Materials panel edits material assets (Step 6)
             if (onShowInAssets) onShowInAssets(item.id);
             break;
     }
@@ -868,7 +883,7 @@ void ContentBrowserPanel::Import() {
     OPENFILENAMEA     ofn = {};
     ofn.lStructSize = sizeof(ofn);
     ofn.hwndOwner   = static_cast<HWND>(m_hwnd);
-    ofn.lpstrFilter = "Meshes and textures (*.obj;*.png)\0*.obj;*.png\0";
+    ofn.lpstrFilter = "Assets (*.obj;*.png;*.jpg;*.jpeg;*.tga;*.noxmat)\0*.obj;*.png;*.jpg;*.jpeg;*.tga;*.noxmat\0";
     ofn.lpstrFile   = buffer.data();
     ofn.nMaxFile    = static_cast<DWORD>(buffer.size());
     ofn.lpstrTitle  = "Import Assets";
@@ -890,22 +905,21 @@ bool ContentBrowserPanel::ImportDroppedFiles(const std::vector<std::string>& fil
     if (!m_watcher || !m_windowVisible) return false;
     if (x < m_windowMin[0] || y < m_windowMin[1] || x >= m_windowMax[0] || y >= m_windowMax[1]) return false;
 
-    // Only .obj and .png files; folders and other types are skipped with one
+    // Only asset sources (AssetTypeFromSourcePath — the same test the
+    // watcher's import uses); folders and other types are skipped with one
     // toast instead of one "Import failed" per file
     std::vector<std::string> accepted;
     uint32_t                 skipped = 0;
     for (const std::string& file : files) {
         std::error_code error;
-        std::string     extension = fs::path(file).extension().string();
-        std::transform(extension.begin(), extension.end(), extension.begin(),
-                       [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        if (fs::is_regular_file(file, error) && (extension == ".obj" || extension == ".png")) accepted.push_back(file);
+        AssetType       type;
+        if (fs::is_regular_file(file, error) && AssetTypeFromSourcePath(file.c_str(), &type)) accepted.push_back(file);
         else ++skipped;
     }
 
     if (skipped > 0 && onRefused) {
         char message[128];
-        std::snprintf(message, sizeof(message), "%u item%s skipped - only .obj and .png files can be imported",
+        std::snprintf(message, sizeof(message), "%u item%s skipped - only meshes, textures and materials can be imported",
                       skipped, skipped == 1 ? "" : "s");
         onRefused("Import skipped", message);
     }

@@ -50,6 +50,7 @@ target_sources(engine.tests PRIVATE
         assets/test_cooked_assets.cpp
         assets/test_asset_id.cpp
         assets/test_asset_meta.cpp
+        assets/test_material_asset.cpp
         assets/test_asset_scanner.cpp
         assets/test_asset_watcher.cpp
 

@@ -26,7 +26,8 @@ namespace {
 const char* AssetTypeName(const AssetType type) {
     switch (type) {
         case AssetType::Mesh:    return "mesh";
-        case AssetType::Texture: return "texture";
+        case AssetType::Texture:  return "texture";
+        case AssetType::Material: return "material";
     }
     return nullptr;
 }
@@ -34,7 +35,8 @@ const char* AssetTypeName(const AssetType type) {
 bool AssetTypeFromName(const char* name, AssetType* out) {
     if (!name || !out) return false;
     if (strcmp(name, "mesh") == 0)    { *out = AssetType::Mesh;    return true; }
-    if (strcmp(name, "texture") == 0) { *out = AssetType::Texture; return true; }
+    if (strcmp(name, "texture") == 0)  { *out = AssetType::Texture;  return true; }
+    if (strcmp(name, "material") == 0) { *out = AssetType::Material; return true; }
     return false;
 }
 

@@ -37,5 +37,7 @@ void AssetReloader::MarkStale(const AssetID& id, const AssetType type) const {
         case AssetType::Texture:
             if (m_textures) m_textures->MarkStale(id);
             break;
+        case AssetType::Material:
+            break; // no runtime cache yet — MaterialRegistry becomes one in Phase 19, Step 2
     }
 }

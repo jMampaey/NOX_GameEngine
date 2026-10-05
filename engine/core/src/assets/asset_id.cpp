@@ -95,7 +95,8 @@ bool MakeCookedPath(char* out, const uint32_t size, const char* cookedRoot, cons
     const char* extension = nullptr;
     switch (type) {
         case AssetType::Mesh:    extension = ".noxmesh"; break;
-        case AssetType::Texture: extension = ".noxtex";  break;
+        case AssetType::Texture:  extension = ".noxtex";  break;
+        case AssetType::Material: extension = ".noxmtl";  break;
     }
     if (!extension) return false; // out-of-range enum value
 

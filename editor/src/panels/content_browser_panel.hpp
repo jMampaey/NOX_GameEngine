@@ -83,7 +83,7 @@ public:
     std::function<void(const char* title, const std::string& message)> onRefused;
 
     // Files dropped from Explorer (Step 5) at x, y in ImGui screen
-    // coordinates. Over the panel: .obj / .png files are imported into the
+    // coordinates. Over the panel: asset sources are imported into the
     // current folder (anything else is skipped with one onRefused toast) and
     // true is returned. False if the panel isn't visible or the point isn't
     // over it — the caller tells the user where to drop.

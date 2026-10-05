@@ -26,7 +26,8 @@
 18. [Phase 16 — Static Analysis in CI](#phase-16--static-analysis-in-ci)
 19. [Phase 17 — Component System & Reflection ✅](#phase-17--component-system--reflection-)
 20. [Phase 18 — Content Browser](#phase-18--content-browser)
-21. [Editor UI — Theme & Notifications](#editor-ui--theme--notifications)
+21. [Phase 19 — Materials as Assets](#phase-19--materials-as-assets)
+22. [Editor UI — Theme & Notifications](#editor-ui--theme--notifications)
 22. [Asset Pipeline Architecture](#asset-pipeline-architecture)
 
 ---
@@ -1526,7 +1527,7 @@ Agreed order after Phase 15 (2026-09-30). Each item builds on the one before it.
 - Migrate the existing components one at a time; keep the `.noxscene` v1 loader until all are moved (format v2).
 - Resolve the `GameContext` ownership item here.
 3. **Phase 18 — Content Browser.** Designed 2026-10-05, see the Phase 18 section: Unreal-style browser next to the Assets panel, file and folder management, import, drag-and-drop onto fields / scene view / Scene Tree. Rendered thumbnails later, reusing the render-view path.
-4. **Materials as assets.** `.mat` files with a `.meta` and UUID (Phase 17 Decision C, option C2): a new asset type in the cooker, database and watcher; `nox.Material` references a material by asset ID; existing scenes' `materials` tables migrate to files; the Content Browser gains *New Material*.
+4. **Phase 19 — Materials as assets.** Designed 2026-10-05, see the Phase 19 section: `.noxmat` files with a `.meta` and UUID (Phase 17 Decision C, option C2), a resource cache keyed by `AssetID`, scene format v3 with v2 migration, per-material dirty tracking saved with Ctrl+S, *New Material* in the Content Browser.
 5. **Editor billboards.** Icon per component type from reflection metadata; icons are assets; picking tests billboard screen rects before mesh bounds.
 
 ---
@@ -1938,6 +1939,82 @@ tests/systems/
   - *Import…* (Step 3) shares `RequestImport`. Dropped folders aren't imported recursively.
 
 **Milestone (reached 2026-10-05):** assets and scenes are browsed, organised and imported in the Content Browser; meshes are dragged into the scene, onto entities and onto fields; nothing is lost by a delete (Recycle Bin) and no rename or move breaks a reference.
+
+---
+
+## Phase 19 — Materials as Assets
+
+Designed 2026-10-05. A material becomes a file in `game/assets` with a `.meta` and UUID, like meshes and textures: entities reference it by `AssetID`, it shows in the Content Browser (create, rename, move, delete, drag), and it hot-reloads. The scene-level `materials` table goes away. This is Phase 17 Decision C, option C2.
+
+### Decisions
+
+1. **File format: `.noxmat`, small JSON source.**
+   ```json
+   { "format": "noxmat", "version": 1, "texture": "e40e…", "tint": "FFFFFFFF" }
+   ```
+   The display name is the file name (like every asset), so there is no `name` field to drift on rename. `.noxmat` rather than `.mat` (Unity, MATLAB) and in line with `.noxscene`. `texture` may be `null`.
+
+2. **Cooking: validate and convert to a 48-byte binary, `<uuid>.noxmtl`** (revised in Step 1 — the first plan was "copy the JSON"). The cooker checks format, version, texture UUID and tint, then writes a fixed `NoxMatFile` header (`shared/include/nox_mat.hpp`: magic `NMAT`, version, id, texture, tint). Why binary: `MaterialRegistry` lives in `engine.core.objects`, which is deliberately kept free of nlohmann-json (it must stay out of `game.dll`), and the magic/version header lets the scanner detect stale cooks exactly as for `.noxmesh` / `.noxtex`. The cooked extension differs from the source's so the two can't be confused. The runtime only ever reads cooked output; validation errors are ordinary *Cook failed* toasts.
+
+3. **Runtime: `MaterialRegistry` is a resource cache keyed by `AssetID`** (`Request` / `Get` / `FlushPending`, hot reload through `MarkStale`), like `MeshRegistry` and `TextureRegistry`. `Resolve(AssetID)` replaces `Resolve(MaterialHandle)`; a missing or unloaded material resolves to the white fallback. A loaded material requests its texture. `MaterialHandle` leaves components, and with it the save-time handle ↔ table-index translation, `FieldFlags::Material` and `LoadAdditive`'s material reuse.
+
+4. **Component: `nox.Material { AssetID material (.Asset(Material)); uint32_t tintOverride (.Color()) }`.** An ordinary reflected `AssetID` field, so the Inspector picker, drag-and-drop, the delete dialog's reference counts and missing-asset warnings come from existing code. `AssetDragDrop` gains `DraggedKind::Material`.
+
+5. **Editing marks the material dirty; Ctrl+S saves it** (decided 2026-10-05: dirty tracking, not save-on-edit).
+  - Edits apply to the in-memory material at once (a tint slider stays live everywhere it is used) and mark that material **dirty**. Nothing is written yet.
+  - **Ctrl+S / File > Save** saves the scene *and* every dirty material. A *Save* button in the Materials panel saves just the selected one; *Revert* reloads it from its cooked file.
+  - Dirty materials show a `*` on their Content Browser tile and in the Materials panel; the window title's `*` covers scene **or** materials.
+  - **Unsaved-changes prompts** (exit, New, Open) list dirty materials alongside the scene: *Save* saves both, *Don't Save* reverts the dirty materials, *Cancel* stays.
+  - **Writes go through the watcher** (one writer for the source tree): `AssetWatcher::RequestWriteMaterial(path, data)`. The material stays dirty until its `EVENT_ASSET_FILE_OP` succeeds; a failed write keeps it dirty with an Error toast.
+  - **An outside change to a dirty material** (edited in a text editor, git checkout): the in-memory edit wins and a Warning toast says the file changed on disk; *Revert* takes the disk version. A clean material simply hot-reloads.
+  - **Not while playing:** the Materials panel is read-only during Play, like the Scene Tree. Materials are assets, not scene state, so Stop could not restore edits made in Play.
+  - Renaming, moving or deleting a dirty material goes through the browser as usual; deleting it discards the unsaved edit (the confirmation says so).
+
+6. **New materials get their UUID up front.** `RequestCreateMaterial(path, data, id)` takes a caller-generated UUID; the watcher writes the source and a `.meta` with it. The caller can write references at once instead of waiting a scan for the watcher to assign one — migration (7) depends on this.
+
+7. **Scene format v3; v2 migrates in the editor.**
+  - v3: `nox.Material.material` is a UUID; no top-level `materials` array.
+  - v2 still loads: the serializer returns the old table as a *legacy materials* list next to the scene.
+  - On open, the editor turns each distinct legacy entry (same texture and tint) into `materials/<name>.noxmat` — reusing an existing identical material asset if there is one — rewrites the references, marks the scene dirty and shows an Info toast (*Migrated 2 materials to assets — save to keep*). The created files are already on disk (they are new assets); only the scene needs saving.
+  - The game only sees v3 and cooked materials. `default.noxscene` is migrated once and committed.
+
+8. **Content Browser.** *New ▸ Material*; a material tile icon (shaded sphere); double-clicking a material opens it in the Materials panel. Drop targets: Inspector material fields, Scene Tree entities, entities in the Scene view (assigns to the entity under the cursor — it doesn't create one). Textures drop onto a material's texture slot in the Materials panel.
+
+9. **Out of scope:** materials created in code at runtime (`game.dll`), parameters beyond texture and tint, rendered thumbnails. A richer material later is more `.noxmat` fields and a version bump.
+
+### Steps
+
+**Step 1 — Asset type and cooker** ✅
+- [x] `AssetType::Material`, `.noxmat` parse / validate / cook, scanner and `AssetDatabase`
+  - `nox_mat.hpp`: source extension and version, the cooked `NoxMatFile`. `cooker.hpp`: `MaterialSource`, `ParseMaterialSource` (strict: unknown keys, wrong format, newer version, zero UUID and bad tints are errors; `texture` / `tint` optional), `WriteMaterialSource` (canonical text, fixed key order — for the editor's writes in Step 4), `CookMaterial` (`WriteFileAtomic`).
+  - `CookByType(type, …)` is now the one place that maps a type to its pipeline; the cooker CLI, `CookSourceFile`, `CookAll` and `AssetScanner::Cook` all use it (they each had a Mesh-or-Texture ternary). Stale-cook check and orphan scan handle `.noxmtl`.
+  - Every other two-type assumption updated: `MakeCookedPath`, `.meta` type names (`"material"`), `AssetReloader` (ignores materials until Step 2), Assets panel type label, Content Browser (`BrowserItemKind::Material` with a shaded-sphere icon; double-click shows it in the Assets panel until Step 6), `DraggedKind::Material` and `AcceptsField` for material fields.
+  - Import (dialog, Explorer drop, watcher) accepts every asset source type through `AssetTypeFromSourcePath` — including `.jpg` / `.tga`, which the watcher already cooked but the browser's filter used to skip.
+- [x] Tests (`tests/assets/test_material_asset.cpp`): type detection, cooked path and `.meta` name; valid, defaulted, 15 kinds of malformed and newer-version files; canonical write and round trip; cook output byte-exact; broken source leaves no file; `CookSourceFile` writes a material `.meta`; scanner adds and cooks a material, re-cooks an old binary version, finds an orphaned `.noxmtl`
+
+**Step 2 — Runtime registry**
+- [ ] `MaterialRegistry` keyed by `AssetID` (`ResourceRegistry` traits), `Resolve(AssetID)` with fallback, texture request on load, hot reload
+- [ ] `RenderSystem`, `SelectionOutline`, `CountEntityReferences` updated (the material-texture hop becomes a lookup by `AssetID`)
+- [ ] Tests: resolve, fallback, reload, texture dependency
+
+**Step 3 — Component and serializer v3**
+- [ ] `nox.Material.material` as `AssetID`; v3 save / load; v2 load returns the legacy table; `FieldFlags::Material` removed
+- [ ] Tests: round trip, v2 → legacy table, soak (5,000 entities byte-identical on v3)
+
+**Step 4 — Watcher requests and migration**
+- [ ] `RequestCreateMaterial(path, data, id)`, `RequestWriteMaterial(path, data)`
+- [ ] Editor-side v2 → v3 migration with dedupe and reuse of existing identical assets
+- [ ] Tests: preassigned UUID lands in the `.meta`; migration, dedupe, reuse; references rewritten
+
+**Step 5 — Dirty tracking and saving**
+- [ ] Per-material dirty set (editor side), Ctrl+S saves scene + dirty materials, panel Save / Revert, `*` markers, unsaved-changes prompts list materials, outside-change rule, read-only during Play
+- [ ] Tests (no ImGui): dirty on edit, clean after the write's success event, still dirty after a failed write, Revert, *Don't Save* reverts
+
+**Step 6 — Editor UI**
+- [ ] Materials panel as the material-asset editor; *New ▸ Material*; tile icon; drag-and-drop additions (`DraggedKind::Material`, texture slot drop)
+- [ ] Migrate `default.noxscene`; docs; toast rows: migration (Info), material write failed (Error), file changed on disk while dirty (Warning)
+
+**Milestone:** every material is a `.noxmat` asset; scenes reference materials only by UUID; edits are saved deliberately with the scene, and nothing is lost by a prompt answered wrong.
 
 ---
 

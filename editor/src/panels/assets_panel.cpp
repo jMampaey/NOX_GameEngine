@@ -37,7 +37,14 @@ namespace {
         return dot == std::string::npos ? std::string() : fileName.substr(dot);
     }
 
-    const char* TypeLabel(const AssetType type) { return type == AssetType::Mesh ? "Mesh" : "Texture"; }
+    const char* TypeLabel(const AssetType type) {
+        switch (type) {
+            case AssetType::Mesh:     return "Mesh";
+            case AssetType::Texture:  return "Texture";
+            case AssetType::Material: return "Material";
+        }
+        return "?";
+    }
 }
 
 // ── Frame ──────────────────────────────────────────────────────────────────

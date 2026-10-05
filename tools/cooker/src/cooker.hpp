@@ -2,8 +2,10 @@
 
 #include "asset_id.hpp"
 #include "asset_meta.hpp"
+#include "nox_mat.hpp"
 
 #include <cstdint>
+#include <string>
 
 // ── Shared cook functions ──────────────────────────────────────────────────
 //
@@ -26,10 +28,37 @@ bool CookMesh(const char* src, AssetID id, const char* dst);
 // Cook a single image file (.png / .jpg / .jpeg / .tga) to a .noxtex binary.
 bool CookTexture(const char* src, AssetID id, const char* dst);
 
+// Cook a single .noxmat material source to a .noxmtl binary (Phase 19).
+bool CookMaterial(const char* src, AssetID id, const char* dst);
+
+// The cook for this asset type — the one place that maps a type to its
+// pipeline, so callers don't each pick between Mesh and Texture.
+bool CookByType(AssetType type, const char* src, AssetID id, const char* dst);
+
+// ── Material source (.noxmat, Phase 19) ────────────────────────────────────
+// Parsing and writing the JSON live here so the cooker, the watcher's
+// material requests (Step 4) and the tests share one implementation.
+
+struct MaterialSource {
+    AssetID  texture = INVALID_ASSET; // null in the file
+    uint32_t tint    = 0xFFFFFFFF;
+};
+
+// Parse .noxmat text. False with *error (if non-null) naming the problem:
+// not JSON, not an object, wrong "format", missing or newer "version",
+// a malformed texture UUID, a tint that isn't 8 hex digits, an unknown key.
+// "texture" and "tint" may be left out (null, FFFFFFFF).
+bool ParseMaterialSource(const std::string& text, MaterialSource* out, std::string* error);
+
+// The canonical .noxmat text for a material (stable key order, uppercase
+// tint, trailing newline) — what the editor writes.
+std::string WriteMaterialSource(const MaterialSource& material);
+
 // ── UUID-based cooking (Phase 13) ──────────────────────────────────────────
 
 // Asset type from a source file's extension (case-insensitive):
-// .obj → Mesh; .png / .jpg / .jpeg / .tga → Texture. False for anything else.
+// .obj → Mesh; .png / .jpg / .jpeg / .tga → Texture; .noxmat → Material.
+// False for anything else.
 bool AssetTypeFromSourcePath(const char* sourcePath, AssetType* out);
 
 // Reads "<src>.meta", or creates it with a new UUID when there is none.
@@ -39,7 +68,7 @@ bool AssetTypeFromSourcePath(const char* sourcePath, AssetType* out);
 // silently change the asset's identity.
 bool ResolveSourceMeta(const char* src, AssetMeta* out);
 
-// Resolves the meta and cooks the source to "<cookedDir>/<uuid>.noxmesh|.noxtex",
+// Resolves the meta and cooks the source to "<cookedDir>/<uuid>.noxmesh|.noxtex|.noxmtl",
 // creating cookedDir if needed. outId (optional) receives the asset's ID.
 bool CookSourceFile(const char* src, const char* cookedDir, AssetID* outId = nullptr);
 

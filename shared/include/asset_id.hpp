@@ -60,10 +60,11 @@ static_assert(sizeof(AssetID) == 16, "AssetID must stay a 16-byte POD");
 enum class AssetType : uint32_t {
     Mesh,
     Texture,
+    Material, // Phase 19: .noxmat source → .noxmtl cooked
 };
 
-// Builds the cooked file path for an asset: "<cookedRoot>/<uuid>.noxmesh" or
-// ".noxtex". No separator is added if cookedRoot already ends in '/' or '\'.
+// Builds the cooked file path for an asset: "<cookedRoot>/<uuid>.noxmesh",
+// ".noxtex" or ".noxmtl". No separator is added if cookedRoot already ends in '/' or '\'.
 // Returns false (and writes an empty string when size > 0) for a null root,
 // an invalid ID, an unknown type, or a buffer that is too small — never a
 // truncated path.
