@@ -2,6 +2,7 @@
 
 #include "i_panel.hpp"
 #include "asset_database.hpp"
+#include "asset_drag_drop.hpp"
 #include "asset_watcher.hpp"
 #include "content_browser_model.hpp"
 #include "scene_document.hpp"
@@ -14,9 +15,9 @@
 
 // ── ContentBrowserPanel (Phase 18, Step 3) ─────────────────────────────────
 //
-// Unreal-style browser over the source tree (game/assets): a folder tree on
-// the left, a tile grid of the current folder on the right, a toolbar with
-// New / Import / breadcrumb / search on top, and a status line with the tile
+// Unreal-style browser over the source tree (game/assets): a tile grid of the
+// current folder, a toolbar with New / Import / Back / Forward / breadcrumb /
+// search on top, and a status line with the tile
 // size slider at the bottom. Layout and behaviour: engine_design.md, Phase 18.
 //
 // All state and logic lives in ContentBrowserModel; this class draws it and
@@ -32,6 +33,18 @@
 // The open scene: it can't be deleted (stop or switch first), and when it is
 // renamed or moved — directly or inside a folder — onSceneFileMoved reports
 // its new path so the SceneDocument follows it.
+//
+// Toolbar (Unreal-style): Back / Forward (also Alt+Left / Alt+Right and the
+// mouse's side buttons), then the path as a breadcrumb — click a segment to
+// go there, click the arrow after it for a menu of its subfolders. When the
+// path doesn't fit, the leading segments fold into a "..." menu. Segments
+// are drop targets, like folder tiles. (There is no folder tree: the
+// breadcrumb's subfolder menus and the folder tiles cover navigation.)
+//
+// Drag and drop (Step 4): tiles are drag sources carrying the selection as
+// an AssetDragPayload ("NOX_ASSETS"); folder tiles and the
+// breadcrumb accept it and move the dragged items there. The Inspector, the
+// Scene view and the Scene Tree accept it too (see their headers).
 //
 // The tile size is saved in imgui.ini ([NoxContentBrowser][Settings]).
 //
@@ -69,6 +82,13 @@ public:
     // (an invalid rename) — EditorUI turns it into a Warning toast
     std::function<void(const char* title, const std::string& message)> onRefused;
 
+    // Files dropped from Explorer (Step 5) at x, y in ImGui screen
+    // coordinates. Over the panel: .obj / .png files are imported into the
+    // current folder (anything else is skipped with one onRefused toast) and
+    // true is returned. False if the panel isn't visible or the point isn't
+    // over it — the caller tells the user where to drop.
+    bool ImportDroppedFiles(const std::vector<std::string>& files, float x, float y);
+
     void Tick() override;
     void Draw() override;
 
@@ -77,15 +97,22 @@ public:
 private:
     // ── Drawing ────────────────────────────────────────────────────────────
     void DrawToolbar();
-    void DrawFolderTree();
-    void DrawFolderNode(uint32_t index);
-    void DrawGrid();
+    void DrawHistoryButtons();
+    void DrawBreadcrumb(float width);
+    void DrawGrid(float statusHeight);
     void DrawTile(uint32_t index, float tileSize, float labelHeight);
     void DrawStatusBar();
     void DrawTileContextMenu();
     void DrawGridContextMenu();
     void DrawDeletePopup();
     void HandleGridKeys();
+    void HandleHistoryInput();
+
+    // ── Drag and drop ──────────────────────────────────────────────────────
+    void BeginTileDrag(uint32_t index);          // after a tile's Selectable
+    void FolderDropTarget(const std::string& folder); // after any folder item
+    [[nodiscard]] bool CanMoveInto(const std::string& folder) const;
+    void MoveInto(const std::string& folder);
 
     // ── Actions ────────────────────────────────────────────────────────────
     void Activate(const BrowserItem& item); // double-click / Enter
@@ -96,6 +123,12 @@ private:
     void CommitRename();
     void BeginDelete(const std::vector<std::string>& paths);
     void RevealInExplorer(const std::string& relative, bool isFolder) const;
+
+    // Go to a folder after this frame's item loops. Normal navigation is
+    // recorded in the history; Back / Forward move along it.
+    enum class NavKind : uint8_t { Normal, Back, Forward };
+    void Navigate(const std::string& folder, NavKind kind = NavKind::Normal);
+    void ApplyNavigation();
 
     // Queue a move; remembers it if it affects the open scene
     void RequestMove(const std::string& from, const std::string& to);
@@ -124,7 +157,16 @@ private:
     // Applied after the frame's item loops (navigation rebuilds the tile list)
     bool        m_navigatePending = false;
     std::string m_navigateTo;
-    bool        m_expandToCurrent = true; // open the tree down to the current folder once
+    NavKind     m_navigateKind = NavKind::Normal;
+
+    // Back / Forward: folders visited, most recent last
+    std::vector<std::string> m_backHistory;
+    std::vector<std::string> m_forwardHistory;
+
+    // The drag in progress: its payload and the dragged paths (folder moves
+    // use the paths; other panels only see the payload)
+    AssetDragPayload         m_dragPayload;
+    std::vector<std::string> m_dragPaths;
 
     // Waiting for a tile to appear after a rebuild
     std::string m_selectAfterRebuild; // rename / move target
@@ -159,6 +201,11 @@ private:
         std::vector<DeleteEntry> entries;
         bool                     blocked = false; // the open scene is in it
     } m_deletePlan;
+
+    // ── Where the panel was last drawn (for Explorer drops) ────────────────
+    bool  m_windowVisible = false;
+    float m_windowMin[2]  = {};
+    float m_windowMax[2]  = {};
 
     // ── Settings ───────────────────────────────────────────────────────────
     float m_tileSize = 80.f; // at 100% scaling; GetDpiScale() applies on top

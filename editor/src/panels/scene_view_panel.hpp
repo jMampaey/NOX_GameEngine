@@ -10,7 +10,9 @@
 #include "play_controller.hpp"
 #include "i_scene.hpp"
 #include "mesh_registry.hpp"
+#include "picking.hpp"
 #include <functional>
+#include <vector>
 #include <imgui.h>
 #include <d3d12.h>
 
@@ -55,6 +57,15 @@ public:
     void SetMeshRegistry(MeshRegistry* meshes) { m_meshes = meshes; }
     std::function<void(EntityID)> onEntityPicked;
 
+    // Drag and drop (Phase 18, Step 4): meshes dropped from the Content
+    // Browser become new entities — named after the file, nox.Mesh set, no
+    // material — where the cursor ray hits the scene, else on the ground
+    // plane y = 0, else 10 m in front of the camera; several meshes side by
+    // side. Refused while playing and for anything that isn't only meshes.
+    // onEntitiesCreated receives them (EditorUI selects one and marks the
+    // scene dirty).
+    std::function<void(const std::vector<EntityID>&)> onEntitiesCreated;
+
     // Gizmo: translate / rotate / scale the selected entity in the Scene view.
     // getSelected returns the current selection; onTransformEdited is called
     // after every gizmo change (mark the scene dirty, move the physics body
@@ -97,6 +108,13 @@ private:
     // the editor camera through the mouse, then Picking::PickEntity.
     // imageHovered: the image itself was hovered (sampled right after it)
     void HandlePicking(const ImVec2& imageMin, const ImVec2& imageSize, bool imageHovered);
+
+    // Mesh drops onto the image (see onEntitiesCreated)
+    void HandleAssetDrop(const ImVec2& imageMin, const ImVec2& imageSize);
+
+    // World-space ray from the editor camera through the mouse, for the image
+    // at imageMin / imageSize (the matrices the view was rendered with)
+    [[nodiscard]] Ray MouseRay(const ImVec2& imageMin, const ImVec2& imageSize) const;
 
     // The selected entity's gizmo, its toolbar and W / E / R
     void DrawGizmo(const ImVec2& imageMin, const ImVec2& imageSize);

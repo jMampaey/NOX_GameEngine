@@ -278,7 +278,25 @@ bool InspectorPanel::DrawField(const FieldInfo& field, void* fieldData) const {
                 ImGui::LabelText(label, "%s", preview.c_str());
                 break;
             }
-            if (ImGui::BeginCombo(label, preview.c_str())) {
+            const bool comboOpen = ImGui::BeginCombo(label, preview.c_str());
+
+            // Drop from the Content Browser (Phase 18, Step 4): exactly one
+            // asset of this field's type; anything else shows as refused.
+            // Only on the closed combo — an open one has already begun its
+            // popup window. The caller commits the change like any edit.
+            if (!comboOpen && !readOnly) {
+                const AssetType wanted = field.assetType;
+                if (AssetDragPayload drop;
+                    PanelUtils::AssetDropTarget(
+                        [wanted](const AssetDragPayload& p) { return AssetDragDrop::AcceptsField(p, wanted, nullptr); },
+                        &drop) &&
+                    AssetDragDrop::AcceptsField(drop, wanted, id)) {
+                    changed = true;
+                    if (wanted == AssetType::Mesh && m_meshRegistry) m_meshRegistry->Request(*id);
+                }
+            }
+
+            if (comboOpen) {
                 if (ImGui::Selectable("(none)", !id->IsValid())) {
                     *id     = INVALID_ASSET;
                     changed = true;

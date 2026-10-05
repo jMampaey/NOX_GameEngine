@@ -129,7 +129,8 @@ struct EditorUI {
     // The inspector's mesh picker requests the chosen mesh from it
     void SetMeshRegistry(MeshRegistry* meshRegistry) {
         inspector.SetMeshRegistry(meshRegistry);
-        sceneView.SetMeshRegistry(meshRegistry); // picking: mesh handle → bounds
+        sceneView.SetMeshRegistry(meshRegistry); // picking: mesh handle → bounds; dropped meshes
+        sceneTree.SetMeshRegistry(meshRegistry); // a mesh dropped onto an entity is requested
     }
 
     // Play mode: the view toolbars drive it, the inspector forwards
@@ -151,6 +152,11 @@ struct EditorUI {
     // Closing the editor (window X, File > Exit): asks about unsaved changes
     // first. The main loop exits once ExitApproved() returns true.
     void RequestExit();
+
+    // Files dropped from Explorer onto the window at clientX, clientY (window
+    // client coordinates, from WM_DROPFILES). The Content Browser imports
+    // them if they landed on it; otherwise a toast says where to drop.
+    void HandleDroppedFiles(const std::vector<std::string>& files, float clientX, float clientY);
     [[nodiscard]] bool ExitApproved() const { return m_exitApproved; }
 
     void SetOffscreenHandles(D3D12_CPU_DESCRIPTOR_HANDLE cpu, D3D12_GPU_DESCRIPTOR_HANDLE gpu) {

@@ -3,6 +3,9 @@
 #include "play_toolbar.hpp"
 #include "math.hpp"
 #include "picking.hpp"
+#include "scene_edit.hpp"
+#include "asset_drag_drop.hpp"
+#include "log.hpp"
 #include "selection_outline.hpp"
 #include "editor_theme.hpp"
 
@@ -37,6 +40,7 @@ void SceneViewPanel::Draw() {
         DrawDebugLabels(imageMin, size);
         DrawGizmo(imageMin, size);          // before picking: a click on a handle isn't a pick
         HandlePicking(imageMin, size, imageHovered);
+        HandleAssetDrop(imageMin, size);    // right after the image: the drop target is the image item
 
         // While playing or paused: a border that can't be missed
         if (m_play && !m_play->IsEditing()) {
@@ -99,14 +103,7 @@ void SceneViewPanel::HandlePicking(const ImVec2& imageMin, const ImVec2& imageSi
     if (ImGui::GetIO().MouseDragMaxDistanceSqr[ImGuiMouseButton_Left] > threshold * threshold) return;
     if (!imageHovered || !m_scene || !m_meshes || !m_renderer || !onEntityPicked) return;
 
-    // Mouse → NDC of the image (-1..1, y up)
-    const ImVec2 mouse = ImGui::GetMousePos();
-    const float  ndcX  = (mouse.x - imageMin.x) / imageSize.x * 2.f - 1.f;
-    const float  ndcY  = 1.f - (mouse.y - imageMin.y) / imageSize.y * 2.f;
-
-    // The same matrices the Scene view was rendered with
-    const float aspect = imageSize.y > 0.f ? imageSize.x / imageSize.y : 1.f;
-    const Ray   ray    = Picking::RayFromViewport(ndcX, ndcY, camera.GetViewMatrix(), EditorCamera::GetProjMatrix(aspect));
+    const Ray ray = MouseRay(imageMin, imageSize);
 
     const auto bounds = [this](const AssetID& mesh, vec3* outMin, vec3* outMax) {
         const MeshHandle handle = m_meshes->Get(mesh);
@@ -114,6 +111,58 @@ void SceneViewPanel::HandlePicking(const ImVec2& imageMin, const ImVec2& imageSi
     };
 
     onEntityPicked(Picking::PickEntity(m_scene, ray, bounds));
+}
+
+Ray SceneViewPanel::MouseRay(const ImVec2& imageMin, const ImVec2& imageSize) const {
+    // Mouse → NDC of the image (-1..1, y up)
+    const ImVec2 mouse = ImGui::GetMousePos();
+    const float  ndcX  = (mouse.x - imageMin.x) / imageSize.x * 2.f - 1.f;
+    const float  ndcY  = 1.f - (mouse.y - imageMin.y) / imageSize.y * 2.f;
+
+    // The same matrices the Scene view was rendered with
+    const float aspect = imageSize.y > 0.f ? imageSize.x / imageSize.y : 1.f;
+    return Picking::RayFromViewport(ndcX, ndcY, camera.GetViewMatrix(), EditorCamera::GetProjMatrix(aspect));
+}
+
+void SceneViewPanel::HandleAssetDrop(const ImVec2& imageMin, const ImVec2& imageSize) {
+    // Edits made while playing would be thrown away by Stop
+    const bool canEdit = m_scene && (!m_play || m_play->IsEditing());
+    AssetDragPayload drop;
+    if (!PanelUtils::AssetDropTarget(
+            [canEdit](const AssetDragPayload& p) { return canEdit && AssetDragDrop::AcceptsSceneView(p); }, &drop))
+        return;
+    if (!AssetDragDrop::AcceptsSceneView(drop)) return; // the delivered copy, checked again (count is bounded)
+
+    const Ray ray = MouseRay(imageMin, imageSize);
+
+    // On whatever the cursor points at, if it is a (loaded) mesh entity
+    float hitDistance = -1.f;
+    if (m_meshes && m_renderer) {
+        const auto bounds = [this](const AssetID& mesh, vec3* outMin, vec3* outMax) {
+            const MeshHandle handle = m_meshes->Get(mesh);
+            return handle != INVALID_MESH && m_renderer->GetMeshBounds(handle, outMin, outMax);
+        };
+        float distance = 0.f;
+        if (Picking::PickEntity(m_scene, ray, bounds, &distance) != INVALID_ENTITY) hitDistance = distance;
+    }
+
+    constexpr float kSpacing = 2.f; // metres between meshes dropped together
+    const vec3              center    = AssetDragDrop::DropPoint(ray, hitDistance);
+    const std::vector<vec3> positions = AssetDragDrop::SpreadPositions(center, AssetDragDrop::GroundRight(ray),
+                                                                       drop.count, kSpacing);
+
+    std::vector<EntityID> created;
+    for (uint32_t i = 0; i < drop.count; ++i) {
+        const DraggedAsset& item   = drop.items[i];
+        const EntityID      entity = SceneEdit::CreateEntity(m_scene, item.name[0] ? item.name : "Mesh");
+        if (entity == INVALID_ENTITY) continue;
+        m_scene->SetLocalPosition(entity, positions[i]);
+        m_scene->SetMesh(entity, item.id);
+        if (m_meshes) m_meshes->Request(item.id); // loaded at the next FlushPending
+        created.push_back(entity);
+    }
+    Log::Info("Scene: created {} entit{} from dropped meshes", created.size(), created.size() == 1 ? "y" : "ies");
+    if (!created.empty() && onEntitiesCreated) onEntitiesCreated(created);
 }
 
 void SceneViewPanel::DrawGizmo(const ImVec2& imageMin, const ImVec2& imageSize) {

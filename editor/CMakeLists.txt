@@ -29,6 +29,8 @@ target_sources(editor PRIVATE
         src/recycle_bin.hpp
         src/content_browser_model.cpp
         src/content_browser_model.hpp
+        src/asset_drag_drop.cpp
+        src/asset_drag_drop.hpp
         src/crash_handler.cpp
         src/crash_handler.hpp
         src/log_capture.cpp

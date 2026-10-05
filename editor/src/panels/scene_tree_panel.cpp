@@ -2,6 +2,7 @@
 #include "scene_edit.hpp"
 #include "log.hpp"
 #include "editor_theme.hpp"
+#include "panel_utils.hpp"
 
 #include <imgui.h>
 #include <cstdio>
@@ -131,6 +132,16 @@ void SceneTreePanel::DrawEntityNode(const EntityID entity) {
 
     if (ImGui::IsItemClicked() && !renaming) m_selected = entity;
 
+    // A mesh dropped from the Content Browser: assigned after the tree is drawn
+    // (into a member: DrawEntityNode recurses, and the payload is ~4 KB)
+    if (PanelUtils::AssetDropTarget(
+            [this](const AssetDragPayload& p) { return CanEdit() && AssetDragDrop::AcceptsEntity(p, nullptr); },
+            &m_dropScratch) &&
+        AssetDragDrop::AcceptsEntity(m_dropScratch, &m_pendingMesh)) {
+        m_pendingAction = Action::AssignMesh;
+        m_pendingTarget = entity;
+    }
+
     // Right-click selects the entity too, then opens its menu
     if (ImGui::BeginPopupContextItem()) {
         m_selected = entity;
@@ -247,6 +258,14 @@ void SceneTreePanel::ApplyPendingAction() {
                 m_selected = copy;
                 MarkDirty();
             }
+            break;
+
+        case Action::AssignMesh:
+            m_scene->SetMesh(target, m_pendingMesh); // adds nox.Mesh if the entity has none
+            if (m_meshes) m_meshes->Request(m_pendingMesh);
+            m_selected       = target;
+            m_revealSelected = false; // it was just under the mouse
+            MarkDirty();
             break;
 
         case Action::Delete: {

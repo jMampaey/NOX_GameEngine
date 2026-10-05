@@ -136,6 +136,10 @@ namespace {
                                                           "notes.txt - only .obj and .png files can be imported");
             if (ImGui::MenuItem("Rename Refused")) n.Push(ToastType::Warning, "Rename refused",
                                                           "crate.obj - Something with that name already exists here.");
+            if (ImGui::MenuItem("Import Skipped")) n.Push(ToastType::Warning, "Import skipped",
+                                                          "2 items skipped - only .obj and .png files can be imported");
+            if (ImGui::MenuItem("Drop Outside"))   n.Push(ToastType::Warning, "Import",
+                                                          "Drop files onto the Content Browser to import them.");
             ImGui::Separator();
             if (ImGui::MenuItem("Game Loaded"))    n.Push(ToastType::Success, "Game module loaded", "game.dll");
             if (ImGui::MenuItem("Game Reloaded"))  n.Push(ToastType::Success, "Game module reloaded", "game.dll");
@@ -335,6 +339,13 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
     // Clicking in the Scene view selects like clicking in the Scene Tree;
     // a click on empty space clears the selection
     sceneView.onEntityPicked = [this](const EntityID entity) { sceneTree.SetSelected(entity); };
+
+    // Meshes dropped from the Content Browser became entities: select the
+    // last one (the selection is a single entity) and mark the scene dirty
+    sceneView.onEntitiesCreated = [this](const std::vector<EntityID>& created) {
+        sceneTree.SetSelected(created.back());
+        if (m_document) m_document->MarkDirty();
+    };
 
     // The gizmo edits the Scene Tree's selection, with the same follow-up as
     // an Inspector transform edit: mark the scene dirty, and while playing
@@ -835,6 +846,19 @@ void EditorUI::OnAssetCookFailed(const void* data, void* user) {
     static_cast<EditorUI*>(user)->notifications.Push(
         ToastType::Error, "Cook failed",
         std::string(event->sourcePath) + " - fix and save the file to retry. See the Console for details.");
+}
+
+void EditorUI::HandleDroppedFiles(const std::vector<std::string>& files, const float clientX,
+                                  const float clientY) {
+    if (files.empty()) return;
+    // Client → ImGui coordinates: the main viewport's position is the client
+    // area's screen position with multi-viewports on, and 0,0 without
+    const ImVec2 origin = ImGui::GetMainViewport()->Pos;
+    if (contentBrowser.ImportDroppedFiles(files, origin.x + clientX, origin.y + clientY)) return;
+
+    notifications.Push(ToastType::Warning, "Import",
+                       contentBrowser.IsOpen() ? "Drop files onto the Content Browser to import them."
+                                               : "Open the Content Browser (Window menu) and drop the files onto it.");
 }
 
 void EditorUI::OnAssetFileOp(const void* data, void* user) {

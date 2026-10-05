@@ -1,0 +1,56 @@
+{
+  "format": "noxscene",
+  "version": 2,
+  "materials": [
+    {
+      "name": "Grid",
+      "texture": "e40e4eb2-b20c-41db-8bd8-ebb71a1d847d",
+      "tint": "FFFFFFFF"
+    },
+    {
+      "name": "Checkerboard",
+      "texture": "5db91123-181f-43ba-b75a-792fa740a1b3",
+      "tint": "FFFFFFFF"
+    }
+  ],
+  "entities": [
+    {
+      "name": "floor",
+      "parent": -1,
+      "order": 0,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.Mesh": {
+          "mesh": "0900a0ed-5798-4027-b34f-94868db7b885"
+        },
+        "nox.Material": {
+          "handle": 0,
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "cube",
+      "parent": -1,
+      "order": 1,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 1.547226, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+        },
+        "nox.Material": {
+          "handle": 1,
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    }
+  ]
+}

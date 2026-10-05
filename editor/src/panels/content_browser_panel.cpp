@@ -1,10 +1,12 @@
 ﻿#include "content_browser_panel.hpp"
 #include "editor_theme.hpp"
+#include "panel_utils.hpp"
 
 #include <imgui.h>
 #include <imgui_internal.h> // ImGuiSettingsHandler (tile size in imgui.ini)
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -242,9 +244,7 @@ void ContentBrowserPanel::Tick() {
     m_dirty       = false;
     m_lastRebuild = now;
 
-    const std::string before = m_model.CurrentFolder();
     m_model.Rebuild(*m_database, ListSourceTree(m_watcher->SourceRoot()));
-    if (m_model.CurrentFolder() != before) m_expandToCurrent = true; // fell back to a parent
 
     if (!m_selectAfterRebuild.empty() && m_model.FindItem(m_selectAfterRebuild) >= 0) {
         m_model.Select(m_selectAfterRebuild);
@@ -262,10 +262,21 @@ void ContentBrowserPanel::Tick() {
 // ── Frame ──────────────────────────────────────────────────────────────────
 
 void ContentBrowserPanel::Draw() {
+    if (!ImGui::GetDragDropPayload()) m_dragPaths.clear(); // the last drag ended
+
+    m_windowVisible = false; // until Begin says otherwise (a closed panel or hidden tab takes no drops)
     if (!ImGui::Begin(GetName(), OpenFlag())) {
         ImGui::End();
         return;
     }
+    m_windowVisible = true;
+    const ImVec2 windowPos  = ImGui::GetWindowPos();
+    const ImVec2 windowSize = ImGui::GetWindowSize();
+    m_windowMin[0] = windowPos.x;
+    m_windowMin[1] = windowPos.y;
+    m_windowMax[0] = windowPos.x + windowSize.x;
+    m_windowMax[1] = windowPos.y + windowSize.y;
+
     if (!m_watcher || !m_database) {
         ImGui::TextDisabled("Asset pipeline not running.");
         ImGui::End();
@@ -274,36 +285,20 @@ void ContentBrowserPanel::Draw() {
 
     DrawToolbar();
 
-    const float statusHeight = ImGui::GetFrameHeightWithSpacing();
-    constexpr ImGuiTableFlags layoutFlags =
-        ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_NoSavedSettings;
-    if (ImGui::BeginTable("content_browser_layout", 2, layoutFlags, {0.f, -statusHeight})) {
-        ImGui::TableSetupColumn("Folders", ImGuiTableColumnFlags_WidthFixed, 180.f * nox::editor::GetDpiScale());
-        ImGui::TableSetupColumn("Contents", ImGuiTableColumnFlags_WidthStretch);
-        ImGui::TableNextRow();
-
-        ImGui::TableSetColumnIndex(0);
-        DrawFolderTree();
-        ImGui::TableSetColumnIndex(1);
-        DrawGrid();
-        ImGui::EndTable();
-    }
+    // The grid takes everything between the toolbar and the status line —
+    // no folder tree: the breadcrumb (with its subfolder menus) and the
+    // folder tiles cover navigation
+    DrawGrid(ImGui::GetFrameHeightWithSpacing());
 
     DrawStatusBar();
 
     if (m_openDelete) { ImGui::OpenPopup(kDeletePopup); m_openDelete = false; }
     DrawDeletePopup();
 
+    HandleHistoryInput();
+
     // Navigation last: it rebuilds the tile list the loops above walked
-    if (m_navigatePending) {
-        m_navigatePending = false;
-        const std::string from = m_model.CurrentFolder();
-        if (m_navigateTo == ParentOf(from) && !from.empty()) m_model.GoUp(); // selects the folder we left
-        else m_model.SetCurrentFolder(m_navigateTo);
-        m_searchBuffer[0]   = '\0';
-        m_renamePath.clear();
-        m_expandToCurrent = true;
-    }
+    ApplyNavigation();
 
     ImGui::End();
 }
@@ -320,26 +315,15 @@ void ContentBrowserPanel::DrawToolbar() {
     ImGui::SameLine();
     ImGui::TextDisabled("|");
 
-    // Breadcrumb: flat buttons, ">" between them
-    const std::vector<BreadcrumbEntry> crumbs = m_model.Breadcrumb();
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.f, 0.f, 0.f, 0.f));
-    for (size_t i = 0; i < crumbs.size(); ++i) {
-        ImGui::SameLine(0.f, i == 0 ? -1.f : 2.f);
-        if (i > 0) {
-            ImGui::TextDisabled(">");
-            ImGui::SameLine(0.f, 2.f);
-        }
-        ImGui::PushID(static_cast<int>(i));
-        if (ImGui::Button(crumbs[i].name.c_str()) && crumbs[i].path != m_model.CurrentFolder()) {
-            m_navigatePending = true;
-            m_navigateTo      = crumbs[i].path;
-        }
-        ImGui::PopID();
-    }
-    ImGui::PopStyleColor();
+    ImGui::SameLine();
+    DrawHistoryButtons();
+
+    // The breadcrumb gets whatever the search box leaves
+    const float searchWidth = 200.f * nox::editor::GetDpiScale();
+    ImGui::SameLine();
+    DrawBreadcrumb(ImGui::GetContentRegionAvail().x - searchWidth - ImGui::GetStyle().ItemSpacing.x);
 
     // Search, right-aligned
-    const float searchWidth = 200.f * nox::editor::GetDpiScale();
     ImGui::SameLine();
     RightAlign(searchWidth);
     ImGui::SetNextItemWidth(searchWidth);
@@ -347,66 +331,245 @@ void ContentBrowserPanel::DrawToolbar() {
         m_model.SetSearch(m_searchBuffer); // safe here: the grid hasn't been drawn yet
 }
 
-// ── Folder tree ────────────────────────────────────────────────────────────
+// ── History and breadcrumb (Unreal-style) ──────────────────────────────────
 
-void ContentBrowserPanel::DrawFolderTree() {
-    ImGui::BeginChild("folder_tree", {0.f, 0.f});
-    if (!m_model.Folders().empty()) DrawFolderNode(0);
-    m_expandToCurrent = false;
-    ImGui::EndChild();
+void ContentBrowserPanel::Navigate(const std::string& folder, const NavKind kind) {
+    m_navigatePending = true;
+    m_navigateTo      = folder;
+    m_navigateKind    = kind;
 }
 
-void ContentBrowserPanel::DrawFolderNode(const uint32_t index) {
-    // Copied: a context-menu action below may queue changes, but the folder
-    // list itself only changes in Tick, so the reference would stay valid —
-    // the copy just keeps that from being something to reason about
-    const BrowserFolder folder  = m_model.Folders()[index];
-    const std::string&  current = m_model.CurrentFolder();
+void ContentBrowserPanel::ApplyNavigation() {
+    if (!m_navigatePending) return;
+    m_navigatePending = false;
 
-    ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_OpenOnDoubleClick |
-                               ImGuiTreeNodeFlags_SpanAvailWidth;
-    if (folder.children.empty()) flags |= ImGuiTreeNodeFlags_Leaf;
-    if (folder.path == current) flags |= ImGuiTreeNodeFlags_Selected;
-    if (index == 0) flags |= ImGuiTreeNodeFlags_DefaultOpen;
+    const std::string from = m_model.CurrentFolder();
+    if (m_navigateTo == from) return;
 
-    // Open the ancestors of the current folder once after navigating, so the
-    // highlighted node is visible — but let the user collapse them afterwards
-    if (m_expandToCurrent && (folder.path.empty() || current.rfind(folder.path + "/", 0) == 0))
-        ImGui::SetNextItemOpen(true);
+    // Going up selects the folder we came out of, like Explorer and Unreal
+    const bool ok = (!from.empty() && m_navigateTo == ParentOf(from)) ? m_model.GoUp()
+                                                                     : m_model.SetCurrentFolder(m_navigateTo);
+    if (!ok) return; // a folder that no longer exists: its history entry is dropped
 
-    const bool open = ImGui::TreeNodeEx(folder.path.empty() ? "##root" : folder.path.c_str(), flags, "%s",
-                                        folder.name.c_str());
-    if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen() && folder.path != current) {
-        m_navigatePending = true;
-        m_navigateTo      = folder.path;
+    constexpr size_t kMaxHistory = 64;
+    auto push = [&](std::vector<std::string>& stack) {
+        stack.push_back(from);
+        if (stack.size() > kMaxHistory) stack.erase(stack.begin());
+    };
+    switch (m_navigateKind) {
+        case NavKind::Normal:
+            push(m_backHistory);
+            m_forwardHistory.clear();
+            break;
+        case NavKind::Back:    push(m_forwardHistory); break;
+        case NavKind::Forward: push(m_backHistory);    break;
     }
 
-    if (ImGui::BeginPopupContextItem()) {
-        if (ImGui::MenuItem("New Folder")) NewFolder(folder.path);
-        if (index != 0) {
-            if (ImGui::MenuItem("Rename")) {
-                // Renamed as a tile, in its parent
-                m_navigatePending  = true;
-                m_navigateTo       = ParentOf(folder.path);
-                m_renameAfterCreate = folder.path; // Tick: select + rename once it is a tile
-                m_dirty            = true;
-            }
-            if (ImGui::MenuItem("Delete")) BeginDelete({folder.path});
+    m_searchBuffer[0] = '\0';
+    m_renamePath.clear();
+}
+
+void ContentBrowserPanel::HandleHistoryInput() {
+    // Mouse side buttons over the panel, or Alt+Left / Alt+Right while it has focus
+    const bool hovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows);
+    const bool focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
+                         !ImGui::GetIO().WantTextInput;
+    const bool alt     = ImGui::GetIO().KeyAlt;
+
+    const bool back    = (hovered && ImGui::IsMouseClicked(3)) || (focused && alt && ImGui::IsKeyPressed(ImGuiKey_LeftArrow));
+    const bool forward = (hovered && ImGui::IsMouseClicked(4)) || (focused && alt && ImGui::IsKeyPressed(ImGuiKey_RightArrow));
+
+    if (back && !m_backHistory.empty()) {
+        Navigate(m_backHistory.back(), NavKind::Back);
+        m_backHistory.pop_back();
+    } else if (forward && !m_forwardHistory.empty()) {
+        Navigate(m_forwardHistory.back(), NavKind::Forward);
+        m_forwardHistory.pop_back();
+    }
+}
+
+void ContentBrowserPanel::DrawHistoryButtons() {
+    ImGui::BeginDisabled(m_backHistory.empty());
+    if (ImGui::ArrowButton("##back", ImGuiDir_Left)) {
+        Navigate(m_backHistory.back(), NavKind::Back);
+        m_backHistory.pop_back();
+    }
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Back (Alt+Left)");
+
+    ImGui::SameLine(0.f, 2.f);
+    ImGui::BeginDisabled(m_forwardHistory.empty());
+    if (ImGui::ArrowButton("##forward", ImGuiDir_Right)) {
+        Navigate(m_forwardHistory.back(), NavKind::Forward);
+        m_forwardHistory.pop_back();
+    }
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Forward (Alt+Right)");
+}
+
+void ContentBrowserPanel::DrawBreadcrumb(const float width) {
+    const std::vector<BreadcrumbEntry> crumbs = m_model.Breadcrumb();
+    const ImGuiStyle& style        = ImGui::GetStyle();
+    const float       frameHeight  = ImGui::GetFrameHeight();
+    const float       chevronWidth = frameHeight * 0.75f;
+
+    auto childrenOf = [&](const std::string& path) -> const std::vector<uint32_t>* {
+        const int32_t index = m_model.FindFolder(path);
+        return index >= 0 ? &m_model.Folders()[static_cast<size_t>(index)].children : nullptr;
+    };
+    auto hasChildren = [&](const std::string& path) {
+        const auto* children = childrenOf(path);
+        return children && !children->empty();
+    };
+
+    // Fold leading segments into "..." until the rest fits (the current
+    // folder always shows)
+    std::vector<float> widths;
+    for (const BreadcrumbEntry& crumb : crumbs)
+        widths.push_back(ImGui::CalcTextSize(crumb.name.c_str()).x + style.FramePadding.x * 2.f +
+                         (hasChildren(crumb.path) ? chevronWidth : 0.f));
+    const float overflowWidth = ImGui::CalcTextSize("...").x + style.FramePadding.x * 2.f;
+    size_t      first         = 0;
+    auto shownWidth = [&] {
+        float total = first > 0 ? overflowWidth : 0.f;
+        for (size_t i = first; i < widths.size(); ++i) total += widths[i];
+        return total;
+    };
+    while (first + 1 < crumbs.size() && shownWidth() > width) ++first;
+
+    // Flat buttons: only hover shows a frame
+    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.f, 0.f, 0.f, 0.f));
+    bool firstPart = true;
+    auto nextPart  = [&] {
+        if (!firstPart) ImGui::SameLine(0.f, 0.f);
+        firstPart = false;
+    };
+
+    if (first > 0) {
+        nextPart();
+        if (ImGui::Button("...##crumb_overflow")) ImGui::OpenPopup("crumb_overflow");
+        if (ImGui::BeginPopup("crumb_overflow")) {
+            for (size_t i = 0; i < first; ++i)
+                if (ImGui::MenuItem(crumbs[i].name.c_str())) Navigate(crumbs[i].path);
+            ImGui::EndPopup();
         }
-        ImGui::Separator();
-        if (ImGui::MenuItem("Reveal in Explorer")) RevealInExplorer(folder.path, true);
-        ImGui::EndPopup();
     }
 
-    if (!open) return;
-    for (const uint32_t child : folder.children) DrawFolderNode(child);
-    ImGui::TreePop();
+    for (size_t i = first; i < crumbs.size(); ++i) {
+        const BreadcrumbEntry& crumb   = crumbs[i];
+        const bool             current = i + 1 == crumbs.size();
+        ImGui::PushID(static_cast<int>(i));
+
+        nextPart();
+        if (current) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_CheckMark)); // accent
+        if (ImGui::Button(crumb.name.c_str()) && !current) Navigate(crumb.path);
+        if (current) ImGui::PopStyleColor();
+        FolderDropTarget(crumb.path);
+
+        // The arrow after a segment: a menu of its subfolders, the one on the
+        // current path checked
+        if (const auto* children = childrenOf(crumb.path); children && !children->empty()) {
+            nextPart();
+            const bool   open  = ImGui::IsPopupOpen("crumb_children");
+            const ImVec2 min   = ImGui::GetCursorScreenPos();
+            if (ImGui::InvisibleButton("##chevron", {chevronWidth, frameHeight})) ImGui::OpenPopup("crumb_children");
+            const bool hovered = ImGui::IsItemHovered();
+
+            ImDrawList* draw = ImGui::GetWindowDrawList();
+            if (hovered || open)
+                draw->AddRectFilled(min, {min.x + chevronWidth, min.y + frameHeight},
+                                    ImGui::GetColorU32(open ? ImGuiCol_ButtonActive : ImGuiCol_ButtonHovered),
+                                    style.FrameRounding);
+            const float scale = 0.6f;
+            const float arrow = ImGui::GetFontSize() * scale;
+            ImGui::RenderArrow(draw, {min.x + (chevronWidth - arrow) * 0.5f, min.y + (frameHeight - arrow) * 0.5f},
+                               ImGui::GetColorU32(hovered || open ? ImGuiCol_Text : ImGuiCol_TextDisabled),
+                               open ? ImGuiDir_Down : ImGuiDir_Right, scale);
+
+            if (ImGui::BeginPopup("crumb_children")) {
+                const std::string onPath = current ? std::string() : crumbs[i + 1].path;
+                for (const uint32_t child : *children) {
+                    const BrowserFolder& folder = m_model.Folders()[child];
+                    if (ImGui::MenuItem(folder.name.c_str(), nullptr, folder.path == onPath)) Navigate(folder.path);
+                }
+                ImGui::EndPopup();
+            }
+        }
+        ImGui::PopID();
+    }
+    ImGui::PopStyleColor();
+}
+
+// ── Drag and drop ──────────────────────────────────────────────────────────
+
+void ContentBrowserPanel::BeginTileDrag(const uint32_t index) {
+    if (!ImGui::BeginDragDropSource()) return;
+
+    // Dragging an unselected tile drags it alone
+    if (!m_model.IsSelected(index)) m_model.Click(index);
+
+    if (m_dragPaths.empty()) { // first frame of this drag: build the payload once
+        m_dragPayload = AssetDragPayload{};
+        for (const BrowserItem* item : m_model.SelectedItems()) {
+            DraggedKind kind = DraggedKind::Folder;
+            switch (item->kind) {
+                case BrowserItemKind::Folder:  kind = DraggedKind::Folder;  break;
+                case BrowserItemKind::Mesh:    kind = DraggedKind::Mesh;    break;
+                case BrowserItemKind::Texture: kind = DraggedKind::Texture; break;
+                case BrowserItemKind::Scene:   kind = DraggedKind::Scene;   break;
+            }
+            if (!AssetDragDrop::Add(m_dragPayload, kind, item->id, item->name.c_str())) break;
+            m_dragPaths.push_back(item->path);
+        }
+    }
+    ImGui::SetDragDropPayload(kAssetPayloadType, &m_dragPayload, sizeof(m_dragPayload), ImGuiCond_Once);
+
+    // Preview: the first item's icon, its name or the count
+    const float  icon = ImGui::GetFrameHeight() * 1.5f;
+    const ImVec2 min  = ImGui::GetCursorScreenPos();
+    ImGui::Dummy({icon, icon});
+    if (m_dragPayload.count > 0) {
+        const auto kind = static_cast<BrowserItemKind>(m_dragPayload.items[0].kind); // same order
+        DrawTypeIcon(ImGui::GetWindowDrawList(), kind, min, icon);
+        ImGui::SameLine();
+        ImGui::AlignTextToFramePadding();
+        if (m_dragPayload.count == 1) ImGui::TextUnformatted(m_dragPayload.items[0].name);
+        else ImGui::Text("%u items", m_dragPayload.count);
+    }
+    ImGui::EndDragDropSource();
+}
+
+bool ContentBrowserPanel::CanMoveInto(const std::string& folder) const {
+    if (m_dragPaths.empty()) return false; // not a drag from this browser
+    bool anyMoves = false;
+    for (const std::string& path : m_dragPaths) {
+        std::string unused;
+        if (RemapMovedPath(folder, path, path, &unused)) return false; // into itself or its own subfolder
+        if (ParentOf(path) != folder) anyMoves = true;
+    }
+    return anyMoves; // dropping where everything already is would do nothing
+}
+
+void ContentBrowserPanel::MoveInto(const std::string& folder) {
+    for (const std::string& path : m_dragPaths) {
+        if (ParentOf(path) == folder) continue;
+        const std::string name = path.substr(path.rfind('/') == std::string::npos ? 0 : path.rfind('/') + 1);
+        RequestMove(path, folder.empty() ? name : folder + "/" + name);
+    }
+    m_dragPaths.clear();
+}
+
+void ContentBrowserPanel::FolderDropTarget(const std::string& folder) {
+    // Moves use this browser's own list of dragged paths; the copy is unused
+    if (AssetDragPayload unused;
+        PanelUtils::AssetDropTarget([&](const AssetDragPayload&) { return CanMoveInto(folder); }, &unused))
+        MoveInto(folder);
 }
 
 // ── Grid ───────────────────────────────────────────────────────────────────
 
-void ContentBrowserPanel::DrawGrid() {
-    ImGui::BeginChild("tile_grid", {0.f, 0.f});
+void ContentBrowserPanel::DrawGrid(const float statusHeight) {
+    ImGui::BeginChild("tile_grid", {0.f, -statusHeight});
 
     const std::vector<BrowserItem>& items = m_model.Items();
     if (items.empty()) {
@@ -476,6 +639,8 @@ void ContentBrowserPanel::DrawTile(const uint32_t index, const float tileSize, c
         const ImGuiIO& io = ImGui::GetIO();
         m_model.Click(index, {io.KeyCtrl, io.KeyShift});
     }
+    BeginTileDrag(index);
+    if (item.kind == BrowserItemKind::Folder) FolderDropTarget(item.path);
     const bool hovered = ImGui::IsItemHovered();
     if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) Activate(item);
     if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
@@ -504,8 +669,7 @@ void ContentBrowserPanel::HandleGridKeys() {
     if (ImGui::IsKeyPressed(ImGuiKey_Delete) && !selection.empty()) BeginDelete(m_model.SelectedPaths());
     if (ImGui::IsKeyPressed(ImGuiKey_Enter) && selection.size() == 1) Activate(*selection[0]);
     if (ImGui::IsKeyPressed(ImGuiKey_Backspace) && !m_model.CurrentFolder().empty()) {
-        m_navigatePending = true;
-        m_navigateTo      = ParentOf(m_model.CurrentFolder());
+        Navigate(ParentOf(m_model.CurrentFolder()));
     }
     if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_A)) m_model.SelectAll();
 }
@@ -668,8 +832,7 @@ void ContentBrowserPanel::DrawDeletePopup() {
 void ContentBrowserPanel::Activate(const BrowserItem& item) {
     switch (item.kind) {
         case BrowserItemKind::Folder:
-            m_navigatePending = true;
-            m_navigateTo      = item.path;
+            Navigate(item.path);
             break;
         case BrowserItemKind::Scene:
             // Opening while playing would be thrown away by Stop
@@ -687,8 +850,7 @@ void ContentBrowserPanel::NewFolder(const std::string& parent) {
     m_watcher->RequestCreateFolder(path);
     m_renameAfterCreate = path;
     if (parent != m_model.CurrentFolder()) {
-        m_navigatePending = true;
-        m_navigateTo      = parent;
+        Navigate(parent);
     }
 }
 
@@ -722,6 +884,33 @@ void ContentBrowserPanel::Import() {
         for (; *next != '\0'; next += std::strlen(next) + 1) files.push_back(first + "\\" + next);
     }
     m_watcher->RequestImport(std::move(files), m_model.CurrentFolder());
+}
+
+bool ContentBrowserPanel::ImportDroppedFiles(const std::vector<std::string>& files, const float x, const float y) {
+    if (!m_watcher || !m_windowVisible) return false;
+    if (x < m_windowMin[0] || y < m_windowMin[1] || x >= m_windowMax[0] || y >= m_windowMax[1]) return false;
+
+    // Only .obj and .png files; folders and other types are skipped with one
+    // toast instead of one "Import failed" per file
+    std::vector<std::string> accepted;
+    uint32_t                 skipped = 0;
+    for (const std::string& file : files) {
+        std::error_code error;
+        std::string     extension = fs::path(file).extension().string();
+        std::transform(extension.begin(), extension.end(), extension.begin(),
+                       [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (fs::is_regular_file(file, error) && (extension == ".obj" || extension == ".png")) accepted.push_back(file);
+        else ++skipped;
+    }
+
+    if (skipped > 0 && onRefused) {
+        char message[128];
+        std::snprintf(message, sizeof(message), "%u item%s skipped - only .obj and .png files can be imported",
+                      skipped, skipped == 1 ? "" : "s");
+        onRefused("Import skipped", message);
+    }
+    if (!accepted.empty()) m_watcher->RequestImport(std::move(accepted), m_model.CurrentFolder());
+    return true;
 }
 
 void ContentBrowserPanel::BeginRename(const std::string& path) {

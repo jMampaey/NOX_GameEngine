@@ -1,10 +1,12 @@
 ﻿#define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
+#include <shellapi.h> // DragAcceptFiles / DragQueryFile — Explorer drops
 #include <d3d12.h>
 #include <dxgi1_6.h>
 #include <wrl/client.h>
 #include <cstdio>
 #include <string>
+#include <vector>
 
 #include "crash_handler.hpp"
 #include "i_platform.hpp"
@@ -44,10 +46,29 @@ static WNDPROC g_original_wndproc = nullptr;
 // away: EditorUI::RequestExit asks about unsaved changes first.
 static bool g_closeRequested = false;
 
+// Files dropped from Explorer (WM_DROPFILES), and where — client coordinates.
+// Collected in the window procedure, handed to the UI in the main loop
+// (Phase 18, Step 5).
+static std::vector<std::string> g_droppedFiles;
+static POINT                    g_dropPoint = {};
+
 static LRESULT CALLBACK EditorWndProc(const HWND hwnd, const UINT msg, const WPARAM wp, const LPARAM lp) {
     if (ImGui_ImplWin32_WndProcHandler(hwnd, msg, wp, lp)) return true;
     if (msg == WM_CLOSE) {
         g_closeRequested = true; // handled in the main loop — not forwarded
+        return 0;
+    }
+    if (msg == WM_DROPFILES) {
+        const auto drop  = reinterpret_cast<HDROP>(wp);
+        const UINT count = DragQueryFileA(drop, 0xFFFFFFFF, nullptr, 0);
+        for (UINT i = 0; i < count; ++i) {
+            const UINT  length = DragQueryFileA(drop, i, nullptr, 0);
+            std::string path(length, '\0');
+            DragQueryFileA(drop, i, path.data(), length + 1); // writes the terminator into the spare byte
+            g_droppedFiles.push_back(std::move(path));
+        }
+        DragQueryPoint(drop, &g_dropPoint);
+        DragFinish(drop);
         return 0;
     }
     return CallWindowProcW(g_original_wndproc, hwnd, msg, wp, lp);
@@ -243,6 +264,7 @@ struct EditorApp {
         // ── Subclass window for ImGui ─────────────────────────────────────
         g_original_wndproc = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(
             g_hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(EditorWndProc)));
+        DragAcceptFiles(g_hwnd, TRUE); // Explorer drops arrive as WM_DROPFILES
 
         // ── EditorUI ──────────────────────────────────────────────────────
         if (!ui.Init(g_hwnd, device.Get(), 2, DXGI_FORMAT_R8G8B8A8_UNORM, srv_heap.Get(), font_cpu, font_gpu,
@@ -346,6 +368,14 @@ struct EditorApp {
             if (g_closeRequested) {
                 g_closeRequested = false;
                 ui.RequestExit();
+            }
+
+            // Files dropped from Explorer since the last frame: the Content
+            // Browser imports them if they landed on it
+            if (!g_droppedFiles.empty()) {
+                ui.HandleDroppedFiles(g_droppedFiles, static_cast<float>(g_dropPoint.x),
+                                      static_cast<float>(g_dropPoint.y));
+                g_droppedFiles.clear();
             }
 
             // ── Hot reload check ───────────────────────────────────────────

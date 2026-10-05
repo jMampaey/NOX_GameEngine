@@ -1,10 +1,13 @@
 ﻿#pragma once
 
+#include "asset_drag_drop.hpp"
+#include "editor_theme.hpp"
 #include "i_debug_draw.hpp"
 #include "math.hpp"
 
 #include <imgui.h>
 #include <cstdint>
+#include <cstring>
 
 // ── panel_utils.hpp ────────────────────────────────────────────────────────
 // Small helpers shared by editor panels. Editor-only (depends on ImGui), so it
@@ -110,6 +113,49 @@ namespace PanelUtils {
 
     inline uint32_t PackTint(const float c[4]) {
         return ImGui::ColorConvertFloat4ToU32(ImVec4(c[0], c[1], c[2], c[3]));
+    }
+
+    // ── Asset drag and drop (Phase 18, Step 4) ─────────────────────────────
+    // The payload of the asset drag in progress, or nullptr if the mouse
+    // isn't carrying one
+    inline const AssetDragPayload* PeekAssetDrag() {
+        const ImGuiPayload* payload = ImGui::GetDragDropPayload();
+        if (!payload || !payload->IsDataType(kAssetPayloadType) ||
+            payload->DataSize != static_cast<int>(sizeof(AssetDragPayload)))
+            return nullptr;
+        return static_cast<const AssetDragPayload*>(payload->Data);
+    }
+
+    // Makes the LAST item a drop target for asset drags. acceptable(payload)
+    // decides: an acceptable drag gets ImGui's normal highlight and is
+    // delivered on release; anything else gets a red outline (status colour,
+    // like the error toast) and is never delivered — the refusal is visible
+    // before letting go. Returns true on delivery, with the payload COPIED
+    // into *out.
+    //
+    // A copy, not a pointer: on delivery ImGui's EndDragDropTarget() calls
+    // ClearDragDrop(), which frees the payload buffer. A pointer into it
+    // would dangle the moment this function returns (in a Debug build the
+    // freed bytes read as 0xDD — a count of ~3.7 billion).
+    template <typename Acceptable>
+    bool AssetDropTarget(Acceptable&& acceptable, AssetDragPayload* out) {
+        const AssetDragPayload* carried = PeekAssetDrag();
+        if (!carried || !ImGui::BeginDragDropTarget()) return false;
+
+        bool delivered = false;
+        if (acceptable(*carried)) {
+            if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(kAssetPayloadType);
+                payload && payload->DataSize == static_cast<int>(sizeof(AssetDragPayload))) {
+                std::memcpy(out, payload->Data, sizeof(AssetDragPayload)); // before EndDragDropTarget frees it
+                delivered = true;
+            }
+        } else {
+            ImGui::GetWindowDrawList()->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(),
+                                                IM_COL32(255, 102, 102, 255), 0.f, 0,
+                                                2.f * nox::editor::GetDpiScale());
+        }
+        ImGui::EndDragDropTarget(); // frees the payload on delivery — *out already holds the copy
+        return delivered;
     }
 
 }

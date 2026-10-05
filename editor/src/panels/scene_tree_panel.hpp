@@ -3,6 +3,8 @@
 #include "i_panel.hpp"
 #include "i_scene.hpp"
 #include "material_registry.hpp"
+#include "mesh_registry.hpp"
+#include "asset_drag_drop.hpp"
 #include "play_controller.hpp"
 #include "scene_document.hpp"
 #include "types.hpp"
@@ -17,6 +19,8 @@
 //   Rename            F2                   inline text field; Enter keeps, Escape cancels
 //   Duplicate         Ctrl+D               the entity and its subtree (SceneEdit::Duplicate)
 //   Delete            Del                  the entity AND its subtree
+// Dropping one mesh from the Content Browser onto an entity assigns it
+// (adds nox.Mesh if missing) and selects the entity (Phase 18, Step 4).
 // Shortcuts work while the Scene Tree has focus. Everything is disabled while
 // playing (Stop would throw it away), and every edit marks the scene dirty.
 // Edits are collected while the tree is drawn and applied afterwards, so the
@@ -30,6 +34,7 @@ public:
     void SetMaterialRegistry(MaterialRegistry* materials) { m_materials = materials; }
     void SetPlayController(const PlayController* play) { m_play = play; }
     void SetSceneDocument(SceneDocument* document) { m_document = document; }
+    void SetMeshRegistry(MeshRegistry* meshes) { m_meshes = meshes; } // a dropped mesh is requested
 
     void Draw() override;
     [[nodiscard]] EntityID GetSelected() const { return m_selected; }
@@ -43,7 +48,7 @@ public:
     }
 
 private:
-    enum class Action { None, CreateRoot, CreateChild, Rename, Duplicate, Delete };
+    enum class Action { None, CreateRoot, CreateChild, Rename, Duplicate, Delete, AssignMesh };
 
     void DrawEntityNode(EntityID entity);
     void DrawRenameField(EntityID entity);
@@ -58,6 +63,7 @@ private:
     MaterialRegistry*     m_materials = nullptr;
     const PlayController* m_play      = nullptr;
     SceneDocument*        m_document  = nullptr;
+    MeshRegistry*         m_meshes    = nullptr;
 
     EntityID m_selected       = INVALID_ENTITY;
     bool     m_revealSelected = false; // expand + scroll to m_selected on the next Draw
@@ -70,4 +76,7 @@ private:
     // Chosen while drawing, applied after the tree is drawn
     Action   m_pendingAction = Action::None;
     EntityID m_pendingTarget = INVALID_ENTITY;
+    AssetID  m_pendingMesh;    // AssignMesh
+
+    AssetDragPayload m_dropScratch; // a delivered drop is copied here
 };
