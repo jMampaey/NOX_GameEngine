@@ -1895,10 +1895,15 @@ tests/systems/
 - [x] Each completed request is visible as normal watcher events, plus one `EVENT_ASSET_FILE_OP` (`EVENT_ID(21)`, `AssetFileOpEvent { op, succeeded, path, reason }`) per path, success or failure — the only event for folders and scenes, which the browser uses to refresh; the editor turns failures into an Error toast
 - [x] Tests (`tests/assets/test_asset_watcher.cpp`): each request on a temp source tree, folder move keeps every UUID, refusals (unsafe paths, existing target, unknown type, move into itself), name-clash suffixes, request order, scene files, a failing delete
 
-**Step 2 — Browser model (no ImGui)**
-- [ ] `editor/src/content_browser_model.cpp/.hpp`: folder tree and folder contents from the AssetDatabase plus scene files, current folder, breadcrumb, search filter, sort order, selection (click / Ctrl / Shift)
-- [ ] Reference counting in the open scene for a set of asset IDs (for the delete confirmation)
-- [ ] Tests (`tests/systems/test_content_browser_model.cpp`)
+**Step 2 — Browser model (no ImGui)** ✅
+- [x] `editor/src/content_browser_model.cpp/.hpp`: folder tree and folder contents from the AssetDatabase plus scene files, current folder, breadcrumb, search filter, sort order, selection (click / Ctrl / Shift)
+  - Folders and scenes come from `ListSourceTree(root)`, a read-only walk (the scanner tracks neither); `Rebuild(database, listing)` takes both, so the model itself never touches the disk. The panel rebuilds on asset events and `EVENT_ASSET_FILE_OP`.
+  - Current folder and selection are kept by path across a `Rebuild`; a vanished folder falls back to its nearest surviving parent, vanished tiles leave the selection.
+  - Folder lookups are case-insensitive, like the file system. Search covers the current folder and below (not the folder itself) and matches folders too. Entering a folder clears search and selection; `GoUp` selects the folder it came out of.
+  - Ctrl+click moves the Shift anchor (as in Explorer); Ctrl+Shift adds a range.
+  - `AssetsUnder(paths)` / `ScenesUnder(paths)`: what a delete of the selection would remove.
+- [x] Reference counting in the open scene for a set of asset IDs (for the delete confirmation): `CountEntityReferences(scene, materials, ids)` — generic over every reflected `AssetID` field (engine and game components) plus each entity's material texture (fields flagged `.Material()`); one count per entity per ID
+- [x] Tests (`tests/systems/test_content_browser_model.cpp`)
 
 **Step 3 — The panel**
 - [ ] `editor/src/panels/content_browser_panel.cpp/.hpp`: layout above, type icons (ImGui-drawn shapes for now, no icon assets yet), inline rename, context menus, keyboard shortcuts, confirmations, New Folder / New Scene, opening scenes

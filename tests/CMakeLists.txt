@@ -65,6 +65,7 @@ target_sources(engine.tests PRIVATE
         systems/test_picking.cpp
         systems/test_selection_outline.cpp
         systems/test_component_edit.cpp
+        systems/test_content_browser_model.cpp
 
         # shared helpers (headers — listed so they show up in the IDE)
         support/stub_renderer.hpp
@@ -84,6 +85,7 @@ target_sources(engine.tests PRIVATE
         "${CMAKE_SOURCE_DIR}/editor/src/picking.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/selection_outline.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/component_edit.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/content_browser_model.cpp"
 )
 
 target_include_directories(engine.tests PRIVATE

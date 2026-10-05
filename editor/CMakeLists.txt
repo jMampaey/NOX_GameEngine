@@ -27,6 +27,8 @@ target_sources(editor PRIVATE
         src/asset_watcher.cpp
         src/recycle_bin.cpp
         src/recycle_bin.hpp
+        src/content_browser_model.cpp
+        src/content_browser_model.hpp
         src/crash_handler.cpp
         src/crash_handler.hpp
         src/log_capture.cpp
