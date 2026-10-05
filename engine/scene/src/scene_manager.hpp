@@ -5,67 +5,19 @@
 #include "ecs/registry.hpp"
 #include "component_registry.hpp"
 
-#include <span>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
-// Component stored on every scene entity
-// ── Native components (Phase 17, Step 5, Decision A) ───────────────────────
-// Engine components stay in EnTT storage (the typed calls below read them
-// every frame). This table lets the generic IScene calls reach them too:
-// GetComponentData returns a pointer straight into EnTT's storage, so the
-// reflected struct IS the EnTT component. Defined in engine_components.cpp,
-// next to the components' NOX_COMPONENT declarations. Table order is the
-// order GetComponentTypes reports them in (before the pools).
-struct NativeComponent {
-    ComponentTypeID id        = INVALID_COMPONENT_TYPE;
-    uint32_t        size      = 0;
-    uint32_t        alignment = 0;
-    void*    (*get)(Registry& registry, EntityID entity)    = nullptr; // nullptr if absent
-    void     (*add)(Registry& registry, EntityID entity)    = nullptr; // default value; no-op if present
-    bool     (*remove)(Registry& registry, EntityID entity) = nullptr; // false if absent or required
-    uint32_t (*list)(Registry& registry, EntityID* outBuffer, uint32_t maxCount) = nullptr;
-};
-
-std::span<const NativeComponent> NativeComponents();
-
-struct TransformComponent {
-    vec3 position = {0.0f, 0.0f, 0.0f};
-    vec3 rotation = {0.0f, 0.0f, 0.0f}; // Euler degrees
-    vec3 scale = {1.0f, 1.0f, 1.0f};
-};
-
-// Per-entity material assignment.
-// handle       — index into MaterialRegistry; INVALID_MATERIAL = use engine default.
-// tintOverride — RGBA8 packed multiplier applied on top of the asset's base tint.
-//                0xFFFFFFFF (white) = no override, asset tint is used as-is.
-struct MaterialComponent {
-    MaterialHandle handle       = INVALID_MATERIAL;
-    uint32_t       tintOverride = 0xFFFFFFFF;
-};
-
-// The mesh asset an entity draws. An AssetID, not a MeshHandle: handles
-// change on every hot reload, the asset's identity never does.
-struct MeshComponent {
-    AssetID mesh = INVALID_ASSET;
-};
-
-// Authored rigidbody settings — the body itself only exists in Play mode.
-// The EnTT component IS the RigidBodyDesc (Phase 17, Step 5b), like the camera.
-using RigidBodyComponent = RigidBodyDesc;
-
-// Authored camera settings — the view comes from the entity's world transform.
-// The EnTT component IS the CameraDesc (Phase 17, Step 5b): reflection lists
-// fields by member pointer, which can't reach into a nested `desc` member.
-using CameraComponent = CameraDesc;
-
-// Marks the entity game.dll centres its debug-draw demo on. Not an empty
-// struct: the registry's AddComponent returns a reference, which EnTT doesn't
-// provide for empty (tag) types
-struct DebugShowcaseComponent {
-    bool enabled = true;
-};
+// Engine components: one header each in components/ (Phase 17). Included
+// here because the typed IScene calls below read them.
+#include "native_component.hpp"
+#include "components/transform.hpp"
+#include "components/mesh.hpp"
+#include "components/material.hpp"
+#include "components/rigidbody.hpp"
+#include "components/camera.hpp"
+#include "components/debug_showcase.hpp"
 
 // Stores name and hierarchy info - not exposes across the boundary
 struct SceneNodeComponent {

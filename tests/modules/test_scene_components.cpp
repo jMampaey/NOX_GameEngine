@@ -684,4 +684,23 @@ TEST_SUITE("Scene - native components") {
             CHECK(registry.IsOwnedBy(types[i], ComponentOwner::Engine));
         }
     }
+
+    TEST_CASE("The native table fills itself from the component headers, sorted by order") {
+        // Each NOX_ENGINE_COMPONENT registers itself (components/*.hpp); the
+        // order numbers, not file or link order, decide the sequence
+        const std::span<const NativeComponent> natives = NativeComponents();
+        REQUIRE(natives.size() == 6);
+        for (size_t i = 1; i < natives.size(); ++i) CHECK(natives[i - 1].order < natives[i].order);
+
+        CHECK(natives[0].id == HashComponentName("nox.Transform"));
+        CHECK(natives[0].order == 10);
+        CHECK(natives[5].id == HashComponentName("nox.DebugShowcase"));
+
+        // Required = can't be removed; the others can
+        SceneManager scene;
+        const EntityID e = scene.CreateEntity("E");
+        scene.SetMesh(e, {0x50f43bc6afc345a2ull, 0xb14d19633300de37ull});
+        CHECK_FALSE(scene.RemoveComponent(e, HashComponentName("nox.Transform")));
+        CHECK(scene.RemoveComponent(e, HashComponentName("nox.Mesh")));
+    }
 }

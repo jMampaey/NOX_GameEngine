@@ -1,5 +1,7 @@
 ﻿#pragma once
 
+#include "scene_serializer.hpp"
+
 #include <imgui.h>
 #include <imgui_impl_win32.h>
 #include <imgui_impl_dx12.h>
@@ -101,6 +103,7 @@ struct EditorUI {
         if (!scripting) return;
         scripting->SetReloadCallback(&EditorUI::OnGameReloaded, this);
         scripting->SetReloadFailedCallback(&EditorUI::OnGameReloadFailed, this);
+        scripting->SetBeforeUnloadCallback(&EditorUI::OnGameBeforeUnload, this);
     }
 
     // The Debug menu binds to this module's settings. Optional: without it the
@@ -208,6 +211,12 @@ private:
     // IScripting callbacks (main thread, after a hot reload succeeds / fails)
     static void OnGameReloaded(void* user);
     static void OnGameReloadFailed(void* user, const char* reason);
+    static void OnGameBeforeUnload(void* user);
+
+    // Game components by field name, from before the old game.dll unloaded
+    // until the reload finished (Phase 17, Step 6)
+    SceneSerializer::ComponentSnapshot m_reloadSnapshot;
+    void RestoreReloadSnapshot();
 
     AssetDatabase        m_assetDatabase;
     AssetWatcher         m_assetWatcher;

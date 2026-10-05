@@ -13,6 +13,13 @@ using ReloadCallback = void(*)(void* userData);
 // reason is a short human-readable description, valid only during the call.
 using ReloadFailedCallback = void(*)(void* userData, const char* reason);
 
+// Callback fired on the main thread during a hot reload, after the new
+// game.dll was staged and right before the running game is shut down and
+// unloaded — its components are still registered and in the scene. The
+// editor snapshots the game's components here (Phase 17, Step 6). Not fired
+// when staging fails (the old game keeps running) or when no game is loaded.
+using BeforeUnloadCallback = void(*)(void* userData);
+
 // ── IScripting ─────────────────────────────────────────────────────────────
 // Implemented by engine.scripting.dll.
 // Owns the file watcher thread and the game DLL lifetime.
@@ -43,6 +50,11 @@ struct IScripting : IModule {
     // Register a callback for failed reloads (see ReloadFailedCallback).
     // Only one callback is supported. Pass nullptr to clear it
     virtual void SetReloadFailedCallback(ReloadFailedCallback callback, void* userData) = 0;
+
+    // Register a callback for the moment before the old game is unloaded
+    // during a reload (see BeforeUnloadCallback). Only one callback is
+    // supported. Pass nullptr to clear it
+    virtual void SetBeforeUnloadCallback(BeforeUnloadCallback callback, void* userData) = 0;
 
     // Call this once per frame from the main thread.
     // Checks the watcher flag and triggers a reload if game.dll has changed

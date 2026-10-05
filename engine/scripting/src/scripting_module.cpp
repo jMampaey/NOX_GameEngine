@@ -121,6 +121,10 @@ void ScriptingModule::ReloadGame() {
     // ── 2. The new DLL is loaded: now retire the old game ─────────────────
     StateBlob blob = {};
     if (m_gameModule) {
+        // Last moment the old game's components are registered and in the
+        // scene: the editor snapshots them by field name (Phase 17, Step 6)
+        if (m_beforeUnloadCallback) m_beforeUnloadCallback(m_beforeUnloadUserData);
+
         m_gameModule->SaveState(blob);
         m_gameModule->Shutdown();
         UnloadDLL();
@@ -155,6 +159,11 @@ IGameModule* ScriptingModule::GetGame() { return m_gameModule; }
 void ScriptingModule::SetReloadFailedCallback(const ReloadFailedCallback callback, void* userData) {
     m_reloadFailedCallback = callback;
     m_reloadFailedUserData = userData;
+}
+
+void ScriptingModule::SetBeforeUnloadCallback(const BeforeUnloadCallback callback, void* userData) {
+    m_beforeUnloadCallback = callback;
+    m_beforeUnloadUserData = userData;
 }
 
 void ScriptingModule::SetReloadCallback(const ReloadCallback callback, void* userData) {

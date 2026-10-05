@@ -511,6 +511,56 @@ TEST_SUITE("Scripting - component registration") {
         f.mod.Destroy(s);
     }
 
+    TEST_CASE("The before-unload callback runs once per reload, while the old game's components are registered") {
+        // Phase 17, Step 6: the editor snapshots game components in this
+        // callback, so they must still be registered and described then
+        ScriptingFixture f;
+        REQUIRE(f.Valid());
+
+        ComponentRegistry registry;
+        GameContext context;
+        context.components = &registry;
+
+        struct Probe {
+            ComponentRegistry* registry      = nullptr;
+            int                calls         = 0;
+            int                healthPresent = 0; // calls that saw game.Health registered
+            int                reloadsBefore = 0; // reload callbacks already fired at that point
+            int                reloads       = 0;
+        } probe;
+        probe.registry = &registry;
+
+        IScripting* s = f.mod.Create();
+        REQUIRE(s != nullptr);
+        s->Init();
+        s->SetBeforeUnloadCallback([](void* ud) {
+            auto* p = static_cast<Probe*>(ud);
+            ++p->calls;
+            if (p->registry->Find("game.Health")) ++p->healthPresent;
+            p->reloadsBefore = p->reloads;
+        }, &probe);
+        s->SetReloadCallback([](void* ud) { ++static_cast<Probe*>(ud)->reloads; }, &probe);
+
+        REQUIRE(s->LoadGame(GameDllPath().c_str(), context));
+        CHECK(probe.calls == 0); // a first load has nothing to unload
+
+        s->ReloadGame();
+        CHECK(probe.calls == 1);
+        CHECK(probe.healthPresent == 1);
+        CHECK(probe.reloadsBefore == 0); // before, not after, the reload completed
+        CHECK(probe.reloads == 1);
+
+        s->ReloadGame();
+        CHECK(probe.calls == 2);
+        CHECK(probe.healthPresent == 2);
+
+        s->UnloadGame();
+        CHECK(probe.calls == 2); // not a reload
+
+        s->Shutdown();
+        f.mod.Destroy(s);
+    }
+
     TEST_CASE("UnloadGame and Shutdown remove the game's components and keep the engine's") {
         ScriptingFixture f;
         REQUIRE(f.Valid());

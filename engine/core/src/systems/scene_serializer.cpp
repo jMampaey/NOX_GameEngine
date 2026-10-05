@@ -137,7 +137,7 @@ bool ParseTint(const std::string& text, uint32_t* out) {
 }
 
 // v1 rigidbody enums (lowercase names). v2 uses the reflected enum names
-// (NOX_REFLECT_ENUM in engine_components.cpp): "Box", "Dynamic", …
+// (NOX_REFLECT_ENUM in engine/scene/src/components/rigidbody.hpp): "Box", "Dynamic", …
 bool ParseShape(const std::string& text, ShapeType* out) {
     if (text == "box")     { *out = ShapeType::Box;     return true; }
     if (text == "sphere")  { *out = ShapeType::Sphere;  return true; }
@@ -321,7 +321,8 @@ private:
 
 // ── Generic components: write ──────────────────────────────────────────────
 
-OrderedJson ComponentJson(const ComponentData& component) {
+// allFields: also write fields VisibleIf currently hides (hot-reload snapshot)
+OrderedJson ComponentJson(const ComponentData& component, const bool allFields = false) {
     if (!component.info) {
         // Unresolved: written back exactly as it was read
         OrderedJson raw = OrderedJson::parse(component.rawJson, nullptr, false);
@@ -334,7 +335,7 @@ OrderedJson ComponentJson(const ComponentData& component) {
 
     for (uint32_t i = 0; i < info.fieldCount; ++i) {
         const FieldInfo& field = info.fields[i];
-        if (!IsFieldActive(field, value)) continue; // VisibleIf: not part of the data right now
+        if (!allFields && !IsFieldActive(field, value)) continue; // VisibleIf: not part of the data right now
         const void* p = FieldPtr(field, value);
 
         switch (field.type) {
@@ -562,8 +563,10 @@ std::string ReadField(const FieldInfo& field, const Json& json, void* value, con
 // are fully validated (field types, ranges, the component's Validate);
 // unknown names are kept as raw JSON. Unknown FIELDS of a known component are
 // skipped with a warning — the code dropped them, the rest still loads.
+// skippedFields (optional): incremented for every unknown field that was skipped
 SceneResult ParseComponents(const Json& components, const size_t entityIndex, const ComponentRegistry* registry,
-                            const size_t materialCount, std::vector<ComponentData>* out) {
+                            const size_t materialCount, std::vector<ComponentData>* out,
+                            uint32_t* skippedFields = nullptr) {
     if (!components.is_object()) return Fail("entities[%zu].components: not an object", entityIndex);
 
     for (const auto& item : components.items()) {
@@ -596,8 +599,9 @@ SceneResult ParseComponents(const Json& components, const size_t entityIndex, co
             const Json&        fieldValue = fieldItem.value();
             const FieldInfo* field = FindField(info, fieldName.c_str());
             if (!field) {
-                Log::Warning("Scene load: entities[{}].components.{}.{} is not a field of the component; ignored",
+                Log::Warning("entities[{}].components.{}.{} is not a field of the component; ignored",
                              entityIndex, name, fieldName);
+                if (skippedFields) ++*skippedFields;
                 continue;
             }
             if (const std::string error = ReadField(*field, fieldValue, component.bytes.data(), materialCount);
@@ -963,6 +967,88 @@ SceneResult LoadAdditiveFromString(const char* text, const size_t length, IScene
     const EntityID firstRoot = ApplyEntities(data, scene, handles, parent, existingSiblings);
     if (outFirstRoot) *outFirstRoot = firstRoot;
     return Ok();
+}
+
+uint32_t SnapshotComponents(IScene* scene, const ComponentOwner owner, ComponentSnapshot* out) {
+    if (!out) return 0;
+    out->entries.clear();
+    if (!scene) return 0;
+    const ComponentRegistry* registry = scene->GetComponentRegistry();
+    if (!registry) return 0;
+
+    const uint32_t total = scene->GetAllEntities(nullptr, 0);
+    std::vector<EntityID> entities(total);
+    if (total > 0) scene->GetAllEntities(entities.data(), total);
+
+    for (const EntityID entity : entities) {
+        const uint32_t typeCount = scene->GetComponentTypes(entity, nullptr, 0);
+        std::vector<ComponentTypeID> types(typeCount);
+        if (typeCount > 0) scene->GetComponentTypes(entity, types.data(), typeCount);
+
+        for (const ComponentTypeID type : types) {
+            if (!registry->IsOwnedBy(type, owner)) continue;
+            const ComponentInfo* info  = registry->Find(type);
+            const void*          value = info ? scene->GetComponentData(entity, type, info->size) : nullptr;
+            if (!value) continue;
+
+            ComponentData component;
+            component.name = info->name;
+            component.info = info;
+            component.bytes.assign(static_cast<const unsigned char*>(value),
+                                   static_cast<const unsigned char*>(value) + info->size);
+            // Material fields stay live handles: valid again after the reload
+            out->entries.push_back({entity, info->name,
+                                    ComponentJson(component, true).dump(-1, ' ', false,
+                                                                        OrderedJson::error_handler_t::replace)});
+        }
+    }
+
+    // The types go: the bytes would not match a changed struct, and the
+    // descriptions are about to be unloaded with the old DLL
+    std::vector<ComponentTypeID> owned;
+    for (uint32_t i = 0; i < registry->Count(); ++i) {
+        if (registry->OwnerAt(i) == owner) owned.push_back(registry->At(i)->id);
+    }
+    for (const ComponentTypeID type : owned) scene->RemoveComponentType(type);
+
+    return static_cast<uint32_t>(out->entries.size());
+}
+
+RestoreResult RestoreComponents(IScene* scene, const ComponentSnapshot& snapshot) {
+    RestoreResult result;
+    if (!scene) return result;
+    const ComponentRegistry* registry = scene->GetComponentRegistry();
+
+    for (const ComponentSnapshot::Entry& entry : snapshot.entries) {
+        if (scene->GetComponentTypes(entry.entity, nullptr, 0) == 0) continue; // entity is gone (no transform)
+
+        const ComponentInfo* info = registry ? registry->Find(entry.name.c_str()) : nullptr;
+        if (info) {
+            Json wrapped = Json::object();
+            wrapped[entry.name] = Json::parse(entry.json, nullptr, false);
+
+            std::vector<ComponentData> parsed;
+            // Material fields hold handles here, not table indices: accept any
+            const SceneResult ok = wrapped[entry.name].is_discarded()
+                ? Fail("snapshot is not valid JSON")
+                : ParseComponents(wrapped, 0, registry, SIZE_MAX, &parsed, &result.skippedFields);
+            if (ok.ok) {
+                if (void* value = scene->AddComponent(entry.entity, *parsed[0].info)) {
+                    std::memcpy(value, parsed[0].bytes.data(), parsed[0].bytes.size());
+                    ++result.restored;
+                    continue;
+                }
+            } else {
+                char name[64] = {};
+                scene->GetEntityName(entry.entity, name, sizeof(name));
+                Log::Warning("Component '{}' on '{}' kept unresolved after the reload: {}", entry.name, name,
+                             ok.message);
+            }
+        }
+        scene->SetUnresolvedComponent(entry.entity, entry.name.c_str(), entry.json.c_str());
+        ++result.unresolved;
+    }
+    return result;
 }
 
 uint32_t ResolveUnresolvedComponents(IScene* scene) {

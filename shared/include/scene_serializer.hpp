@@ -3,9 +3,11 @@
 #include "nox_scene.hpp"
 #include "i_scene.hpp"
 #include "material_registry.hpp"
+#include "component_registry.hpp"
 
 #include <cstddef>
 #include <string>
+#include <vector>
 
 // ── SceneSerializer ────────────────────────────────────────────────────────
 //
@@ -30,6 +32,45 @@
 // All functions are main-thread only and never throw.
 
 namespace SceneSerializer {
+
+    // ── Hot-reload snapshot (Phase 17, Step 6) ──────────────────────────────
+    // A game.dll rebuild can change a component's struct. Before the old DLL
+    // is unloaded, SnapshotComponents writes every game component on every
+    // entity to JSON *by field name* and removes those types from the scene;
+    // after the new DLL registered its components, RestoreComponents reads
+    // them back into the new layout. Fields that still exist keep their
+    // values, new fields get their defaults, removed fields are skipped (and
+    // counted). A component the new build doesn't register — or whose stored
+    // values its Validate now rejects — is kept as an unresolved component,
+    // so nothing is lost.
+    //
+    // Material fields are snapshotted as live MaterialHandles (the material
+    // registry doesn't change across a reload), every field is written
+    // regardless of VisibleIf.
+
+    struct ComponentSnapshot {
+        struct Entry {
+            EntityID    entity = INVALID_ENTITY;
+            std::string name;
+            std::string json;
+        };
+        std::vector<Entry> entries;
+    };
+
+    struct RestoreResult {
+        uint32_t restored      = 0; // back as real components
+        uint32_t unresolved    = 0; // kept as JSON: not registered, or no longer valid
+        uint32_t skippedFields = 0; // stored fields the new type no longer has
+    };
+
+    // Snapshots every component owned by `owner` (ComponentOwner::Game for
+    // game.dll) on every entity into `out`, replacing its contents, then
+    // removes those component types from the scene. Returns the entry count.
+    uint32_t SnapshotComponents(IScene* scene, ComponentOwner owner, ComponentSnapshot* out);
+
+    // Restores a snapshot into the scene through the scene's current registry.
+    // Entities that no longer exist are skipped.
+    RestoreResult RestoreComponents(IScene* scene, const ComponentSnapshot& snapshot);
 
     // Serialize the whole scene. Materials that no entity uses are not saved;
     // the file's material indices are assigned in first-use order.

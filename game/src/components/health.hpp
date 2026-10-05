@@ -6,9 +6,10 @@
 // The first game-defined component (Phase 17). Declared here, registered from
 // GameModule::Init, never mentioned by engine or editor code.
 //
-// A component header must be included by at least one .cpp of game.dll —
-// NOX_COMPONENT adds the component to game.dll's list when that translation
-// unit is initialised. game_module.cpp includes every component header.
+// Every header in game/src/components/ is compiled into game.dll
+// automatically (a generated .cpp includes them all, see game/CMakeLists.txt),
+// so this file is all a component needs. Gameplay code that uses Health
+// includes it like any header.
 
 struct Health {
     float current      = 100.f;

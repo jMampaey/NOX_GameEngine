@@ -128,8 +128,9 @@
           "scale": [1.0, 1.0, 1.0]
         },
         "game.Health": {
-          "current": 100.0,
+          "current": 37.0,
           "max": 100.0,
+          "shield": 0.0,
           "invulnerable": false
         }
       }

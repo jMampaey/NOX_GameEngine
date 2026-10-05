@@ -800,17 +800,40 @@ void EditorUI::OnAssetCookFailed(const void* data, void* user) {
         std::string(event->sourcePath) + " - fix and save the file to retry. See the Console for details.");
 }
 
+void EditorUI::OnGameBeforeUnload(void* user) {
+    auto* ui = static_cast<EditorUI*>(user);
+    if (ui->m_scene) SceneSerializer::SnapshotComponents(ui->m_scene, ComponentOwner::Game, &ui->m_reloadSnapshot);
+}
+
+void EditorUI::RestoreReloadSnapshot() {
+    if (!m_scene || m_reloadSnapshot.entries.empty()) return;
+
+    const SceneSerializer::RestoreResult result = SceneSerializer::RestoreComponents(m_scene, m_reloadSnapshot);
+    m_reloadSnapshot.entries.clear();
+
+    if (result.skippedFields > 0 || result.unresolved > 0) {
+        char detail[160];
+        snprintf(detail, sizeof(detail), "%u field(s) no longer exist, %u component(s) kept as stored data. "
+                                         "Details in the Console.", result.skippedFields, result.unresolved);
+        notifications.Push(ToastType::Warning, "Hot reload changed game components", detail);
+    }
+}
+
 void EditorUI::OnGameReloaded(void* user) {
     auto* ui = static_cast<EditorUI*>(user);
-    // A rebuilt game.dll may register component types the scene only had as
-    // unresolved JSON (Phase 17)
+    // The components the old game.dll had, into the new layouts (Step 6)...
+    ui->RestoreReloadSnapshot();
+    // ...and any type the scene only had as unresolved JSON (Phase 17)
     if (ui->m_scene) SceneSerializer::ResolveUnresolvedComponents(ui->m_scene);
     ui->notifications.Push(ToastType::Success, "Game module reloaded", "game.dll");
 }
 
 void EditorUI::OnGameReloadFailed(void* user, const char* reason) {
-    static_cast<EditorUI*>(user)->notifications.Push(ToastType::Error, "Game module reload failed",
-                                                     reason ? reason : "");
+    auto* ui = static_cast<EditorUI*>(user);
+    // If the old game was already unloaded, its components come back as
+    // unresolved data until a build registers them again (empty otherwise)
+    ui->RestoreReloadSnapshot();
+    ui->notifications.Push(ToastType::Error, "Game module reload failed", reason ? reason : "");
 }
 
 void EditorUI::UpdateWindowTitle() {

@@ -79,6 +79,43 @@ namespace serializer_components_test {
         r.Meta(&Paint::tint).Color();
     }
 
+    // Two builds of the same game component (Phase 17, Step 6): v2 renamed
+    // `armor` to `shield`, added `regen`, and moved `max` first. (No NOX_META
+    // on either: metadata is keyed by component name within one module, and
+    // in real life the two builds never share a module.)
+    struct SnapV1 {
+        float current = 100.f;
+        float max     = 100.f;
+        float armor   = 0.f;
+        Mood  mood    = Mood::Calm;
+        float rage    = 0.f;
+    };
+    constexpr const char* NoxComponentName(const SnapV1*) { return "test.Snap"; }
+    inline void NoxDescribeFields(const SnapV1*, ComponentFieldList<SnapV1>& f) {
+        f.Add("current", &SnapV1::current);
+        f.Add("max", &SnapV1::max);
+        f.Add("armor", &SnapV1::armor);
+        f.Add("mood", &SnapV1::mood);
+        f.Add("rage", &SnapV1::rage);
+    }
+    struct SnapV2 {
+        float max     = 100.f;
+        float current = 100.f;
+        float shield  = 5.f;
+        float regen   = 1.f;
+        Mood  mood    = Mood::Calm;
+        float rage    = 0.f;
+    };
+    constexpr const char* NoxComponentName(const SnapV2*) { return "test.Snap"; }
+    inline void NoxDescribeFields(const SnapV2*, ComponentFieldList<SnapV2>& f) {
+        f.Add("max", &SnapV2::max);
+        f.Add("current", &SnapV2::current);
+        f.Add("shield", &SnapV2::shield);
+        f.Add("regen", &SnapV2::regen);
+        f.Add("mood", &SnapV2::mood);
+        f.Add("rage", &SnapV2::rage);
+    }
+
     const AssetID k_icon = {0x50f43bc6afc345a2ull, 0xb14d19633300de37ull};
 
     template <typename T>
@@ -499,5 +536,157 @@ TEST_SUITE("Scene - unresolved components") {
 
         scene.SetUnresolvedComponent(INVALID_ENTITY, "game.D", "{}"); // ignored
         CHECK(scene.GetUnresolvedComponentCount(INVALID_ENTITY) == 0);
+    }
+}
+
+// ── Hot-reload snapshot (Phase 17, Step 6) ──────────────────────────────────
+
+TEST_SUITE("SceneSerializer - hot-reload snapshot") {
+    TEST_CASE("Values survive a reload into a changed struct, matched by field name") {
+        SceneManager      scene;
+        ComponentRegistry registry;
+        scene.Init();
+        scene.RegisterComponents(registry);
+        RegisterType<SnapV1>(registry);
+        scene.SetComponentRegistry(&registry);
+
+        const EntityID e = scene.CreateEntity("Hero");
+        SnapV1* old = scene.Add<SnapV1>(e);
+        old->current = 42.f;
+        old->max     = 150.f;
+        old->armor   = 7.f;
+        old->mood    = Mood::Angry;
+        old->rage    = 3.f;
+        scene.SetLocalPosition(e, {1.f, 2.f, 3.f});
+
+        // "Before unload": snapshot, and the old type leaves the scene
+        SceneSerializer::ComponentSnapshot snapshot;
+        CHECK(SceneSerializer::SnapshotComponents(&scene, ComponentOwner::Game, &snapshot) == 1);
+        CHECK_FALSE(scene.HasComponent(e, ComponentID<SnapV1>()));
+        CHECK_FALSE(scene.GetComponentLayout(ComponentID<SnapV1>(), nullptr, nullptr));
+
+        // "Reload": the old build's components go, the new build's arrive
+        registry.UnregisterAllOwnedBy(ComponentOwner::Game);
+        RegisterType<SnapV2>(registry);
+
+        const SceneSerializer::RestoreResult result = SceneSerializer::RestoreComponents(&scene, snapshot);
+        CHECK(result.restored == 1);
+        CHECK(result.unresolved == 0);
+        CHECK(result.skippedFields == 1); // armor
+
+        const SnapV2* now = scene.Get<SnapV2>(e);
+        REQUIRE(now != nullptr);
+        CHECK(now->current == 42.f);  // kept, though it moved
+        CHECK(now->max == 150.f);
+        CHECK(now->shield == 5.f);    // new field: default
+        CHECK(now->regen == 1.f);
+        CHECK(now->mood == Mood::Angry);
+        CHECK(now->rage == 3.f);
+
+        // Engine components were never touched
+        vec3 pos, rot, scale;
+        scene.GetLocalTransform(e, &pos, &rot, &scale);
+        CHECK(pos == vec3(1.f, 2.f, 3.f));
+    }
+
+    TEST_CASE("Fields hidden by VisibleIf are snapshotted too") {
+        World world;
+        const EntityID e = world.scene.CreateEntity("Calm");
+        Stats* v = world.scene.Add<Stats>(e);
+        v->radius = 9.f; // mood Calm: radius is hidden, but must not be lost
+
+        SceneSerializer::ComponentSnapshot snapshot;
+        SceneSerializer::SnapshotComponents(&world.scene, ComponentOwner::Game, &snapshot);
+        CHECK(SceneSerializer::RestoreComponents(&world.scene, snapshot).restored == 1);
+        REQUIRE(world.scene.Get<Stats>(e) != nullptr);
+        CHECK(world.scene.Get<Stats>(e)->radius == 9.f);
+    }
+
+    TEST_CASE("A component the new build no longer has is kept unresolved, and comes back later") {
+        SceneManager      scene;
+        ComponentRegistry registry;
+        RegisterType<SnapV1>(registry);
+        scene.SetComponentRegistry(&registry);
+        const EntityID e = scene.CreateEntity("E");
+        scene.Add<SnapV1>(e)->current = 12.f;
+
+        SceneSerializer::ComponentSnapshot snapshot;
+        SceneSerializer::SnapshotComponents(&scene, ComponentOwner::Game, &snapshot);
+        registry.UnregisterAllOwnedBy(ComponentOwner::Game); // the new build dropped it
+
+        const SceneSerializer::RestoreResult result = SceneSerializer::RestoreComponents(&scene, snapshot);
+        CHECK(result.restored == 0);
+        CHECK(result.unresolved == 1);
+        CHECK(scene.GetUnresolvedComponentCount(e) == 1);
+
+        // A later build brings it back
+        RegisterType<SnapV1>(registry);
+        CHECK(SceneSerializer::ResolveUnresolvedComponents(&scene) == 1);
+        REQUIRE(scene.Get<SnapV1>(e) != nullptr);
+        CHECK(scene.Get<SnapV1>(e)->current == 12.f);
+    }
+
+    TEST_CASE("Values the new build's Validate rejects are kept unresolved, not lost") {
+        SceneManager      scene;
+        ComponentRegistry registry;
+        RegisterType<Marker>(registry);
+        scene.SetComponentRegistry(&registry);
+        const EntityID e = scene.CreateEntity("E");
+        scene.Add<Marker>(e)->value = 4;
+
+        SceneSerializer::ComponentSnapshot snapshot;
+        SceneSerializer::SnapshotComponents(&scene, ComponentOwner::Game, &snapshot);
+        registry.UnregisterAllOwnedBy(ComponentOwner::Game);
+        RegisterType<Stats>(registry); // something unrelated...
+
+        // ...and a snapshot entry whose stored values don't fit its type
+        snapshot.entries.push_back({e, "test.Stats", R"({"level": 500})"});
+        const SceneSerializer::RestoreResult result = SceneSerializer::RestoreComponents(&scene, snapshot);
+        CHECK(result.unresolved == 2); // Marker (not registered) and Stats (level out of range)
+        CHECK_FALSE(scene.Has<Stats>(e));
+        CHECK(scene.GetUnresolvedComponentCount(e) == 2);
+    }
+
+    TEST_CASE("Material fields keep their live handle across the snapshot") {
+        World world;
+        const MaterialHandle stone = world.materials.Create("Stone");
+        const EntityID e = world.scene.CreateEntity("Wall");
+        world.scene.Add<Paint>(e)->material = stone;
+        world.scene.Add<Paint>(world.scene.CreateEntity("Bare")); // INVALID_MATERIAL
+
+        SceneSerializer::ComponentSnapshot snapshot;
+        CHECK(SceneSerializer::SnapshotComponents(&world.scene, ComponentOwner::Game, &snapshot) == 2);
+        const SceneSerializer::RestoreResult result = SceneSerializer::RestoreComponents(&world.scene, snapshot);
+        CHECK(result.restored == 2);
+        CHECK(world.scene.Get<Paint>(e)->material == stone);
+        CHECK(world.scene.Get<Paint>(world.scene.FindEntityByName("Bare"))->material == INVALID_MATERIAL);
+    }
+
+    TEST_CASE("Entities destroyed between snapshot and restore are skipped") {
+        SceneManager      scene;
+        ComponentRegistry registry;
+        RegisterType<Marker>(registry);
+        scene.SetComponentRegistry(&registry);
+        const EntityID e = scene.CreateEntity("Gone");
+        scene.Add<Marker>(e);
+
+        SceneSerializer::ComponentSnapshot snapshot;
+        SceneSerializer::SnapshotComponents(&scene, ComponentOwner::Game, &snapshot);
+        scene.DestroyEntity(e);
+        const SceneSerializer::RestoreResult result = SceneSerializer::RestoreComponents(&scene, snapshot);
+        CHECK(result.restored == 0);
+        CHECK(result.unresolved == 0);
+    }
+
+    TEST_CASE("Only the requested owner is snapshotted") {
+        World world;
+        const EntityID e = world.scene.CreateEntity("E");
+        world.scene.Add<Marker>(e);
+        world.scene.SetMesh(e, k_icon);
+
+        SceneSerializer::ComponentSnapshot snapshot;
+        CHECK(SceneSerializer::SnapshotComponents(&world.scene, ComponentOwner::Game, &snapshot) == 1);
+        CHECK(snapshot.entries[0].name == "test.Marker");
+        CHECK(world.scene.GetMesh(e, nullptr)); // engine component untouched
     }
 }
