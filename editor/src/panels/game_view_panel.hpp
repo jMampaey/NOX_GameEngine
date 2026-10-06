@@ -3,7 +3,7 @@
 #include <imgui.h>
 #include <d3d12.h>
 
-#include "i_panel.hpp"
+#include "editor_panel.hpp"
 #include "i_renderer.hpp"
 #include "i_scene.hpp"
 #include "play_controller.hpp"

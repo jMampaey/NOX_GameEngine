@@ -1,6 +1,6 @@
 ﻿#pragma once
 
-#include "i_panel.hpp"
+#include "editor_panel.hpp"
 #include "i_renderer.hpp"
 #include "i_platform.hpp"
 #include "editor_camera.hpp"

@@ -1,6 +1,6 @@
 ﻿#pragma once
 
-#include "i_panel.hpp"
+#include "editor_panel.hpp"
 #include "log_capture.hpp"
 
 #include <imgui.h>

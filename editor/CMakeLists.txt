@@ -49,7 +49,7 @@ target_sources(editor PRIVATE
         src/component_edit.hpp
         src/component_extensions.cpp
         src/component_extensions.hpp
-        src/panels/i_panel.hpp
+        src/panels/editor_panel.hpp
         src/panels/panel_utils.hpp
         src/panels/scene_tree_panel.cpp
         src/panels/inspector_panel.cpp

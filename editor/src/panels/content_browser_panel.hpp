@@ -1,6 +1,6 @@
 ﻿#pragma once
 
-#include "i_panel.hpp"
+#include "editor_panel.hpp"
 #include "asset_database.hpp"
 #include "asset_drag_drop.hpp"
 #include "asset_watcher.hpp"

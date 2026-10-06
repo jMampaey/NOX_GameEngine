@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-#include "i_panel.hpp"
+#include "editor_panel.hpp"
 #include "scene_tree_panel.hpp"
 #include "inspector_panel.hpp"
 #include "materials_panel.hpp"

@@ -1,6 +1,6 @@
 ﻿#pragma once
 
-#include "i_panel.hpp"
+#include "editor_panel.hpp"
 
 // ── PerformancePanel ───────────────────────────────────────────────────────
 // Displays rolling CPU and GPU frame-time graphs using ImGui::PlotLines.

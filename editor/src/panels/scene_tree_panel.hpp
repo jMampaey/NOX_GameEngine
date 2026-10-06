@@ -1,6 +1,6 @@
 ﻿#pragma once
 
-#include "i_panel.hpp"
+#include "editor_panel.hpp"
 #include "i_scene.hpp"
 #include "material_registry.hpp"
 #include "mesh_registry.hpp"
