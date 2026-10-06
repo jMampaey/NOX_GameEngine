@@ -28,9 +28,9 @@
 // Edits are collected while the tree is drawn and applied afterwards, so the
 // hierarchy never changes in the middle of being walked.
 
-class SceneTreePanel : public IPanel {
+class SceneTreePanel : public EditorPanel {
 public:
-    SceneTreePanel() : IPanel("Scene Tree") {}
+    SceneTreePanel() : EditorPanel("Scene Tree") {}
 
     void SetScene(IScene* scene) { m_scene = scene; }
     void SetPlayController(const PlayController* play) { m_play = play; }

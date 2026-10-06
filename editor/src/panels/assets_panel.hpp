@@ -28,9 +28,9 @@
 //
 // Closing the panel doesn't affect the watcher — hot reload keeps working.
 
-class AssetsPanel : public IPanel {
+class AssetsPanel : public EditorPanel {
 public:
-    AssetsPanel() : IPanel("Assets") {}
+    AssetsPanel() : EditorPanel("Assets") {}
 
     void SetWatcher(AssetWatcher* watcher)          { m_watcher  = watcher; }
     void SetAssetDatabase(const AssetDatabase* db)  { m_database = db; }

@@ -50,9 +50,9 @@
 //
 // Main thread only.
 
-class ContentBrowserPanel : public IPanel {
+class ContentBrowserPanel : public EditorPanel {
 public:
-    ContentBrowserPanel() : IPanel("Content Browser") {}
+    ContentBrowserPanel() : EditorPanel("Content Browser") {}
     ~ContentBrowserPanel() override { Shutdown(); }
 
     ContentBrowserPanel(const ContentBrowserPanel&)            = delete; // the bus holds a pointer to this

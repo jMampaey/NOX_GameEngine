@@ -9,6 +9,7 @@
 #include "asset_database.hpp"
 #include "mesh_registry.hpp"
 #include "component_registry.hpp"
+#include "editor_commands.hpp"
 
 #include <string>
 
@@ -42,10 +43,16 @@ struct ComponentExtensionContext;
 // ComponentEdit::Commit: a value its Validate rejects is not applied, and the
 // reason is shown under the section. Editable in Play mode (Stop restores).
 // Unresolved components (type not registered) are listed read-only.
+//
+// Undo (Phase 20, Step 3): every edit, add and remove goes through
+// EditorCommands, so it is one undo step. A drag on a field (slider, drag
+// number, typing in a text field) stays one step for as long as the widget
+// is active: the merge is keyed on ImGui's active ID and closed when it
+// changes.
 
-class InspectorPanel : public IPanel {
+class InspectorPanel : public EditorPanel {
 public:
-    InspectorPanel() : IPanel("Inspector") {}
+    InspectorPanel() : EditorPanel("Inspector") {}
 
     void SetScene(IScene* scene)                  { m_scene            = scene; }
     void SetSceneTree(SceneTreePanel* tree)       { m_treePanel        = tree; }
@@ -60,6 +67,10 @@ public:
 
     // Optional: every edit marks the scene document dirty
     void SetSceneDocument(SceneDocument* document) { m_document = document; }
+
+    // Every edit goes through these (Phase 20). Without them (tests of
+    // other panels), edits are applied directly and can't be undone.
+    void SetCommands(EditorCommands* commands) { m_commands = commands; }
 
     void Draw() override;
 
@@ -94,6 +105,10 @@ private:
     const AssetDatabase* m_assetDatabase = nullptr;
     PlayController*   m_play             = nullptr;
     SceneDocument*    m_document         = nullptr;
+    EditorCommands*   m_commands         = nullptr;
+
+    // The ImGui active ID whose drag is merged into one undo step; 0 = none
+    uint32_t m_mergeId = 0;
 
     // The last rejected edit, shown under its component until the next
     // accepted edit of that component or another selection

@@ -50,6 +50,10 @@ public:
     // Mouse is over a handle or dragging one: a click there isn't a pick
     [[nodiscard]] bool IsCapturingMouse() const;
 
+    // A handle is being dragged right now. True from the first frame of a
+    // drag to the last, so the caller can make the whole drag one undo step.
+    [[nodiscard]] static bool IsUsing();
+
     [[nodiscard]] Operation GetOperation() const { return m_operation; }
     void SetOperation(const Operation op) { m_operation = op; }
     [[nodiscard]] Space GetSpace() const { return m_space; }

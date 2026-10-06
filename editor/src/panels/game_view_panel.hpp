@@ -23,9 +23,9 @@
 //       EndView();
 //   }
 // Draw() (the ImGui part) then shows the result.
-class GameViewPanel : public IPanel {
+class GameViewPanel : public EditorPanel {
 public:
-    GameViewPanel() : IPanel("Game") {}
+    GameViewPanel() : EditorPanel("Game") {}
 
     void SetScene(IScene* scene) { m_scene = scene; }
     void SetRenderer(IRenderer* renderer) { m_renderer = renderer; }

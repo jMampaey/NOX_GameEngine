@@ -208,10 +208,36 @@ void SceneViewPanel::DrawGizmo(const ImVec2& imageMin, const ImVec2& imageSize) 
     if (const EntityID selected = getSelected ? getSelected() : INVALID_ENTITY; selected != INVALID_ENTITY) {
         const float aspect = imageSize.y > 0.f ? imageSize.x / imageSize.y : 1.f;
         gizmo.SetEnabled(!flying); // no handle grabs while flying
+
+        // The gizmo writes the transform itself; the value from before this
+        // frame lets EditorCommands record the change (Phase 20)
+        const ComponentInfo* transform = m_commands ? m_commands->FindInfo("nox.Transform") : nullptr;
+        const std::vector<unsigned char> before =
+            transform ? m_commands->CaptureComponent(selected, *transform) : std::vector<unsigned char>();
+
         if (gizmo.Manipulate(m_scene, selected, camera.GetViewMatrix(), EditorCamera::GetProjMatrix(aspect),
-                             imageMin, imageSize) &&
-            onTransformEdited)
-            onTransformEdited(selected);
+                             imageMin, imageSize)) {
+            if (transform) {
+                // A whole drag is one step. The key can't clash with the
+                // Inspector's, which are 32-bit ImGui IDs.
+                constexpr uint64_t kGizmoMergeKey = 1ull << 40;
+                if (SceneGizmo::IsUsing()) {
+                    m_commands->BeginMerge(kGizmoMergeKey);
+                    m_gizmoMerging = true;
+                }
+                const char* label = gizmo.GetOperation() == SceneGizmo::Operation::Rotate ? "Rotate"
+                                  : gizmo.GetOperation() == SceneGizmo::Operation::Scale  ? "Scale"
+                                                                                          : "Move";
+                m_commands->RecordComponentEdit(selected, *transform, before, label);
+            }
+            if (onTransformEdited) onTransformEdited(selected);
+        }
+    }
+
+    // Released: the drag's step is complete
+    if (m_gizmoMerging && !SceneGizmo::IsUsing()) {
+        if (m_commands) m_commands->EndMerge();
+        m_gizmoMerging = false;
     }
 
     // W also flies the camera: switch modes only when hovered and not flying

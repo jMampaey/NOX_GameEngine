@@ -126,3 +126,5 @@ void SceneGizmo::HandleShortcuts() {
 }
 
 bool SceneGizmo::IsCapturingMouse() const { return ImGuizmo::IsOver() || ImGuizmo::IsUsing(); }
+
+bool SceneGizmo::IsUsing() { return ImGuizmo::IsUsing(); }

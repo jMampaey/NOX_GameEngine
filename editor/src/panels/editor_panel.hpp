@@ -12,15 +12,15 @@
 // The Window menu is built from the same list, binding each item to the
 // panel's open flag. Panels never call ImGui::NewFrame/Render.
 
-class IPanel {
+class EditorPanel {
 public:
     // name must be a string literal (or otherwise outlive the panel) — it is
     // stored as a pointer and doubles as the ImGui window name, so it must be
     // unique across panels.
-    explicit IPanel(const char* name, const bool openByDefault = true)
+    explicit EditorPanel(const char* name, const bool openByDefault = true)
         : m_name(name), m_open(openByDefault) {}
 
-    virtual ~IPanel() = default;
+    virtual ~EditorPanel() = default;
 
     [[nodiscard]] const char* GetName() const { return m_name; }
     [[nodiscard]] bool IsOpen() const { return m_open; }

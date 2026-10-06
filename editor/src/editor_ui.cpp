@@ -407,10 +407,13 @@ void EditorUI::BeginFrame() {
     ImGui::NewFrame();
     ImGuizmo::BeginFrame(); // after NewFrame, before any panel draws a gizmo
 
+    // No history while playing: Play edits are thrown away by Stop
+    undoStack.SetFrozen(!IsEditing());
+
     SetupDockspace();
     HandleFileShortcuts();
 
-    for (IPanel* panel : m_panels) {
+    for (EditorPanel* panel : m_panels) {
         panel->Tick();                       // always — e.g. Console keeps draining logs
         if (panel->IsOpen()) panel->Draw();  // only open panels submit a window
     }
@@ -515,7 +518,7 @@ void EditorUI::DrawMainMenuBar() {
         if (ImGui::BeginMenu("Window")) {
             // One item per registered panel. Passing the panel's open flag makes
             // ImGui show a checkmark and toggle it on click.
-            for (IPanel* panel : m_panels)
+            for (EditorPanel* panel : m_panels)
                 ImGui::MenuItem(panel->GetName(), nullptr, panel->OpenFlag());
             ImGui::EndMenu();
         }
@@ -610,6 +613,11 @@ void EditorUI::PrintTestLogs() {
 
 void EditorUI::SetSceneDocument(SceneDocument* document, const char* sceneDirectory) {
     m_document       = document;
+
+    // Every recorded edit, undo and redo marks the scene dirty. The exact
+    // answer is still HasUnsavedChanges (it compares text), so undoing back
+    // to the saved state doesn't prompt about unsaved changes on exit.
+    commands.onChanged = [this] { if (m_document) m_document->MarkDirty(); };
     m_sceneDirectory = sceneDirectory ? sceneDirectory : "";
 
     inspector.SetSceneDocument(document);
@@ -663,16 +671,23 @@ void EditorUI::PerformSceneAction(const SceneAction action, const std::string& p
         case SceneAction::New:
             if (m_document) {
                 m_document->New();
+                undoStack.Clear(); // the history belongs to the old scene
                 notifications.Push(ToastType::Info, "New scene");
             }
             break;
         case SceneAction::Open:
-            if (const std::string chosen = ShowOpenDialog(); !chosen.empty() && m_document)
-                NotifySceneOpened(m_document->Open(chosen.c_str())); // Open also logs
+            if (const std::string chosen = ShowOpenDialog(); !chosen.empty() && m_document) {
+                const SceneResult opened = m_document->Open(chosen.c_str()); // Open also logs
+                if (opened.ok) undoStack.Clear();
+                NotifySceneOpened(opened);
+            }
             break;
         case SceneAction::OpenPath:
-            if (m_document)
-                NotifySceneOpened(m_document->Open(path.c_str()));
+            if (m_document) {
+                const SceneResult opened = m_document->Open(path.c_str());
+                if (opened.ok) undoStack.Clear();
+                NotifySceneOpened(opened);
+            }
             break;
         case SceneAction::Exit:
             m_exitApproved = true;
@@ -785,6 +800,19 @@ void EditorUI::HandleFileShortcuts() {
     if (!m_document || !IsEditing()) return;
     const ImGuiIO& io = ImGui::GetIO();
     if (!io.KeyCtrl) return;
+
+    // Undo / redo. A focused text field handles Ctrl+Z itself.
+    if (!io.WantTextInput) {
+        const bool redo = ImGui::IsKeyPressed(ImGuiKey_Y, true) || (io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z, true));
+        const bool undo = !redo && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z, true);
+        if (undo || redo) {
+            if (const UndoStack::Result result = undo ? commands.Undo() : commands.Redo();
+                result.status == UndoStack::Status::Failed)
+                notifications.Push(ToastType::Warning, undo ? "Could not undo" : "Could not redo",
+                                   result.label + " - what it changed no longer exists; the step was dropped");
+            return;
+        }
+    }
 
     if (ImGui::IsKeyPressed(ImGuiKey_S, false)) {
         if (io.KeyShift) SaveAs();

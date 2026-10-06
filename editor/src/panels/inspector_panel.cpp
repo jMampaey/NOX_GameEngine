@@ -4,6 +4,7 @@
 #include "component_edit.hpp"
 #include "component_extensions.hpp"
 #include <imgui.h>
+#include <imgui_internal.h> // ImGui::GetActiveID: one undo step per widget drag
 
 #include <algorithm>
 #include <cstring>
@@ -36,6 +37,13 @@ void InspectorPanel::Draw() {
         DrawComponentSections(selected, ComponentOwner::Game);
         DrawUnresolvedComponents(selected);
         DrawAddComponent(selected);
+    }
+
+    // The widget being dragged was released (or another one took over): the
+    // merged step is complete
+    if (m_mergeId != 0 && ImGui::GetActiveID() != m_mergeId) {
+        if (m_commands) m_commands->EndMerge();
+        m_mergeId = 0;
     }
 
     ImGui::End();
@@ -88,10 +96,20 @@ void InspectorPanel::DrawComponentSections(const EntityID selected, const Compon
             if (locked) ImGui::TextDisabled("Stop playing to change this component");
 
             if (changed) {
-                if (ValidationError error; ComponentEdit::Commit(*m_scene, selected, *info, m_scratch.data(), error)) {
+                // A widget still held down (drag, slider, text field): every
+                // frame of it folds into one undo step
+                if (const ImGuiID active = ImGui::GetActiveID(); active != 0 && m_commands) {
+                    m_commands->BeginMerge(active);
+                    m_mergeId = active;
+                }
+                ValidationError error;
+                const bool applied = m_commands
+                    ? m_commands->SetComponent(selected, *info, m_scratch.data(), error)
+                    : ComponentEdit::Commit(*m_scene, selected, *info, m_scratch.data(), error);
+                if (applied) {
                     if (m_rejected.type == type) m_rejected = {};
                     if (extension && extension->onEdited) extension->onEdited(ExtensionContext(), selected);
-                    MarkDirty();
+                    if (!m_commands) MarkDirty(); // EditorCommands::onChanged does it otherwise
                 } else {
                     m_rejected = {selected, type, error.message};
                 }
@@ -109,9 +127,13 @@ void InspectorPanel::DrawComponentSections(const EntityID selected, const Compon
         ImGui::PopID();
 
         if (!keep && !locked) { // the header's close button
-            m_scene->RemoveComponent(selected, type);
+            if (m_commands) {
+                m_commands->RemoveComponent(selected, type);
+            } else {
+                m_scene->RemoveComponent(selected, type);
+                MarkDirty();
+            }
             if (m_rejected.type == type) m_rejected = {};
-            MarkDirty();
         }
     }
 
@@ -139,12 +161,17 @@ void InspectorPanel::DrawAddComponent(const EntityID selected) {
     if (ImGui::BeginPopup("AddComponentPopup")) {
         for (const ComponentInfo* info : addable) {
             if (ImGui::Selectable(info->name)) {
-                if (m_scene->AddComponent(selected, *info)) {
+                const bool added = m_commands ? m_commands->AddComponent(selected, *info)
+                                              : m_scene->AddComponent(selected, *info) != nullptr;
+                if (added) {
+                    // The hook's change (e.g. a second camera made non-primary)
+                    // is part of the add: undo removes it all, and redo puts
+                    // back the value the component had when it was undone
                     if (const ComponentExtension* extension = FindComponentExtension(info->name);
                         extension && extension->onAdded)
                         extension->onAdded(ExtensionContext(), selected);
                 }
-                MarkDirty();
+                if (!m_commands) MarkDirty();
             }
         }
         ImGui::EndPopup();
@@ -178,8 +205,12 @@ void InspectorPanel::DrawUnresolvedComponents(const EntityID selected) {
 
         if (!keep) {
             const std::string removed = name;
-            m_scene->SetUnresolvedComponent(selected, removed.c_str(), nullptr);
-            MarkDirty();
+            if (m_commands) {
+                m_commands->RemoveUnresolvedComponent(selected, removed.c_str());
+            } else {
+                m_scene->SetUnresolvedComponent(selected, removed.c_str(), nullptr);
+                MarkDirty();
+            }
             break; // the list changed under us; the rest is drawn next frame
         }
     }

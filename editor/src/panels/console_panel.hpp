@@ -21,9 +21,9 @@
 // LogLevel, and each level's label and color come from one table in the .cpp,
 // so adding a level means one enum value and one table row.
 
-class ConsolePanel : public IPanel {
+class ConsolePanel : public EditorPanel {
 public:
-    ConsolePanel() : IPanel("Console") {}
+    ConsolePanel() : EditorPanel("Console") {}
 
     void SetLogCapture(LogCapture* capture) { m_capture = capture; }
 

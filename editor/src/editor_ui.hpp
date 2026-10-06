@@ -34,6 +34,8 @@
 #include "debug_showcase.hpp"
 #include "play_controller.hpp"
 #include "scene_document.hpp"
+#include "undo_stack.hpp"
+#include "editor_commands.hpp"
 
 // ── EditorUI ───────────────────────────────────────────────────────────────
 // Owns ImGui lifetime, the dockspace, and the asset pipeline (AssetDatabase +
@@ -53,6 +55,11 @@ struct EditorUI {
     AssetsPanel     assets;
     ContentBrowserPanel contentBrowser; // Phase 18: tree + tiles, file management
     ConsolePanel    console;
+
+    // Undo / redo (Phase 20): one history for the editor, and the facade
+    // every panel edits through
+    UndoStack      undoStack;
+    EditorCommands commands;
 
     // Toasts in the bottom-right corner (save / load / reload feedback).
     // Public so main.cpp and other systems can push their own.
@@ -86,6 +93,10 @@ struct EditorUI {
         gameView.SetScene(scene);
         sceneView.SetScene(scene); // picking
         contentBrowser.SetScene(scene); // delete confirmation: references in the open scene
+        commands.SetScene(scene);
+        commands.SetUndoStack(&undoStack);
+        inspector.SetCommands(&commands);
+        sceneView.SetCommands(&commands);
     }
 
     void SetRenderer(IRenderer* renderer) {
@@ -266,5 +277,5 @@ private:
     bool           m_openUnsavedPopup = false;
     bool           m_exitApproved     = false;
     std::string    m_windowTitle;
-    std::vector<IPanel*> m_panels;
+    std::vector<EditorPanel*> m_panels;
 };

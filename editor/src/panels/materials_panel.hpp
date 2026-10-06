@@ -27,9 +27,9 @@
 //
 // Closed by default — opened from Window > Materials.
 
-class MaterialsPanel : public IPanel {
+class MaterialsPanel : public EditorPanel {
 public:
-    MaterialsPanel() : IPanel("Materials", false) {}
+    MaterialsPanel() : EditorPanel("Materials", false) {}
 
     void SetMaterialRegistry(MaterialRegistry* r)  { m_materialRegistry = r; }
     void SetAssetDatabase(const AssetDatabase* db) { m_assetDatabase    = db; }

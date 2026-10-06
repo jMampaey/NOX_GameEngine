@@ -12,6 +12,7 @@
 #include "material_registry.hpp"
 #include "mesh_registry.hpp"
 #include "picking.hpp"
+#include "editor_commands.hpp"
 #include <functional>
 #include <vector>
 #include <imgui.h>
@@ -29,12 +30,12 @@
 // and the toolbar says so, so edits made during Play — which Stop throws away —
 // are never mistaken for real ones.
 
-class SceneViewPanel : public IPanel {
+class SceneViewPanel : public EditorPanel {
 public:
     // The Scene view: the scene through the editor camera, with editor
     // overlays (debug draw, labels; later gizmos and the selection outline).
     // Renders into the renderer's DEFAULT_VIEW. The Game view is GameViewPanel.
-    SceneViewPanel() : IPanel("Scene") {}
+    SceneViewPanel() : EditorPanel("Scene") {}
 
     void SetOffscreenHandles(const D3D12_CPU_DESCRIPTOR_HANDLE cpu, const D3D12_GPU_DESCRIPTOR_HANDLE gpu) {
         m_offscreenCpu = cpu;
@@ -81,6 +82,10 @@ public:
     // while playing) — the same contract as the Inspector's transform fields.
     std::function<EntityID()>     getSelected;
     std::function<void(EntityID)> onTransformEdited;
+
+    // Gizmo drags go on the undo stack through these, one step per drag
+    // (Phase 20). Without them the gizmo still edits, but not undoably.
+    void SetCommands(EditorCommands* commands) { m_commands = commands; }
 
     // The gizmo's settings (operation, space, snap steps) — public so a menu
     // or saved editor settings can change them
@@ -135,6 +140,9 @@ private:
     // Projects IDebugDraw labels with the editor camera and draws them with ImGui
     // over the viewport image whose top-left is imageMin.
     void DrawDebugLabels(const ImVec2& imageMin, const ImVec2& imageSize) const;
+
+    EditorCommands* m_commands     = nullptr;
+    bool            m_gizmoMerging = false; // a gizmo drag's undo merge is open
 
     D3D12_CPU_DESCRIPTOR_HANDLE m_offscreenCpu = {};
     D3D12_GPU_DESCRIPTOR_HANDLE m_offscreenSrv = {};

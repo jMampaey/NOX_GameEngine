@@ -7,11 +7,11 @@
 // Call PushFrameTime(cpu_dt, gpu_ms) once per frame from the main loop —
 // samples keep being recorded while the panel is closed.
 
-class PerformancePanel : public IPanel {
+class PerformancePanel : public EditorPanel {
 public:
     static constexpr auto HISTORY = 120;
 
-    PerformancePanel() : IPanel("Performance") {}
+    PerformancePanel() : EditorPanel("Performance") {}
 
     // Feed the current CPU frame delta (seconds) and GPU frame time (ms).
     // gpu_ms comes from IRenderer::GetLastGPUFrameTimeMs().
