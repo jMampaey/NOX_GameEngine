@@ -203,7 +203,7 @@ TEST_SUITE("SceneManager - entity UUIDs") {
 
 TEST_SUITE("SceneSerializer - entity UUIDs (v4)") {
 
-    TEST_CASE("Save writes a uuid per entity, load keeps them; save -> load -> save is byte-identical") {
+    TEST_CASE("Save writes a uuid per entity, load keeps them, save -> load -> save is byte-identical") {
         SmallScene source;
         const std::string text = Save(source.scene);
         for (const EntityID e : All(source.scene)) {
