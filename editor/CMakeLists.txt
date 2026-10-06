@@ -45,6 +45,8 @@ target_sources(editor PRIVATE
         src/scene_document.hpp
         src/scene_edit.cpp
         src/scene_edit.hpp
+        src/undo_stack.cpp
+        src/undo_stack.hpp
         src/component_edit.cpp
         src/component_edit.hpp
         src/component_extensions.cpp
