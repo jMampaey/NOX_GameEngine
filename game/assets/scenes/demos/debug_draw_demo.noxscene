@@ -1,7 +1,6 @@
 {
   "format": "noxscene",
-  "version": 2,
-  "materials": [],
+  "version": 3,
   "entities": [
     {
       "name": "debug_showcase",
