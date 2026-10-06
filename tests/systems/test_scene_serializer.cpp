@@ -718,7 +718,7 @@ TEST_SUITE("SceneSerializer - old-style materials") {
         { "name": "C", "parent": -1, "order": 2,
           "components": { "nox.Transform": {}, "nox.Material": { "handle": null } } } ] })";
 
-    TEST_CASE("A v2 table comes back with every reference; the fields load empty, tints are kept") {
+    TEST_CASE("A v2 table comes back with every reference, the fields load empty, tints are kept") {
         Scene                            target;
         SceneSerializer::LegacyMaterials legacy;
         const SceneResult                loaded = Load(target, k_v2WithTable, &legacy);
