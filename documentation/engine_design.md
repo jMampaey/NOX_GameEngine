@@ -228,7 +228,7 @@ extern "C" __declspec(dllexport) void       DestroyRenderer(IRenderer*);
 │       ├── component_extensions.cpp/.hpp # Per-component editor hooks (required, onEdited, drawAfter, …)
 │       ├── debug_showcase.cpp/.hpp     # Debug-draw showcase scene
 │       └── panels/
-│           ├── i_panel.hpp                 # Base class: name, open flag, Tick/Draw
+│           ├── editor_panel.hpp            # Base class: name, open flag, Tick/Draw
 │           ├── panel_utils.hpp             # Shared ImGui helpers (tint pack/unpack, FileName)
 │           ├── scene_tree_panel.cpp/.hpp
 │           ├── inspector_panel.cpp/.hpp    # Transform + per-entity material/tint
@@ -990,7 +990,7 @@ Phases 0–9 are complete. All milestones met and verified by the test suite. La
 
 ---
 
-## Phase 10 — Asset Pipeline & Multiple Meshes
+## Phase 10 — Asset Pipeline & Multiple Meshes ✅
 
 The engine can upload and draw one hardcoded cube. This phase builds the full asset pipeline described above and replaces all hardcoded geometry with file-loaded meshes.
 
@@ -1637,10 +1637,10 @@ Following the [notification checklist](#checklist-for-new-features):
 - [x] `SceneSerializer::ResolveUnresolvedComponents(scene)` turns unresolved components into real ones for every type registered now. Needed because the editor opens the default scene *before* `game.dll` registers its components: `main.cpp` calls it right after `LoadGame`, and `EditorUI::OnGameReloaded` after every hot reload (a rebuild may add types). A component that fails validation stays unresolved, with a warning.
 - [x] Tests (`tests/systems/test_scene_serializer_components.cpp`, 13 cases): exact round trip of every field type, JSON encoding, no `components` key when empty, `VisibleIf`, defaults for missing fields, unknown fields, 13 invalid-value cases (each leaves the scene untouched), unresolved kept and written back, unresolved becoming real, Duplicate, the Play snapshot round trip, unresolved bookkeeping
 
-### Step 4b — Reflected Inspector
-- [ ] Inspector: one generic `DrawComponent(info, data)` drawing every field from its `FieldType` and metadata (range, angle, colour, enum combo, tooltip, read-only, `VisibleIf`)
-- [ ] *Add Component* / *Remove* driven by the registry; unresolved components listed read-only with their name
-- [ ] Edits call `SceneDocument::MarkDirty`, like the existing Inspector fields
+### Step 4b — Reflected Inspector ✅
+- [x] Inspector: one generic `DrawComponent(info, data)` drawing every field from its `FieldType` and metadata (range, angle, colour, enum combo, tooltip, read-only, `VisibleIf`)
+- [x] *Add Component* / *Remove* driven by the registry; unresolved components listed read-only with their name
+- [x] Edits call `SceneDocument::MarkDirty`, like the existing Inspector fields
 
 ### Step 5 — Migrate the engine components
 
@@ -1771,7 +1771,7 @@ Camera's `far > near` rule moves into its `NOX_META` `Validate` (the serializer 
 - [x] Decision for bare scenes: every `SceneManager` fills its own registry with the engine components in its constructor. `GetComponentRegistry` returns the registry set with `SetComponentRegistry` (the editor's: engine + game), otherwise that one — so tests, the soak and tools that never set a registry can still save and load.
 - [x] Field names in v2 are the C++ member names: `nox.Camera` writes `fovYDegrees` / `nearPlane` / `farPlane`, `nox.Material` writes `handle` (the materials-table index)
 - [x] Tests (`test_scene_serializer.cpp`, `SceneSerializer - version 2`, 6 cases): v2 has every component and no v1 keys, a v1 entity using every v1 key upgrades to an identical scene and is stable from then on, the rich scene round-trips exactly, missing `nox.Transform` rejected, v1 keys ignored in v2, engine-component validation (Validate, enum names, material index). Existing tests updated for v2 output: wrong version is now 3 / 0, the showcase marker is `nox.DebugShowcase`, a plain entity writes just `nox.Transform`, an empty `nox.Mesh` saves as `null`, and `Addable` on a bare scene offers the engine components.
-- [ ] Re-save `game/assets/scenes/*.noxscene` as v2 (open + save in the editor)
+- [x] ~~Re-save `game/assets/scenes/*.noxscene` as v2~~ — superseded: all scenes re-saved and committed as v3 (Phase 19)
 
 ### Follow-up — Components need no registration step
 A component header only registers if some `.cpp` includes it, which used to mean adding an `#include` to `game_module.cpp` for every component — an easy step to forget, and the component would then silently not exist.
@@ -1838,7 +1838,7 @@ tests/systems/
 
 ---
 
-## Phase 18 — Content Browser
+## Phase 18 — Content Browser ✅
 
 **Goal:** an Unreal-style Content Browser next to the existing Assets panel: browse the asset folders as a tree and a tile grid, manage files and folders (create, rename, move, delete, import), and drag assets onto Inspector fields, into the Scene view and onto Scene Tree entities. The Assets panel stays as it is (the flat list, Recook All, Clean Orphaned Files, watcher warnings).
 
@@ -1938,7 +1938,7 @@ tests/systems/
 
 ---
 
-## Phase 19 — Materials as Assets
+## Phase 19 — Materials as Assets ✅
 
 Designed 2026-10-05. A material becomes a file in `game/assets` with a `.meta` and UUID, like meshes and textures: entities reference it by `AssetID`, it shows in the Content Browser (create, rename, move, delete, drag), and it hot-reloads. The scene-level `materials` table goes away. This is Phase 17 Decision C, option C2.
 
@@ -1996,15 +1996,15 @@ Designed 2026-10-05. A material becomes a file in `game/assets` with a `.meta` a
   - **Revised:** it is named `MaterialAssetRegistry` and lives **next to** the handle-based `MaterialRegistry` for one step. Entities hold `MaterialHandle`s until Step 3, so `RenderSystem`, `SelectionOutline` and `CountEntityReferences` can't switch yet — that moved to Step 3, which also deletes the old registry and gives this one the `MaterialRegistry` name.
 - [x] Tests (`tests/resources/test_material_asset_registry.cpp`, `test_asset_reloader.cpp`): request / flush / fallback, texture requested on load and followed through a texture reload, untextured materials request nothing, load after a late cook, hot reload and a broken reload keeping the old version, five kinds of invalid cooked file, unload / ForEach / Shutdown, a reload at full capacity, the reloader routing material events
 
-**Step 3 — Component and serializer v3**
-- [ ] `nox.Material.material` as `AssetID`; v3 save / load; v2 load returns the legacy table; `FieldFlags::Material` removed
-- [ ] Consumers switch to the material cache (moved here from Step 2): `RenderSystem`, `SelectionOutline`, `CountEntityReferences` (the material → texture hop becomes a lookup by `AssetID`), `SceneAssets::EnsureLoaded` requests materials; the handle-based `MaterialRegistry` is deleted and `MaterialAssetRegistry` takes its name
-- [ ] Tests: round trip, v2 → legacy table, soak (5,000 entities byte-identical on v3)
+**Step 3 — Component and serializer v3** ✅
+- [x] `nox.Material.material` as `AssetID`; v3 save / load; v2 load returns the legacy table; `FieldFlags::Material` removed
+- [x] Consumers switch to the material cache (moved here from Step 2): `RenderSystem`, `SelectionOutline`, `CountEntityReferences` (the material → texture hop becomes a lookup by `AssetID`), `SceneAssets::EnsureLoaded` requests materials; the handle-based `MaterialRegistry` is deleted and `MaterialAssetRegistry` takes its name
+- [x] Tests: round trip, v2 → legacy table, soak (5,000 entities byte-identical on v3)
 
-**Step 4 — Watcher requests and migration**
-- [ ] `RequestCreateMaterial(path, data, id)`, `RequestWriteMaterial(path, data)`
-- [ ] Editor-side v2 → v3 migration with dedupe and reuse of existing identical assets
-- [ ] Tests: preassigned UUID lands in the `.meta`; migration, dedupe, reuse; references rewritten
+**Step 4 — Watcher requests and migration** ✅
+- [x] `RequestCreateMaterial(path, data, id)`, `RequestWriteMaterial(path, data)`
+- [x] Editor-side v2 → v3 migration with dedupe and reuse of existing identical assets
+- [x] Tests: preassigned UUID lands in the `.meta`; migration, dedupe, reuse; references rewritten
 
 **Step 5 — Dirty tracking and saving** ✅
 - [x] Per-material dirty set (editor side): `editor/src/material_editor.cpp/.hpp`, no ImGui
@@ -2066,7 +2066,7 @@ All done before starting Phase 13. Every item compiles, `engine.tests` passes, a
 - [x] **Debug → Show Debug Drawing** (2026-09-28): a master switch (`DebugDrawSettings::enabled`) above the per-category toggles. Off hides the physics overlay, custom shapes and labels; the category toggles are greyed out but keep their state, and queued timed shapes keep ageing so they still expire on schedule.
 - [x] **Source assets live in `game/assets/`** (2026-09-28), not `editor/assets/`: they are the game's content. The runtime only ever reads cooked files (`bin/assets/<uuid>.*`), so a future standalone game executable needs a build step that cooks `game/assets` into its `bin/assets` (`engine.cooker.exe --all`). The editor's `POST_BUILD` copy of the source folder into `bin/editor/assets` was removed — nothing read it. All assets kept their UUIDs through the move, because the `.meta` files moved with them.
 - [x] **Materials panel** — the shared material library moved out of the Inspector into `MaterialsPanel` (create, rename, texture, base tint, delete). Closed by default; docked as a tab next to Assets. The Inspector keeps the per-entity material picker and tint override.
-- [x] **All panels can be closed and reopened** — `IPanel` is now a small base class owning the panel's name and open flag. Every panel calls `ImGui::Begin(GetName(), OpenFlag())`; the Window menu is generated from the panel list; `EditorUI` calls `Draw()` only on open panels and a new `Tick()` on every panel every frame (the Console drains `LogCapture` there so nothing is lost while it's closed). The dockspace layout uses `GetName()` so each title is defined once. `IPanel` now holds state, so a rename to `EditorPanel` would suit the `I` prefix convention better.
+- [x] **All panels can be closed and reopened** — `IPanel` is now a small base class owning the panel's name and open flag. Every panel calls `ImGui::Begin(GetName(), OpenFlag())`; the Window menu is generated from the panel list; `EditorUI` calls `Draw()` only on open panels and a new `Tick()` on every panel every frame (the Console drains `LogCapture` there so nothing is lost while it's closed). The dockspace layout uses `GetName()` so each title is defined once. `IPanel` now holds state, so a rename to `EditorPanel` would suit the `I` prefix convention better. *(Done: renamed to `EditorPanel`, header `editor_panel.hpp`.)*
 - [x] **`panel_utils.hpp`** — header-only, editor-private ImGui helpers shared by the Inspector and Materials panel (`UnpackTint` / `PackTint` using ImGui's rounding converters, `FileName`).
 - [x] ImGui ID conflict in the Inspector: the "Material" header and combo shared a label; the combo is now `"Material##picker"`.
 
