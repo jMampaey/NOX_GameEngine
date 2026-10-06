@@ -344,7 +344,6 @@ jobs:
     name: Static analysis (MSVC /analyze)
     runs-on: windows-latest
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    continue-on-error: true          # Phase 16 Step 4: remove once the baseline is zero
     timeout-minutes: 90
 
     env:
@@ -410,8 +409,8 @@ jobs:
             $warnings | Select-Object -First 200 >> $env:GITHUB_STEP_SUMMARY
             '```' >> $env:GITHUB_STEP_SUMMARY
           }
-          # Phase 16 Step 4 — make blocking:
-          # if ($count -gt 0) { exit 1 }
+          # Blocking (Phase 16 Step 4): the baseline is zero, so any warning is new.
+          if ($count -gt 0) { exit 1 }
 
       - name: Upload analysis log
         if: always()

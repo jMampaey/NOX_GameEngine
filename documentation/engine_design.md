@@ -1564,6 +1564,40 @@ Following the [notification checklist](#checklist-for-new-features):
 
 ---
 
+## Phase 16 — Static Analysis in CI ✅
+
+**Goal:** every nightly run analyses all first-party code with MSVC `/analyze`, so regressions like F2 (static-in-recursion) and F9 (row-pitch revert) are caught the day they land.
+
+### Decisions
+- **MSVC `/analyze` first, `clang-tidy` later.** Same compiler and headers as the normal build (D3D12, Win32), no second toolchain. `clang-tidy` (both presets export `compile_commands.json`) stays a possible follow-up for modernize/readability checks.
+- **Separate `analyze` preset and build directory** (`build/Analyze`). `/analyze` roughly doubles compile time; Debug/Release are unaffected.
+- **One CMake option**, `NOX_STATIC_ANALYSIS` (OFF by default), applied with `add_compile_options`; a non-MSVC compiler is a configure error. vcpkg ports are not analysed.
+- **Third-party headers skipped:** `/analyze:external-` with the existing `/external:anglebrackets`.
+- **C6262 threshold 64 KB** (`/analyze:stacksize 65536`, default 16 KB). `EventBus` (~17 KB) and the registries (~13 KB) are deliberate fixed-size value types; 64 KB still flags a genuinely oversized frame on the 1 MB default stack.
+- **Analysis warnings don't fail the compile** (`/analyze:WX-`); the CI job fails on the count instead. Normal compiler warnings stay errors under `/WX`.
+- **Suppression rule:** a false positive gets `#pragma warning(suppress: C6xxx) // reason` on the line, never a file-wide disable.
+
+### Steps
+**Step 1 — Build support** ✅
+- [x] `NOX_STATIC_ANALYSIS` option in the root `CMakeLists.txt`: `/analyze /analyze:external- /analyze:WX- /analyze:stacksize 65536`
+- [x] `analyze` configure + build preset in `CMakePresets.json` (inherits `debug`)
+- [x] Local run: `nox analyze` (clean build, unique warnings, exit 1 if any; log in `build\Analyze\analyze.log`) — see the command cheat sheet
+
+**Step 2 — Baseline** ✅
+- [x] Baseline: **0 warnings** on every first-party target. No real defects to fix and no suppressions needed.
+
+**Step 3 — Nightly CI job** ✅
+- [x] `static-analysis` job in `ci.yml` (02:00 UTC schedule + manual trigger), built with `-k 0` so one failing file doesn't cut the report short
+- [x] Counts unique `C6…` / `C26…` / `C28…` / `C33…` warnings (a header warning repeats per translation unit), lists them in the job summary, uploads `analyze.log` + `analyze-warnings.txt`
+- [x] Discord embed: Clean / N warnings / build failed / configure failed
+
+**Step 4 — Blocking** ✅
+- [x] `continue-on-error` removed; the summary step exits 1 on any warning, so a new analysis warning fails the nightly run
+
+**Milestone reached:** the nightly job analyses every first-party target, the baseline is zero, and a newly introduced analysis warning fails the run.
+
+---
+
 ## Phase 17 — Component System & Reflection ✅
 
 **Goal:** a component is declared once — in the engine or in `game.dll` — and from that one declaration the serializer, the Inspector, play mode and hot reload all handle it. No engine file changes when `game.dll` adds a component.
@@ -2075,7 +2109,7 @@ All done before starting Phase 13. Every item compiles, `engine.tests` passes, a
 - [x] **Textures rendered mirrored.** `cube.obj` / `floor.obj` were authored with left-handed UVs (and the floor also wound against its normal). The assets were corrected, and the OBJ importer now detects handedness itself: an area-weighted vote over every triangle's UV frame (U × V against the normal). Winding-vs-normal can't detect handedness, because a mirror flips positions and normals together. A left-handed file is converted by negating Z and reversing every triangle; any triangle still wound against its normals gets the old per-triangle fix and a warning. `ObjParser::Parse(path, ObjHandedness)` can force a convention (the hook for a future `.meta` import setting). Tests: `test_obj_handedness.cpp` uses the original files as fixtures and checks they cook to the same mesh as the corrected ones.
 
 **Carried from the review, not done here:**
-- [ ] **Static analysis in CI** — still the top stability item (Priority 5). → Scheduled as [Phase 16](roadmap.md#phase-16--static-analysis-in-ci).
+- [x] **Static analysis in CI** — done in [Phase 16](#phase-16--static-analysis-in-ci-): nightly MSVC `/analyze`, baseline zero, blocking.
 - [ ] **Debug-draw render regression test** — e.g. `DrawDebugLines` clamping at `MAX_DEBUG_LINE_VERTS`, and depth vs. no-depth PSO selection. Fits naturally with Phase 14's recording `IRenderer` fake.
 - [ ] **Per-pass GPU timing for the debug-draw pass** — not urgent at the current scene size.
 - `ResourceRegistry<K,V>`, the cooker OBJECT library → Phase 13 Step 0. `GameContext` ownership comment → Phase 14.
@@ -2257,6 +2291,6 @@ Both exist and both are invisible to automation: the CI build step doesn't build
 
 ### Priority 5 — Long term
 
-- **Static analysis in CI** *(→ [Phase 16](roadmap.md#phase-16--static-analysis-in-ci))* — add `clang-tidy` or MSVC `/analyze` as a non-blocking nightly job alongside the existing `engine.soak`/`engine.asan` job. The case is now stronger than ever: F2 (static-in-recursion) survived a phantom fix; F9's row-pitch revert appeared verbatim but went undetected for 23 commits; the shader-debug-flags checkbox has been wrong since 2026-07-09. None of these needed semantic understanding to catch — `/analyze` would very plausibly have flagged the row-pitch regression the day it landed.
+- ~~**Static analysis in CI**~~ ✅ *(done in [Phase 16](#phase-16--static-analysis-in-ci-): MSVC `/analyze`, nightly, baseline zero, blocking)* — add `clang-tidy` or MSVC `/analyze` as a non-blocking nightly job alongside the existing `engine.soak`/`engine.asan` job. The case is now stronger than ever: F2 (static-in-recursion) survived a phantom fix; F9's row-pitch revert appeared verbatim but went undetected for 23 commits; the shader-debug-flags checkbox has been wrong since 2026-07-09. None of these needed semantic understanding to catch — `/analyze` would very plausibly have flagged the row-pitch regression the day it landed.
 - **`PhysicsModule::Shutdown` global state** — `Factory::sInstance` is not ref-counted; `Init`→`Shutdown`→`Init` in the same process is not clean. Fine now; revisit if a "restart simulation" feature is ever added.
 - **Automate doc-vs-code cross-check** — three checkboxes have now been wrong across two reviews (F2, F9, shader-flags). A habit of citing a concrete `file:line` reference inside each checkbox — as the 2026-09-18 review does — makes the next verification mechanical rather than requiring a full re-read.

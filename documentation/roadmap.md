@@ -17,7 +17,6 @@ Rules that apply to every phase:
 | # | Phase | Track | Depends on |
 |---|---|---|---|
 | — | [Open items carried from reviews](#open-items-carried-from-reviews) | Housekeeping | — |
-| 16 | [Static analysis in CI](#phase-16--static-analysis-in-ci) | Stability (parallel) | — |
 | 20 | [Undo / Redo](#phase-20--undo--redo) | Editor | 17, 19 |
 | 21 | [Settings & editor state](#phase-21--settings--editor-state) | Editor | 17 (reflection) |
 | 22 | [Editor icons](#phase-22--editor-icons) | Editor | 21 (theme/user settings) |
@@ -61,43 +60,6 @@ Still open from [Reviews & Fixes](engine_design.md#reviews--fixes) and earlier p
 - [ ] Ray-vs-triangle or GPU ID-buffer picking for overlapping / hollow meshes — useful once levels get dense; ID buffer also picks billboards for free (see Phase 24).
 - *Known limit, no action:* gizmo on a child of a rotated, non-uniformly scaled parent loses shear. `PhysicsModule::Shutdown` global state (revisit only for a "restart simulation" feature).
 
----
-
-## Phase 16 — Static Analysis in CI
-
-*Unchanged from the original plan. Independent of everything else — can be done between any two phases.*
-
-**Goal:** every nightly run analyses all first-party code with MSVC `/analyze` and reports the warning count, so regressions like F2 (static-in-recursion) and F9 (row-pitch revert) are flagged the day they land.
-
-### Design decisions
-- **MSVC `/analyze` first, `clang-tidy` later.** It uses the compiler and headers the project already builds with (D3D12, Win32), needs no second toolchain, and runs from a CMake preset. `clang-tidy` (with `compile_commands.json`, which both presets already export) is a possible follow-up for modernize/readability checks.
-- **A separate `analyze` preset and build directory.** `/analyze` roughly doubles compile time; normal Debug/Release builds are unaffected.
-- **Controlled by one CMake option**, `NOX_STATIC_ANALYSIS` (OFF by default), applied with `add_compile_options` next to the `/W4 /WX` line. vcpkg ports are built by vcpkg and are not analysed.
-- **Third-party headers are not analysed:** `/analyze:external-` combined with the existing `/external:anglebrackets`.
-- **Analysis warnings never fail the build:** `/analyze:WX-` overrides `/WX` for C6xxx/C26xxx only. Normal compiler warnings stay errors.
-- **Non-blocking at first.** The job reports; it doesn't gate. Once the baseline is zero (fixed or suppressed with a reason), it becomes blocking so new warnings fail the run.
-
-### Step 1 — Build support
-- [ ] `NOX_STATIC_ANALYSIS` option in the root `CMakeLists.txt` adding `/analyze /analyze:external- /analyze:WX-`
-- [ ] `analyze` configure + build preset in `CMakePresets.json` (inherits `debug`, `build/Analyze`)
-- [ ] Local run: `cmake --preset analyze && cmake --build --preset analyze 2>&1 | tee analyze.log`
-
-### Step 2 — Baseline triage
-- [ ] First local run: record the warning count per module here
-- [ ] Fix real defects; each gets a line in this section with `file:line`
-- [ ] False positives: `#pragma warning(suppress: C6xxx) // reason` on the line, never a file-wide disable
-- [ ] Record the baseline count here
-
-### Step 3 — Nightly CI job
-- [ ] `static-analysis` job in `.github/workflows/ci.yml` (nightly schedule + manual trigger), `continue-on-error: true`
-- [ ] Counts unique `warning C6…` / `C26…` / `C28…` / `C33…` lines (a header warning repeats per translation unit), writes the list to the job summary and uploads the log as an artifact
-- [ ] Discord message includes the count, as the other stages do
-
-### Step 4 — Make it blocking
-- [ ] When the baseline reaches zero: remove `continue-on-error` and fail the job on any analysis warning
-- [ ] Tick the Priority 5 item and the carried item in [Reviews & Fixes](engine_design.md#reviews--fixes)
-
-**Milestone:** the nightly job analyses every first-party target, the baseline is zero, and a newly introduced analysis warning fails the run.
 ---
 
 ## Phase 20 — Undo / Redo
