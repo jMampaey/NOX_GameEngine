@@ -8,7 +8,7 @@ Rules that apply to every phase:
 - Every new system gets tests before the next phase starts (see [Testing](engine_design.md#testing)).
 - Every delivery leaves a working editor.
 - New editor features follow the [notification checklist](engine_design.md#checklist-for-new-features).
-- New components are one header + one macro ([Phase 17](engine_design.md#phase-17--component-system--reflection-)); anything the editor edits from Phase 20 on goes through the undo system.
+- New components are one header + one macro ([Phase 17](engine_design.md#phase-17--component-system--reflection-)); anything the editor edits goes through the undo system ([Phase 20](engine_design.md#phase-20--undo--redo-): `EditorCommands`).
 
 ---
 
@@ -17,7 +17,6 @@ Rules that apply to every phase:
 | # | Phase | Track | Depends on |
 |---|---|---|---|
 | — | [Open items carried from reviews](#open-items-carried-from-reviews) | Housekeeping | — |
-| 20 | [Undo / Redo](#phase-20--undo--redo) | Editor | 17, 19 |
 | 21 | [Settings & editor state](#phase-21--settings--editor-state) | Editor | 17 (reflection) |
 | 22 | [Editor icons](#phase-22--editor-icons) | Editor | 21 (theme/user settings) |
 | 23 | [Lighting: directional & point](#phase-23--lighting-directional--point) | Rendering | — |
@@ -35,7 +34,7 @@ Rules that apply to every phase:
 
 ### Why this order
 
-1. **Undo/Redo first** (with entity UUIDs, pulled forward from Phase 32). It is the one feature that gets more expensive with every editor feature built before it: each edit path (Inspector, gizmo, Scene Tree, Materials panel, Content Browser drops) must become a command. Today there are a handful of choke points — `ComponentEdit::Commit`, `SceneEdit`, `MaterialEditor` — so it is the cheapest it will ever be. Everything after it (light placement, the material editor) is born undoable.
+1. **Undo/Redo first** ✅ *(done: [Phase 20](engine_design.md#phase-20--undo--redo-), with entity UUIDs pulled forward from Phase 32)*. It is the one feature that gets more expensive with every editor feature built before it: each edit path (Inspector, gizmo, Scene Tree, Materials panel, Content Browser drops) must become a command. Today there are a handful of choke points — `ComponentEdit::Commit`, `SceneEdit`, `MaterialEditor` — so it is the cheapest it will ever be. Everything after it (light placement, the material editor) is born undoable.
 2. **Settings and editor state next**, because several later phases need somewhere to store things: input actions and the startup scene are *project* settings, the outline colour and camera speed are *user* settings, and the open panels and camera pose are *editor state*. Built once on reflection, so a settings struct is drawn by the same generic code as a component.
 3. **Icons before billboards** — billboards *are* icons drawn in the scene, and the toolbar / Content Browser / Scene Tree icons use the same atlas.
 4. **Lighting before billboards and PBR.** Lights are the main thing billboards exist for, and PBR is a lighting model — it needs light data to shade with. Lighting also forces the renderer groundwork (constant buffers instead of root constants, HDR target, tonemap, sRGB) that PBR then relies on.
@@ -59,125 +58,6 @@ Still open from [Reviews & Fixes](engine_design.md#reviews--fixes) and earlier p
 - [ ] Outline colour / width → user settings in **Phase 21**.
 - [ ] Ray-vs-triangle or GPU ID-buffer picking for overlapping / hollow meshes — useful once levels get dense; ID buffer also picks billboards for free (see Phase 24).
 - *Known limit, no action:* gizmo on a child of a rotated, non-uniformly scaled parent loses shear. `PhysicsModule::Shutdown` global state (revisit only for a "restart simulation" feature).
-
----
-
-## Phase 20 — Undo / Redo
-
-**Goal:** every edit made in the editor can be undone and redone with Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z), with Edit menu entries naming the step: *Undo Move "Box"*, *Redo Rename "Enemy"*.
-
-**Why here:** see [Why this order](#why-this-order). Depends on Phase 17 (edits go through reflection) and Phase 19 (materials are assets with their own dirty state).
-
-### Edit paths to convert
-
-Every place the editor mutates the scene or a material today. After this phase none of them calls an `IScene` setter or `MaterialEditor` directly — `grep "m_scene->Set" editor/src/panels` is empty.
-
-| Edit | Today |
-|---|---|
-| Component field | `InspectorPanel` → `ComponentEdit::Commit` |
-| Add / remove component (incl. unresolved) | `InspectorPanel` → `AddComponent` / `RemoveComponent` / `SetUnresolvedComponent` |
-| Gizmo move / rotate / scale | `scene_gizmo.cpp` → `SetLocalPosition` / `SetLocalRotation` / `SetLocalScale` |
-| Create, duplicate, delete subtree | `SceneTreePanel` → `SceneEdit::*` |
-| Rename | `SceneTreePanel` → `SetEntityName` |
-| Mesh dropped on an entity | `SceneTreePanel` → `SetMesh` |
-| Material dropped on an entity | Scene Tree / Scene View → `SceneEdit::AssignMaterial` |
-| Meshes dropped into the Scene view | `SceneViewPanel` → `CreateEntity` + `SetLocalPosition` + `SetMesh` |
-| Material edits | `MaterialEditor::Edit` / `SetTexture` / `SetTint` |
-
-### Decisions
-
-#### Decision A — Entity identity across undo
-
-Delete a subtree, undo, then undo an earlier move on one of its entities: the restored entities have new `EntityID`s.
-
-| | A1. Remap IDs on restore | A2. Restore with the same IDs | **A3. Entity UUIDs (chosen)** |
-|---|---|---|---|
-| How | Commands hold `EntityID`s; a restore returns old → new and the stack rewrites every command | `LoadAdditiveFromString` recreates entities with `create(hint)` | Every entity has a 128-bit `EntityUUID`, saved in `.noxscene` v4; commands hold UUIDs and resolve them when they run |
-| Risk | A command type that forgets to remap is a silent bug | Relies on EnTT internals; IDs not stable across save/load or hot reload | Scene format bump + migration |
-| Later value | None | None | Phase 32 prefabs, Phase 28 camera target and any saved entity reference, stable hot-reload snapshots |
-
-**Chosen: A3.** Consistent with UUIDs for every asset (Phase 13). The entity-UUID part of Phase 32 moves here.
-
-#### Decision B — Command granularity
-
-| | B1. One class per action | **B2. Few generic commands (chosen)** | B3. Whole-scene snapshots |
-|---|---|---|---|
-| Game components | A command each | Free, through reflection | Free |
-| Cost per edit | Small | Small | Whole scene (5,000 entities) |
-
-The commands:
-- **`SetComponentCommand`** — entity UUID, component type ID, before/after bytes; applied through the `ComponentEdit::Commit` validation path. Covers the Inspector, the gizmo (Transform is a component), rename, mesh drops and material assignment.
-- **`AddComponentCommand` / `RemoveComponentCommand`** — remove keeps the bytes (or the JSON of an unresolved component) for undo.
-- **`CreateSubtreeCommand` / `DeleteSubtreeCommand`** — the subtree as text from `SaveSubtreeToString`, restored with `LoadAdditiveFromString` keeping its UUIDs. Create, duplicate and mesh drops are all create-subtree; undo of a create is a delete.
-- **`EditMaterialCommand`** — before/after `MaterialData` through `MaterialEditor::Edit`, so its dirty tracking stays correct.
-- **`CompositeCommand`** — several commands as one step (drop 3 meshes).
-
-#### Decision C — How panels issue edits
-
-| | **C1. `EditorCommands` facade (chosen)** | C2. Panels build commands |
-|---|---|---|
-| | One editor-side API (`SetComponent`, `AddComponent`, `Delete`, `Duplicate`, `Rename`, `EditMaterial`, …) that builds, executes and pushes the command | Every panel creates and pushes commands |
-| Testable without ImGui | Yes | Partly |
-
-### Rules
-
-- **Merging:** a gizmo or slider drag is one step. `BeginMerge(key)` on `IsItemActivated` / gizmo start, later edits update the open command's *after*, `EndMerge` on `IsItemDeactivatedAfterEdit` / release. A drag that ends where it started pushes nothing.
-- **Redo branch:** a new edit after an undo drops the redo list.
-- **Play mode:** the stack is frozen (shortcuts and menu disabled); Stop doesn't touch it.
-- **New / Open / scene reload** clear the stack.
-- **Dirty state:** `SceneDocument::HasUnsavedChanges` is an exact serialized comparison, so undoing back to the saved state clears the `*` with no extra bookkeeping.
-- **One global stack** for scene and material edits (like Unreal's transaction buffer). Undoing a material edit after that material was saved makes it dirty again.
-- **Missing targets:** if a command's entity or asset no longer exists (e.g. a material deleted in the Content Browser), undo/redo fails cleanly — Warning toast, the command is dropped, never a crash.
-- **Limits:** 200 steps or 64 MB, whichever comes first; the oldest steps go.
-- **Not undoable:** Content Browser file operations (move, rename, delete to Recycle Bin) — they go through the watcher and Explorer can't undo them consistently.
-
-### Implementation notes (decided while building)
-
-- **The entity UUID is its own EnTT component** (`EntityUUIDComponent`), not a field of `SceneNodeComponent`, so the structured bindings on that struct stay valid. `SceneManager` keeps a UUID → entity map; `IScene` gained `GetEntityUUID`, `FindEntityByUUID`, `SetEntityUUID`.
-- **`LoadAdditiveFromString` takes a `UUIDMode`**: `Regenerate` (default: Duplicate, paste) or `Keep` (undo restoring a deleted subtree; fails without adding anything if a UUID is in use).
-- **Sibling orders stay compact.** `SceneEdit::DeleteSubtree` renumbers the remaining siblings 0..n-1, and restoring a subtree renumbers with it inserted. Before, a delete left a gap and a later create could reuse an order value, so two siblings sorted in no fixed order and saved text could differ between runs.
-- **Already-applied edits are recorded, not re-run:** the gizmo writes the transform itself (`RecordComponentEdit` with the before bytes), and created entities are recorded with `RecordCreated` (the command's first `Execute` is skipped).
-- **Undo of an add keeps the value**: `AddComponent`'s undo saves the component's bytes, so redo reproduces changes an `onAdded` hook made after the add.
-- **`ICommand::ChangesScene()`**: material steps return false, so they never mark the scene document dirty.
-- **Merging in panels** is keyed on `ImGui::GetActiveID()` (`imgui_internal.h`); the gizmo uses a key above the 32-bit ID range.
-- **Not undo steps:** material Save and Revert (they decide what is on disk); Content Browser file operations. Creating an entity and the inline rename that follows are two steps.
-
-### Steps
-
-**Step 1 — Entity UUIDs** ✅
-- [x] `EntityUUID` (128-bit, same generator as `AssetID`) in `shared/include/types.hpp`
-- [x] `SceneManager`: UUID on every entity, UUID → entity map, `IScene::GetEntityUUID` / `FindEntityByUUID`; created entities get a fresh UUID
-- [x] `.noxscene` v4: `uuid` per entity; v3 files load with generated UUIDs (re-save as v4); duplicate UUIDs in a file are an error
-- [x] `SaveSubtreeToString` writes UUIDs; `LoadAdditiveFromString` either keeps them (undo restore) or regenerates them (Duplicate, paste)
-- [x] Tests: round trip, v3 → v4, duplicate-UUID rejection, keep vs. regenerate, `FindEntityByUUID` after delete; soak (5,000 entities byte-identical on v4)
-
-**Step 2 — `UndoStack` and `ICommand`** ✅ (no ImGui, no scene)
-- [x] `ICommand { Execute, Undo, Label, SizeBytes }`, `UndoStack` (push, undo, redo, redo branch, merge, freeze, clear, limits, labels for the menu)
-- [x] Tests with fake commands: order, branch drop, merge open/update/close, empty merge pushes nothing, freeze, count and byte limits
-
-**Step 3 — Component commands + `EditorCommands`** ✅
-- [x] `SetComponentCommand`, `AddComponentCommand`, `RemoveComponentCommand`; `EditorCommands` facade
-- [x] Inspector fields (merged drags), Add Component, Remove, unresolved components; gizmo (one step per drag)
-- [x] Tests: edit → undo → redo per command; rejected `Validate` pushes nothing; game component through reflection
-
-**Step 4 — Structure commands** ✅
-- [x] `CreateSubtreeCommand`, `DeleteSubtreeCommand`, `CompositeCommand`
-- [x] Scene Tree: create, duplicate, delete, rename, mesh drop, material drop; Scene View: mesh drops (one composite), material drop
-- [x] Tests: delete → undo restores the subtree with the same UUIDs; an earlier command on a restored entity still works; duplicate → undo; multi-drop is one step
-
-**Step 5 — Material commands** ✅
-- [x] `EditMaterialCommand` through `MaterialEditor`; Materials panel edits (texture, tint with merged drags)
-- [x] Tests: dirty set after undo/redo; undo after save makes the material dirty; deleted material → clean failure
-
-**Step 6 — UI and polish** ✅
-- [x] Edit menu with labelled Undo / Redo, Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z (not while a text field is active), frozen in Play
-- [x] Notification checklist: Warning toast when a step can't be undone/redone
-- [ ] Docs: commands, rules, the `.noxscene` v4 format — written into `engine_design.md` when the phase is finished (after Step 7)
-
-**Step 7 — Soak**
-- [ ] Thousands of random edits of every kind → undo all → scene byte-identical to the start → redo all → byte-identical to the end
-
-**Milestone:** any sequence of editor edits can be undone back to the opened scene and redone, verified byte-for-byte by the serializer in a soak test.
 
 ---
 
@@ -387,7 +267,7 @@ The commands:
 **Goal:** reusable entity templates (`.noxprefab` assets) — essential for a hack-and-slash with many enemy types and pickups. Placed instances keep a link to the prefab; edits to the prefab propagate; per-instance overrides are kept.
 
 **Design questions to settle:**
-- **Entity UUIDs** come from [Phase 20](#phase-20--undo--redo) Step 1; prefab entities use them to match instance overrides to the prefab.
+- **Entity UUIDs** come from [Phase 20](engine_design.md#phase-20--undo--redo-) Step 1; prefab entities use them to match instance overrides to the prefab.
 - Override storage: per-field diffs by reflected field name (Phase 17 makes this possible).
 - Nested prefabs: later, but don't design them out.
 - Spawning from `game.dll` at runtime (`scene->Instantiate(prefabId, transform)`) — enemies, projectiles.
