@@ -16,7 +16,7 @@ Rules that apply to every phase:
 
 | # | Phase | Track | Depends on |
 |---|---|---|---|
-| — | [Before Phase 20: finish & tidy](#before-phase-20-finish--tidy) | Housekeeping | — |
+| — | [Open items carried from reviews](#open-items-carried-from-reviews) | Housekeeping | — |
 | 16 | [Static analysis in CI](#phase-16--static-analysis-in-ci) | Stability (parallel) | — |
 | 20 | [Undo / Redo](#phase-20--undo--redo) | Editor | 17, 19 |
 | 21 | [Settings & editor state](#phase-21--settings--editor-state) | Editor | 17 (reflection) |
@@ -48,17 +48,7 @@ The rendering track (23 → 25 → 26) and the gameplay track (27 → 28 → 29)
 
 ---
 
-## Before Phase 20: finish & tidy
-
-Small items to close before new feature work, so the design document matches the code.
-
-- [ ] **Phase 19 Steps 3 and 4 are unchecked** in `engine_design.md`, but the milestone says reached and Step 6 relies on both ("accept a dragged material since Step 3", "migrating `default.noxscene` (automatic, Step 4)"). Verify in code (v3 scene format, `MaterialAssetRegistry` renamed to `MaterialRegistry`, `RequestCreateMaterial` / `RequestWriteMaterial`, v2 → v3 migration) and tick them — or finish what's missing.
-- [ ] **Phase 17 Step 4b is unchecked**, but 5b says the Inspector has no per-component code any more. Same check.
-- [ ] Commit `default.noxscene` (and the other scenes) re-saved as v3 (supersedes Phase 17's "re-save as v2").
-- [ ] Add ✅ to the Phase 10, 18 and 19 headings.
-- [ ] Rename `IPanel` → `EditorPanel` (it holds state; the `I` prefix is for pure interfaces).
-
-### Open items carried from reviews
+## Open items carried from reviews
 
 Still open from [Reviews & Fixes](engine_design.md#reviews--fixes) and earlier phases. Each is small; pick them up between phases or fold them into the phase noted.
 
@@ -118,11 +108,11 @@ Still open from [Reviews & Fixes](engine_design.md#reviews--fixes) and earlier p
 
 **Design questions to settle:**
 - **Command pattern granularity.** A small set of generic commands rather than one class per action:
-    - `SetComponentFieldCommand` / `SetComponentCommand` — stores the component's bytes (or reflected JSON) before and after. Covers the Inspector, the gizmo and every game component automatically, because they all end in `ComponentEdit::Commit`.
-    - `AddComponentCommand` / `RemoveComponentCommand`.
-    - Structure commands: create, delete subtree, duplicate, reparent, rename, reorder. Delete stores the subtree with `SaveSubtreeToString` and restores it with `LoadAdditiveFromString` — the serializer already does the hard part.
-    - `EditMaterialCommand` — before/after `MaterialData`, going through `MaterialEditor` so dirty tracking stays correct.
-    - `CompositeCommand` for multi-step actions (drop 3 meshes = one undo step).
+  - `SetComponentFieldCommand` / `SetComponentCommand` — stores the component's bytes (or reflected JSON) before and after. Covers the Inspector, the gizmo and every game component automatically, because they all end in `ComponentEdit::Commit`.
+  - `AddComponentCommand` / `RemoveComponentCommand`.
+  - Structure commands: create, delete subtree, duplicate, reparent, rename, reorder. Delete stores the subtree with `SaveSubtreeToString` and restores it with `LoadAdditiveFromString` — the serializer already does the hard part.
+  - `EditMaterialCommand` — before/after `MaterialData`, going through `MaterialEditor` so dirty tracking stays correct.
+  - `CompositeCommand` for multi-step actions (drop 3 meshes = one undo step).
 - **Entity identity across undo.** `EntityID`s change when a deleted subtree is restored, so commands that refer to entities must survive that. Options: (a) a stable editor-side entity GUID (overlaps with Phase 32's entity UUIDs — consider pulling that part forward), or (b) commands remap IDs on restore. Recommendation to evaluate: (a), since prefabs need it anyway.
 - **Merging.** A gizmo drag or a slider drag produces one command, not one per frame: open a command on drag start, update its "after" value, close it on release (ImGui's `IsItemActivated` / `IsItemDeactivatedAfterEdit`).
 - **Play mode.** The undo stack is frozen during Play (edits are discarded on Stop anyway); Stop doesn't touch the stack.
