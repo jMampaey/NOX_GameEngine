@@ -6,6 +6,7 @@
 
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <string>
 
 // ── SceneDocument tests (Phase 14, Step 4) ─────────────────────────────────
@@ -186,10 +187,9 @@ TEST_SUITE("SceneDocument") {
 })";
         const std::string path = d.Path("old.noxscene");
         {
-            FILE* f = nullptr;
-            REQUIRE(fopen_s(&f, path.c_str(), "wb") == 0);
-            fwrite(v2.data(), 1, v2.size(), f);
-            fclose(f);
+            std::ofstream out(path, std::ios::binary);
+            REQUIRE(out.good());
+            out << v2;
         }
 
         REQUIRE(d.document.Open(path.c_str()).ok);

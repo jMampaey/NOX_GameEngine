@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -288,9 +289,8 @@ TEST_SUITE("ContentBrowserModel") {
         fs::create_directories(root / "scenes" / "levels", error);
         fs::create_directories(root / "empty", error);
         auto touch = [](const fs::path& path) {
-            FILE* f = nullptr;
-            REQUIRE(fopen_s(&f, path.string().c_str(), "wb") == 0);
-            fclose(f);
+            std::ofstream file(path, std::ios::binary);
+            REQUIRE(file.good());
         };
         touch(root / "scenes" / "levels" / "one.noxscene");
         touch(root / "crate.obj");

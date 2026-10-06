@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <string>
 
 // ── Materials as assets (Phase 19, Step 1) ─────────────────────────────────
@@ -260,10 +261,11 @@ TEST_SUITE("Materials in the asset scanner") {
         NoxMatFile        file{};
         REQUIRE(ReadCooked(cooked, &file));
         file.version = NOX_MAT_VERSION - 1;
-        FILE* f = nullptr;
-        REQUIRE(fopen_s(&f, cooked.c_str(), "wb") == 0);
-        fwrite(&file, sizeof(file), 1, f);
-        fclose(f);
+        {
+            std::ofstream out(cooked, std::ios::binary);
+            REQUIRE(out.good());
+            out.write(reinterpret_cast<const char*>(&file), sizeof(file));
+        }
 
         const AssetScanResult again = scanner.Scan(table);
         REQUIRE(again.changes.size() == 1);

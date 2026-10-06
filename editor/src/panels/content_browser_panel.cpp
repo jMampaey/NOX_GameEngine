@@ -706,7 +706,9 @@ void ContentBrowserPanel::DrawTileContextMenu() {
         if (ImGui::MenuItem("Open", "Enter", false, canOpen)) Activate(*single);
         ImGui::Separator();
     }
-    if (ImGui::MenuItem("Rename", "F2", false, single != nullptr)) BeginRename(single->path);
+    // Disabled unless exactly one tile is selected; the explicit check also lets
+    // the compiler and static analysis see that `single` is valid when it is used
+    if (ImGui::MenuItem("Rename", "F2", false, single != nullptr) && single) BeginRename(single->path);
     if (ImGui::MenuItem("Delete", "Del", false, !selection.empty())) BeginDelete(m_model.SelectedPaths());
 
     if (single) {
