@@ -131,11 +131,16 @@ target_sources(engine.soak PRIVATE
         soak/test_hotreload_race.cpp
         soak/test_asset_soak.cpp
         soak/test_scene_soak.cpp
+        soak/test_undo_soak.cpp
         "${CMAKE_SOURCE_DIR}/editor/src/asset_database.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/asset_watcher.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/recycle_bin.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/play_controller.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/scene_edit.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/component_edit.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/undo_stack.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/editor_commands.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/material_editor.cpp"  # EditorCommands' material commands call it
 )
 
 target_include_directories(engine.soak PRIVATE

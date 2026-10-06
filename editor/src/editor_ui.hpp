@@ -215,6 +215,10 @@ private:
     void PerformSceneAction(SceneAction action, const std::string& path);
     void DrawUnsavedChangesPopup();
     void HandleFileShortcuts();
+
+    // Edit > Undo / Redo and their shortcuts: one step, a toast if it failed,
+    // and the selection cleared if its entity went away (Phase 20)
+    void UndoRedo(bool undo);
     void UpdateWindowTitle();
 
     bool Save();   // Save As when the scene has no file yet; false if cancelled or failed

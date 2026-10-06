@@ -511,8 +511,16 @@ void EditorUI::DrawMainMenuBar() {
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Edit")) {
-            ImGui::MenuItem("Undo", "Ctrl+Z");
-            ImGui::MenuItem("Redo", "Ctrl+Y");
+            // Labelled with the step they apply: "Undo Move "Box"". Disabled
+            // while playing (the stack is frozen) or with nothing to apply.
+            const std::string undoLabel = undoStack.UndoLabel();
+            const std::string redoLabel = undoStack.RedoLabel();
+            const std::string undoItem  = undoLabel.empty() ? "Undo" : "Undo " + undoLabel;
+            const std::string redoItem  = redoLabel.empty() ? "Redo" : "Redo " + redoLabel;
+            // "###" keeps the item's ID fixed while its text changes
+            if (ImGui::MenuItem((undoItem + "###Undo").c_str(), "Ctrl+Z", false, undoStack.CanUndo())) UndoRedo(true);
+            if (ImGui::MenuItem((redoItem + "###Redo").c_str(), "Ctrl+Y", false, undoStack.CanRedo())) UndoRedo(false);
+            if (!IsEditing()) ImGui::TextDisabled("Stop playing to undo or redo");
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Window")) {
@@ -806,15 +814,7 @@ void EditorUI::HandleFileShortcuts() {
         const bool redo = ImGui::IsKeyPressed(ImGuiKey_Y, true) || (io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z, true));
         const bool undo = !redo && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z, true);
         if (undo || redo) {
-            if (const UndoStack::Result result = undo ? commands.Undo() : commands.Redo();
-                result.status == UndoStack::Status::Failed)
-                notifications.Push(ToastType::Warning, undo ? "Could not undo" : "Could not redo",
-                                   result.label + " - what it changed no longer exists; the step was dropped");
-
-            // An undone create (or redone delete) can take the selection with it
-            if (const EntityID selected = sceneTree.GetSelected();
-                selected != INVALID_ENTITY && m_scene && !m_scene->GetEntityUUID(selected).IsValid())
-                sceneTree.SetSelected(INVALID_ENTITY);
+            UndoRedo(undo);
             return;
         }
     }
@@ -827,6 +827,19 @@ void EditorUI::HandleFileShortcuts() {
     } else if (ImGui::IsKeyPressed(ImGuiKey_N, false)) {
         RequestSceneAction(SceneAction::New);
     }
+}
+
+void EditorUI::UndoRedo(const bool undo) {
+    if (!IsEditing()) return;
+    const UndoStack::Result result = undo ? commands.Undo() : commands.Redo();
+    if (result.status == UndoStack::Status::Failed)
+        notifications.Push(ToastType::Warning, undo ? "Could not undo" : "Could not redo",
+                           result.label + " - what it changed no longer exists; the step was dropped");
+
+    // An undone create (or redone delete) can take the selection with it
+    if (const EntityID selected = sceneTree.GetSelected();
+        selected != INVALID_ENTITY && m_scene && !m_scene->GetEntityUUID(selected).IsValid())
+        sceneTree.SetSelected(INVALID_ENTITY);
 }
 
 bool EditorUI::HasUnsavedWork() const {
