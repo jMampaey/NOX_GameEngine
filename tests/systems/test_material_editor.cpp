@@ -189,7 +189,7 @@ TEST_SUITE("MaterialEditor") {
         CHECK(fx.editor.DirtyCount() == 0);
     }
 
-    TEST_CASE("Save writes the file; the success event cleans it and the saved data stays live") {
+    TEST_CASE("Save writes the file, the success event cleans it and the saved data stays live") {
         Fixture fx;
         REQUIRE(fx.editor.SetTint(fx.stone, 0xFF0000FF));
         REQUIRE(fx.editor.Save(fx.stone));
@@ -302,7 +302,7 @@ TEST_SUITE("MaterialEditor") {
         CHECK(fx.OnDisk("materials/brick.noxmat").tint == 0xFF00FF00u);
     }
 
-    TEST_CASE("Revert goes back to what is on disk; RevertAll is Don't Save") {
+    TEST_CASE("Revert goes back to what is on disk, revertAll is Don't Save") {
         Fixture fx;
         REQUIRE(fx.editor.SetTint(fx.stone, 0xFF0000FF));
         REQUIRE(fx.editor.SetTexture(fx.brick, k_textureA));
@@ -320,7 +320,7 @@ TEST_SUITE("MaterialEditor") {
         CHECK(fx.OnDisk("materials/stone.noxmat").tint == k_stoneTint); // the disk never changed
     }
 
-    TEST_CASE("An outside change to a dirty material keeps the edit and warns once; Revert takes the disk version") {
+    TEST_CASE("An outside change to a dirty material keeps the edit and warns once, revert takes the disk version") {
         Fixture fx;
         REQUIRE(fx.editor.SetTint(fx.stone, 0xFF0000FF));
 
