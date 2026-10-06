@@ -355,6 +355,15 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
         if (m_document) m_document->MarkDirty();
     };
 
+    // A material dropped onto an entity in the Scene view: select it, scene changed
+    sceneView.onMaterialAssigned = [this](const EntityID entity) {
+        sceneTree.SetSelected(entity);
+        if (m_document) m_document->MarkDirty();
+    };
+
+    // Double-clicking a material tile edits it in the Materials panel
+    contentBrowser.onOpenMaterial = [this](const AssetID id) { materials.Select(id); };
+
     // The gizmo edits the Scene Tree's selection, with the same follow-up as
     // an Inspector transform edit: mark the scene dirty, and while playing
     // move the entity's physics body along

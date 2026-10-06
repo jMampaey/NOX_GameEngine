@@ -39,6 +39,10 @@ namespace AssetDragDrop {
         return AcceptsField(payload, AssetType::Mesh, outId);
     }
 
+    bool AcceptsEntityMaterial(const AssetDragPayload& payload, AssetID* outId) {
+        return AcceptsField(payload, AssetType::Material, outId);
+    }
+
     vec3 DropPoint(const Ray& ray, const float hitDistance, const float maxGround, const float fallback) {
         const vec3& o = ray.origin;
         const vec3& d = ray.direction;

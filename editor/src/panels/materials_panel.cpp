@@ -13,6 +13,10 @@ namespace {
 }
 
 void MaterialsPanel::Draw() {
+    if (m_focusNext) {
+        ImGui::SetNextWindowFocus(); // also brings a docked tab to the front
+        m_focusNext = false;
+    }
     if (!ImGui::Begin(GetName(), OpenFlag())) {
         ImGui::End();
         return;
@@ -90,7 +94,23 @@ void MaterialsPanel::DrawDetails() {
     // ── Texture: any texture asset ─────────────────────────────────────────
     const char* none    = "(none)";
     const std::string preview = edited.texture.IsValid() ? TextureName(edited.texture) : std::string(none);
-    if (ImGui::BeginCombo("Texture", preview.c_str())) {
+    const bool comboOpen = ImGui::BeginCombo("Texture", preview.c_str());
+
+    // A texture dropped from the Content Browser. Only on the closed combo (an
+    // open one has already begun its popup window), and only when editable.
+    if (!comboOpen && !readOnly) {
+        AssetDragPayload drop;
+        AssetID          dropped;
+        if (PanelUtils::AssetDropTarget(
+                [](const AssetDragPayload& p) { return AssetDragDrop::AcceptsField(p, AssetType::Texture, nullptr); },
+                &drop) &&
+            AssetDragDrop::AcceptsField(drop, AssetType::Texture, &dropped)) {
+            edited.texture = dropped;
+            changed        = true;
+        }
+    }
+
+    if (comboOpen) {
         if (ImGui::Selectable(none, !edited.texture.IsValid())) {
             edited.texture = INVALID_ASSET;
             changed        = true;

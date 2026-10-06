@@ -58,6 +58,10 @@ namespace AssetDragDrop {
     // Scene Tree entity: exactly one mesh. *outId receives it.
     bool AcceptsEntity(const AssetDragPayload& payload, AssetID* outId);
 
+    // A material dropped ONTO an entity (Scene Tree row, or the entity under
+    // the cursor in the Scene view): exactly one material. *outId receives it.
+    bool AcceptsEntityMaterial(const AssetDragPayload& payload, AssetID* outId);
+
     // Where a Scene view drop lands, for a ray through the cursor:
     //   - hitDistance >= 0: on what the ray hit (an entity), at that distance
     //   - else on the ground plane y = 0, if the ray reaches it within maxGround

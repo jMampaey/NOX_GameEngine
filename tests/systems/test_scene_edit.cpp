@@ -150,4 +150,49 @@ TEST_SUITE("SceneEdit") {
         CHECK(SceneEdit::Duplicate(&scene, 999u) == INVALID_ENTITY);
         CHECK(scene.GetAllEntities(nullptr, 0) == 3);
     }
+
+    TEST_CASE("AssignMaterial gives an entity a material and keeps its tint override") {
+        SceneManager scene;
+        scene.Init();
+        const AssetID stone = {0x1111000000000001ull, 0x8000000000000001ull};
+        const AssetID brick = {0x1111000000000002ull, 0x8000000000000002ull};
+
+        // No nox.Material yet: it gets one, with the default (white) override
+        const EntityID plain = SceneEdit::CreateEntity(&scene, "Plain");
+        CHECK(SceneEdit::AssignMaterial(&scene, plain, stone));
+        AssetID  material;
+        uint32_t tint = 0;
+        scene.GetMaterial(plain, &material, &tint);
+        CHECK(material == stone);
+        CHECK(tint == 0xFFFFFFFFu);
+
+        // Already tinted: only the material changes
+        const EntityID tinted = SceneEdit::CreateEntity(&scene, "Tinted");
+        scene.SetMaterial(tinted, stone, 0xFF00FF00);
+        CHECK(SceneEdit::AssignMaterial(&scene, tinted, brick));
+        scene.GetMaterial(tinted, &material, &tint);
+        CHECK(material == brick);
+        CHECK(tint == 0xFF00FF00u);
+    }
+
+    TEST_CASE("AssignMaterial refuses what would do nothing useful, and changes nothing") {
+        SceneManager scene;
+        scene.Init();
+        const AssetID  stone  = {0x1111000000000001ull, 0x8000000000000001ull};
+        const EntityID entity = SceneEdit::CreateEntity(&scene, "E");
+        scene.SetMaterial(entity, stone, 0xFF0000FF);
+
+        // An invalid material would REMOVE the component through SetMaterial — not what a drop means
+        CHECK_FALSE(SceneEdit::AssignMaterial(&scene, entity, INVALID_ASSET));
+        AssetID  material;
+        uint32_t tint = 0;
+        scene.GetMaterial(entity, &material, &tint);
+        CHECK(material == stone);
+        CHECK(tint == 0xFF0000FFu);
+
+        CHECK_FALSE(SceneEdit::AssignMaterial(&scene, INVALID_ENTITY, stone));
+        CHECK_FALSE(SceneEdit::AssignMaterial(&scene, 999u, stone)); // no such entity
+        CHECK_FALSE(SceneEdit::AssignMaterial(nullptr, entity, stone));
+        CHECK(scene.GetAllEntities(nullptr, 0) == 1);
+    }
 }

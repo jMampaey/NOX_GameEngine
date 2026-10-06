@@ -1881,7 +1881,7 @@ tests/systems/
 ```
 
 - **No folder tree** (removed 2026-10-05): it duplicated the breadcrumb. Navigation is the breadcrumb (with its subfolder menus), Back / Forward, and double-clicking folder tiles; folder tiles and breadcrumb segments are the move targets.
-- **Top:** *New* menu (Folder, Scene), *Import…* (file dialog, same copy-in as the Explorer drop), Unreal-style navigation, search (filters the current folder and below by name, case-insensitive).
+- **Top:** *New* menu (Folder, Scene, Material), *Import…* (file dialog, same copy-in as the Explorer drop), Unreal-style navigation, search (filters the current folder and below by name, case-insensitive).
   - **Back / Forward** buttons with a history of visited folders (also Alt+Left / Alt+Right and the mouse's side buttons over the panel).
   - **Breadcrumb** (Unreal-style, revised 2026-10-05): each segment is a flat button that goes there; the arrow after a segment opens a menu of its subfolders, with the one on the current path checked. The current folder is drawn in the accent colour. When the path doesn't fit, the leading segments fold into a `...` menu. Segments are drop targets (move into that folder).
 - **Grid:** tiles with a per-type icon and the file name; folders first, then by name. Double-click: folder → enter, scene → open, mesh/texture → select it in the Assets panel. Right-click: Rename (inline), Delete, Copy UUID, Reveal in Explorer, Show in Assets panel. F2 renames, Delete deletes, Backspace goes up a folder.
@@ -2024,12 +2024,20 @@ Designed 2026-10-05. A material becomes a file in `game/assets` with a `.meta` a
 - [x] **Moved here from Step 6:** the Materials panel is now the editor (list with `*` and tint swatches, texture picker over every texture asset, tint colour, Save / Revert, state line: *Saving…* / *Unsaved changes* / *Saved* / *Read-only while playing*, the changed-on-disk warning). Without any editing control nothing in Step 5 could be tried by hand. Step 6 keeps *New ▸ Material*, opening a material from the Content Browser, and the texture-slot drop.
 - [x] Tests (`test_material_editor.cpp`, the real watcher + database + registry + reloader, 18 cases): live edit without touching disk, texture request, edit-and-back is clean, save → confirmed → clean with the same data after the re-cook, a real failed write (move then save) and the retry, a failure event, edits after Save stay dirty, two saves before a poll, `SaveAll`, Revert / `RevertAll`, outside change (warns once, edit kept, Revert takes disk), Save overwrites it, editing back takes the disk version, clean hot reload, read-only while playing, delete drops the edit, move keeps it, refusals; plus `MaterialRegistry::Set` / `IsPending` / equality, the reloader hold, and the watcher's drain on shutdown
 
-**Step 6 — Editor UI**
-- [ ] *New ▸ Material* in the Content Browser (a free name, the UUID chosen up front through `RequestCreateMaterial`, rename starts); double-clicking a material opens it in the Materials panel; texture assets drop onto the texture slot; material drops onto Scene Tree entities and Scene view entities (`DraggedKind::Material` is already accepted by Inspector fields)
-- [ ] Docs; the toast rows for write failures and the changed-on-disk warning are in the table already (Steps 4–5)
-- (Done earlier: the material tile icon (Step 1), migrating `default.noxscene` (automatic, Step 4), the Materials panel as the editor (Step 5))
+**Step 6 — Editor UI** ✅
+- [x] *New ▸ Material* in the Content Browser (toolbar menu and the grid's right-click menu)
+  - `NewMaterial(folder)`: a free name from `UniquePath` ("New Material", "New Material (1)", …), the UUID generated **in the panel** and passed to `RequestCreateMaterial` with a default material (white, no texture) — the caller knows the asset ID before the file exists. Like New Folder / New Scene, the tile is selected and renaming starts when it appears; the rename keeps `.noxmat`.
+- [x] Double-clicking a material tile, or *Open* / Enter on it, opens it in the Materials panel: `onOpenMaterial` → `MaterialsPanel::Select(id)` opens the panel, selects the material and brings the window (maybe a hidden tab) to the front. Meshes and textures still reveal in the Assets panel.
+- [x] A texture dragged from the Content Browser onto the Materials panel's **Texture** field sets it (`AcceptsField(Texture)`, closed combo only, not read-only); anything else shows the red refusal.
+- [x] A material dropped onto an entity assigns it — `SceneEdit::AssignMaterial(scene, entity, material)`: keeps the entity's tint override, adds `nox.Material` if missing, refuses an invalid material (which `SetMaterial` would treat as *remove*) and an entity that doesn't exist (read back to be sure). The dropped material is requested so it loads at the next flush (a material brings its texture).
+  - **Scene Tree:** exactly one mesh *or* exactly one material (`AcceptsEntityMaterial`); applied after the tree is drawn, selects the entity, marks the scene dirty.
+  - **Scene view:** a material goes to the entity **under the cursor**. What is under the cursor is picked every frame of the drag (`PickUnderCursor`, the same pick as a click), so a material over empty space — or over a mesh that isn't loaded — is refused with the red outline *before* the button is released. Mesh drops still create entities. `onMaterialAssigned` selects the entity and marks the scene dirty. Not while playing.
+  - Inspector material fields accept a dragged material since Step 3.
+- [x] Docs (this section, the Content Browser menu text). The toast rows for write failures and the changed-on-disk warning are in the table from Steps 4–5; there is no new toast in this step (a refused drop is the red outline, not a toast).
+- (Done in earlier steps: the material tile icon (Step 1), migrating `default.noxscene` (automatic, Step 4), the Materials panel as the editor (Step 5))
+- [x] Tests (no ImGui): `AcceptsEntityMaterial` (one material only; never confused with the mesh targets), `AssignMaterial` (tint kept, component added, replaced; invalid material / entity / scene refused with nothing changed), material names in `UniquePath` and `RenameTarget`
 
-**Milestone:** every material is a `.noxmat` asset; scenes reference materials only by UUID; edits are saved deliberately with the scene, and nothing is lost by a prompt answered wrong.
+**Milestone (reached 2026-10-06):** every material is a `.noxmat` asset; scenes reference materials only by UUID; edits are saved deliberately with the scene, and nothing is lost by a prompt answered wrong.
 
 ---
 

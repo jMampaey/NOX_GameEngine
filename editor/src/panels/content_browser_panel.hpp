@@ -77,6 +77,7 @@ public:
     std::function<void(const std::string& fullPath)> onOpenScene;      // double-click / Open on a scene
     std::function<void(const std::string& fullPath)> onSceneFileMoved; // the open scene's file moved
     std::function<void(AssetID)>                     onShowInAssets;   // mesh / texture double-click
+    std::function<void(AssetID)>                     onOpenMaterial;   // material double-click / Open: edit it
     std::function<bool()>                            isEditing;        // false while playing
     // A material with unsaved edits (Phase 19): its tile shows a '*', and
     // deleting it says the edits are lost
@@ -121,6 +122,7 @@ private:
     void Activate(const BrowserItem& item); // double-click / Enter
     void NewFolder(const std::string& parent);
     void NewScene(const std::string& folder);
+    void NewMaterial(const std::string& folder);
     void Import();
     void BeginRename(const std::string& path);
     void CommitRename();

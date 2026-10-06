@@ -132,14 +132,21 @@ void SceneTreePanel::DrawEntityNode(const EntityID entity) {
 
     if (ImGui::IsItemClicked() && !renaming) m_selected = entity;
 
-    // A mesh dropped from the Content Browser: assigned after the tree is drawn
-    // (into a member: DrawEntityNode recurses, and the payload is ~4 KB)
+    // A mesh or a material dropped from the Content Browser: assigned after the
+    // tree is drawn (into a member: DrawEntityNode recurses, and the payload is ~4 KB)
     if (PanelUtils::AssetDropTarget(
-            [this](const AssetDragPayload& p) { return CanEdit() && AssetDragDrop::AcceptsEntity(p, nullptr); },
-            &m_dropScratch) &&
-        AssetDragDrop::AcceptsEntity(m_dropScratch, &m_pendingMesh)) {
-        m_pendingAction = Action::AssignMesh;
-        m_pendingTarget = entity;
+            [this](const AssetDragPayload& p) {
+                return CanEdit() && (AssetDragDrop::AcceptsEntity(p, nullptr) ||
+                                     AssetDragDrop::AcceptsEntityMaterial(p, nullptr));
+            },
+            &m_dropScratch)) {
+        if (AssetDragDrop::AcceptsEntity(m_dropScratch, &m_pendingMesh)) {
+            m_pendingAction = Action::AssignMesh;
+            m_pendingTarget = entity;
+        } else if (AssetDragDrop::AcceptsEntityMaterial(m_dropScratch, &m_pendingMaterial)) {
+            m_pendingAction = Action::AssignMaterial;
+            m_pendingTarget = entity;
+        }
     }
 
     // Right-click selects the entity too, then opens its menu
@@ -266,6 +273,15 @@ void SceneTreePanel::ApplyPendingAction() {
             m_selected       = target;
             m_revealSelected = false; // it was just under the mouse
             MarkDirty();
+            break;
+
+        case Action::AssignMaterial:
+            if (SceneEdit::AssignMaterial(m_scene, target, m_pendingMaterial)) { // keeps the tint override
+                if (m_materials) m_materials->Request(m_pendingMaterial);        // loaded at the next FlushPending
+                m_selected       = target;
+                m_revealSelected = false;
+                MarkDirty();
+            }
             break;
 
         case Action::Delete: {

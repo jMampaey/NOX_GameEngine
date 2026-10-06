@@ -20,7 +20,9 @@
 //   Duplicate         Ctrl+D               the entity and its subtree (SceneEdit::Duplicate)
 //   Delete            Del                  the entity AND its subtree
 // Dropping one mesh from the Content Browser onto an entity assigns it
-// (adds nox.Mesh if missing) and selects the entity (Phase 18, Step 4).
+// (adds nox.Mesh if missing) and selects the entity (Phase 18, Step 4); dropping
+// one material does the same for its material, keeping the entity's tint
+// override (Phase 19, Step 6).
 // Shortcuts work while the Scene Tree has focus. Everything is disabled while
 // playing (Stop would throw it away), and every edit marks the scene dirty.
 // Edits are collected while the tree is drawn and applied afterwards, so the
@@ -34,6 +36,7 @@ public:
     void SetPlayController(const PlayController* play) { m_play = play; }
     void SetSceneDocument(SceneDocument* document) { m_document = document; }
     void SetMeshRegistry(MeshRegistry* meshes) { m_meshes = meshes; } // a dropped mesh is requested
+    void SetMaterialRegistry(MaterialRegistry* materials) { m_materials = materials; } // ...and a material
 
     void Draw() override;
     [[nodiscard]] EntityID GetSelected() const { return m_selected; }
@@ -47,7 +50,7 @@ public:
     }
 
 private:
-    enum class Action { None, CreateRoot, CreateChild, Rename, Duplicate, Delete, AssignMesh };
+    enum class Action { None, CreateRoot, CreateChild, Rename, Duplicate, Delete, AssignMesh, AssignMaterial };
 
     void DrawEntityNode(EntityID entity);
     void DrawRenameField(EntityID entity);
@@ -62,6 +65,7 @@ private:
     const PlayController* m_play      = nullptr;
     SceneDocument*        m_document  = nullptr;
     MeshRegistry*         m_meshes    = nullptr;
+    MaterialRegistry*     m_materials = nullptr;
 
     EntityID m_selected       = INVALID_ENTITY;
     bool     m_revealSelected = false; // expand + scroll to m_selected on the next Draw
@@ -75,6 +79,7 @@ private:
     Action   m_pendingAction = Action::None;
     EntityID m_pendingTarget = INVALID_ENTITY;
     AssetID  m_pendingMesh;    // AssignMesh
+    AssetID  m_pendingMaterial; // AssignMaterial
 
     AssetDragPayload m_dropScratch; // a delivered drop is copied here
 };

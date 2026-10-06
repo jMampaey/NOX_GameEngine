@@ -87,6 +87,29 @@ TEST_SUITE("AssetDragDrop") {
         CHECK_FALSE(AssetDragDrop::AcceptsEntity(texture, &out));
     }
 
+    TEST_CASE("A material dropped onto an entity: exactly one material") {
+        AssetDragPayload material, two, mesh, texture;
+        AssetDragDrop::Add(material, DraggedKind::Material, Id(7), "stone");
+        AssetDragDrop::Add(two, DraggedKind::Material, Id(7), "stone");
+        AssetDragDrop::Add(two, DraggedKind::Material, Id(8), "brick");
+        AssetDragDrop::Add(mesh, DraggedKind::Mesh, Id(1), "crate");
+        AssetDragDrop::Add(texture, DraggedKind::Texture, Id(2), "wood");
+
+        AssetID out;
+        CHECK(AssetDragDrop::AcceptsEntityMaterial(material, &out));
+        CHECK(out == Id(7));
+        CHECK_FALSE(AssetDragDrop::AcceptsEntityMaterial(two, &out));
+        CHECK_FALSE(AssetDragDrop::AcceptsEntityMaterial(mesh, &out));
+        CHECK_FALSE(AssetDragDrop::AcceptsEntityMaterial(texture, &out));
+        CHECK_FALSE(AssetDragDrop::AcceptsEntityMaterial(AssetDragPayload{}, &out));
+
+        // A material is not a mesh drop and vice versa: the targets never mix them up
+        CHECK_FALSE(AssetDragDrop::AcceptsSceneView(material));
+        CHECK_FALSE(AssetDragDrop::AcceptsEntity(material, &out));
+        CHECK(AssetDragDrop::AcceptsField(material, AssetType::Material, &out));
+        CHECK_FALSE(AssetDragDrop::AcceptsField(material, AssetType::Mesh, &out));
+    }
+
     TEST_CASE("DropPoint: hit, then ground plane, then the fallback distance") {
         const Ray down = {{0.f, 10.f, 0.f}, {0.f, -1.f, 0.f}};
         CHECK(Near(AssetDragDrop::DropPoint(down, 4.f), {0.f, 6.f, 0.f}));   // hit an entity 4 m away

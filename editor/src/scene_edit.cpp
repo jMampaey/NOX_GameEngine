@@ -85,4 +85,19 @@ EntityID Duplicate(IScene* scene, const EntityID entity) {
     return copy;
 }
 
+bool AssignMaterial(IScene* scene, const EntityID entity, const AssetID& material) {
+    if (!scene || entity == INVALID_ENTITY || !material.IsValid()) return false;
+
+    AssetID  current;
+    uint32_t tint = 0xFFFFFFFF;
+    scene->GetMaterial(entity, &current, &tint); // an entity without the component reports white
+
+    scene->SetMaterial(entity, material, tint);
+
+    // SetMaterial ignores an entity that doesn't exist: read it back to know
+    AssetID applied;
+    scene->GetMaterial(entity, &applied, nullptr);
+    return applied == material;
+}
+
 } // namespace SceneEdit

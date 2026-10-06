@@ -124,6 +124,8 @@ struct EditorUI {
         inspector.SetMaterialRegistry(materialRegistry);
         materials.SetMaterialRegistry(materialRegistry);
         contentBrowser.SetMaterialRegistry(materialRegistry); // textures referenced through materials
+        sceneView.SetMaterialRegistry(materialRegistry);      // a material dropped onto an entity is requested
+        sceneTree.SetMaterialRegistry(materialRegistry);
         InitMaterialEditor();
     }
 

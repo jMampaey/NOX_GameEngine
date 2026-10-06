@@ -9,6 +9,7 @@
 #include "i_debug_draw.hpp"
 #include "play_controller.hpp"
 #include "i_scene.hpp"
+#include "material_registry.hpp"
 #include "mesh_registry.hpp"
 #include "picking.hpp"
 #include <functional>
@@ -55,6 +56,7 @@ public:
     // empty space.
     void SetScene(IScene* scene) { m_scene = scene; }
     void SetMeshRegistry(MeshRegistry* meshes) { m_meshes = meshes; }
+    void SetMaterialRegistry(MaterialRegistry* materials) { m_materials = materials; } // a dropped material is requested
     std::function<void(EntityID)> onEntityPicked;
 
     // Drag and drop (Phase 18, Step 4): meshes dropped from the Content
@@ -65,6 +67,13 @@ public:
     // onEntitiesCreated receives them (EditorUI selects one and marks the
     // scene dirty).
     std::function<void(const std::vector<EntityID>&)> onEntitiesCreated;
+
+    // A material dropped from the Content Browser onto the entity under the
+    // cursor (Phase 19, Step 6): assigned to it, its tint override kept. A
+    // material over empty space is refused like any wrong drop — the red
+    // outline shows before letting go. onMaterialAssigned receives the entity
+    // (EditorUI selects it and marks the scene dirty). Not while playing.
+    std::function<void(EntityID)> onMaterialAssigned;
 
     // Gizmo: translate / rotate / scale the selected entity in the Scene view.
     // getSelected returns the current selection; onTransformEdited is called
@@ -109,8 +118,12 @@ private:
     // imageHovered: the image itself was hovered (sampled right after it)
     void HandlePicking(const ImVec2& imageMin, const ImVec2& imageSize, bool imageHovered);
 
-    // Mesh drops onto the image (see onEntitiesCreated)
+    // Mesh and material drops onto the image (see onEntitiesCreated, onMaterialAssigned)
     void HandleAssetDrop(const ImVec2& imageMin, const ImVec2& imageSize);
+
+    // The (loaded) mesh entity under the mouse, or INVALID_ENTITY; *outDistance
+    // receives the ray distance of the hit
+    [[nodiscard]] EntityID PickUnderCursor(const ImVec2& imageMin, const ImVec2& imageSize, float* outDistance) const;
 
     // World-space ray from the editor camera through the mouse, for the image
     // at imageMin / imageSize (the matrices the view was rendered with)
@@ -132,6 +145,7 @@ private:
     PlayController* m_play = nullptr;
     IScene*       m_scene   = nullptr;
     MeshRegistry* m_meshes  = nullptr;
+    MaterialRegistry* m_materials = nullptr;
     bool          m_pickArmed = false; // left button went down on the image
     bool         m_hovered = false;
     bool         m_visible = true;

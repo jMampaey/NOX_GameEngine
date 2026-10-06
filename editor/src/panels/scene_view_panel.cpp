@@ -124,27 +124,63 @@ Ray SceneViewPanel::MouseRay(const ImVec2& imageMin, const ImVec2& imageSize) co
     return Picking::RayFromViewport(ndcX, ndcY, camera.GetViewMatrix(), EditorCamera::GetProjMatrix(aspect));
 }
 
+EntityID SceneViewPanel::PickUnderCursor(const ImVec2& imageMin, const ImVec2& imageSize, float* outDistance) const {
+    if (!m_scene || !m_meshes || !m_renderer) return INVALID_ENTITY;
+
+    // Whatever the cursor points at, if it is a (loaded) mesh entity
+    const auto bounds = [this](const AssetID& mesh, vec3* outMin, vec3* outMax) {
+        const MeshHandle handle = m_meshes->Get(mesh);
+        return handle != INVALID_MESH && m_renderer->GetMeshBounds(handle, outMin, outMax);
+    };
+    float          distance = 0.f;
+    const EntityID hit      = Picking::PickEntity(m_scene, MouseRay(imageMin, imageSize), bounds, &distance);
+    if (hit != INVALID_ENTITY && outDistance) *outDistance = distance;
+    return hit;
+}
+
 void SceneViewPanel::HandleAssetDrop(const ImVec2& imageMin, const ImVec2& imageSize) {
     // Edits made while playing would be thrown away by Stop
     const bool canEdit = m_scene && (!m_play || m_play->IsEditing());
+
+    // A material is dropped ONTO an entity, so what is under the cursor decides
+    // whether the drop is accepted — found every frame of the drag, so a drop
+    // on empty space shows the red "refused" outline before the button is released
+    EntityID materialTarget = INVALID_ENTITY;
+    if (canEdit && ImGui::IsMouseHoveringRect(imageMin, {imageMin.x + imageSize.x, imageMin.y + imageSize.y}))
+        if (const AssetDragPayload* carried = PanelUtils::PeekAssetDrag();
+            carried && AssetDragDrop::AcceptsEntityMaterial(*carried, nullptr))
+            materialTarget = PickUnderCursor(imageMin, imageSize, nullptr);
+
     AssetDragPayload drop;
     if (!PanelUtils::AssetDropTarget(
-            [canEdit](const AssetDragPayload& p) { return canEdit && AssetDragDrop::AcceptsSceneView(p); }, &drop))
+            [&](const AssetDragPayload& p) {
+                if (!canEdit) return false;
+                if (AssetDragDrop::AcceptsSceneView(p)) return true; // meshes: new entities
+                return AssetDragDrop::AcceptsEntityMaterial(p, nullptr) && materialTarget != INVALID_ENTITY;
+            },
+            &drop))
         return;
+
+    // ── A material onto the entity under the cursor ────────────────────────
+    if (AssetID material; AssetDragDrop::AcceptsEntityMaterial(drop, &material)) {
+        if (materialTarget == INVALID_ENTITY || !SceneEdit::AssignMaterial(m_scene, materialTarget, material)) return;
+        if (m_materials) m_materials->Request(material); // loaded at the next FlushPending
+        char name[128] = {};
+        m_scene->GetEntityName(materialTarget, name, sizeof(name));
+        Log::Info("Scene: assigned a dropped material to '{}'", name);
+        if (onMaterialAssigned) onMaterialAssigned(materialTarget);
+        return;
+    }
+
+    // ── Meshes: new entities ───────────────────────────────────────────────
     if (!AssetDragDrop::AcceptsSceneView(drop)) return; // the delivered copy, checked again (count is bounded)
 
     const Ray ray = MouseRay(imageMin, imageSize);
 
     // On whatever the cursor points at, if it is a (loaded) mesh entity
     float hitDistance = -1.f;
-    if (m_meshes && m_renderer) {
-        const auto bounds = [this](const AssetID& mesh, vec3* outMin, vec3* outMax) {
-            const MeshHandle handle = m_meshes->Get(mesh);
-            return handle != INVALID_MESH && m_renderer->GetMeshBounds(handle, outMin, outMax);
-        };
-        float distance = 0.f;
-        if (Picking::PickEntity(m_scene, ray, bounds, &distance) != INVALID_ENTITY) hitDistance = distance;
-    }
+    float distance    = 0.f;
+    if (PickUnderCursor(imageMin, imageSize, &distance) != INVALID_ENTITY) hitDistance = distance;
 
     constexpr float kSpacing = 2.f; // metres between meshes dropped together
     const vec3              center    = AssetDragDrop::DropPoint(ray, hitDistance);

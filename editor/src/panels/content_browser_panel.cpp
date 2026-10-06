@@ -321,6 +321,7 @@ void ContentBrowserPanel::DrawToolbar() {
     if (ImGui::BeginPopup(kNewMenu)) {
         if (ImGui::MenuItem("Folder")) NewFolder(m_model.CurrentFolder());
         if (ImGui::MenuItem("Scene")) NewScene(m_model.CurrentFolder());
+        if (ImGui::MenuItem("Material")) NewMaterial(m_model.CurrentFolder());
         ImGui::EndPopup();
     }
     ImGui::SameLine();
@@ -698,8 +699,10 @@ void ContentBrowserPanel::DrawTileContextMenu() {
     const std::vector<const BrowserItem*> selection = m_model.SelectedItems();
     const BrowserItem* single = selection.size() == 1 ? selection[0] : nullptr;
 
-    if (single && (single->kind == BrowserItemKind::Folder || single->kind == BrowserItemKind::Scene)) {
-        const bool canOpen = single->kind == BrowserItemKind::Folder || Editing();
+    if (single && (single->kind == BrowserItemKind::Folder || single->kind == BrowserItemKind::Scene ||
+                   single->kind == BrowserItemKind::Material)) {
+        // A scene can't be opened while playing (Stop would undo it); a folder or material can
+        const bool canOpen = single->kind != BrowserItemKind::Scene || Editing();
         if (ImGui::MenuItem("Open", "Enter", false, canOpen)) Activate(*single);
         ImGui::Separator();
     }
@@ -726,6 +729,7 @@ void ContentBrowserPanel::DrawGridContextMenu() {
     if (!ImGui::BeginPopup(kGridContextMenu)) return;
     if (ImGui::MenuItem("New Folder")) NewFolder(m_model.CurrentFolder());
     if (ImGui::MenuItem("New Scene")) NewScene(m_model.CurrentFolder());
+    if (ImGui::MenuItem("New Material")) NewMaterial(m_model.CurrentFolder());
     if (ImGui::MenuItem("Import...")) Import();
     ImGui::Separator();
     if (ImGui::MenuItem("Reveal in Explorer")) RevealInExplorer(m_model.CurrentFolder(), true);
@@ -866,9 +870,11 @@ void ContentBrowserPanel::Activate(const BrowserItem& item) {
             // Opening while playing would be thrown away by Stop
             if (Editing() && onOpenScene) onOpenScene(FullPath(item.path));
             break;
+        case BrowserItemKind::Material:
+            if (onOpenMaterial) onOpenMaterial(item.id); // the Materials panel, with it selected
+            break;
         case BrowserItemKind::Mesh:
         case BrowserItemKind::Texture:
-        case BrowserItemKind::Material: // until the Materials panel edits material assets (Step 6)
             if (onShowInAssets) onShowInAssets(item.id);
             break;
     }
@@ -886,6 +892,14 @@ void ContentBrowserPanel::NewFolder(const std::string& parent) {
 void ContentBrowserPanel::NewScene(const std::string& folder) {
     const std::string path = m_model.UniquePath(folder, "New Scene", ".noxscene");
     m_watcher->RequestCreateScene(path);
+    m_renameAfterCreate = path;
+}
+
+void ContentBrowserPanel::NewMaterial(const std::string& folder) {
+    // The UUID is chosen here, not by the watcher: the file can be created and
+    // renamed without waiting for a scan to tell us what its ID turned out to be
+    const std::string path = m_model.UniquePath(folder, "New Material", NOXMAT_SOURCE_EXTENSION);
+    m_watcher->RequestCreateMaterial(path, MaterialSource{}, AssetID::Generate()); // white, no texture
     m_renameAfterCreate = path;
 }
 

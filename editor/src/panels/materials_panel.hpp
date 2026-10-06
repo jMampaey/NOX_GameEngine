@@ -15,6 +15,8 @@
 //     at once to every entity using the material, but are only written when
 //     saved — the Save button here, or Ctrl+S (which also saves the scene).
 //   - Revert goes back to what is on disk.
+//   - A texture dragged from the Content Browser onto the Texture field sets it
+//     (only a texture: anything else gets the red "refused" outline).
 //   - Read-only while playing: materials are assets, not scene state, so Stop
 //     could not undo an edit made in Play.
 //   - If the file changed on disk while there are unsaved edits, the panel
@@ -33,9 +35,11 @@ public:
     void SetAssetDatabase(const AssetDatabase* db) { m_assetDatabase    = db; }
     void SetMaterialEditor(MaterialEditor* editor) { m_editor           = editor; }
 
-    // Opens the panel with this material selected
+    // Opens the panel with this material selected, and brings it to the front
+    // (it may be a hidden tab) — the Content Browser's double-click
     void Select(const AssetID& id) {
-        m_selected = id;
+        m_selected  = id;
+        m_focusNext = true;
         SetOpen(true);
     }
 
@@ -53,4 +57,5 @@ private:
     const AssetDatabase* m_assetDatabase    = nullptr;
     MaterialEditor*      m_editor           = nullptr;
     AssetID              m_selected;
+    bool                 m_focusNext = false;
 };

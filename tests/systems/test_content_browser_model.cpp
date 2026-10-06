@@ -311,6 +311,34 @@ TEST_SUITE("ContentBrowserModel") {
         CHECK(p.model.UniquePath("", "Meshes", "") == "Meshes (1)"); // "meshes" exists
         CHECK(p.model.UniquePath("scenes", "Arena", ".noxscene") == "scenes/Arena (1).noxscene");
         CHECK(p.model.UniquePath("scenes", "New Scene", ".noxscene") == "scenes/New Scene.noxscene");
+
+        // Materials share the rule (Phase 19: New > Material)
+        AddAsset(p.db, 30, AssetType::Material, "materials/New Material.noxmat");
+        p.listing.folders.push_back("materials");
+        p.model.Rebuild(p.db, p.listing);
+        CHECK(p.model.UniquePath("materials", "New Material", ".noxmat") == "materials/New Material (1).noxmat");
+        CHECK(p.model.UniquePath("materials", "new material", ".noxmat") == "materials/new material (1).noxmat");
+        CHECK(p.model.UniquePath("", "New Material", ".noxmat") == "New Material.noxmat");
+    }
+
+    TEST_CASE("Renaming a material tile keeps .noxmat and refuses a taken name") {
+        Project p;
+        AddAsset(p.db, 30, AssetType::Material, "materials/stone.noxmat");
+        AddAsset(p.db, 31, AssetType::Material, "materials/brick.noxmat");
+        p.listing.folders.push_back("materials");
+        p.model.Rebuild(p.db, p.listing);
+        REQUIRE(p.model.SetCurrentFolder("materials"));
+        REQUIRE(p.model.Items().size() == 2);
+
+        const BrowserItem stone = p.model.Items()[1]; // brick, stone
+        REQUIRE(stone.kind == BrowserItemKind::Material);
+        REQUIRE(stone.name == "stone");
+        std::string target, error;
+        CHECK(p.model.RenameTarget(stone, "granite", &target, &error));
+        CHECK(target == "materials/granite.noxmat");
+        CHECK_FALSE(p.model.RenameTarget(stone, "Brick", &target, &error)); // case-insensitive clash
+        CHECK(p.model.RenameTarget(stone, "STONE", &target, &error));       // case-only rename
+        CHECK(target == "materials/STONE.noxmat");
     }
 
     TEST_CASE("RenameTarget keeps the extension and refuses bad or taken names") {

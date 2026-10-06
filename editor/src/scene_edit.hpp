@@ -30,4 +30,11 @@ namespace SceneEdit {
     // root, or INVALID_ENTITY on failure.
     EntityID Duplicate(IScene* scene, EntityID entity);
 
+    // Give an entity a material asset (Phase 19, Step 6: dropped from the
+    // Content Browser). Its tint override is kept — only the material changes —
+    // and an entity without nox.Material gets one. False, changing nothing, for
+    // an invalid material or entity (an invalid material would REMOVE the
+    // component, which is not what a drop means).
+    bool AssignMaterial(IScene* scene, EntityID entity, const AssetID& material);
+
 } // namespace SceneEdit
