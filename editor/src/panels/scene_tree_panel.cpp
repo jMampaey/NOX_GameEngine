@@ -179,8 +179,7 @@ void SceneTreePanel::DrawRenameField(const EntityID entity) {
 
     if (committed) {
         if (m_renameBuffer[0] != '\0') {
-            m_scene->SetEntityName(entity, m_renameBuffer);
-            MarkDirty();
+            m_commands->RenameEntity(entity, m_renameBuffer); // an unchanged name records nothing
         }
         m_renaming = INVALID_ENTITY;
     } else if (ImGui::IsItemDeactivated()) {
@@ -244,13 +243,13 @@ void SceneTreePanel::ApplyPendingAction() {
         case Action::CreateRoot:
         case Action::CreateChild: {
             const EntityID parent  = action == Action::CreateChild ? target : INVALID_ENTITY;
-            const EntityID created = SceneEdit::CreateEntity(m_scene, "Entity", parent);
+            const EntityID created = m_commands->CreateEntity("Entity", parent);
+            if (created == INVALID_ENTITY) break;
             m_selected = created;
             // Start typing a name straight away
             m_renaming          = created;
             m_renameFocusNeeded = true;
             snprintf(m_renameBuffer, sizeof(m_renameBuffer), "Entity");
-            MarkDirty();
             break;
         }
 
@@ -261,26 +260,21 @@ void SceneTreePanel::ApplyPendingAction() {
             break;
 
         case Action::Duplicate:
-            if (const EntityID copy = SceneEdit::Duplicate(m_scene, target); copy != INVALID_ENTITY) {
-                m_selected = copy;
-                MarkDirty();
-            }
+            if (const EntityID copy = m_commands->Duplicate(target); copy != INVALID_ENTITY) m_selected = copy;
             break;
 
         case Action::AssignMesh:
-            m_scene->SetMesh(target, m_pendingMesh); // adds nox.Mesh if the entity has none
+            m_commands->SetMesh(target, m_pendingMesh); // adds nox.Mesh if the entity has none
             if (m_meshes) m_meshes->Request(m_pendingMesh);
             m_selected       = target;
             m_revealSelected = false; // it was just under the mouse
-            MarkDirty();
             break;
 
         case Action::AssignMaterial:
-            if (SceneEdit::AssignMaterial(m_scene, target, m_pendingMaterial)) { // keeps the tint override
-                if (m_materials) m_materials->Request(m_pendingMaterial);        // loaded at the next FlushPending
+            if (m_commands->AssignMaterial(target, m_pendingMaterial)) {   // keeps the tint override
+                if (m_materials) m_materials->Request(m_pendingMaterial); // loaded at the next FlushPending
                 m_selected       = target;
                 m_revealSelected = false;
-                MarkDirty();
             }
             break;
 
@@ -290,10 +284,8 @@ void SceneTreePanel::ApplyPendingAction() {
             if (SceneEdit::IsInSubtree(m_scene, target, m_renaming)) m_renaming = INVALID_ENTITY;
             char name[64];
             m_scene->GetEntityName(target, name, sizeof(name));
-            if (const uint32_t deleted = SceneEdit::DeleteSubtree(m_scene, target); deleted > 0) {
+            if (const uint32_t deleted = m_commands->DeleteSubtree(target); deleted > 0)
                 Log::Info("Scene: deleted '{}' ({} entities)", name, deleted);
-                MarkDirty();
-            }
             break;
         }
     }

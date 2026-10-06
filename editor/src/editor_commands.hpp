@@ -13,8 +13,9 @@
 //
 // The one way the editor changes the scene. Each call builds a command,
 // runs it and records it on the UndoStack, so panels never call IScene
-// setters for an edit. This file holds the component commands (Step 3);
-// structure commands (create / delete / duplicate) follow in Step 4.
+// setters for an edit. Component commands came in Step 3, structure
+// commands (create, duplicate, delete, rename, mesh and material drops) in
+// Step 4.
 //
 // Commands keep the entity's EntityUUID, the component's type ID and name,
 // and the component bytes before and after — never an EntityID or a
@@ -67,6 +68,36 @@ public:
     // Removes an unresolved component (kept as JSON); undo puts it back
     bool RemoveUnresolvedComponent(EntityID entity, const char* name);
 
+    // ── Structure edits (Step 4) ───────────────────────────────────────────
+    // Each one is a single undo step. The returned entity is valid until the
+    // next change of the scene; selection code should keep it, not cache it.
+
+    // A new entity as the last child of parent (INVALID_ENTITY = a root)
+    EntityID CreateEntity(const char* name, EntityID parent = INVALID_ENTITY);
+
+    // A copy of the entity and its descendants after the original's siblings.
+    // The copy gets new UUIDs; redo brings back those same UUIDs.
+    EntityID Duplicate(EntityID entity);
+
+    // Deletes the entity and its descendants; undo puts the subtree back at
+    // the same place among its siblings, with the same UUIDs. Returns how
+    // many entities were deleted.
+    uint32_t DeleteSubtree(EntityID entity);
+
+    // A null, empty or unchanged name records nothing
+    bool RenameEntity(EntityID entity, const char* name);
+
+    // Drops from the Content Browser: the mesh / material field of nox.Mesh
+    // / nox.Material, adding the component if needed (the tint override is
+    // kept). False for an invalid asset or entity.
+    bool SetMesh(EntityID entity, const AssetID& mesh);
+    bool AssignMaterial(EntityID entity, const AssetID& material);
+
+    // Records entities someone already created (the Scene view's mesh drop
+    // creates and positions them itself) as one step. Each entry is the root
+    // of a new subtree.
+    bool RecordCreated(const std::vector<EntityID>& roots, std::string label);
+
     // ── Helpers ────────────────────────────────────────────────────────────
 
     // The component's current bytes, empty if the entity doesn't have it
@@ -87,6 +118,11 @@ public:
 private:
     // Runs the command through the stack (or directly without one)
     bool Run(std::unique_ptr<ICommand> command);
+
+    // Sets one AssetID field of a component, adding the component first if
+    // the entity has none (Add + Set in one step)
+    bool SetAssetField(EntityID entity, const char* component, const char* field, const AssetID& value,
+                       std::string label);
 
     IScene*    m_scene = nullptr;
     UndoStack* m_stack = nullptr;
@@ -184,6 +220,80 @@ namespace EditCommands {
         std::string m_name;
         std::string m_json;
         std::string m_label;
+    };
+
+    // A whole subtree, saved as text with its UUIDs (Decision B). Insert
+    // loads it back under its parent at its old place among the siblings;
+    // Remove deletes it by its root's UUID.
+    //   - Kind::Create: Execute inserts, Undo removes (create, duplicate, drops)
+    //   - Kind::Delete: Execute removes, Undo inserts
+    class Subtree final : public ICommand {
+    public:
+        enum class Kind : uint32_t { Create, Delete };
+
+        // Captures `root` as it is now. alreadyApplied: the entities exist
+        // already (a create that just happened) — the first Execute does
+        // nothing. Check Valid() before using it.
+        Subtree(IScene& scene, EntityID root, Kind kind, std::string label, bool alreadyApplied);
+
+        [[nodiscard]] bool Valid() const { return m_valid; }
+
+        bool Execute() override;
+        bool Undo() override;
+        [[nodiscard]] std::string Label() const override { return m_label; }
+        [[nodiscard]] size_t SizeBytes() const override;
+
+    private:
+        bool Insert() const;
+        bool Remove() const;
+
+        IScene&     m_scene;
+        Kind        m_kind;
+        std::string m_text;       // SaveSubtreeToString, UUIDs included
+        EntityUUID  m_root;
+        EntityUUID  m_parent;     // INVALID_ENTITY_UUID: a root
+        uint32_t    m_rank = 0;   // position among its siblings
+        std::string m_label;
+        bool        m_skipExecute = false;
+        bool        m_valid       = false;
+    };
+
+    class Rename final : public ICommand {
+    public:
+        Rename(IScene& scene, const EntityUUID& entity, std::string before, std::string after, std::string label);
+
+        bool Execute() override { return Apply(m_after); }
+        bool Undo() override { return Apply(m_before); }
+        [[nodiscard]] std::string Label() const override { return m_label; }
+        [[nodiscard]] size_t SizeBytes() const override;
+
+    private:
+        bool Apply(const std::string& name) const;
+
+        IScene&     m_scene;
+        EntityUUID  m_entity;
+        std::string m_before;
+        std::string m_after;
+        std::string m_label;
+    };
+
+    // Several commands as one step: run in order, undone in reverse. If one
+    // fails, the ones already applied are rolled back and the whole step fails.
+    class Composite final : public ICommand {
+    public:
+        explicit Composite(std::string label) : m_label(std::move(label)) {}
+
+        void Add(std::unique_ptr<ICommand> command) { m_commands.push_back(std::move(command)); }
+        [[nodiscard]] bool Empty() const { return m_commands.empty(); }
+
+        bool Execute() override;
+        bool Undo() override;
+        [[nodiscard]] std::string Label() const override { return m_label; }
+        [[nodiscard]] size_t SizeBytes() const override;
+
+    private:
+        std::vector<std::unique_ptr<ICommand>> m_commands;
+        std::string                            m_label;
     };
 
 } // namespace EditCommands

@@ -83,8 +83,9 @@ public:
     std::function<EntityID()>     getSelected;
     std::function<void(EntityID)> onTransformEdited;
 
-    // Gizmo drags go on the undo stack through these, one step per drag
-    // (Phase 20). Without them the gizmo still edits, but not undoably.
+    // Gizmo drags, material drops and mesh drops go on the undo stack through
+    // these (Phase 20): one step per drag or drop. Without them the view still
+    // edits, but not undoably.
     void SetCommands(EditorCommands* commands) { m_commands = commands; }
 
     // The gizmo's settings (operation, space, snap steps) — public so a menu

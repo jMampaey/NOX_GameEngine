@@ -9,6 +9,8 @@
 #include "selection_outline.hpp"
 #include "editor_theme.hpp"
 
+#include <string>
+
 void SceneViewPanel::Draw() {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
     const bool visible = ImGui::Begin(GetName(), OpenFlag());
@@ -163,7 +165,10 @@ void SceneViewPanel::HandleAssetDrop(const ImVec2& imageMin, const ImVec2& image
 
     // ── A material onto the entity under the cursor ────────────────────────
     if (AssetID material; AssetDragDrop::AcceptsEntityMaterial(drop, &material)) {
-        if (materialTarget == INVALID_ENTITY || !SceneEdit::AssignMaterial(m_scene, materialTarget, material)) return;
+        if (materialTarget == INVALID_ENTITY) return;
+        const bool assigned = m_commands ? m_commands->AssignMaterial(materialTarget, material) // one undo step
+                                         : SceneEdit::AssignMaterial(m_scene, materialTarget, material);
+        if (!assigned) return;
         if (m_materials) m_materials->Request(material); // loaded at the next FlushPending
         char name[128] = {};
         m_scene->GetEntityName(materialTarget, name, sizeof(name));
@@ -196,6 +201,14 @@ void SceneViewPanel::HandleAssetDrop(const ImVec2& imageMin, const ImVec2& image
         m_scene->SetMesh(entity, item.id);
         if (m_meshes) m_meshes->Request(item.id); // loaded at the next FlushPending
         created.push_back(entity);
+    }
+    // All of them are one undo step
+    if (m_commands && !created.empty()) {
+        char name[64] = {};
+        m_scene->GetEntityName(created.front(), name, sizeof(name));
+        m_commands->RecordCreated(created, created.size() == 1
+                                               ? "Drop \"" + std::string(name) + "\""
+                                               : "Drop " + std::to_string(created.size()) + " meshes");
     }
     Log::Info("Scene: created {} entit{} from dropped meshes", created.size(), created.size() == 1 ? "y" : "ies");
     if (!created.empty() && onEntitiesCreated) onEntitiesCreated(created);

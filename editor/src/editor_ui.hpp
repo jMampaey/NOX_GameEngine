@@ -96,6 +96,7 @@ struct EditorUI {
         commands.SetScene(scene);
         commands.SetUndoStack(&undoStack);
         inspector.SetCommands(&commands);
+        sceneTree.SetCommands(&commands);
         sceneView.SetCommands(&commands);
     }
 

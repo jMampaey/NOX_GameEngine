@@ -73,6 +73,7 @@ target_sources(engine.tests PRIVATE
         systems/test_material_editor.cpp
         systems/test_undo_stack.cpp
         systems/test_editor_commands.cpp
+        systems/test_structure_commands.cpp
 
         # shared helpers (headers — listed so they show up in the IDE)
         support/stub_renderer.hpp

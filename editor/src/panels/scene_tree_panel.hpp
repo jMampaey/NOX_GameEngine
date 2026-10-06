@@ -7,6 +7,7 @@
 #include "asset_drag_drop.hpp"
 #include "play_controller.hpp"
 #include "scene_document.hpp"
+#include "editor_commands.hpp"
 #include "types.hpp"
 
 // ── SceneTreePanel ─────────────────────────────────────────────────────────
@@ -27,6 +28,9 @@
 // playing (Stop would throw it away), and every edit marks the scene dirty.
 // Edits are collected while the tree is drawn and applied afterwards, so the
 // hierarchy never changes in the middle of being walked.
+//
+// Undo (Phase 20, Step 4): every edit goes through EditorCommands and is one
+// undo step. Without commands set, the tree only shows and selects.
 
 class SceneTreePanel : public EditorPanel {
 public:
@@ -37,6 +41,7 @@ public:
     void SetSceneDocument(SceneDocument* document) { m_document = document; }
     void SetMeshRegistry(MeshRegistry* meshes) { m_meshes = meshes; } // a dropped mesh is requested
     void SetMaterialRegistry(MaterialRegistry* materials) { m_materials = materials; } // ...and a material
+    void SetCommands(EditorCommands* commands) { m_commands = commands; }
 
     void Draw() override;
     [[nodiscard]] EntityID GetSelected() const { return m_selected; }
@@ -58,14 +63,14 @@ private:
     void HandleShortcuts();
     void ApplyPendingAction();
 
-    [[nodiscard]] bool CanEdit() const { return m_scene && (!m_play || m_play->IsEditing()); }
-    void MarkDirty() const { if (m_document) m_document->MarkDirty(); }
+    [[nodiscard]] bool CanEdit() const { return m_scene && m_commands && (!m_play || m_play->IsEditing()); }
 
     IScene*               m_scene     = nullptr;
     const PlayController* m_play      = nullptr;
     SceneDocument*        m_document  = nullptr;
     MeshRegistry*         m_meshes    = nullptr;
     MaterialRegistry*     m_materials = nullptr;
+    EditorCommands*       m_commands  = nullptr; // every edit (EditorCommands::onChanged marks the document dirty)
 
     EntityID m_selected       = INVALID_ENTITY;
     bool     m_revealSelected = false; // expand + scroll to m_selected on the next Draw

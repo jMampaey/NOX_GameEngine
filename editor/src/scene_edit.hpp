@@ -18,7 +18,9 @@ namespace SceneEdit {
     // Delete an entity AND all of its descendants (children first). This is
     // what the editor's Delete does; IScene::DestroyEntity alone would move
     // the children up to the deleted entity's parent instead.
-    // Returns the number of entities deleted.
+    // The remaining siblings are renumbered 0..n-1, so sibling orders never
+    // have gaps (or, after a later create, duplicates). Returns the number of
+    // entities deleted.
     uint32_t DeleteSubtree(IScene* scene, EntityID root);
 
     // True if entity is root or one of its descendants

@@ -1,5 +1,8 @@
 ﻿#include "editor_commands.hpp"
 #include "component_edit.hpp"
+#include "scene_edit.hpp"
+#include "scene_serializer.hpp"
+#include "log.hpp"
 
 #include <cstring>
 #include <memory>
@@ -13,6 +16,21 @@ const ComponentInfo* CurrentInfo(IScene& scene, const ComponentTypeID type, cons
     const ComponentRegistry* registry = scene.GetComponentRegistry();
     const ComponentInfo*     info     = registry ? registry->Find(type) : nullptr;
     return info && info->size == size ? info : nullptr;
+}
+
+// Children of `parent` (roots for INVALID_ENTITY), in sibling order
+std::vector<EntityID> Siblings(IScene& scene, const EntityID parent) {
+    std::vector<EntityID> result;
+    if (parent == INVALID_ENTITY) {
+        result.resize(scene.GetAllEntities(nullptr, 0));
+        if (!result.empty()) result.resize(scene.GetRootEntities(result.data(), static_cast<uint32_t>(result.size())));
+    } else {
+        uint32_t count = 0;
+        scene.GetChildren(parent, nullptr, 0, &count);
+        result.resize(count);
+        if (count > 0) scene.GetChildren(parent, result.data(), count, &count);
+    }
+    return result;
 }
 
 } // namespace
@@ -141,6 +159,107 @@ size_t RemoveUnresolved::SizeBytes() const {
     return sizeof(*this) + m_name.size() + m_json.size() + m_label.size();
 }
 
+// ── Subtree ────────────────────────────────────────────────────────────────
+
+Subtree::Subtree(IScene& scene, const EntityID root, const Kind kind, std::string label, const bool alreadyApplied)
+    : m_scene(scene), m_kind(kind), m_label(std::move(label)), m_skipExecute(alreadyApplied) {
+    m_root = scene.GetEntityUUID(root);
+    if (!m_root.IsValid()) return;
+    if (const SceneResult saved = SceneSerializer::SaveSubtreeToString(m_text, root, &scene); !saved.ok) {
+        Log::Error("Undo: could not capture '{}': {}", EntityName(scene, root), saved.message);
+        return;
+    }
+    const EntityID parent = scene.GetParent(root);
+    m_parent              = parent != INVALID_ENTITY ? scene.GetEntityUUID(parent) : INVALID_ENTITY_UUID;
+    const std::vector<EntityID> siblings = Siblings(scene, parent);
+    for (uint32_t i = 0; i < siblings.size(); ++i)
+        if (siblings[i] == root) m_rank = i;
+    m_valid = true;
+}
+
+bool Subtree::Insert() const {
+    EntityID parent = INVALID_ENTITY;
+    if (m_parent.IsValid()) {
+        parent = m_scene.FindEntityByUUID(m_parent);
+        if (parent == INVALID_ENTITY) return false; // the parent is gone
+    }
+    std::vector<EntityID> siblings = Siblings(m_scene, parent);
+
+    EntityID root = INVALID_ENTITY;
+    if (const SceneResult loaded = SceneSerializer::LoadAdditiveFromString(
+            m_text.data(), m_text.size(), &m_scene, parent, &root, SceneSerializer::UUIDMode::Keep);
+        !loaded.ok || root == INVALID_ENTITY) {
+        if (!loaded.ok) Log::Warning("Undo: could not restore '{}': {}", m_label, loaded.message);
+        return false;
+    }
+
+    // Back at its old place: renumber the siblings 0..n with it inserted.
+    // Saved files store the position, not these numbers, so the scene's text
+    // is exactly what it was.
+    const size_t rank = m_rank < siblings.size() ? m_rank : siblings.size();
+    siblings.insert(siblings.begin() + static_cast<std::ptrdiff_t>(rank), root);
+    for (uint32_t i = 0; i < siblings.size(); ++i) m_scene.SetSiblingOrder(siblings[i], i);
+    return true;
+}
+
+bool Subtree::Remove() const {
+    const EntityID root = m_scene.FindEntityByUUID(m_root);
+    return root != INVALID_ENTITY && SceneEdit::DeleteSubtree(&m_scene, root) > 0;
+}
+
+bool Subtree::Execute() {
+    if (m_skipExecute) { // the entities were created before the command
+        m_skipExecute = false;
+        return true;
+    }
+    return m_kind == Kind::Create ? Insert() : Remove();
+}
+
+bool Subtree::Undo() { return m_kind == Kind::Create ? Remove() : Insert(); }
+
+size_t Subtree::SizeBytes() const { return sizeof(*this) + m_text.size() + m_label.size(); }
+
+// ── Rename ─────────────────────────────────────────────────────────────────
+
+Rename::Rename(IScene& scene, const EntityUUID& entity, std::string before, std::string after, std::string label)
+    : m_scene(scene), m_entity(entity), m_before(std::move(before)), m_after(std::move(after)),
+      m_label(std::move(label)) {}
+
+bool Rename::Apply(const std::string& name) const {
+    const EntityID entity = m_scene.FindEntityByUUID(m_entity);
+    if (entity == INVALID_ENTITY) return false;
+    m_scene.SetEntityName(entity, name.c_str());
+    return true;
+}
+
+size_t Rename::SizeBytes() const { return sizeof(*this) + m_before.size() + m_after.size() + m_label.size(); }
+
+// ── Composite ──────────────────────────────────────────────────────────────
+
+bool Composite::Execute() {
+    for (size_t i = 0; i < m_commands.size(); ++i) {
+        if (m_commands[i]->Execute()) continue;
+        for (size_t j = i; j-- > 0;) m_commands[j]->Undo(); // roll back what was applied
+        return false;
+    }
+    return true;
+}
+
+bool Composite::Undo() {
+    for (size_t i = m_commands.size(); i-- > 0;) {
+        if (m_commands[i]->Undo()) continue;
+        for (size_t j = i + 1; j < m_commands.size(); ++j) m_commands[j]->Execute(); // roll back
+        return false;
+    }
+    return true;
+}
+
+size_t Composite::SizeBytes() const {
+    size_t bytes = sizeof(*this) + m_label.size();
+    for (const auto& command : m_commands) bytes += command->SizeBytes();
+    return bytes;
+}
+
 } // namespace EditCommands
 
 // ── EditorCommands ─────────────────────────────────────────────────────────
@@ -250,6 +369,121 @@ bool EditorCommands::RemoveUnresolvedComponent(const EntityID entity, const char
                                                                     std::move(label)));
     }
     return false;
+}
+
+// ── Structure edits (Step 4) ───────────────────────────────────────────────
+
+namespace {
+std::string Quoted(IScene& scene, const EntityID entity) {
+    return "\"" + EditCommands::EntityName(scene, entity) + "\"";
+}
+} // namespace
+
+EntityID EditorCommands::CreateEntity(const char* name, const EntityID parent) {
+    if (!m_scene) return INVALID_ENTITY;
+    const EntityID created = SceneEdit::CreateEntity(m_scene, name, parent);
+    if (created == INVALID_ENTITY) return INVALID_ENTITY;
+    if (!RecordCreated({created}, "Create " + Quoted(*m_scene, created))) {
+        SceneEdit::DeleteSubtree(m_scene, created);
+        return INVALID_ENTITY;
+    }
+    return created;
+}
+
+EntityID EditorCommands::Duplicate(const EntityID entity) {
+    if (!m_scene) return INVALID_ENTITY;
+    const EntityID copy = SceneEdit::Duplicate(m_scene, entity); // new UUIDs for the copy
+    if (copy == INVALID_ENTITY) return INVALID_ENTITY;
+    if (!RecordCreated({copy}, "Duplicate " + Quoted(*m_scene, entity))) {
+        SceneEdit::DeleteSubtree(m_scene, copy);
+        return INVALID_ENTITY;
+    }
+    return copy;
+}
+
+uint32_t EditorCommands::DeleteSubtree(const EntityID entity) {
+    if (!m_scene || !m_scene->GetEntityUUID(entity).IsValid()) return 0;
+
+    // Counted first: the command deletes them
+    uint32_t              count   = 0;
+    std::vector<EntityID> pending = {entity};
+    while (!pending.empty()) {
+        const EntityID e = pending.back();
+        pending.pop_back();
+        ++count;
+        for (const EntityID child : Siblings(*m_scene, e)) pending.push_back(child);
+    }
+
+    auto command = std::make_unique<EditCommands::Subtree>(*m_scene, entity, EditCommands::Subtree::Kind::Delete,
+                                                           "Delete " + Quoted(*m_scene, entity), false);
+    if (!command->Valid()) return 0;
+    return Run(std::move(command)) ? count : 0;
+}
+
+bool EditorCommands::RenameEntity(const EntityID entity, const char* name) {
+    if (!m_scene || !name || name[0] == '\0') return false;
+    const EntityUUID uuid = m_scene->GetEntityUUID(entity);
+    if (!uuid.IsValid()) return false;
+
+    std::string before = EditCommands::EntityName(*m_scene, entity);
+    std::string after  = std::string(name).substr(0, 63); // what the scene would store
+    if (after == before) return false;
+
+    std::string label = "Rename \"" + before + "\" to \"" + after + "\"";
+    return Run(std::make_unique<EditCommands::Rename>(*m_scene, uuid, std::move(before), std::move(after),
+                                                      std::move(label)));
+}
+
+bool EditorCommands::SetAssetField(const EntityID entity, const char* component, const char* field,
+                                   const AssetID& value, std::string label) {
+    const ComponentInfo* info = FindInfo(component);
+    const FieldInfo*     slot = info ? FindField(*info, field) : nullptr;
+    if (!m_scene || !info || !slot || !info->construct || !value.IsValid()) return false;
+    const EntityUUID uuid = m_scene->GetEntityUUID(entity);
+    if (!uuid.IsValid()) return false;
+
+    std::vector<unsigned char> before = CaptureComponent(entity, *info);
+    const bool had = !before.empty();
+    if (!had) { // the default value the add will create
+        before.assign(info->size, 0);
+        info->construct(before.data());
+    }
+    std::vector<unsigned char> after = before;
+    std::memcpy(FieldPtr(*slot, after.data()), &value, sizeof(AssetID));
+    if (had && after == before) return false;
+
+    auto set = std::make_unique<EditCommands::SetComponent>(*m_scene, uuid, *info, std::move(before),
+                                                            std::move(after), label);
+    if (had) return Run(std::move(set));
+
+    // Add, then set the field: one step
+    auto both = std::make_unique<EditCommands::Composite>(label);
+    both->Add(std::make_unique<EditCommands::AddComponent>(*m_scene, uuid, *info, label));
+    both->Add(std::move(set));
+    return Run(std::move(both));
+}
+
+bool EditorCommands::SetMesh(const EntityID entity, const AssetID& mesh) {
+    if (!m_scene) return false;
+    return SetAssetField(entity, "nox.Mesh", "mesh", mesh, "Assign mesh to " + Quoted(*m_scene, entity));
+}
+
+bool EditorCommands::AssignMaterial(const EntityID entity, const AssetID& material) {
+    if (!m_scene) return false;
+    return SetAssetField(entity, "nox.Material", "material", material,
+                         "Assign material to " + Quoted(*m_scene, entity));
+}
+
+bool EditorCommands::RecordCreated(const std::vector<EntityID>& roots, std::string label) {
+    if (!m_scene || roots.empty()) return false;
+    auto group = std::make_unique<EditCommands::Composite>(label);
+    for (const EntityID root : roots) {
+        auto created = std::make_unique<EditCommands::Subtree>(*m_scene, root, EditCommands::Subtree::Kind::Create,
+                                                               label, true);
+        if (!created->Valid()) return false;
+        group->Add(std::move(created));
+    }
+    return Run(std::move(group));
 }
 
 UndoStack::Result EditorCommands::Undo() {

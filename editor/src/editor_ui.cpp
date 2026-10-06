@@ -810,6 +810,11 @@ void EditorUI::HandleFileShortcuts() {
                 result.status == UndoStack::Status::Failed)
                 notifications.Push(ToastType::Warning, undo ? "Could not undo" : "Could not redo",
                                    result.label + " - what it changed no longer exists; the step was dropped");
+
+            // An undone create (or redone delete) can take the selection with it
+            if (const EntityID selected = sceneTree.GetSelected();
+                selected != INVALID_ENTITY && m_scene && !m_scene->GetEntityUUID(selected).IsValid())
+                sceneTree.SetSelected(INVALID_ENTITY);
             return;
         }
     }
