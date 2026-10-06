@@ -1,6 +1,8 @@
 ﻿#include "asset_watcher.hpp"
 #include "asset_events.hpp"
 #include "cooker.hpp"
+#include "asset_meta.hpp"
+#include "file_utils.hpp"
 #include "log.hpp"
 #include "nox_scene.hpp"
 #include "recycle_bin.hpp"
@@ -281,6 +283,21 @@ void AssetWatcher::RequestCreateScene(std::string relativePath) {
     m_fileRequests.push_back({AssetFileOp::CreateScene, {}, std::move(relativePath)});
 }
 
+void AssetWatcher::RequestCreateMaterial(std::string relativePath, MaterialSource material, AssetID id) {
+    std::lock_guard lock(m_requestsLock);
+    FileRequest     request{AssetFileOp::CreateMaterial, {}, std::move(relativePath)};
+    request.material = material;
+    request.id       = id;
+    m_fileRequests.push_back(std::move(request));
+}
+
+void AssetWatcher::RequestWriteMaterial(std::string relativePath, MaterialSource material) {
+    std::lock_guard lock(m_requestsLock);
+    FileRequest     request{AssetFileOp::WriteMaterial, {}, std::move(relativePath)};
+    request.material = material;
+    m_fileRequests.push_back(std::move(request));
+}
+
 void AssetWatcher::RequestCleanOrphans(std::vector<std::string> paths) {
     std::lock_guard lock(m_requestsLock);
     m_cleanRequests.insert(m_cleanRequests.end(), std::make_move_iterator(paths.begin()),
@@ -328,6 +345,16 @@ void AssetWatcher::ProcessRequests() {
                 ReportFileOp(AssetFileOp::CreateScene, ok, Normalise(request.target), reason);
                 break;
             }
+            case AssetFileOp::CreateMaterial: {
+                const bool ok = CreateMaterial(request.target, request.material, request.id, &reason);
+                ReportFileOp(AssetFileOp::CreateMaterial, ok, Normalise(request.target), reason);
+                break;
+            }
+            case AssetFileOp::WriteMaterial: {
+                const bool ok = WriteMaterial(request.target, request.material, &reason);
+                ReportFileOp(AssetFileOp::WriteMaterial, ok, Normalise(request.target), reason);
+                break;
+            }
             case AssetFileOp::Import:
                 for (const std::string& external : request.paths) {
                     reason.clear();
@@ -345,7 +372,8 @@ void AssetWatcher::ProcessRequests() {
 
 void AssetWatcher::ReportFileOp(const AssetFileOp op, const bool succeeded, const std::string& path,
                                 const std::string& reason) {
-    static constexpr const char* k_names[] = {"move", "delete", "create folder", "import", "create scene"};
+    static constexpr const char* k_names[] = {"move",         "delete",          "create folder", "import",
+                                              "create scene", "create material", "write material"};
     const char* name = k_names[static_cast<uint8_t>(op)];
 
     if (succeeded) Log::Info("[AssetWatcher] {}: '{}'", name, path);
@@ -524,6 +552,60 @@ bool AssetWatcher::CreateScene(const std::string& relative, std::string* reason)
     file << "{\n  \"format\": \"noxscene\",\n  \"version\": " << NOX_SCENE_VERSION
          << ",\n  \"entities\": []\n}\n";
     if (!file) return refuse("could not write the file");
+    return true;
+}
+
+bool AssetWatcher::CreateMaterial(const std::string& relative, const MaterialSource& material, const AssetID& id,
+                                  std::string* reason) {
+    auto refuse = [&](std::string why) {
+        *reason = std::move(why);
+        return false;
+    };
+
+    AssetType type{};
+    if (!IsSafeRelativePath(relative)) return refuse("invalid path");
+    if (ClassifyFile(relative, &type) != ManagedKind::Asset || type != AssetType::Material)
+        return refuse("a material file must end in .noxmat");
+    if (!id.IsValid()) return refuse("no asset ID");
+    if (FindRecord(m_table, id)) return refuse("that asset ID is already in use");
+
+    const fs::path  path = m_scanner->SourcePath(relative);
+    const fs::path  meta = path.string() + ".meta";
+    std::error_code error;
+    if (fs::exists(path, error) || fs::exists(meta, error)) return refuse("a file with that name already exists");
+    fs::create_directories(path.parent_path(), error);
+    if (error) return refuse("cannot create the folder: " + error.message());
+
+    // The .meta first: a scan that ran between the two writes would otherwise
+    // see the source alone and give it a new UUID
+    if (!WriteMeta(meta.string().c_str(), {id, AssetType::Material})) return refuse("could not write the .meta");
+
+    const std::string text = WriteMaterialSource(material);
+    if (!WriteFileAtomic(path.string().c_str(), text.data(), text.size())) {
+        fs::remove(meta, error); // no source: the .meta would be an orphan
+        return refuse("could not write the file");
+    }
+    return true;
+}
+
+bool AssetWatcher::WriteMaterial(const std::string& relative, const MaterialSource& material, std::string* reason) {
+    auto refuse = [&](std::string why) {
+        *reason = std::move(why);
+        return false;
+    };
+
+    AssetType type{};
+    if (!IsSafeRelativePath(relative)) return refuse("invalid path");
+    if (ClassifyFile(relative, &type) != ManagedKind::Asset || type != AssetType::Material)
+        return refuse("not a material file (.noxmat)");
+
+    const fs::path  path = m_scanner->SourcePath(relative);
+    std::error_code error;
+    if (!fs::is_regular_file(path, error)) return refuse("it does not exist");
+
+    // Atomic: the scanner (same thread) or an editor reading it never sees half a file
+    const std::string text = WriteMaterialSource(material);
+    if (!WriteFileAtomic(path.string().c_str(), text.data(), text.size())) return refuse("could not write the file");
     return true;
 }
 

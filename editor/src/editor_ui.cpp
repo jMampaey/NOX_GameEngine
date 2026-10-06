@@ -1,5 +1,7 @@
 ﻿#include "editor_ui.hpp"
 #include "scene_serializer.hpp"
+#include "material_migration.hpp"
+#include "file_utils.hpp"
 #include <imgui_internal.h>
 #include <algorithm>
 #include <cstdio>
@@ -140,6 +142,9 @@ namespace {
                                                           "2 items skipped - only .obj and .png files can be imported");
             if (ImGui::MenuItem("Drop Outside"))   n.Push(ToastType::Warning, "Import",
                                                           "Drop files onto the Content Browser to import them.");
+            if (ImGui::MenuItem("Materials Migrated")) n.Push(ToastType::Info, "Materials migrated",
+                                                          "3 old materials became 2 new assets in materials/ "
+                                                          "(1 reused). Save the scene to keep the change.");
             ImGui::Separator();
             if (ImGui::MenuItem("Game Loaded"))    n.Push(ToastType::Success, "Game module loaded", "game.dll");
             if (ImGui::MenuItem("Game Reloaded"))  n.Push(ToastType::Success, "Game module reloaded", "game.dll");
@@ -298,8 +303,9 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
         // 3. The watcher takes over the table (Decision 7); its first poll cooks
         //    everything stale synchronously, before the game loads any asset
         //    (warnings the startup scan already logged aren't logged again)
-        if (!m_assetWatcher.Init(assetSourceDir, assetOutputDir, m_assetDatabase.Snapshot(), 500, true,
-                                 m_assetDatabase.Warnings())) {
+        m_watcherRunning = m_assetWatcher.Init(assetSourceDir, assetOutputDir, m_assetDatabase.Snapshot(), 500,
+                                               true, m_assetDatabase.Warnings());
+        if (!m_watcherRunning) {
             Log::Error("EditorUI: AssetWatcher::Init failed - asset hot-reload unavailable");
             notifications.Push(ToastType::Warning, "Asset hot-reload unavailable",
                                "The asset watcher failed to start. See the Console for details.");
@@ -781,7 +787,61 @@ bool EditorUI::SaveAs() {
 void EditorUI::NotifySceneOpened(const SceneResult& result) {
     const std::string name = m_document ? m_document->DisplayName() : std::string();
     NotifySceneResult(notifications, result, "Scene loaded", "Load failed", name);
-    if (result.ok) ReportMissingAssets(name);
+    if (!result.ok) return;
+    // Before the migration: the materials it creates aren't in the asset
+    // database yet and would be reported as missing
+    ReportMissingAssets(name);
+    MigrateLegacyMaterials();
+}
+
+void EditorUI::MigrateLegacyMaterials() {
+    if (!m_document || !m_scene || !m_document->HasLegacyMaterials()) return;
+    const SceneSerializer::LegacyMaterials& legacy = m_document->LegacyMaterials();
+
+    if (!m_watcherRunning) {
+        notifications.Push(ToastType::Warning, "Old-style materials",
+                           "This scene's materials can't be migrated to assets without the asset pipeline. "
+                           "They draw white, and the scene can't be saved.");
+        return;
+    }
+
+    // The material assets there already, for reuse: read from their sources
+    // (read-only — writes go through the watcher)
+    const std::string&            root = m_assetWatcher.SourceRoot();
+    std::vector<ExistingMaterial> existing;
+    m_assetDatabase.ForEach(AssetType::Material, [&](const AssetRecord& record) {
+        std::string    text;
+        MaterialSource data;
+        if (ReadWholeFile((root + "/" + record.sourcePath).c_str(), &text, 64 * 1024) &&
+            ParseMaterialSource(text, &data, nullptr))
+            existing.push_back({record.id, record.sourcePath, data});
+    });
+    const auto isTaken = [&](const std::string& relative) {
+        std::error_code error;
+        return std::filesystem::exists(std::filesystem::path(root) / relative, error);
+    };
+
+    const MaterialMigrationPlan plan = PlanMaterialMigration(legacy, existing, "materials", isTaken);
+
+    // The UUIDs are chosen now, so the references are right before the files exist
+    for (const MaterialMigrationPlan::NewMaterial& material : plan.create)
+        m_assetWatcher.RequestCreateMaterial(material.path, material.data, material.id);
+    const uint32_t filled = ApplyMaterialMigration(m_scene, legacy, plan);
+    if (m_materials)
+        for (const AssetID& id : plan.assetForEntry) m_materials->Request(id); // load once cooked
+
+    const size_t tableSize = legacy.materials.size();
+    m_document->ClearLegacyMaterials(); // `legacy` dangles from here on
+
+    Log::Info("Scene: migrated {} old-style material(s): {} new asset(s), {} reused, {} reference(s) updated",
+              tableSize, plan.create.size(), plan.reused, filled);
+    char message[256];
+    std::snprintf(message, sizeof(message),
+                  "%zu old material%s became %zu new asset%s in materials/ (%u reused). "
+                  "Save the scene to keep the change.",
+                  tableSize, tableSize == 1 ? "" : "s", plan.create.size(), plan.create.size() == 1 ? "" : "s",
+                  plan.reused);
+    notifications.Push(ToastType::Info, "Materials migrated", message);
 }
 
 void EditorUI::ReportMissingAssets(const std::string& sceneName) {
@@ -866,8 +926,10 @@ void EditorUI::OnAssetFileOp(const void* data, void* user) {
     const auto* event = static_cast<const AssetFileOpEvent*>(data);
     if (event->succeeded) return;
 
-    static constexpr const char* k_titles[] = {"Move failed", "Delete failed", "Create folder failed",
-                                               "Import failed", "Create scene failed"};
+    static constexpr const char* k_titles[] = {"Move failed",          "Delete failed",
+                                               "Create folder failed", "Import failed",
+                                               "Create scene failed",  "Create material failed",
+                                               "Save material failed"};
     static_cast<EditorUI*>(user)->notifications.Push(
         ToastType::Error, k_titles[static_cast<uint8_t>(event->op)],
         std::string(event->path) + " - " + event->reason);

@@ -178,6 +178,13 @@ struct EditorUI {
     // Called after every successful Open; main.cpp calls it for the startup scene.
     void ReportMissingAssets(const std::string& sceneName);
 
+    // Phase 19, Step 4: if the open scene has an old-style materials table,
+    // turn it into .noxmat assets (reusing identical existing ones) and point
+    // the references at them, with an Info toast. A no-op otherwise. Called
+    // after every Open; needs the asset pipeline (without it, a Warning toast
+    // explains why the scene can't be saved).
+    void MigrateLegacyMaterials();
+
 private:
     // Non-static: the menu bar reads the debug draw module's settings.
     void SetupDockspace();
@@ -230,6 +237,7 @@ private:
 
     AssetDatabase        m_assetDatabase;
     AssetWatcher         m_assetWatcher;
+    bool                 m_watcherRunning = false; // Init succeeded: file requests will be carried out
     EventBus*            m_eventBus  = nullptr;
     IScene*              m_scene     = nullptr;
     MaterialRegistry*    m_materials = nullptr;

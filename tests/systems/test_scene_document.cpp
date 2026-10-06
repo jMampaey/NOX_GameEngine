@@ -205,6 +205,14 @@ TEST_SUITE("SceneDocument") {
         CHECK_FALSE(std::filesystem::exists(d.Path("other.noxscene")));
         CHECK(d.document.Path() == path);
 
+        // Migrated (EditorUI::MigrateLegacyMaterials): saving works again, and
+        // the scene shows as changed — the file still has the old table
+        d.document.ClearLegacyMaterials();
+        CHECK_FALSE(d.document.HasLegacyMaterials());
+        CHECK(d.document.HasUnsavedChanges());
+        REQUIRE(d.document.Save().ok);
+        CHECK_FALSE(d.document.HasUnsavedChanges());
+
         d.document.New(); // a new scene has no table
         CHECK_FALSE(d.document.HasLegacyMaterials());
         CHECK(d.document.SaveAs(d.Path("new.noxscene").c_str()).ok);

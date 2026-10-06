@@ -7,6 +7,8 @@
 #include "nox_mesh.hpp"
 #include "scene_manager.hpp"
 #include "scene_serializer.hpp"
+#include <thread>
+#include "file_utils.hpp"
 
 #include <chrono>
 #include <cstdio>
@@ -663,6 +665,101 @@ TEST_SUITE("AssetWatcher") {
         CHECK_MESSAGE(loaded.ok, loaded.message);
         CHECK(scene.GetAllEntities(nullptr, 0) == 0);
         CHECK(legacy.Empty()); // written in the current format
+    }
+
+    // ── Phase 19, Step 4: material requests ────────────────────────────────
+
+    TEST_CASE("RequestCreateMaterial writes the source and a .meta with the caller's UUID, then it is cooked") {
+        Fixture fx("watch_create_material");
+        fx.Start();
+        fx.watcher.FlushEvents(&fx.bus);
+
+        MaterialSource material;
+        material.tint = 0xFF336699;
+        const AssetID id = AssetID::Generate();
+        fx.watcher.RequestCreateMaterial("materials/stone.noxmat", material, id);
+        fx.Poll();
+
+        REQUIRE(fx.recorder.fileOps.size() == 1);
+        CHECK(fx.recorder.fileOps[0].op == AssetFileOp::CreateMaterial);
+        CHECK(fx.recorder.fileOps[0].succeeded);
+        CHECK(fx.recorder.fileOps[0].path == "materials/stone.noxmat");
+
+        // The same poll's scan adopted the UUID and cooked it
+        REQUIRE(fx.recorder.Count(EVENT_ASSET_ADDED) == 1);
+        CHECK(fx.recorder.events[0].asset == id);
+        CHECK(MetaId(fx.dir.SrcFile("materials/stone.noxmat.meta")) == id);
+        char cooked[512];
+        REQUIRE(MakeCookedPath(cooked, sizeof(cooked), fx.dir.Cooked().c_str(), id, AssetType::Material));
+        CHECK(fs::exists(cooked));
+
+        // The file is the canonical text
+        std::string text;
+        REQUIRE(ReadWholeFile(fx.dir.SrcFile("materials/stone.noxmat").string().c_str(), &text, 4096));
+        CHECK(text == WriteMaterialSource(material));
+    }
+
+    TEST_CASE("RequestCreateMaterial refuses clashes, wrong extensions, unsafe paths and used or invalid UUIDs") {
+        Fixture fx("watch_create_material_refused");
+        REQUIRE(WriteText(fx.dir.SrcFile("cube.obj"), k_triangleObj));
+        REQUIRE(WriteText(fx.dir.SrcFile("taken.noxmat"), WriteMaterialSource({}).c_str()));
+        fx.Start();
+        fx.watcher.FlushEvents(&fx.bus);
+        const AssetID cubeId = MetaId(fx.dir.SrcFile("cube.obj.meta"));
+
+        fx.watcher.RequestCreateMaterial("taken.noxmat", {}, AssetID::Generate()); // exists
+        fx.watcher.RequestCreateMaterial("stone.mat", {}, AssetID::Generate());    // not .noxmat
+        fx.watcher.RequestCreateMaterial("../stone.noxmat", {}, AssetID::Generate());
+        fx.watcher.RequestCreateMaterial("a.noxmat", {}, cubeId);                  // the cube's UUID
+        fx.watcher.RequestCreateMaterial("b.noxmat", {}, INVALID_ASSET);
+        fx.Poll();
+
+        CHECK(fx.recorder.events.empty());
+        CHECK(fx.recorder.fileOps.size() == 5);
+        CHECK(fx.recorder.Failures() == 5);
+        CHECK_FALSE(fs::exists(fx.dir.SrcFile("a.noxmat")));
+        CHECK_FALSE(fs::exists(fx.dir.SrcFile("a.noxmat.meta")));
+        CHECK_FALSE(fs::exists(fx.dir.SrcFile("stone.mat")));
+    }
+
+    TEST_CASE("RequestWriteMaterial rewrites an existing material, which is re-cooked") {
+        Fixture fx("watch_write_material");
+        REQUIRE(WriteText(fx.dir.SrcFile("m.noxmat"), WriteMaterialSource({}).c_str()));
+        fx.Start();
+        fx.watcher.FlushEvents(&fx.bus);
+        const AssetID id = MetaId(fx.dir.SrcFile("m.noxmat.meta"));
+
+        // A file modified within the same second can look unchanged to the scan
+        std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+        MaterialSource changed;
+        changed.tint = 0x80808080;
+        fx.watcher.RequestWriteMaterial("m.noxmat", changed);
+        fx.Poll();
+
+        REQUIRE(fx.recorder.fileOps.size() == 1);
+        CHECK(fx.recorder.fileOps[0].op == AssetFileOp::WriteMaterial);
+        CHECK(fx.recorder.fileOps[0].succeeded);
+        CHECK(fx.recorder.Count(EVENT_ASSET_UPDATED) == 1);
+        CHECK(MetaId(fx.dir.SrcFile("m.noxmat.meta")) == id); // same asset
+
+        std::string text;
+        REQUIRE(ReadWholeFile(fx.dir.SrcFile("m.noxmat").string().c_str(), &text, 4096));
+        CHECK(text == WriteMaterialSource(changed));
+    }
+
+    TEST_CASE("RequestWriteMaterial refuses missing files and non-materials") {
+        Fixture fx("watch_write_material_refused");
+        REQUIRE(WriteText(fx.dir.SrcFile("cube.obj"), k_triangleObj));
+        fx.Start();
+        fx.watcher.FlushEvents(&fx.bus);
+
+        fx.watcher.RequestWriteMaterial("missing.noxmat", {});
+        fx.watcher.RequestWriteMaterial("cube.obj", {});
+        fx.watcher.RequestWriteMaterial("../x.noxmat", {});
+        fx.Poll();
+
+        CHECK(fx.recorder.Failures() == 3);
+        CHECK_FALSE(fs::exists(fx.dir.SrcFile("missing.noxmat")));
     }
 
     TEST_CASE("CurrentWarnings reflects the latest poll, known warnings aren't repeated") {

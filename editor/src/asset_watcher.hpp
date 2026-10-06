@@ -2,6 +2,7 @@
 
 #include "asset_events.hpp"
 #include "asset_scanner.hpp"
+#include "cooker.hpp" // MaterialSource
 #include "event_bus.hpp"
 #include "event_payload.hpp"
 
@@ -137,6 +138,20 @@ public:
     // through here too.
     void RequestCreateScene(std::string relativePath);
 
+    // ── Materials (Phase 19) ────────────────────────────────────────────────
+    // Write a new .noxmat with its .meta, using the UUID the caller chose —
+    // so the caller can store references to it right away instead of waiting
+    // a scan for the watcher to assign one (the v2 → v3 migration depends on
+    // this). The .meta is written first, so the next scan adopts that UUID.
+    // Refused if the path is unsafe, doesn't end in .noxmat, the source or
+    // its .meta already exists, or the UUID is invalid or already an asset.
+    void RequestCreateMaterial(std::string relativePath, MaterialSource material, AssetID id);
+
+    // Rewrite an existing .noxmat (atomically). The next scan sees the change
+    // and re-cooks it. Refused if the path is unsafe, isn't a .noxmat, or
+    // the file doesn't exist.
+    void RequestWriteMaterial(std::string relativePath, MaterialSource material);
+
     // Delete the given files — but only those that are STILL orphaned when
     // the request runs (FindOrphanedFiles against the watcher's own table),
     // so a file that was adopted or re-used in the meantime is kept.
@@ -172,6 +187,9 @@ private:
     bool DeleteEntry(const std::string& relative, std::string* reason);
     bool CreateFolder(const std::string& relative, std::string* reason);
     bool CreateScene(const std::string& relative, std::string* reason);
+    bool CreateMaterial(const std::string& relative, const MaterialSource& material, const AssetID& id,
+                        std::string* reason);
+    bool WriteMaterial(const std::string& relative, const MaterialSource& material, std::string* reason);
     bool ImportFile(const std::string& external, const std::string& targetFolder,
                     std::string* importedRelative, std::string* reason);
 
@@ -207,10 +225,16 @@ private:
 
     // Move: paths = {from}, target = to. Delete: paths. CreateFolder: target.
     // Import: paths = external files, target = folder. CreateScene: target.
+    // CreateMaterial: target, material, id. WriteMaterial: target, material.
     struct FileRequest {
+        FileRequest(const AssetFileOp op_, std::vector<std::string> paths_, std::string target_)
+            : op(op_), paths(std::move(paths_)), target(std::move(target_)) {}
+
         AssetFileOp              op = AssetFileOp::Move;
         std::vector<std::string> paths;
         std::string              target;
+        MaterialSource           material; // CreateMaterial / WriteMaterial
+        AssetID                  id;       // CreateMaterial
     };
     std::mutex               m_requestsLock;
     std::vector<FileRequest> m_fileRequests;

@@ -312,6 +312,9 @@ struct EditorApp {
         playController.Init(scene, physics, &materialRegistry, &meshRegistry, &textureRegistry);
         ui.SetPlayController(&playController);
         ui.SetSceneDocument(&sceneDocument, NOX_SCENE_DIR);
+        // An old (v1 / v2) default scene: turn its materials table into assets
+        // now that the editor has the asset pipeline and the document
+        ui.MigrateLegacyMaterials();
 
         // ── Game ──────────────────────────────────────────────────────────
         // game.dll only adds behaviour now — it no longer creates the scene

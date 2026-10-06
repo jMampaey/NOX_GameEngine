@@ -58,11 +58,17 @@ public:
     // A v1 / v2 scene's materials table, from the last Open (empty for v3 and
     // after New). While it is not empty, Save and Save As refuse: a v3 file
     // has no table, so saving would lose those materials. Step 4 migrates the
-    // table into .noxmat assets on Open and clears it.
+    // table into .noxmat assets on Open (EditorUI::MigrateLegacyMaterials)
+    // and clears it.
     // References name entities by ID, so they are only valid until the scene
     // is next replaced (Open, New, Stop after Play).
     [[nodiscard]] bool HasLegacyMaterials() const { return !m_legacy.Empty(); }
     [[nodiscard]] const SceneSerializer::LegacyMaterials& LegacyMaterials() const { return m_legacy; }
+
+    // The table was migrated (Step 4: references now hold material assets):
+    // forget it, so Save works again. The scene differs from the file now,
+    // so it shows as changed until saved.
+    void ClearLegacyMaterials();
 
     // The current file was moved or renamed on disk (Content Browser): the
     // document follows it. Unsaved changes and the baseline stay as they are.

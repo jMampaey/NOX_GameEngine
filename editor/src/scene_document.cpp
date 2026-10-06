@@ -81,6 +81,12 @@ void SceneDocument::SetPath(std::string path) {
     m_path = std::move(path);
 }
 
+void SceneDocument::ClearLegacyMaterials() {
+    if (m_legacy.Empty()) return;
+    m_legacy = {};
+    MarkDirty();
+}
+
 void SceneDocument::MarkDirty() {
     if (isEditing && !isEditing()) return; // Stop throws play-time edits away
     m_dirty = true;
