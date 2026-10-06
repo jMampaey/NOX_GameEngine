@@ -97,4 +97,25 @@ TEST_SUITE("AssetReloader") {
         REQUIRE(r.materials.Get(material) != nullptr);
         CHECK(r.materials.Get(material)->tint == 0x22222222u);
     }
+
+    TEST_CASE("A held material is not reloaded when its file changes; releasing the hold lets it") {
+        Reload r;
+        const AssetID material = AssetID::Generate();
+        REQUIRE(TestFiles::WriteCookedMaterial(r.dir.root, material, INVALID_ASSET, 0x11111111));
+        REQUIRE(r.materials.Load(material));
+
+        bool held = true;
+        r.reloader.SetMaterialHold([&](const AssetID& id) { return held && id == material; });
+
+        REQUIRE(TestFiles::WriteCookedMaterial(r.dir.root, material, INVALID_ASSET, 0x22222222));
+        const AssetUpdatedEvent updated{material, AssetType::Material};
+        r.bus.Publish(EVENT_ASSET_UPDATED, &updated);
+        r.materials.FlushPending(&r.textures);
+        CHECK(r.materials.Get(material)->tint == 0x11111111u); // kept as it was
+
+        held = false;
+        r.bus.Publish(EVENT_ASSET_UPDATED, &updated);
+        r.materials.FlushPending(&r.textures);
+        CHECK(r.materials.Get(material)->tint == 0x22222222u);
+    }
 }

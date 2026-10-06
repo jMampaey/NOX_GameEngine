@@ -221,4 +221,49 @@ TEST_SUITE("MaterialRegistry") {
         CHECK_FALSE(c.materials.Load(extra));
         CHECK(c.materials.Get(ids[0])->tint == 0u); // the rest untouched
     }
+
+    TEST_CASE("Set overwrites a loaded material in place and requests its new texture") {
+        Cache         c;
+        const AssetID id      = AssetID::Generate();
+        const AssetID texture = AssetID::Generate();
+        REQUIRE(TestFiles::WriteCookedMaterial(c.dir.root, id, INVALID_ASSET, 0x11111111));
+        REQUIRE(c.materials.Load(id));
+
+        CHECK(c.materials.Set(id, MaterialData{texture, 0x22222222}));
+        CHECK(c.materials.Get(id)->tint == 0x22222222u);
+        CHECK(c.materials.Resolve(id, &c.textures).tint == 0x22222222u);
+
+        CHECK(c.textures.Count() == 0);
+        c.materials.FlushPending(&c.textures);
+        CHECK(c.textures.Count() == 1);
+
+        // Not loaded, or not a material: refused
+        CHECK_FALSE(c.materials.Set(AssetID::Generate(), MaterialData{}));
+        CHECK_FALSE(c.materials.Set(INVALID_ASSET, MaterialData{}));
+    }
+
+    TEST_CASE("IsPending is true from a request or MarkStale until FlushPending") {
+        Cache         c;
+        const AssetID id = AssetID::Generate();
+        REQUIRE(TestFiles::WriteCookedMaterial(c.dir.root, id));
+        CHECK_FALSE(c.materials.IsPending(id));
+
+        c.materials.Request(id);
+        CHECK(c.materials.IsPending(id));
+        c.materials.FlushPending(&c.textures);
+        CHECK_FALSE(c.materials.IsPending(id));
+
+        c.materials.MarkStale(id);
+        CHECK(c.materials.IsPending(id));
+        c.materials.FlushPending(&c.textures);
+        CHECK_FALSE(c.materials.IsPending(id));
+        CHECK_FALSE(c.materials.IsPending(INVALID_ASSET));
+    }
+
+    TEST_CASE("MaterialData compares by texture and tint") {
+        const AssetID texture = AssetID::Generate();
+        CHECK(MaterialData{texture, 5} == MaterialData{texture, 5});
+        CHECK_FALSE(MaterialData{texture, 5} == MaterialData{texture, 6});
+        CHECK_FALSE(MaterialData{texture, 5} == MaterialData{INVALID_ASSET, 5});
+    }
 }

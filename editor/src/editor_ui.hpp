@@ -17,6 +17,7 @@
 #include "game_view_panel.hpp"
 #include "performance_panel.hpp"
 #include "assets_panel.hpp"
+#include "material_editor.hpp"
 #include "content_browser_panel.hpp"
 #include "console_panel.hpp"
 #include "log_capture.hpp"
@@ -45,6 +46,7 @@ struct EditorUI {
     SceneTreePanel  sceneTree;
     InspectorPanel  inspector;
     MaterialsPanel  materials;
+    MaterialEditor  materialEditor; // live edits of material assets, saved with Ctrl+S (Phase 19, Step 5)
     SceneViewPanel  sceneView;  // "Scene": editor camera + overlays
     GameViewPanel   gameView;   // "Game": the scene's primary camera
     PerformancePanel performance;
@@ -66,8 +68,7 @@ struct EditorUI {
     // cooks everything stale into assetOutputDir before Init returns.
     bool Init(void* hwnd, ID3D12Device* device, int frame_count, DXGI_FORMAT rtv_format, ID3D12DescriptorHeap* srv_heap,
               D3D12_CPU_DESCRIPTOR_HANDLE srv_cpu, D3D12_GPU_DESCRIPTOR_HANDLE srv_gpu,
-              EventBus* eventBus, const char* assetSourceDir, const char* assetOutputDir,
-              TextureRegistry* textureRegistry = nullptr);
+              EventBus* eventBus, const char* assetSourceDir, const char* assetOutputDir);
 
     void Shutdown();
 
@@ -123,6 +124,7 @@ struct EditorUI {
         inspector.SetMaterialRegistry(materialRegistry);
         materials.SetMaterialRegistry(materialRegistry);
         contentBrowser.SetMaterialRegistry(materialRegistry); // textures referenced through materials
+        InitMaterialEditor();
     }
 
     // The inspector's mesh picker requests the chosen mesh from it
@@ -203,6 +205,15 @@ private:
 
     bool Save();   // Save As when the scene has no file yet; false if cancelled or failed
     bool SaveAs();
+
+    // Materials with unsaved edits count as unsaved work, like the scene itself
+    [[nodiscard]] bool HasUnsavedWork() const;
+    // What the unsaved-changes prompt's Save does: every dirty material, and
+    // the scene if IT has unsaved changes (a clean scene isn't rewritten, and
+    // an untitled clean one doesn't ask for a file name). False if cancelled
+    // or failed.
+    bool SaveUnsaved();
+    void InitMaterialEditor(); // once the registry is known and the watcher runs
 
     // Win32 file dialogs; empty string when cancelled
     [[nodiscard]] std::string ShowOpenDialog() const;

@@ -27,6 +27,12 @@ const MaterialData* MaterialDataPool::Get(const uint32_t slot) const {
     return slot < kSlots && m_used[slot] ? &m_data[slot] : nullptr;
 }
 
+bool MaterialDataPool::Set(const uint32_t slot, const MaterialData& data) {
+    if (slot >= kSlots || !m_used[slot]) return false;
+    m_data[slot] = data;
+    return true;
+}
+
 void MaterialDataPool::NoteTexture(const AssetID& texture) {
     if (texture.IsValid() && std::find(m_loadedTextures.begin(), m_loadedTextures.end(), texture) == m_loadedTextures.end())
         m_loadedTextures.push_back(texture);
@@ -96,6 +102,13 @@ bool MaterialRegistry::Load(const AssetID& id) {
 const MaterialData* MaterialRegistry::Get(const AssetID& id) const {
     const uint32_t slot = m_registry.Get(id);
     return slot == MaterialTraits::kInvalid ? nullptr : m_pool.Get(slot);
+}
+
+bool MaterialRegistry::Set(const AssetID& id, const MaterialData& data) {
+    const uint32_t slot = m_registry.Get(id);
+    if (slot == MaterialTraits::kInvalid || !m_pool.Set(slot, data)) return false;
+    m_pool.NoteTexture(data.texture); // FlushPending requests it, like a freshly loaded material's
+    return true;
 }
 
 Material MaterialRegistry::Resolve(const AssetID& id, const TextureRegistry* textures) const {

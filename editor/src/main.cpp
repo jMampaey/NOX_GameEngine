@@ -268,8 +268,7 @@ struct EditorApp {
 
         // ── EditorUI ──────────────────────────────────────────────────────
         if (!ui.Init(g_hwnd, device.Get(), 2, DXGI_FORMAT_R8G8B8A8_UNORM, srv_heap.Get(), font_cpu, font_gpu,
-                     &eventBus, NOX_ASSET_SOURCE_DIR, cookedDir.c_str(),
-                     &textureRegistry)) {
+                     &eventBus, NOX_ASSET_SOURCE_DIR, cookedDir.c_str())) {
             printf("Failed to init EditorUI\n");
             return false;
         }
@@ -293,6 +292,8 @@ struct EditorApp {
         textureRegistry.Init(cookedDir.c_str());
         materialRegistry.Init(cookedDir.c_str());
         assetReloader.Init(&eventBus, &meshRegistry, &textureRegistry, &materialRegistry);
+        // A material with unsaved edits is kept as it is when its file changes
+        assetReloader.SetMaterialHold([this](const AssetID& id) { return ui.materialEditor.IsDirty(id); });
 
         // The scene belongs to the editor (Phase 14, Decision 7): loaded from a
         // file, drawn by RenderSystem, independent of game.dll

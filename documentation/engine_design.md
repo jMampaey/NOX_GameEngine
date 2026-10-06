@@ -2005,25 +2005,29 @@ Designed 2026-10-05. A material becomes a file in `game/assets` with a `.meta` a
 - [ ] Consumers switch to the material cache (moved here from Step 2): `RenderSystem`, `SelectionOutline`, `CountEntityReferences` (the material → texture hop becomes a lookup by `AssetID`), `SceneAssets::EnsureLoaded` requests materials; the handle-based `MaterialRegistry` is deleted and `MaterialAssetRegistry` takes its name
 - [ ] Tests: round trip, v2 → legacy table, soak (5,000 entities byte-identical on v3)
 
-**Step 4 — Watcher requests and migration** ✅
-- [x] `RequestCreateMaterial(path, data, id)`, `RequestWriteMaterial(path, data)`
-  - New `AssetFileOp::CreateMaterial` / `WriteMaterial` (appended), so each produces an `EVENT_ASSET_FILE_OP` and a failure toasts (*Create material failed* / *Save material failed*).
-  - Create writes the `.meta` **first** (`WriteMeta`, the caller's UUID, type material), then the source (`WriteMaterialSource`, `WriteFileAtomic`); the same poll's scan adopts the UUID and cooks it. If the source write fails, the `.meta` is removed again. Refused: unsafe path, not `.noxmat`, source or `.meta` exists, invalid UUID, or a UUID the watcher's table already has.
-  - Write rewrites an existing `.noxmat` atomically; the scan re-cooks it (`EVENT_ASSET_UPDATED`) and the reloader reloads it. Used by Step 5's saving.
-- [x] Editor-side v2 → v3 migration with dedupe and reuse of existing identical assets
-  - `editor/src/material_migration.cpp/.hpp`, no ImGui and no disk access. `PlanMaterialMigration(legacy, existing, folder, isTaken, newId)`: an entry becomes an **existing** material asset with the same texture and tint if there is one, else the same **new** asset as an earlier entry with the same texture and tint, else a new asset in `materials/` named after the old material (`MaterialFileStem`: forbidden characters → `_`, empty → `Material`; clashes get ` (1)`, ` (2)` …, case-insensitive). `ApplyMaterialMigration` writes each reference's asset ID into exactly the field it came from, checking that the field at that offset is still a material `AssetID`.
-  - `EditorUI::MigrateLegacyMaterials()` runs after every successful Open (menu, Assets panel, Content Browser) and once at startup after the default scene is opened. It reads existing material sources (read-only) for reuse, queues the creates with the planned UUIDs, applies the references, requests the materials (they load as soon as they're cooked), and calls the new `SceneDocument::ClearLegacyMaterials()` — Save works again, and the scene shows as changed until saved. Info toast *Materials migrated*. Without the asset pipeline: a Warning toast, the table stays, Save stays refused.
-  - `ReportMissingAssets` runs **before** the migration: the new materials aren't in the asset database until the watcher's next poll, and would be reported missing.
-  - If a create is refused (e.g. a file appeared at that path meanwhile), its references point at a UUID that never becomes an asset: the Error toast says which file, and the Inspector shows those entities' material as missing.
-- [x] Tests: `test_asset_watcher.cpp` (create writes the caller's UUID, same-poll cook, canonical text; five refusals leave nothing behind; write re-cooks with the same UUID; write refusals), `test_material_migration.cpp` (new assets per distinct entry, dedupe by texture + tint across names, reuse of an existing asset, case-insensitive clash naming, file stems, empty table; applying to a loaded v2 scene incl. a game component's material field, then saving as v3; stale references skipped), `test_scene_document.cpp` (after `ClearLegacyMaterials`: changed, Save works)
+**Step 4 — Watcher requests and migration**
+- [ ] `RequestCreateMaterial(path, data, id)`, `RequestWriteMaterial(path, data)`
+- [ ] Editor-side v2 → v3 migration with dedupe and reuse of existing identical assets
+- [ ] Tests: preassigned UUID lands in the `.meta`; migration, dedupe, reuse; references rewritten
 
-**Step 5 — Dirty tracking and saving**
-- [ ] Per-material dirty set (editor side), Ctrl+S saves scene + dirty materials, panel Save / Revert, `*` markers, unsaved-changes prompts list materials, outside-change rule, read-only during Play
-- [ ] Tests (no ImGui): dirty on edit, clean after the write's success event, still dirty after a failed write, Revert, *Don't Save* reverts
+**Step 5 — Dirty tracking and saving** ✅
+- [x] Per-material dirty set (editor side): `editor/src/material_editor.cpp/.hpp`, no ImGui
+  - **Dirty is not a flag.** A material is dirty when its live data differs from the baseline (what is on disk), so editing a value and back is clean again and there is nothing to forget to clear. An entry exists only while a material is dirty or has writes in flight.
+  - `Edit` / `SetTexture` / `SetTint` apply to the registry at once (`MaterialRegistry::Set`, new: overwrites a loaded material in place and requests its new texture); every entity using it changes next frame. Refused while playing, for a material that isn't loaded, and while a reload is pending (`ResourceRegistry::IsPending`, new — a pending reload would replace the edit).
+  - `Save` queues `RequestWriteMaterial`. **Each write carries the exact data it wrote**, and the baseline moves to THAT data when its success event arrives — never to whatever is live by then — so edits made between Save and the confirmation stay dirty (tested, and checked by mutation). A failed write changes nothing; the material stays dirty (`EditorUI::OnAssetFileOp` toasts it). Several saves in flight are carried out and confirmed in order. `Save` says no when there is nothing newer than what is on disk or already on its way.
+  - `Revert` returns to the baseline at once (the disk version if the file changed outside); `RevertAll` is *Don't Save*.
+  - **Outside change while dirty:** `AssetReloader::SetMaterialHold(pred)` — a held material isn't reloaded (`main.cpp` holds the dirty ones), so the edit wins. On `EVENT_ASSET_UPDATED` the editor reads the `.noxmat`: unless it equals the baseline or something we wrote (our own save also arrives here), it is an outside change → one Warning toast (*Material changed on disk*), `HasDiskChange`. Save overwrites it, Revert (or editing back to the baseline) takes the disk version.
+  - A moved material keeps its edit and saves to the new path (`EVENT_ASSET_MOVED`); a deleted one drops it (`EVENT_ASSET_REMOVED`). Read-only while playing (`isEditing`).
+- [x] Ctrl+S saves scene + dirty materials; Save / Save As do both. The unsaved-changes prompt (New, Open, Exit) counts dirty materials as unsaved work and lists them (first five, then *… and N more*): **Save** saves the dirty materials and, only if it has unsaved changes, the scene (a clean scene isn't rewritten; a clean untitled one doesn't ask for a file name); **Discard** = `RevertAll`; Cancel stays. The window title's `*` covers the scene **or** any material.
+- [x] **Exit no longer loses queued writes.** The watcher polls every 500 ms and its `Shutdown` only joined the thread, so a material saved just before Exit was dropped. `AssetWatcher::Shutdown` now carries out whatever is queued after the thread has stopped (also covers any other queued file operation); calling it twice repeats nothing.
+- [x] `*` on a dirty material's Content Browser tile and in the Materials panel; the delete dialog adds *Unsaved changes to N material(s) will be lost.*
+- [x] **Moved here from Step 6:** the Materials panel is now the editor (list with `*` and tint swatches, texture picker over every texture asset, tint colour, Save / Revert, state line: *Saving…* / *Unsaved changes* / *Saved* / *Read-only while playing*, the changed-on-disk warning). Without any editing control nothing in Step 5 could be tried by hand. Step 6 keeps *New ▸ Material*, opening a material from the Content Browser, and the texture-slot drop.
+- [x] Tests (`test_material_editor.cpp`, the real watcher + database + registry + reloader, 18 cases): live edit without touching disk, texture request, edit-and-back is clean, save → confirmed → clean with the same data after the re-cook, a real failed write (move then save) and the retry, a failure event, edits after Save stay dirty, two saves before a poll, `SaveAll`, Revert / `RevertAll`, outside change (warns once, edit kept, Revert takes disk), Save overwrites it, editing back takes the disk version, clean hot reload, read-only while playing, delete drops the edit, move keeps it, refusals; plus `MaterialRegistry::Set` / `IsPending` / equality, the reloader hold, and the watcher's drain on shutdown
 
 **Step 6 — Editor UI**
-- [ ] Materials panel as the material-asset editor; *New ▸ Material*; tile icon; drag-and-drop additions (`DraggedKind::Material`, texture slot drop)
-- [ ] Migrate `default.noxscene`; docs; toast rows: migration (Info), material write failed (Error), file changed on disk while dirty (Warning)
+- [ ] *New ▸ Material* in the Content Browser (a free name, the UUID chosen up front through `RequestCreateMaterial`, rename starts); double-clicking a material opens it in the Materials panel; texture assets drop onto the texture slot; material drops onto Scene Tree entities and Scene view entities (`DraggedKind::Material` is already accepted by Inspector fields)
+- [ ] Docs; the toast rows for write failures and the changed-on-disk warning are in the table already (Steps 4–5)
+- (Done earlier: the material tile icon (Step 1), migrating `default.noxscene` (automatic, Step 4), the Materials panel as the editor (Step 5))
 
 **Milestone:** every material is a `.noxmat` asset; scenes reference materials only by UUID; edits are saved deliberately with the scene, and nothing is lost by a prompt answered wrong.
 
@@ -2092,12 +2096,10 @@ Toasts are for outcomes the user **can't see otherwise** — things that happen 
 | `EVENT_ASSET_REMOVED` | Warning | Asset removed | `EditorUI::OnAssetRemoved` |
 | `EVENT_ASSET_MOVED` | Info | Asset moved | `EditorUI::OnAssetMoved` |
 | `EVENT_ASSET_COOK_FAILED` | Error | Cook failed | `EditorUI::OnAssetCookFailed` |
-| `EVENT_ASSET_FILE_OP` (failures only) | Error | Move / Delete / Create folder / Import / Create scene / Create material / Save material failed | `EditorUI::OnAssetFileOp` |
+| `EVENT_ASSET_FILE_OP` (failures only) | Error | Move / Delete / Create folder / Import / Create scene failed | `EditorUI::OnAssetFileOp` |
 | Content Browser rename with an invalid or taken name | Warning | Rename refused | `ContentBrowserPanel::onRefused` → `EditorUI::Init` |
 | Explorer drop with folders or unsupported files (over the browser) | Warning | Import skipped | `ContentBrowserPanel::ImportDroppedFiles` |
 | Explorer drop outside the Content Browser | Warning | Import | `EditorUI::HandleDroppedFiles` |
-| A v1 / v2 scene's materials table migrated to assets on Open | Info | Materials migrated | `EditorUI::MigrateLegacyMaterials` |
-| A v1 / v2 scene opened without the asset pipeline | Warning | Old-style materials | `EditorUI::MigrateLegacyMaterials` |
 | `game.dll` first load | Success / Error | Game module loaded / not loaded | `main.cpp` (`LoadGame` result) |
 | `game.dll` hot reload | Success | Game module reloaded | `IScripting::SetReloadCallback` → `EditorUI::OnGameReloaded` |
 | `game.dll` reload gives up / new game won't start | Error | Game module reload failed | `IScripting::SetReloadFailedCallback` → `EditorUI::OnGameReloadFailed` |

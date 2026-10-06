@@ -762,6 +762,27 @@ TEST_SUITE("AssetWatcher") {
         CHECK_FALSE(fs::exists(fx.dir.SrcFile("missing.noxmat")));
     }
 
+    TEST_CASE("Shutdown carries out what was queued since the last poll") {
+        Fixture fx("watch_shutdown_drain");
+        fx.Start();
+        fx.watcher.FlushEvents(&fx.bus);
+
+        // Queued, never polled — like a material saved just before Exit
+        fx.watcher.RequestCreateFolder("late");
+        MaterialSource material;
+        material.tint = 0xFF336699;
+        const AssetID id = AssetID::Generate();
+        fx.watcher.RequestCreateMaterial("late/m.noxmat", material, id);
+        CHECK_FALSE(fs::exists(fx.dir.SrcFile("late")));
+
+        fx.watcher.Shutdown();
+        CHECK(fs::is_directory(fx.dir.SrcFile("late")));
+        CHECK(fs::exists(fx.dir.SrcFile("late/m.noxmat")));
+        CHECK(MetaId(fx.dir.SrcFile("late/m.noxmat.meta")) == id);
+
+        fx.watcher.Shutdown(); // twice is fine, and nothing is repeated
+    }
+
     TEST_CASE("CurrentWarnings reflects the latest poll, known warnings aren't repeated") {
         Fixture fx("watch_warnings");
         AssetMeta meta;

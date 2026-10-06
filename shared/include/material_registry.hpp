@@ -41,6 +41,8 @@ constexpr uint32_t MATERIAL_REGISTRY_CAPACITY = 256;
 struct MaterialData {
     AssetID  texture = INVALID_ASSET; // untextured when invalid
     uint32_t tint    = 0xFFFFFFFF;
+
+    bool operator==(const MaterialData&) const = default;
 };
 
 // Fixed storage the registry's loads write into. One slot more than the
@@ -55,6 +57,9 @@ public:
     void     Remove(uint32_t slot);         // no-op for a free or out-of-range slot
 
     [[nodiscard]] const MaterialData* Get(uint32_t slot) const;
+
+    // Overwrites a used slot in place; false for a free or out-of-range one
+    bool Set(uint32_t slot, const MaterialData& data);
 
     // Textures of materials loaded since the last call, each once — what
     // MaterialRegistry::FlushPending requests from the TextureRegistry
@@ -103,6 +108,17 @@ public:
 
     // The loaded material, or nullptr when unknown, not loaded yet or failed
     [[nodiscard]] const MaterialData* Get(const AssetID& id) const;
+
+    // The editor's live edits (Phase 19, Step 5): overwrites a LOADED
+    // material's data in place, so every entity using it changes at once. The
+    // new texture is requested at the next FlushPending. Nothing is written
+    // anywhere — saving is the MaterialEditor's job. A scheduled reload
+    // (MarkStale) would replace the edit, which is why the editor refuses to
+    // edit while IsPending. False if the material isn't loaded.
+    bool Set(const AssetID& id, const MaterialData& data);
+
+    // A (re)load is scheduled and hasn't run yet
+    [[nodiscard]] bool IsPending(const AssetID& id) const { return m_registry.IsPending(id); }
 
     // What the renderer needs: the texture's current handle and the tint. An
     // invalid, unknown or unloaded material is the white fallback; an unloaded

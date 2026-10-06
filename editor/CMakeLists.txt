@@ -30,6 +30,8 @@ target_sources(editor PRIVATE
         src/content_browser_model.cpp
         src/content_browser_model.hpp
         src/asset_drag_drop.cpp
+        src/material_editor.cpp
+        src/material_editor.hpp
         src/material_migration.cpp
         src/material_migration.hpp
         src/asset_drag_drop.hpp

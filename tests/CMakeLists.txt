@@ -69,6 +69,7 @@ target_sources(engine.tests PRIVATE
         systems/test_content_browser_model.cpp
         systems/test_asset_drag_drop.cpp
         systems/test_material_migration.cpp
+        systems/test_material_editor.cpp
 
         # shared helpers (headers — listed so they show up in the IDE)
         support/stub_renderer.hpp
@@ -90,6 +91,7 @@ target_sources(engine.tests PRIVATE
         "${CMAKE_SOURCE_DIR}/editor/src/component_edit.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/content_browser_model.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/asset_drag_drop.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/material_editor.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/material_migration.cpp"
 )
 

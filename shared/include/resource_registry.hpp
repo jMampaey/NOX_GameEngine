@@ -48,6 +48,7 @@
 //   Get          — current handle, or kInvalid when unknown or not loaded yet.
 //   MarkStale    — schedule a (re)load of a registered key on the next
 //                  FlushPending. Unknown keys are ignored.
+//   IsPending    — a (re)load is scheduled and hasn't run yet.
 //   FlushPending — (re)load every stale entry. A successful reload issues a
 //                  NEW handle and destroys the old one afterwards, so the old
 //                  handle is never destroyed while the new one isn't ready.
@@ -191,6 +192,14 @@ public:
         if (!IsValidKey(key)) return kInvalid;
         const uint32_t idx = Find(key);
         return idx < kCapacity ? m_entries[idx].handle : kInvalid;
+    }
+
+    // True while a (re)load is scheduled for the key and hasn't run yet
+    // (Request, MarkStale) — what is loaded is about to be replaced
+    [[nodiscard]] bool IsPending(const Key& key) const {
+        if (!IsValidKey(key)) return false;
+        const uint32_t idx = Find(key);
+        return idx < kCapacity && m_entries[idx].pendingReload;
     }
 
     void MarkStale(const Key& key) {

@@ -645,6 +645,9 @@ void ContentBrowserPanel::DrawTile(const uint32_t index, const float tileSize, c
     }
 
     // ── Normal tile ────────────────────────────────────────────────────────
+    // A material with unsaved edits is marked, like a document tab's '*'
+    const bool unsaved = item.kind == BrowserItemKind::Material && isMaterialDirty && isMaterialDirty(item.id);
+
     const bool   selected = m_model.IsSelected(index);
     const ImVec2 min      = ImGui::GetCursorScreenPos();
     const ImVec2 size     = {tileSize, tileSize + labelHeight};
@@ -662,12 +665,13 @@ void ContentBrowserPanel::DrawTile(const uint32_t index, const float tileSize, c
         m_openTileContext = true;
     }
     if (hovered && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
-        ImGui::SetTooltip("%s\n%s", item.path.c_str(), KindLabel(item.kind));
+        ImGui::SetTooltip("%s\n%s%s", item.path.c_str(), KindLabel(item.kind),
+                          unsaved ? "\nUnsaved changes" : "");
 
     ImDrawList* draw = ImGui::GetWindowDrawList();
     DrawTypeIcon(draw, item.kind, min, tileSize);
 
-    const std::string label     = FitText(item.name, tileSize);
+    const std::string label = FitText(unsaved ? item.name + "*" : item.name, tileSize);
     const float       textWidth = ImGui::CalcTextSize(label.c_str()).x;
     draw->AddText({min.x + (tileSize - textWidth) * 0.5f, min.y + tileSize}, ImGui::GetColorU32(ImGuiCol_Text),
                   label.c_str());
@@ -773,6 +777,9 @@ void ContentBrowserPanel::BeginDelete(const std::vector<std::string>& paths) {
 
     // Assets still used by the open scene (other scene files aren't scanned)
     const std::vector<const AssetRecord*> assets = m_model.AssetsUnder(paths);
+    for (const AssetRecord* record : assets)
+        if (record->type == AssetType::Material && isMaterialDirty && isMaterialDirty(record->id))
+            m_deletePlan.unsaved.push_back(record->sourcePath);
     std::vector<AssetID>                  ids;
     for (const AssetRecord* record : assets) ids.push_back(record->id);
     const std::vector<uint32_t> counts = CountEntityReferences(m_scene, m_materials, ids);
@@ -817,6 +824,13 @@ void ContentBrowserPanel::DrawDeletePopup() {
         ImGui::TextColored(kWarningColor, "%s", entry.inUse.c_str());
     }
     ImGui::EndChild();
+
+    if (!m_deletePlan.unsaved.empty()) {
+        ImGui::PushTextWrapPos(0.f);
+        ImGui::TextColored(kWarningColor, "Unsaved changes to %zu material%s will be lost.",
+                           m_deletePlan.unsaved.size(), m_deletePlan.unsaved.size() == 1 ? "" : "s");
+        ImGui::PopTextWrapPos();
+    }
 
     if (m_deletePlan.blocked) {
         const std::string name = m_document ? m_document->DisplayName() : "the open scene";

@@ -145,6 +145,10 @@ namespace {
             if (ImGui::MenuItem("Materials Migrated")) n.Push(ToastType::Info, "Materials migrated",
                                                           "3 old materials became 2 new assets in materials/ "
                                                           "(1 reused). Save the scene to keep the change.");
+            if (ImGui::MenuItem("Material Changed On Disk")) n.Push(ToastType::Warning, "Material changed on disk",
+                                                          "stone was changed outside the editor while it has unsaved "
+                                                          "edits. Your edits are kept: Save overwrites the file, "
+                                                          "Revert loads the disk version.");
             ImGui::Separator();
             if (ImGui::MenuItem("Game Loaded"))    n.Push(ToastType::Success, "Game module loaded", "game.dll");
             if (ImGui::MenuItem("Game Reloaded"))  n.Push(ToastType::Success, "Game module reloaded", "game.dll");
@@ -248,8 +252,7 @@ namespace {
 bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, const DXGI_FORMAT rtv_format,
                     ID3D12DescriptorHeap* srv_heap, const D3D12_CPU_DESCRIPTOR_HANDLE srv_cpu,
                     const D3D12_GPU_DESCRIPTOR_HANDLE srv_gpu,
-                    EventBus* eventBus, const char* assetSourceDir, const char* assetOutputDir,
-                    TextureRegistry* textureRegistry) {
+                    EventBus* eventBus, const char* assetSourceDir, const char* assetOutputDir) {
     m_hwnd = hwnd;
 
     IMGUI_CHECKVERSION();
@@ -273,7 +276,6 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
 
     // The Materials panel's texture picker lists what's loaded in the registry,
     // named through the asset database
-    if (textureRegistry) materials.SetTextureRegistry(textureRegistry);
     materials.SetAssetDatabase(&m_assetDatabase);
     inspector.SetAssetDatabase(&m_assetDatabase); // mesh picker, missing-asset warnings
 
@@ -367,6 +369,7 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
 
 void EditorUI::Shutdown() {
     contentBrowser.Shutdown(); // unsubscribes from the bus
+    materialEditor.Shutdown();
     if (m_eventBus) {
         m_eventBus->Unsubscribe(EVENT_ASSET_UPDATED,     &EditorUI::OnAssetUpdated);
         m_eventBus->Unsubscribe(EVENT_ASSET_ADDED,       &EditorUI::OnAssetAdded);
@@ -376,6 +379,7 @@ void EditorUI::Shutdown() {
         m_eventBus->Unsubscribe(EVENT_ASSET_FILE_OP,     &EditorUI::OnAssetFileOp);
     }
 
+    // Carries out what is still queued — a material saved just before Exit
     m_assetWatcher.Shutdown();
     m_assetDatabase.Unsubscribe();
 
@@ -608,6 +612,7 @@ void EditorUI::SetSceneDocument(SceneDocument* document, const char* sceneDirect
 
     contentBrowser.SetSceneDocument(document);
     contentBrowser.isEditing   = [this] { return IsEditing(); };
+    contentBrowser.isMaterialDirty = [this](const AssetID& id) { return materialEditor.IsDirty(id); };
     contentBrowser.onOpenScene = [this](const std::string& path) {
         if (IsEditing()) RequestSceneAction(SceneAction::OpenPath, path); // asks about unsaved changes
     };
@@ -631,8 +636,9 @@ void EditorUI::RequestExit() {
 
 void EditorUI::RequestSceneAction(const SceneAction action, const std::string& path) {
     // The exact check (serialized scene vs. last saved) — a missed MarkDirty
-    // can't lose work, and an edit undone by hand doesn't prompt
-    if (m_document && m_document->HasUnsavedChanges()) {
+    // can't lose work, and an edit undone by hand doesn't prompt. Materials
+    // with unsaved edits count too.
+    if (HasUnsavedWork()) {
         m_pendingAction    = action;
         m_pendingPath      = path;
         m_openUnsavedPopup = true;
@@ -709,9 +715,21 @@ void EditorUI::DrawUnsavedChangesPopup() {
     // Body text and buttons in the 18px font
     if (largeFont) ImGui::PushFont(largeFont);
 
-    const std::string name = m_document ? m_document->DisplayName() : "The scene";
+    const std::string          name           = m_document ? m_document->DisplayName() : "The scene";
+    const bool                 sceneUnsaved   = m_document && m_document->HasUnsavedChanges();
+    const std::vector<AssetID> dirtyMaterials = materialEditor.Dirty();
     ImGui::PushTextWrapPos(0.0f);
-    ImGui::Text("'%s' has unsaved changes.", name.c_str());
+    if (sceneUnsaved) ImGui::Text("'%s' has unsaved changes.", name.c_str());
+    if (!dirtyMaterials.empty()) {
+        ImGui::Text("%zu material%s with unsaved changes:", dirtyMaterials.size(),
+                    dirtyMaterials.size() == 1 ? "" : "s");
+        constexpr size_t kShown = 5;
+        for (size_t i = 0; i < dirtyMaterials.size() && i < kShown; ++i) {
+            const AssetRecord* record = m_assetDatabase.Find(dirtyMaterials[i]);
+            ImGui::BulletText("%s", record ? AssetDatabase::DisplayName(*record).c_str() : "(deleted)");
+        }
+        if (dirtyMaterials.size() > kShown) ImGui::TextDisabled("... and %zu more", dirtyMaterials.size() - kShown);
+    }
     ImGui::TextDisabled("Do you want to save them before continuing? Discarded changes are lost.");
     ImGui::PopTextWrapPos();
 
@@ -735,7 +753,10 @@ void EditorUI::DrawUnsavedChangesPopup() {
     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - row);
 
     const ImVec2 buttonSize(buttonWidth, buttonHeight);
-    if (ImGui::Button("Discard", buttonSize)) finish(true);
+    if (ImGui::Button("Discard", buttonSize)) {
+        materialEditor.RevertAll(); // back to what is on disk, before the action replaces anything
+        finish(true);
+    }
     ImGui::SameLine();
 
     ImGui::PushStyleColor(ImGuiCol_Button,        style.Colors[ImGuiCol_SliderGrab]);        // accent
@@ -745,7 +766,7 @@ void EditorUI::DrawUnsavedChangesPopup() {
                       ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
     ImGui::PopStyleColor(3);
     // Only continue if the save really happened (not cancelled, not failed)
-    if (save && Save()) finish(true);
+    if (save && SaveUnsaved()) finish(true);
 
     if (largeFont) ImGui::PopFont();
     ImGui::EndPopup();
@@ -766,8 +787,31 @@ void EditorUI::HandleFileShortcuts() {
     }
 }
 
+bool EditorUI::HasUnsavedWork() const {
+    return (m_document && m_document->HasUnsavedChanges()) || materialEditor.DirtyCount() > 0;
+}
+
+bool EditorUI::SaveUnsaved() {
+    materialEditor.SaveAll(); // queued on the watcher; each '*' clears when its write is confirmed
+    if (m_document && m_document->HasUnsavedChanges()) return Save();
+    return true;
+}
+
+void EditorUI::InitMaterialEditor() {
+    // Without the asset pipeline there is nowhere to save materials: the editor
+    // stays uninitialised and refuses every edit
+    if (!m_watcherRunning || !m_eventBus || !m_materials) return;
+    materialEditor.isEditing = [this] { return IsEditing(); };
+    materialEditor.onWarning = [this](const char* title, const std::string& message) {
+        notifications.Push(ToastType::Warning, title, message);
+    };
+    materialEditor.Init(m_materials, &m_assetWatcher, &m_assetDatabase, m_eventBus, m_assetWatcher.SourceRoot());
+    materials.SetMaterialEditor(&materialEditor);
+}
+
 bool EditorUI::Save() {
     if (!m_document) return false;
+    materialEditor.SaveAll(); // Ctrl+S saves everything that has unsaved edits
     if (!m_document->HasPath()) return SaveAs();
     const SceneResult result = m_document->Save(); // also logs its own result
     NotifySceneResult(notifications, result, "Scene saved", "Save failed", m_document->DisplayName());
@@ -778,6 +822,7 @@ bool EditorUI::SaveAs() {
     if (!m_document) return false;
     const std::string path = ShowSaveDialog();
     if (path.empty()) return false; // cancelled
+    materialEditor.SaveAll();
     const SceneResult result = m_document->SaveAs(path.c_str());
     NotifySceneResult(notifications, result, "Scene saved", "Save failed", m_document->DisplayName());
     return result.ok;
@@ -975,7 +1020,7 @@ void EditorUI::UpdateWindowTitle() {
     if (!m_hwnd || !m_document) return;
 
     std::string title = "Nox Editor - " + m_document->DisplayName();
-    if (m_document->IsMarkedDirty()) title += "*";
+    if (m_document->IsMarkedDirty() || materialEditor.DirtyCount() > 0) title += "*";
     if (m_play && !m_play->IsEditing()) title += "  [Playing]";
 
     if (title != m_windowTitle) { // only touch the window when it changes

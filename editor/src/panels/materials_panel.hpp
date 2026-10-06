@@ -2,21 +2,25 @@
 
 #include "i_panel.hpp"
 #include "asset_database.hpp"
+#include "material_editor.hpp"
 #include "material_registry.hpp"
-#include "texture_registry.hpp"
 
 #include <string>
 
 // ── MaterialsPanel ─────────────────────────────────────────────────────────
-// Materials are assets since Phase 19 (.noxmat files in game/assets). This
-// panel lists every material asset the AssetDatabase knows, with its texture
-// and tint as currently loaded in the MaterialRegistry.
+// Editor for material ASSETS (.noxmat files in game/assets, Phase 19).
 //
-// READ-ONLY for now (Phase 19, Step 3): editing — live in memory, dirty
-// tracking, Save / Revert — arrives in Steps 5 and 6. Until then a material
-// is edited in its .noxmat file and hot-reloads; New Material is in the
-// Content Browser from Step 6 (a .noxmat can be created by hand meanwhile).
+//   - A list of every material asset; one with unsaved edits shows a '*'.
+//   - The selected material: texture (any texture asset) and tint. Edits apply
+//     at once to every entity using the material, but are only written when
+//     saved — the Save button here, or Ctrl+S (which also saves the scene).
+//   - Revert goes back to what is on disk.
+//   - Read-only while playing: materials are assets, not scene state, so Stop
+//     could not undo an edit made in Play.
+//   - If the file changed on disk while there are unsaved edits, the panel
+//     says so: Save overwrites the file, Revert loads the disk version.
 //
+// Everything stateful lives in MaterialEditor; this class only draws it.
 // Listing a material requests it, so opening the panel loads what it shows.
 //
 // Closed by default — opened from Window > Materials.
@@ -25,20 +29,28 @@ class MaterialsPanel : public IPanel {
 public:
     MaterialsPanel() : IPanel("Materials", false) {}
 
-    void SetTextureRegistry(TextureRegistry* r)    { m_textureRegistry  = r; }
     void SetMaterialRegistry(MaterialRegistry* r)  { m_materialRegistry = r; }
     void SetAssetDatabase(const AssetDatabase* db) { m_assetDatabase    = db; }
+    void SetMaterialEditor(MaterialEditor* editor) { m_editor           = editor; }
+
+    // Opens the panel with this material selected
+    void Select(const AssetID& id) {
+        m_selected = id;
+        SetOpen(true);
+    }
 
     void Draw() override;
 
 private:
-    void DrawMaterial(const AssetRecord& record) const;
+    void DrawList();
+    void DrawDetails();
 
     // Display name of a texture asset: its file name, or the start of its
     // UUID when the database doesn't know it
     [[nodiscard]] std::string TextureName(const AssetID& id) const;
 
-    TextureRegistry*     m_textureRegistry  = nullptr;
     MaterialRegistry*    m_materialRegistry = nullptr;
     const AssetDatabase* m_assetDatabase    = nullptr;
+    MaterialEditor*      m_editor           = nullptr;
+    AssetID              m_selected;
 };

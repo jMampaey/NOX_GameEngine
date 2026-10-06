@@ -40,7 +40,8 @@ void AssetReloader::MarkStale(const AssetID& id, const AssetType type) const {
             if (m_textures) m_textures->MarkStale(id);
             break;
         case AssetType::Material:
-            if (m_materials) m_materials->MarkStale(id); // its texture is requested when it reloads
+            // its texture is requested when it reloads; one with unsaved edits is kept as it is
+            if (m_materials && !(m_materialHold && m_materialHold(id))) m_materials->MarkStale(id);
             break;
     }
 }

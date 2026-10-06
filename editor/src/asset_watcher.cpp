@@ -126,6 +126,12 @@ void AssetWatcher::Shutdown() {
     }
     m_stopSignal.notify_all();
     if (m_thread.joinable()) m_thread.join();
+
+    // The thread is gone, so this is the only place left to carry out what the
+    // editor queued since the last poll (a material saved just before Exit,
+    // say). Safe to run here: nothing else touches the table any more. The
+    // events these requests produce have nobody to receive them.
+    if (m_scanner) ProcessRequests();
 }
 
 void AssetWatcher::ThreadMain() {
