@@ -220,7 +220,7 @@ TEST_SUITE("ContentBrowserModel") {
         CHECK(p.model.SelectedCount() == 0);
     }
 
-    TEST_CASE("Shift without an anchor acts as a plain click; Ctrl+Shift adds the range") {
+    TEST_CASE("Shift without an anchor acts as a plain click, Ctrl+Shift adds the range") {
         Project p;
         REQUIRE(p.model.SetCurrentFolder("meshes"));
         p.model.Click(2, {false, true});

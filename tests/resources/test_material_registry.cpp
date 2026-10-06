@@ -55,7 +55,7 @@ namespace {
 
 TEST_SUITE("MaterialRegistry") {
 
-    TEST_CASE("Request loads at FlushPending; until then Resolve is the white fallback") {
+    TEST_CASE("Request loads at FlushPending, until then Resolve is the white fallback") {
         Cache         c;
         const AssetID id = AssetID::Generate();
         REQUIRE(TestFiles::WriteCookedMaterial(c.dir.root, id, INVALID_ASSET, 0x336699FF));
@@ -71,7 +71,7 @@ TEST_SUITE("MaterialRegistry") {
         CHECK(c.materials.Resolve(id, &c.textures).tint == 0x336699FFu);
     }
 
-    TEST_CASE("Loading a material requests its texture; Resolve follows the texture's handle") {
+    TEST_CASE("Loading a material requests its texture, resolve follows the texture's handle") {
         Cache         c;
         const AssetID texture  = AssetID::Generate();
         const AssetID material = AssetID::Generate();
@@ -120,7 +120,7 @@ TEST_SUITE("MaterialRegistry") {
         CHECK(c.materials.Get(id)->tint == 0x10203040u);
     }
 
-    TEST_CASE("Hot reload picks up a new version; a broken one keeps the old") {
+    TEST_CASE("Hot reload picks up a new version, a broken one keeps the old") {
         Cache         c;
         const AssetID id = AssetID::Generate();
         REQUIRE(TestFiles::WriteCookedMaterial(c.dir.root, id, INVALID_ASSET, 0x11111111));

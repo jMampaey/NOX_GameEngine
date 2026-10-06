@@ -273,7 +273,7 @@ TEST_SUITE("Materials in the asset scanner") {
         CHECK(again.changes[0].needsCook);
     }
 
-    TEST_CASE("An orphaned .noxmtl is found; a used one isn't") {
+    TEST_CASE("An orphaned .noxmtl is found, a used one isn't") {
         Scratch dir("material_orphans");
         REQUIRE(WriteText(dir.SrcFile("m.noxmat"), Source("")));
         AssetScanner scanner(dir.Src(), dir.Cooked());

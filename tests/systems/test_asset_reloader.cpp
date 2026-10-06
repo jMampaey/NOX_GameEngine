@@ -98,7 +98,7 @@ TEST_SUITE("AssetReloader") {
         CHECK(r.materials.Get(material)->tint == 0x22222222u);
     }
 
-    TEST_CASE("A held material is not reloaded when its file changes; releasing the hold lets it") {
+    TEST_CASE("A held material is not reloaded when its file changes, releasing the hold lets it") {
         Reload r;
         const AssetID material = AssetID::Generate();
         REQUIRE(TestFiles::WriteCookedMaterial(r.dir.root, material, INVALID_ASSET, 0x11111111));
