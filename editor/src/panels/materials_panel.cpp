@@ -3,6 +3,7 @@
 #include "panel_utils.hpp"
 
 #include <imgui.h>
+#include <imgui_internal.h> // ImGui::GetActiveID: one undo step per tint drag
 
 #include <algorithm>
 #include <vector>
@@ -142,8 +143,23 @@ void MaterialsPanel::DrawDetails() {
     }
     ImGui::EndDisabled();
 
-    // A refused edit (a reload is pending) is simply sent again next frame
-    if (changed) m_editor->Edit(m_selected, edited);
+    // A refused edit (a reload is pending) is simply sent again next frame.
+    // Through the commands it is an undo step; a drag is one step.
+    if (changed) {
+        if (m_commands) {
+            if (const ImGuiID active = ImGui::GetActiveID(); active != 0) {
+                m_commands->BeginMerge(active);
+                m_mergeId = active;
+            }
+            m_commands->EditMaterial(m_selected, edited, AssetDatabase::DisplayName(*record));
+        } else {
+            m_editor->Edit(m_selected, edited);
+        }
+    }
+    if (m_mergeId != 0 && ImGui::GetActiveID() != m_mergeId) {
+        if (m_commands) m_commands->EndMerge();
+        m_mergeId = 0;
+    }
 
     // ── Save / Revert and what state it is in ──────────────────────────────
     const bool dirty  = m_editor->IsDirty(m_selected);

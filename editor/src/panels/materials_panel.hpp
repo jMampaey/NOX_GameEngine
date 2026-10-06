@@ -4,6 +4,7 @@
 #include "asset_database.hpp"
 #include "material_editor.hpp"
 #include "material_registry.hpp"
+#include "editor_commands.hpp"
 
 #include <string>
 
@@ -23,6 +24,10 @@
 //     says so: Save overwrites the file, Revert loads the disk version.
 //
 // Everything stateful lives in MaterialEditor; this class only draws it.
+//
+// Undo (Phase 20, Step 5): edits go through EditorCommands — one step each,
+// a tint drag (ImGui's active widget) one step for the whole drag. Save and
+// Revert are not undo steps: they decide what is on disk.
 // Listing a material requests it, so opening the panel loads what it shows.
 //
 // Closed by default — opened from Window > Materials.
@@ -34,6 +39,7 @@ public:
     void SetMaterialRegistry(MaterialRegistry* r)  { m_materialRegistry = r; }
     void SetAssetDatabase(const AssetDatabase* db) { m_assetDatabase    = db; }
     void SetMaterialEditor(MaterialEditor* editor) { m_editor           = editor; }
+    void SetCommands(EditorCommands* commands)     { m_commands         = commands; }
 
     // Opens the panel with this material selected, and brings it to the front
     // (it may be a hidden tab) — the Content Browser's double-click
@@ -56,6 +62,8 @@ private:
     MaterialRegistry*    m_materialRegistry = nullptr;
     const AssetDatabase* m_assetDatabase    = nullptr;
     MaterialEditor*      m_editor           = nullptr;
+    EditorCommands*      m_commands         = nullptr;
+    uint32_t             m_mergeId          = 0; // ImGui active ID of the merged drag; 0 = none
     AssetID              m_selected;
     bool                 m_focusNext = false;
 };

@@ -3,6 +3,8 @@
 #include "i_scene.hpp"
 #include "component_registry.hpp"
 #include "undo_stack.hpp"
+#include "material_editor.hpp"
+#include "material_registry.hpp"
 
 #include <cstdint>
 #include <functional>
@@ -36,8 +38,15 @@ public:
     void SetScene(IScene* scene) { m_scene = scene; }
     void SetUndoStack(UndoStack* stack) { m_stack = stack; }
 
+    // Material assets are edited through the MaterialEditor (Step 5)
+    void SetMaterialEditor(MaterialEditor* editor, const MaterialRegistry* materials) {
+        m_materialEditor = editor;
+        m_materials      = materials;
+    }
+
     // Called after every change that reached the scene: an edit, an undo or
-    // a redo (EditorUI marks the scene document dirty)
+    // a redo (EditorUI marks the scene document dirty). Not for material
+    // edits — those make the material dirty, not the scene.
     std::function<void()> onChanged;
 
     // ── Component edits ────────────────────────────────────────────────────
@@ -98,6 +107,15 @@ public:
     // of a new subtree.
     bool RecordCreated(const std::vector<EntityID>& roots, std::string label);
 
+    // ── Material assets (Step 5) ───────────────────────────────────────────
+
+    // Applies `data` to the material through the MaterialEditor (live, the
+    // material becomes dirty — saving stays separate). One undo step; inside
+    // a merge, consecutive edits of the same material are one step.
+    // name: shown in the step's label. False if the editor refuses (not
+    // editable, not loaded, a reload pending) or nothing changes.
+    bool EditMaterial(const AssetID& id, const MaterialData& data, const std::string& name);
+
     // ── Helpers ────────────────────────────────────────────────────────────
 
     // The component's current bytes, empty if the entity doesn't have it
@@ -126,6 +144,9 @@ private:
 
     IScene*    m_scene = nullptr;
     UndoStack* m_stack = nullptr;
+
+    MaterialEditor*         m_materialEditor = nullptr;
+    const MaterialRegistry* m_materials      = nullptr;
 };
 
 // ── Component commands ─────────────────────────────────────────────────────
@@ -275,6 +296,32 @@ namespace EditCommands {
         std::string m_before;
         std::string m_after;
         std::string m_label;
+    };
+
+    // A material asset's data before and after, applied through the
+    // MaterialEditor so its dirty tracking stays right: undoing back to what
+    // is on disk makes the material clean again, undoing an edit that was
+    // saved makes it dirty. Fails cleanly when the material was deleted or
+    // can't be edited (Play mode, a reload pending).
+    class EditMaterial final : public ICommand {
+    public:
+        EditMaterial(MaterialEditor& editor, const AssetID& id, const MaterialData& before, const MaterialData& after,
+                     std::string label);
+
+        bool Execute() override { return m_editor.Edit(m_id, m_after); }
+        bool Undo() override { return m_editor.Edit(m_id, m_before); }
+        [[nodiscard]] std::string Label() const override { return m_label; }
+        [[nodiscard]] size_t SizeBytes() const override { return sizeof(*this) + m_label.size(); }
+        bool MergeWith(const ICommand& next) override;
+        [[nodiscard]] bool IsNoOp() const override { return m_before == m_after; }
+        [[nodiscard]] bool ChangesScene() const override { return false; }
+
+    private:
+        MaterialEditor& m_editor;
+        AssetID         m_id;
+        MaterialData    m_before;
+        MaterialData    m_after;
+        std::string     m_label;
     };
 
     // Several commands as one step: run in order, undone in reverse. If one

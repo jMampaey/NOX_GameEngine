@@ -47,6 +47,10 @@ public:
     // True if, after merging, the command changes nothing (a drag that ended
     // where it started). Such a step is dropped when its merge closes.
     [[nodiscard]] virtual bool IsNoOp() const { return false; }
+
+    // False for edits outside the scene (material assets, Phase 20 Step 5):
+    // they must not mark the scene document dirty
+    [[nodiscard]] virtual bool ChangesScene() const { return true; }
 };
 
 // ── UndoStack ──────────────────────────────────────────────────────────────
@@ -84,6 +88,7 @@ public:
     struct Result {
         Status      status = Status::Nothing;
         std::string label;  // the step's label (Done and Failed)
+        bool        changesScene = false; // the step's ICommand::ChangesScene (Done and Failed)
     };
 
     // Runs the command. On success it is recorded (or merged into the open

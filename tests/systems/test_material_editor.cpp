@@ -1,5 +1,7 @@
 ﻿#include <doctest/doctest.h>
 #include "material_editor.hpp"
+#include "editor_commands.hpp"
+#include "scene_manager.hpp"
 #include "asset_reloader.hpp"
 #include "cooker.hpp"
 #include "file_utils.hpp"
@@ -189,7 +191,7 @@ TEST_SUITE("MaterialEditor") {
         CHECK(fx.editor.DirtyCount() == 0);
     }
 
-    TEST_CASE("Save writes the file, the success event cleans it and the saved data stays live") {
+    TEST_CASE("Save writes the file; the success event cleans it and the saved data stays live") {
         Fixture fx;
         REQUIRE(fx.editor.SetTint(fx.stone, 0xFF0000FF));
         REQUIRE(fx.editor.Save(fx.stone));
@@ -302,7 +304,7 @@ TEST_SUITE("MaterialEditor") {
         CHECK(fx.OnDisk("materials/brick.noxmat").tint == 0xFF00FF00u);
     }
 
-    TEST_CASE("Revert goes back to what is on disk, revertAll is Don't Save") {
+    TEST_CASE("Revert goes back to what is on disk; RevertAll is Don't Save") {
         Fixture fx;
         REQUIRE(fx.editor.SetTint(fx.stone, 0xFF0000FF));
         REQUIRE(fx.editor.SetTexture(fx.brick, k_textureA));
@@ -320,7 +322,7 @@ TEST_SUITE("MaterialEditor") {
         CHECK(fx.OnDisk("materials/stone.noxmat").tint == k_stoneTint); // the disk never changed
     }
 
-    TEST_CASE("An outside change to a dirty material keeps the edit and warns once, revert takes the disk version") {
+    TEST_CASE("An outside change to a dirty material keeps the edit and warns once; Revert takes the disk version") {
         Fixture fx;
         REQUIRE(fx.editor.SetTint(fx.stone, 0xFF0000FF));
 
@@ -445,5 +447,114 @@ TEST_SUITE("MaterialEditor") {
         CHECK_FALSE(editor.Save(AssetID::Generate()));
         CHECK(editor.DirtyCount() == 0);
         editor.RevertAll(); // no crash
+    }
+}
+
+// ── Undo of material edits (Phase 20, Step 5) ──────────────────────────────
+// EditorCommands::EditMaterial on the same fixture: the material's dirty
+// state must follow undo / redo, and the scene must never be marked dirty.
+
+namespace material_editor_test {
+
+    struct UndoFixture : Fixture {
+        UndoStack      stack;
+        EditorCommands commands;
+        int            sceneChanges = 0;
+
+        UndoFixture() {
+            commands.SetUndoStack(&stack);
+            commands.SetMaterialEditor(&editor, &materials);
+            commands.onChanged = [this] { ++sceneChanges; };
+        }
+
+        bool Tint(const AssetID& id, const uint32_t tint, const char* name = "stone") {
+            MaterialData data = *materials.Get(id);
+            data.tint         = tint;
+            return commands.EditMaterial(id, data, name);
+        }
+        uint32_t TintOf(const AssetID& id) const { return Fixture::Tint(id); }
+    };
+
+} // namespace material_editor_test
+
+TEST_SUITE("MaterialEditor - undo") {
+
+    TEST_CASE("An edit is one step; undoing back to the disk value makes the material clean again") {
+        UndoFixture fx;
+        REQUIRE(fx.Tint(fx.stone, 0xFF0000FF));
+        CHECK(fx.editor.IsDirty(fx.stone));
+        CHECK(fx.stack.UndoLabel() == "Edit material \"stone\"");
+
+        CHECK(fx.commands.Undo().status == UndoStack::Status::Done);
+        CHECK(fx.TintOf(fx.stone) == k_stoneTint);
+        CHECK_FALSE(fx.editor.IsDirty(fx.stone));
+
+        CHECK(fx.commands.Redo().status == UndoStack::Status::Done);
+        CHECK(fx.TintOf(fx.stone) == 0xFF0000FFu);
+        CHECK(fx.editor.IsDirty(fx.stone));
+
+        CHECK(fx.sceneChanges == 0); // a material is not the scene
+    }
+
+    TEST_CASE("A tint drag is one step back to the value before the drag") {
+        UndoFixture fx;
+        fx.commands.BeginMerge(7);
+        for (uint32_t i = 1; i <= 20; ++i) REQUIRE(fx.Tint(fx.stone, 0xFF000000u + i));
+        fx.commands.EndMerge();
+        CHECK(fx.stack.UndoCount() == 1);
+        fx.commands.Undo();
+        CHECK(fx.TintOf(fx.stone) == k_stoneTint);
+    }
+
+    TEST_CASE("Undoing an edit that was saved makes the material dirty again") {
+        UndoFixture fx;
+        REQUIRE(fx.Tint(fx.stone, 0xFF0000FF));
+        REQUIRE(fx.editor.Save(fx.stone));
+        fx.AgeCooked();
+        fx.Frame();
+        REQUIRE_FALSE(fx.editor.IsDirty(fx.stone));
+
+        fx.commands.Undo();
+        CHECK(fx.TintOf(fx.stone) == k_stoneTint);
+        CHECK(fx.editor.IsDirty(fx.stone)); // differs from the saved file now
+    }
+
+    TEST_CASE("An unchanged value or a material that can't be edited records nothing") {
+        UndoFixture fx;
+        CHECK_FALSE(fx.Tint(fx.stone, k_stoneTint));
+        fx.editing = false; // Play
+        CHECK_FALSE(fx.Tint(fx.stone, 0xFF0000FF));
+        CHECK(fx.stack.UndoCount() == 0);
+    }
+
+    TEST_CASE("A deleted material's step fails cleanly and is dropped") {
+        UndoFixture fx;
+        REQUIRE(fx.Tint(fx.stone, 0xFF0000FF));
+        REQUIRE(fx.Tint(fx.brick, 0xFF00FF00, "brick"));
+        fx.watcher.RequestDelete({"materials/brick.noxmat"});
+        fx.Frame();
+
+        const UndoStack::Result result = fx.commands.Undo();
+        CHECK(result.status == UndoStack::Status::Failed);
+        CHECK(result.label == "Edit material \"brick\"");
+        CHECK(fx.commands.Undo().status == UndoStack::Status::Done); // stone's step still works
+        CHECK(fx.TintOf(fx.stone) == k_stoneTint);
+    }
+
+    TEST_CASE("Scene and material steps share one history") {
+        UndoFixture fx;
+        SceneManager scene;
+        fx.commands.SetScene(&scene);
+        const EntityID box = fx.commands.CreateEntity("Box");
+        REQUIRE(box != INVALID_ENTITY);
+        REQUIRE(fx.Tint(fx.stone, 0xFF0000FF));
+        CHECK(fx.sceneChanges == 1); // only the create
+
+        fx.commands.Undo(); // the material
+        CHECK(fx.TintOf(fx.stone) == k_stoneTint);
+        CHECK(scene.GetAllEntities(nullptr, 0) == 1);
+        fx.commands.Undo(); // the create
+        CHECK(scene.GetAllEntities(nullptr, 0) == 0);
+        CHECK(fx.sceneChanges == 2);
     }
 }

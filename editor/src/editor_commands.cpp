@@ -234,6 +234,19 @@ bool Rename::Apply(const std::string& name) const {
 
 size_t Rename::SizeBytes() const { return sizeof(*this) + m_before.size() + m_after.size() + m_label.size(); }
 
+// ── EditMaterial ───────────────────────────────────────────────────────────
+
+EditMaterial::EditMaterial(MaterialEditor& editor, const AssetID& id, const MaterialData& before,
+                           const MaterialData& after, std::string label)
+    : m_editor(editor), m_id(id), m_before(before), m_after(after), m_label(std::move(label)) {}
+
+bool EditMaterial::MergeWith(const ICommand& next) {
+    const auto* other = dynamic_cast<const EditMaterial*>(&next);
+    if (!other || &other->m_editor != &m_editor || other->m_id != m_id) return false;
+    m_after = other->m_after;
+    return true;
+}
+
 // ── Composite ──────────────────────────────────────────────────────────────
 
 bool Composite::Execute() {
@@ -265,9 +278,18 @@ size_t Composite::SizeBytes() const {
 // ── EditorCommands ─────────────────────────────────────────────────────────
 
 bool EditorCommands::Run(std::unique_ptr<ICommand> command) {
+    const bool changesScene = command && command->ChangesScene();
     const bool ok = m_stack ? m_stack->Execute(std::move(command)) : command && command->Execute();
-    if (ok && onChanged) onChanged();
+    if (ok && changesScene && onChanged) onChanged();
     return ok;
+}
+
+bool EditorCommands::EditMaterial(const AssetID& id, const MaterialData& data, const std::string& name) {
+    if (!m_materialEditor || !m_materials || !m_materialEditor->CanEdit(id)) return false;
+    const MaterialData* current = m_materials->Get(id);
+    if (!current || *current == data) return false;
+    return Run(std::make_unique<EditCommands::EditMaterial>(*m_materialEditor, id, *current, data,
+                                                            "Edit material \"" + name + "\""));
 }
 
 std::vector<unsigned char> EditorCommands::CaptureComponent(const EntityID entity, const ComponentInfo& info) const {
@@ -489,13 +511,13 @@ bool EditorCommands::RecordCreated(const std::vector<EntityID>& roots, std::stri
 UndoStack::Result EditorCommands::Undo() {
     if (!m_stack) return {};
     UndoStack::Result result = m_stack->Undo();
-    if (result.status != UndoStack::Status::Nothing && onChanged) onChanged();
+    if (result.status != UndoStack::Status::Nothing && result.changesScene && onChanged) onChanged();
     return result;
 }
 
 UndoStack::Result EditorCommands::Redo() {
     if (!m_stack) return {};
     UndoStack::Result result = m_stack->Redo();
-    if (result.status != UndoStack::Status::Nothing && onChanged) onChanged();
+    if (result.status != UndoStack::Status::Nothing && result.changesScene && onChanged) onChanged();
     return result;
 }

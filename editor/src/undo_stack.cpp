@@ -45,7 +45,8 @@ UndoStack::Result UndoStack::Undo() {
 
     Entry entry = std::move(m_undo.back());
     m_undo.pop_back();
-    result.label = entry.command->Label();
+    result.label        = entry.command->Label();
+    result.changesScene = entry.command->ChangesScene();
 
     if (!entry.command->Undo()) {
         m_bytes -= entry.bytes;
@@ -65,7 +66,8 @@ UndoStack::Result UndoStack::Redo() {
 
     Entry entry = std::move(m_redo.back());
     m_redo.pop_back();
-    result.label = entry.command->Label();
+    result.label        = entry.command->Label();
+    result.changesScene = entry.command->ChangesScene();
 
     if (!entry.command->Execute()) {
         m_bytes -= entry.bytes;

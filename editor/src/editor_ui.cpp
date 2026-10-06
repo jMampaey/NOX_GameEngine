@@ -849,6 +849,8 @@ void EditorUI::InitMaterialEditor() {
     };
     materialEditor.Init(m_materials, &m_assetWatcher, &m_assetDatabase, m_eventBus, m_assetWatcher.SourceRoot());
     materials.SetMaterialEditor(&materialEditor);
+    commands.SetMaterialEditor(&materialEditor, m_materials); // material edits are undo steps too
+    materials.SetCommands(&commands);
 }
 
 bool EditorUI::Save() {
