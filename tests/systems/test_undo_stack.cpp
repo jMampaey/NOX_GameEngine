@@ -73,7 +73,7 @@ bool Set(UndoStack& stack, World& world, const int after, const char* label = "S
 
 TEST_SUITE("UndoStack - basics") {
 
-    TEST_CASE("Execute applies and records; undo and redo walk back and forth in order") {
+    TEST_CASE("Execute applies and records, undo and redo walk back and forth in order") {
         World world;
         UndoStack stack;
         CHECK(Set(stack, world, 1, "One"));
@@ -219,7 +219,7 @@ TEST_SUITE("UndoStack - merging") {
         CHECK(stack.UndoCount() == 3);
     }
 
-    TEST_CASE("A new key closes the previous merge; edits before BeginMerge stay separate") {
+    TEST_CASE("A new key closes the previous merge, edits before BeginMerge stay separate") {
         World world;
         UndoStack stack;
         Set(stack, world, 1, "Before");
@@ -264,7 +264,7 @@ TEST_SUITE("UndoStack - merging") {
 
 TEST_SUITE("UndoStack - frozen (Play mode)") {
 
-    TEST_CASE("Frozen: edits apply but are not recorded; undo and redo do nothing; unfreezing keeps the history") {
+    TEST_CASE("Frozen: edits apply but are not recorded, undo and redo do nothing, unfreezing keeps the history") {
         World world;
         UndoStack stack;
         Set(stack, world, 1, "One");

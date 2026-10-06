@@ -236,7 +236,7 @@ struct UndoSoak {
 
 TEST_SUITE("Soak - undo / redo") {
 
-    TEST_CASE("Random edits, undos, redos and Play cycles: every step exact; undo all = start, redo all = end") {
+    TEST_CASE("Random edits, undos, redos and Play cycles: every step exact, undo all = start, redo all = end") {
         for (const uint32_t seed : {20u, 2026u, 77777u}) {
             CAPTURE(seed);
             const auto started = std::chrono::steady_clock::now();

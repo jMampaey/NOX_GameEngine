@@ -120,7 +120,7 @@ TEST_SUITE("EditorCommands - create, duplicate, delete") {
         CHECK(f.scene.GetAllEntities(nullptr, 0) == 0); // created, renamed, deleted again
     }
 
-    TEST_CASE("Duplicate: the copy is new (new UUIDs); undo removes it, redo brings back the same copy") {
+    TEST_CASE("Duplicate: the copy is new (new UUIDs), undo removes it, redo brings back the same copy") {
         Fixture f;
         const EntityID original = f.commands.CreateEntity("Original");
         f.commands.CreateEntity("Child", original);
