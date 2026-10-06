@@ -1,9 +1,10 @@
 {
   "format": "noxscene",
-  "version": 3,
+  "version": 4,
   "entities": [
     {
       "name": "floor",
+      "uuid": "dfff8d1f-c448-400c-870c-4ccbcefc6681",
       "parent": -1,
       "order": 0,
       "components": {
@@ -23,6 +24,7 @@
     },
     {
       "name": "cube",
+      "uuid": "c85f952e-d246-4a14-814b-0c00234d0607",
       "parent": -1,
       "order": 1,
       "components": {

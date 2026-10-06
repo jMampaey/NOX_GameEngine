@@ -18,11 +18,13 @@
 //      (nox.Material.material) are asset UUIDs like meshes. v1 / v2 files
 //      still load; their table comes back as SceneSerializer::LegacyMaterials
 //      for the editor's migration.
+//   4  Phase 20, Step 1: every entity has a required "uuid" (EntityUUID,
+//      unique within the file). v1–v3 files load with generated UUIDs.
 //
 // Saving always writes NOX_SCENE_VERSION. Loading accepts every version from
 // NOX_SCENE_MIN_VERSION up; older files are upgraded by opening and saving.
 
-constexpr uint32_t NOX_SCENE_VERSION     = 3;
+constexpr uint32_t NOX_SCENE_VERSION     = 4;
 constexpr uint32_t NOX_SCENE_MIN_VERSION = 1;
 
 // Result of a scene operation. On failure, message says what was wrong and

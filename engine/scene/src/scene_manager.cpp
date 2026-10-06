@@ -20,6 +20,13 @@ EntityID SceneManager::CreateEntity(const char* entityName) {
 
     m_registry.AddComponent<TransformComponent>(entity);
 
+    // A fresh UUID. A collision of two random 122-bit values won't happen,
+    // but the loop costs nothing and keeps the map's invariant unconditional.
+    EntityUUID uuid = EntityUUID::Generate();
+    while (m_uuidToEntity.contains(uuid)) uuid = EntityUUID::Generate();
+    m_registry.AddComponent<EntityUUIDComponent>(entity, uuid);
+    m_uuidToEntity[uuid] = entity;
+
     return entity;
 }
 
@@ -36,6 +43,7 @@ void SceneManager::DestroyEntity(const EntityID entity) {
             parent == entity) parent = newParent;
     }
 
+    if (const auto* id = m_registry.GetComponent<EntityUUIDComponent>(entity)) m_uuidToEntity.erase(id->uuid);
     RemoveAllGenericComponents(entity);
     m_unresolved.erase(entity);
     m_registry.DestroyEntity(entity);
@@ -53,12 +61,14 @@ void SceneManager::Clear() {
     // checked against them
     ClearPools();
     m_unresolved.clear();
+    m_uuidToEntity.clear();
 }
 
 void SceneManager::Shutdown() {
     m_registry.Raw().clear();
     m_pools.clear();
     m_unresolved.clear();
+    m_uuidToEntity.clear();
 }
 
 // Hierarchy
@@ -249,6 +259,32 @@ EntityID SceneManager::FindEntityByName(const char* name) {
     for (const auto view = m_registry.Raw().view<SceneNodeComponent>(); const auto e : view)
         if (strcmp(view.get<SceneNodeComponent>(e).name, name) == 0) return static_cast<EntityID>(e);
     return INVALID_ENTITY;
+}
+
+// Entity UUIDs (Phase 20)
+
+EntityUUID SceneManager::GetEntityUUID(const EntityID entity) {
+    const auto* id = m_registry.GetComponent<EntityUUIDComponent>(entity);
+    return id ? id->uuid : INVALID_ENTITY_UUID;
+}
+
+EntityID SceneManager::FindEntityByUUID(const EntityUUID& uuid) {
+    if (!uuid.IsValid()) return INVALID_ENTITY;
+    const auto it = m_uuidToEntity.find(uuid);
+    return it != m_uuidToEntity.end() ? it->second : INVALID_ENTITY;
+}
+
+bool SceneManager::SetEntityUUID(const EntityID entity, const EntityUUID& uuid) {
+    if (!uuid.IsValid()) return false;
+    auto* id = m_registry.GetComponent<EntityUUIDComponent>(entity);
+    if (!id) return false;
+    if (id->uuid == uuid) return true;
+    if (m_uuidToEntity.contains(uuid)) return false; // another entity has it
+
+    m_uuidToEntity.erase(id->uuid);
+    id->uuid = uuid;
+    m_uuidToEntity[uuid] = entity;
+    return true;
 }
 
 // Meshes

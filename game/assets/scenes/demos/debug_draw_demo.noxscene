@@ -1,9 +1,10 @@
 {
   "format": "noxscene",
-  "version": 3,
+  "version": 4,
   "entities": [
     {
       "name": "debug_showcase",
+      "uuid": "aef55c5d-c76f-4d8e-95c9-0e27ec80039a",
       "parent": -1,
       "order": 0,
       "components": {
@@ -17,6 +18,7 @@
     },
     {
       "name": "camera",
+      "uuid": "aab3611f-8cc7-47c5-9aaf-24395e6305e4",
       "parent": -1,
       "order": 1,
       "components": {

@@ -98,7 +98,7 @@ namespace SceneSerializer {
     SceneResult SaveToString(std::string& out, IScene* scene);
 
     // Replace the whole scene: on success the scene is cleared and rebuilt from
-    // the file. On failure nothing is touched. legacy (optional) is cleared and
+    // the file, every entity keeping its saved UUID (v4). On failure nothing is touched. legacy (optional) is cleared and
     // receives a v1 / v2 file's materials table; without it, such a table is
     // only logged as a warning.
     SceneResult LoadFromString(const char* text, size_t length, IScene* scene, LegacyMaterials* legacy = nullptr);
@@ -109,8 +109,17 @@ namespace SceneSerializer {
     SceneResult LoadFromFile(const char* path, IScene* scene, LegacyMaterials* legacy = nullptr);
 
     // Serialize one entity and its descendants (the root is written as a root).
-    // Used by Duplicate in the editor.
+    // Entity UUIDs are written too. Used by Duplicate in the editor, and by
+    // undo to keep a deleted subtree (Phase 20).
     SceneResult SaveSubtreeToString(std::string& out, EntityID root, IScene* scene);
+
+    // What LoadAdditiveFromString does with the file's entity UUIDs (Phase 20)
+    enum class UUIDMode : uint32_t {
+        Regenerate, // every added entity gets a new UUID: Duplicate, paste — a copy is a new entity
+        Keep,       // the saved UUIDs are kept: undo restoring deleted entities. Fails (nothing
+                    // added) if any of them is already in use in the scene. Pre-v4 text has
+                    // no UUIDs, so its entities get new ones either way.
+    };
 
     // Add the file's entities to the scene WITHOUT clearing it. Root entities of
     // the file become children of `parent` (or roots for INVALID_ENTITY), placed
@@ -120,7 +129,8 @@ namespace SceneSerializer {
     // Transactional like LoadFromString: on failure nothing is added. An old
     // file's materials table is ignored with a warning.
     SceneResult LoadAdditiveFromString(const char* text, size_t length, IScene* scene,
-                                       EntityID parent = INVALID_ENTITY, EntityID* outFirstRoot = nullptr);
+                                       EntityID parent = INVALID_ENTITY, EntityID* outFirstRoot = nullptr,
+                                       UUIDMode uuids = UUIDMode::Regenerate);
 
     // Turns unresolved components (kept as raw JSON because their type wasn't
     // registered when the scene was loaded) into real components, for every

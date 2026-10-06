@@ -26,6 +26,13 @@ struct SceneNodeComponent {
     uint32_t order = 0; // Position among siblings
 };
 
+// The entity's permanent identity (Phase 20). A separate EnTT component, not
+// a field of SceneNodeComponent, so the structured bindings on that struct
+// stay as they are.
+struct EntityUUIDComponent {
+    EntityUUID uuid;
+};
+
 class SceneManager : public IScene {
 public:
     // IModule
@@ -105,6 +112,10 @@ public:
     uint32_t GetUnresolvedComponentCount(EntityID entity) override;
     bool GetUnresolvedComponent(EntityID entity, uint32_t index, const char** outName, const char** outJson) override;
 
+    EntityUUID GetEntityUUID(EntityID entity) override;
+    EntityID FindEntityByUUID(const EntityUUID& uuid) override;
+    bool SetEntityUUID(EntityID entity, const EntityUUID& uuid) override;
+
 private:
     Registry m_registry;
 
@@ -134,6 +145,9 @@ private:
         std::string json;
     };
     std::unordered_map<EntityID, std::vector<UnresolvedComponent>> m_unresolved;
+
+    // UUID → entity, kept in step with every EntityUUIDComponent
+    std::unordered_map<EntityUUID, EntityID, EntityUUIDHash> m_uuidToEntity;
 
     ComponentPool* FindPool(ComponentTypeID type);
     static const NativeComponent* FindNative(ComponentTypeID type);

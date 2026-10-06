@@ -357,7 +357,7 @@ TEST_SUITE("SceneSerializer - rejected files leave the scene untouched") {
     }
 
     TEST_CASE("Wrong version") {
-        CheckRejected(R"({ "format": "noxscene", "version": 4, "entities": [] })", "version: 4 is not supported");
+        CheckRejected(R"({ "format": "noxscene", "version": 5, "entities": [] })", "version: 5 is not supported");
         CheckRejected(R"({ "format": "noxscene", "version": 0, "entities": [] })", "version: 0 is not supported");
     }
 
@@ -611,12 +611,12 @@ TEST_SUITE("SceneSerializer - debug showcase") {
 
 TEST_SUITE("SceneSerializer - versions 2 and 3") {
 
-    TEST_CASE("Saving writes version 3: every component under components, no v1 keys, no materials table") {
+    TEST_CASE("Saving writes the current version: every component under components, no v1 keys, no materials table") {
         Scene original;
         BuildRichScene(original);
         const std::string text = Save(original);
 
-        CHECK(text.find(R"("version": 3)") != std::string::npos);
+        CHECK(text.find(R"("version": 4)") != std::string::npos); // v4: entity UUIDs (Phase 20)
         CHECK(text.find(R"("materials")") == std::string::npos);
         // ("mesh" and "material" are also nox.Mesh's and nox.Material's field
         // names; v1's material key was an object, so that form is checked)
@@ -649,7 +649,7 @@ TEST_SUITE("SceneSerializer - versions 2 and 3") {
         REQUIRE(Load(fromV1, v1).ok);
 
         const std::string v3 = Save(fromV1);
-        CHECK(v3.find(R"("version": 3)") != std::string::npos);
+        CHECK(v3.find(R"("version": 4)") != std::string::npos); // saves as the current version
 
         Scene fromV3;
         const SceneResult loaded = Load(fromV3, v3);
@@ -718,7 +718,7 @@ TEST_SUITE("SceneSerializer - old-style materials") {
         { "name": "C", "parent": -1, "order": 2,
           "components": { "nox.Transform": {}, "nox.Material": { "handle": null } } } ] })";
 
-    TEST_CASE("A v2 table comes back with every reference, the fields load empty, tints are kept") {
+    TEST_CASE("A v2 table comes back with every reference; the fields load empty, tints are kept") {
         Scene                            target;
         SceneSerializer::LegacyMaterials legacy;
         const SceneResult                loaded = Load(target, k_v2WithTable, &legacy);

@@ -12,6 +12,7 @@
 #include <cstring>
 #include <map>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 // ── scene_serializer.cpp ───────────────────────────────────────────────────
@@ -53,6 +54,7 @@ struct MaterialData {
 };
 
 constexpr uint32_t kFirstAssetMaterialVersion = 3; // older files have a materials table
+constexpr uint32_t kFirstEntityUUIDVersion    = 4; // older files get generated entity UUIDs
 
 // One generic component of one entity. Exactly one form is used:
 //   info != nullptr  → registered: `bytes` holds the parsed, validated value
@@ -69,6 +71,7 @@ struct ComponentData {
 
 struct EntityData {
     std::string   name;
+    EntityUUID    uuid;        // v4+; INVALID_ENTITY_UUID for older files
     int32_t       parent = -1; // index into SceneData::entities, < own index; -1 = root
     uint32_t      order  = 0;  // position among its siblings
     vec3          position;
@@ -227,6 +230,7 @@ public:
         char name[64] = {};
         m_scene->GetEntityName(entity, name, sizeof(name));
         data.name   = name;
+        data.uuid   = m_scene->GetEntityUUID(entity);
         data.parent = parentIndex;
         data.order  = order;
         // Everything else, engine components included, is a component (v2)
@@ -362,6 +366,11 @@ std::string Write(const SceneData& data) {
     for (const EntityData& e : data.entities) {
         OrderedJson entity;
         entity["name"]   = e.name;
+        if (e.uuid.IsValid()) {
+            char uuid[EntityUUID::kStringSize];
+            e.uuid.ToString(uuid, sizeof(uuid));
+            entity["uuid"] = uuid;
+        }
         entity["parent"] = e.parent;
         entity["order"]  = e.order;
 
@@ -618,6 +627,7 @@ SceneResult Parse(const char* text, const size_t length, const ComponentRegistry
                     NOX_SCENE_MIN_VERSION, NOX_SCENE_VERSION);
 
     SceneData data;
+    std::unordered_map<EntityUUID, size_t, EntityUUIDHash> uuidIndex; // v4: uniqueness within the file
 
     // materials: a table in v1 / v2; materials are assets from v3 on
     const bool legacyFile = fileVersion < kFirstAssetMaterialVersion;
@@ -663,6 +673,18 @@ SceneResult Parse(const char* text, const size_t length, const ComponentRegistry
                 entity.name = name->get_ref<const std::string&>();
             } else {
                 entity.name = "Entity";
+            }
+
+            // uuid: required from v4 on, a valid UUID, unique within the file.
+            // Older files have none — the entity keeps the UUID CreateEntity gives it.
+            if (fileVersion >= kFirstEntityUUIDVersion) {
+                const auto uuid = e.find("uuid");
+                if (uuid == e.end() || !uuid->is_string() ||
+                    !EntityUUID::FromString(uuid->get_ref<const std::string&>().c_str(), &entity.uuid) ||
+                    !entity.uuid.IsValid())
+                    return Fail("entities[%zu].uuid: missing or not a non-zero UUID string", i);
+                if (const auto [it, inserted] = uuidIndex.emplace(entity.uuid, i); !inserted)
+                    return Fail("entities[%zu].uuid: same as entities[%zu]", i, it->second);
             }
 
             // parent: required, and smaller than the entity's own index —
@@ -820,7 +842,7 @@ SceneResult Parse(const char* text, const size_t length, const ComponentRegistry
 // INVALID_ENTITY. references (optional) receives where a v1 / v2 file used
 // its materials table.
 EntityID ApplyEntities(const SceneData& data, IScene* scene, const EntityID rootParent,
-                       const uint32_t rootOrderOffset,
+                       const uint32_t rootOrderOffset, const bool keepUUIDs,
                        std::vector<SceneSerializer::LegacyMaterials::Reference>* references) {
     std::vector<EntityID> created;
     created.reserve(data.entities.size());
@@ -829,6 +851,12 @@ EntityID ApplyEntities(const SceneData& data, IScene* scene, const EntityID root
     for (const EntityData& e : data.entities) {
         const EntityID entity = scene->CreateEntity(e.name.c_str());
         created.push_back(entity);
+
+        // CreateEntity gave it a fresh UUID; a kept one replaces it. The
+        // callers checked for clashes before touching the scene, so this
+        // can't fail — the warning is only there to make a bug visible.
+        if (keepUUIDs && e.uuid.IsValid() && !scene->SetEntityUUID(entity, e.uuid))
+            Log::Warning("Scene load: '{}' could not keep its UUID; it got a new one", e.name);
 
         if (e.parent >= 0) {
             scene->SetParent(entity, created[static_cast<size_t>(e.parent)]);
@@ -928,7 +956,7 @@ SceneResult LoadFromString(const char* text, const size_t length, IScene* scene,
     scene->Clear();
 
     std::vector<LegacyMaterials::Reference> references;
-    ApplyEntities(data, scene, INVALID_ENTITY, 0, &references);
+    ApplyEntities(data, scene, INVALID_ENTITY, 0, true, &references);
 
     if (!data.materials.empty()) {
         if (legacy) {
@@ -944,7 +972,7 @@ SceneResult LoadFromString(const char* text, const size_t length, IScene* scene,
 }
 
 SceneResult LoadAdditiveFromString(const char* text, const size_t length, IScene* scene, const EntityID parent,
-                                   EntityID* outFirstRoot) {
+                                   EntityID* outFirstRoot, const UUIDMode uuids) {
     if (!scene) return Fail("no scene");
 
     SceneData data;
@@ -954,12 +982,20 @@ SceneResult LoadAdditiveFromString(const char* text, const size_t length, IScene
         Log::Warning("Scene load (additive): {} old-style material(s) are not assets and were left out",
                      data.materials.size());
 
+    // Keep: every UUID must still be free — checked before anything is added
+    const bool keep = uuids == UUIDMode::Keep;
+    if (keep)
+        for (size_t i = 0; i < data.entities.size(); ++i)
+            if (const EntityUUID& uuid = data.entities[i].uuid;
+                uuid.IsValid() && scene->FindEntityByUUID(uuid) != INVALID_ENTITY)
+                return Fail("entities[%zu].uuid: already used by an entity in the scene", i);
+
     // New roots go after the siblings that are already there
     uint32_t existingSiblings = 0;
     if (parent != INVALID_ENTITY) scene->GetChildren(parent, nullptr, 0, &existingSiblings);
     else existingSiblings = scene->GetRootEntities(nullptr, scene->GetAllEntities(nullptr, 0));
 
-    const EntityID firstRoot = ApplyEntities(data, scene, parent, existingSiblings, nullptr);
+    const EntityID firstRoot = ApplyEntities(data, scene, parent, existingSiblings, keep, nullptr);
     if (outFirstRoot) *outFirstRoot = firstRoot;
     return Ok();
 }

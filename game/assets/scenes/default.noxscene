@@ -1,9 +1,10 @@
 {
   "format": "noxscene",
-  "version": 3,
+  "version": 4,
   "entities": [
     {
       "name": "Floor",
+      "uuid": "bde2b589-8cd8-40bb-92b2-2247912f0cb8",
       "parent": -1,
       "order": 0,
       "components": {
@@ -28,6 +29,7 @@
     },
     {
       "name": "Box",
+      "uuid": "7dcf0c65-b435-40ee-ac62-230bc24b1623",
       "parent": -1,
       "order": 1,
       "components": {
@@ -53,6 +55,7 @@
     },
     {
       "name": "Camera",
+      "uuid": "f677bca2-625c-4c2e-b603-d8df2387480b",
       "parent": -1,
       "order": 2,
       "components": {
@@ -71,6 +74,7 @@
     },
     {
       "name": "parent",
+      "uuid": "83d0ab03-e1f3-49ad-a6cc-777919c3343b",
       "parent": -1,
       "order": 3,
       "components": {
@@ -83,6 +87,7 @@
     },
     {
       "name": "child1",
+      "uuid": "8d11cee6-f5ee-4e14-9773-38932ae781e6",
       "parent": 3,
       "order": 0,
       "components": {
@@ -95,6 +100,7 @@
     },
     {
       "name": "child2",
+      "uuid": "e3b1cd0f-2650-4696-90ac-6deb8317cbb4",
       "parent": 4,
       "order": 0,
       "components": {
@@ -107,6 +113,7 @@
     },
     {
       "name": "Player",
+      "uuid": "97e84a68-01a4-4e57-8179-be2c9e77d5e5",
       "parent": -1,
       "order": 4,
       "components": {

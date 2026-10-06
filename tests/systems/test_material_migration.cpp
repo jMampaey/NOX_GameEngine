@@ -172,10 +172,10 @@ TEST_SUITE("MaterialMigration - apply") {
         CHECK(bPaint->material == Id(2));
         CHECK(bPaint->tint == 0xFF00FF00u);
 
-        // ...and the scene now saves as v3 with those UUIDs
+        // ...and the scene now saves in the current format (v4 since Phase 20) with those UUIDs
         std::string text;
         REQUIRE(SceneSerializer::SaveToString(text, &scene).ok);
-        CHECK(text.find(R"("version": 3)") != std::string::npos);
+        CHECK(text.find(R"("version": 4)") != std::string::npos);
         char uuid[AssetID::kStringSize];
         Id(2).ToString(uuid, sizeof(uuid));
         CHECK(text.find(uuid) != std::string::npos);
