@@ -16,6 +16,8 @@ add_library(engine.cooker.objects OBJECT
         src/cooker.hpp
         src/obj_parser.cpp
         src/obj_parser.hpp
+        src/package.cpp      # Phase 22: --package, a runnable game folder
+        src/package.hpp
         src/stb_impl.cpp
 )
 
@@ -33,7 +35,7 @@ target_link_libraries(engine.cooker.objects PUBLIC
         engine.interfaces
 )
 
-# nlohmann-json is PRIVATE: only asset_meta.cpp includes it, and it must never
+# nlohmann-json is PRIVATE: only the .cpp files that parse JSON (asset_meta, package, ...) include it, and it must never
 # appear in a shared header (DLL rule 2 — no exceptions or STL-heavy types
 # across module boundaries)
 target_link_libraries(engine.cooker.objects PRIVATE

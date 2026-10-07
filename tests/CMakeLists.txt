@@ -54,6 +54,7 @@ target_sources(engine.tests PRIVATE
         assets/test_material_asset.cpp
         assets/test_asset_scanner.cpp
         assets/test_asset_watcher.cpp
+        assets/test_package.cpp
 
         # systems
         systems/test_scene_serializer.cpp

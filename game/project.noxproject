@@ -7,7 +7,7 @@
       "startupScene": "scenes/default.noxscene"
     },
     "settings.Project.Physics": {
-      "gravity": [0.0, -9.8, 0.0],
+      "gravity": [0.0, 9.8, 0.0],
       "stepRate": 60
     },
     "settings.Project.Window": {
