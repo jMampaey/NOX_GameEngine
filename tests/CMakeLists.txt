@@ -26,6 +26,7 @@ target_sources(engine.tests PRIVATE
         core/test_log.cpp
         core/test_file_utils.cpp
         core/test_reflection.cpp
+        core/test_game_context.cpp
 
         # modules
         modules/test_renderer.cpp

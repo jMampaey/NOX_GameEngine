@@ -9,22 +9,10 @@
 #include <vector>
 
 #include "crash_handler.hpp"
-#include "i_platform.hpp"
-#include "i_renderer.hpp"
-#include "i_scene.hpp"
-#include "i_scripting.hpp"
-#include "i_physics.hpp"
-#include "i_audio.hpp"
-#include "i_debug_draw.hpp"
+#include "engine_host.hpp"
 #include "log_capture.hpp"
 #include "editor_ui.hpp"
-#include "module_loader.hpp"
 #include "game_context.hpp"
-#include "event_bus.hpp"
-#include "mesh_registry.hpp"
-#include "texture_registry.hpp"
-#include "material_registry.hpp"
-#include "component_registry.hpp"
 #include "asset_reloader.hpp"
 #include "scene_serializer.hpp"
 #include "scene_assets.hpp"
@@ -89,24 +77,17 @@ static std::string ExecutableDirectory() {
 // ── EditorApp ─────────────────────────────────────────────────────────────
 
 struct EditorApp {
-    // ── Modules ───────────────────────────────────────────────────────────
-    ScopedModule<IPlatform>  platformMod;
-    ScopedModule<IRenderer>  rendererMod;
+    // ── Engine modules and systems (Phase 22: shared with game.exe) ──────
+    EngineHost host;
+
     // Absolute cooked-asset folder: <editor.exe folder>/assets
     std::string cookedDir = ExecutableDirectory() + NOX_ASSET_OUTPUT_DIR;
 
-    ScopedModule<IScene>     sceneMod;
-    ScopedModule<IScripting> scriptingMod;
-    ScopedModule<IPhysics>   physicsMod;
-    ScopedModule<IAudio>     audioMod;
-    ScopedModule<IDebugDraw> debugDrawMod;
-
-    // ── Module instances ──────────────────────────────────────────────────
+    // Shorthands for host.X(), set once Start succeeded
     IPlatform*  platform  = nullptr;
     IRenderer*  renderer  = nullptr;
     IScene*     scene     = nullptr;
     IScripting* scripting = nullptr;
-    IPhysics*   physics   = nullptr;
     IAudio*     audio     = nullptr;
     IDebugDraw* debugDraw = nullptr;
 
@@ -119,19 +100,12 @@ struct EditorApp {
     D3D12_CPU_DESCRIPTOR_HANDLE offscreen_cpu = {};
     D3D12_GPU_DESCRIPTOR_HANDLE offscreen_gpu = {};
 
-    // ── Engine systems ────────────────────────────────────────────────────
-    EventBus         eventBus;
-    MeshRegistry     meshRegistry;
-    TextureRegistry  textureRegistry;
-    MaterialRegistry materialRegistry; // material assets (Phase 19), keyed by AssetID
-    // Every component type: the engine's, plus game.dll's while it is loaded
-    // (Phase 17). Outlives scripting — see Shutdown.
-    ComponentRegistry componentRegistry;
-    AssetReloader    assetReloader; // registry hot reload, independent of game.dll
-    PlayController   playController; // Edit / Play / Paused
-    SceneDocument    sceneDocument;  // current scene file + unsaved changes
-    EditorUI         ui;
-    LogCapture*      logCapture = nullptr; // owned by main(), outlives the app
+    // ── Editor systems ────────────────────────────────────────────────────
+    AssetReloader  assetReloader;  // registry hot reload, independent of game.dll
+    PlayController playController; // Edit / Play / Paused
+    SceneDocument  sceneDocument;  // current scene file + unsaved changes
+    EditorUI       ui;
+    LogCapture*    logCapture = nullptr; // owned by main(), outlives the app
 
     // ── Window state ──────────────────────────────────────────────────────
     uint32_t win_width  = 1280;
@@ -139,90 +113,35 @@ struct EditorApp {
 
     // ─────────────────────────────────────────────────────────────────────
 
-    bool LoadModules() {
-        if (!platformMod.Load("engine.platform.dll",   "CreatePlatform",  "DestroyPlatform"))  return false;
-        if (!rendererMod.Load("engine.renderer.dll",   "CreateRenderer",  "DestroyRenderer"))  return false;
-        if (!sceneMod.Load("engine.scene.dll",         "CreateScene",     "DestroyScene"))     return false;
-        if (!scriptingMod.Load("engine.scripting.dll", "CreateScripting", "DestroyScripting")) return false;
-        if (!physicsMod.Load("engine.physics.dll",     "CreatePhysics",   "DestroyPhysics"))   return false;
-        if (!audioMod.Load("engine.audio.dll",         "CreateAudio",     "DestroyAudio"))     return false;
-
-        // Optional module: the editor and game run without it, just with no debug
-        // drawing. Every use below is null-checked, and game code already checks
-        // GameContext::debugDraw before using it.
-        if (!debugDrawMod.Load("engine.debugdraw.dll", "CreateDebugDraw", "DestroyDebugDraw"))
-            printf("Warning: engine.debugdraw.dll not loaded — debug drawing disabled\n");
-        return true;
-    }
-
-    bool InitGraphics() {
-        // ── Platform / window ──────────────────────────────────────────────
-        platform = platformMod.Create();
-        if (!platform->OpenWindow("Nox Editor", win_width, win_height)) {
-            printf("Failed to open window\n");
-            return false;
-        }
-
-        g_hwnd = static_cast<HWND>(platform->GetWindowHandle());
-
+    bool Init() {
+        // ── Engine modules ────────────────────────────────────────────────
         // The editor starts maximized (the game keeps the platform's normal
-        // window). Read the new client size so the renderer is created at the
-        // maximized size instead of resizing on the first frame.
-        ShowWindow(g_hwnd, SW_MAXIMIZE);
-        if (RECT client_rect; GetClientRect(g_hwnd, &client_rect)) {
-            win_width  = static_cast<uint32_t>(client_rect.right - client_rect.left);
-            win_height = static_cast<uint32_t>(client_rect.bottom - client_rect.top);
-        }
+        // window); scripting is loaded for game.dll hot reload. game.dll
+        // itself is loaded at the end of Init, after EditorUI has cooked the
+        // source assets (see "Game" below).
+        EngineHostDesc desc;
+        desc.windowTitle   = "Nox Editor";
+        desc.width         = win_width;
+        desc.height        = win_height;
+        desc.maximize      = true;
+        desc.loadScripting = true;
+        desc.loadDebugDraw = true;
+        if (!host.Start(desc)) return false;
 
-        // ── Renderer ──────────────────────────────────────────────────────
-        renderer = rendererMod.Create();
-        if (!renderer->Init(g_hwnd, win_width, win_height)) {
-            printf("Failed to init renderer\n");
+        platform   = host.Platform();
+        renderer   = host.Renderer();
+        scene      = host.Scene();
+        scripting  = host.Scripting();
+        audio      = host.Audio();
+        debugDraw  = host.DebugDraw();
+        win_width  = host.Width();
+        win_height = host.Height();
+        g_hwnd     = static_cast<HWND>(platform->GetWindowHandle());
+
+        if (!scripting) {
+            Log::Error("engine.scripting.dll did not start");
             return false;
         }
-
-        // ── Scene ─────────────────────────────────────────────────────────
-        scene = sceneMod.Create();
-        scene->Init();
-        // The serializer reads and writes generic components through it (Phase 17)
-        scene->SetComponentRegistry(&componentRegistry);
-        // The engine's components (declared in engine.scene) — before any
-        // scene is opened and before game.dll registers its own, so they come
-        // first in the registry's order
-        scene->RegisterComponents(componentRegistry);
-
-        // ── Physics ───────────────────────────────────────────────────────
-        physics = physicsMod.Create();
-        if (!physics->Init({0.f, -9.8f, 0.f})) {
-            printf("Failed to init physics\n");
-            return false;
-        }
-
-        // ── Audio ─────────────────────────────────────────────────────────
-        audio = audioMod.Create();
-        if (!audio->Init(1.0f)) {
-            printf("Failed to init audio\n");
-            return false;
-        }
-
-        // ── Debug draw ────────────────────────────────────────────────────
-        // Needs renderer and physics; created before scripting so game.dll
-        // receives it through GameContext.
-        // Optional — stays nullptr if the DLL is missing or Init fails.
-        if (debugDrawMod.Valid()) {
-            debugDraw = debugDrawMod.Create();
-            if (debugDraw && !debugDraw->Init(renderer, physics)) {
-                printf("Warning: debug draw failed to init — debug drawing disabled\n");
-                debugDrawMod.Destroy(debugDraw);
-                debugDraw = nullptr;
-            }
-        }
-
-        // ── Scripting ─────────────────────────────────────────────────────
-        // game.dll itself is loaded at the end of InitGraphics, after EditorUI
-        // has cooked the source assets (see "Game" below).
-        scripting = scriptingMod.Create();
-        scripting->Init();
 
         // ── D3D12 device ──────────────────────────────────────────────────
         device.Attach(static_cast<ID3D12Device*>(renderer->GetDevice()));
@@ -230,11 +149,11 @@ struct EditorApp {
 
         // ── Shared SRV heap ───────────────────────────────────────────────
         {
-            D3D12_DESCRIPTOR_HEAP_DESC desc = {};
-            desc.Type           = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-            desc.NumDescriptors = 3; // 0: ImGui font, 1: Scene view, 2: Game view
-            desc.Flags          = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
-            device->CreateDescriptorHeap(&desc, IID_PPV_ARGS(&srv_heap));
+            D3D12_DESCRIPTOR_HEAP_DESC heapDesc = {};
+            heapDesc.Type           = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+            heapDesc.NumDescriptors = 3; // 0: ImGui font, 1: Scene view, 2: Game view
+            heapDesc.Flags          = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+            device->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(&srv_heap));
         }
 
         const uint32_t srv_descriptor_size = device->GetDescriptorHandleIncrementSize(
@@ -268,14 +187,14 @@ struct EditorApp {
 
         // ── EditorUI ──────────────────────────────────────────────────────
         if (!ui.Init(g_hwnd, device.Get(), 2, DXGI_FORMAT_R8G8B8A8_UNORM, srv_heap.Get(), font_cpu, font_gpu,
-                     &eventBus, NOX_ASSET_SOURCE_DIR, cookedDir.c_str())) {
+                     &host.eventBus, NOX_ASSET_SOURCE_DIR, cookedDir.c_str())) {
             printf("Failed to init EditorUI\n");
             return false;
         }
 
         ui.SetScene(scene);
-        ui.SetMaterialRegistry(&materialRegistry);
-        ui.SetMeshRegistry(&meshRegistry);
+        ui.SetMaterialRegistry(&host.materials);
+        ui.SetMeshRegistry(&host.meshes);
         ui.SetRenderer(renderer);
         ui.SetPlatform(platform);
         ui.SetOffscreenHandles(offscreen_cpu, offscreen_gpu);
@@ -288,18 +207,16 @@ struct EditorApp {
         // After ui.Init: AssetWatcher::Init cooks every stale or missing source
         // asset synchronously, so the scene's assets exist on disk by now.
         // The asset registries resolve AssetIDs to "<cooked dir>/<uuid>.<ext>"
-        meshRegistry.Init(cookedDir.c_str());
-        textureRegistry.Init(cookedDir.c_str());
-        materialRegistry.Init(cookedDir.c_str());
-        assetReloader.Init(&eventBus, &meshRegistry, &textureRegistry, &materialRegistry);
+        host.InitAssetRegistries(cookedDir.c_str());
+        assetReloader.Init(&host.eventBus, &host.meshes, &host.textures, &host.materials);
         // A material with unsaved edits is kept as it is when its file changes
         assetReloader.SetMaterialHold([this](const AssetID& id) { return ui.materialEditor.IsDirty(id); });
 
         // The scene belongs to the editor (Phase 14, Decision 7): loaded from a
         // file, drawn by RenderSystem, independent of game.dll
         // Opening also requests every referenced mesh and texture; they load at
-        // the first FlushPending of the frame loop, outside the render pass
-        sceneDocument.Init(scene, &materialRegistry, &meshRegistry, &textureRegistry);
+        // the first FlushAssets of the frame loop, outside the render pass
+        sceneDocument.Init(scene, &host.materials, &host.meshes, &host.textures);
         // The scene from the last session if it still exists, else the
         // project's startup scene (Phase 21, Steps 3 and 5)
         const std::string startup = ui.StartupScene(ui.ProjectStartupScene());
@@ -314,8 +231,8 @@ struct EditorApp {
             sceneDocument.New();
         }
 
-        // Play mode: snapshot + PhysicsSync on Play, restore on Stop
-        playController.Init(scene, physics, &materialRegistry, &meshRegistry, &textureRegistry);
+        // Play mode: snapshot + PlaySession on Play, restore on Stop
+        playController.Init(scene, host.Physics(), &host.materials, &host.meshes, &host.textures);
         ui.SetPlayController(&playController);
         ui.SetSceneDocument(&sceneDocument, NOX_SCENE_DIR);
         // An old (v1 / v2) default scene: turn its materials table into assets
@@ -324,20 +241,13 @@ struct EditorApp {
 
         // ── Game ──────────────────────────────────────────────────────────
         // game.dll only adds behaviour now — it no longer creates the scene
-
-        GameContext ctx;
-        ctx.scene            = scene;
-        ctx.physics          = physics;
-        ctx.audio            = audio;
-        ctx.renderer         = renderer;
-        ctx.eventBus         = &eventBus;
-        ctx.meshRegistry     = &meshRegistry;
-        ctx.textureRegistry  = &textureRegistry;
-        ctx.materialRegistry = &materialRegistry;
-        ctx.debugDraw        = debugDraw;
-        ctx.components       = &componentRegistry;
-
-        if (scripting->LoadGame("game.dll", ctx)) {
+        const GameContext ctx = host.MakeGameContext();
+        if (const char* missing = ctx.FirstMissing()) {
+            // A host bug, not a user error: never hand game.dll a context with holes
+            Log::Error("GameContext: '{}' is not set - game.dll not loaded", missing);
+            ui.notifications.Push(ToastType::Error, "Game module not loaded",
+                                  std::string("engine bug: GameContext.") + missing + " is not set");
+        } else if (scripting->LoadGame("game.dll", ctx)) {
             // The default scene was opened before game.dll registered its
             // components, so they were loaded as unresolved JSON
             if (const uint32_t resolved = SceneSerializer::ResolveUnresolvedComponents(scene); resolved > 0)
@@ -422,12 +332,10 @@ struct EditorApp {
             // ── Move the editor camera (matrices are set per view below) ──
             ui.Update(dt);
 
-            // ── Flush pending mesh reloads ─────────────────────────────────
-            // Must happen before BeginOffscreen — destroying old mesh handles
-            // while command recording is in progress causes DEVICE_HUNG.
-            meshRegistry.FlushPending(renderer);
-            materialRegistry.FlushPending(&textureRegistry); // before textures: it requests the ones it uses
-            textureRegistry.FlushPending(renderer);
+            // ── Pending asset loads and hot reloads ────────────────────────
+            // Must happen before BeginFrame — destroying old handles while
+            // command recording is in progress causes DEVICE_HUNG.
+            host.FlushAssets();
 
             // ── Render ─────────────────────────────────────────────────────
             renderer->BeginFrame();
@@ -445,7 +353,7 @@ struct EditorApp {
             ui.sceneView.ApplyCamera();
 
             // The scene draws itself in every mode — with or without a game
-            RenderSystem::Draw(scene, &meshRegistry, &materialRegistry, &textureRegistry, renderer);
+            RenderSystem::Draw(scene, &host.meshes, &host.materials, &host.textures, renderer);
 
             // Editor overlays (selection outline, ...): after the scene, so
             // hidden parts can be dimmed; before debug lines, so they stay on top
@@ -468,7 +376,7 @@ struct EditorApp {
             if (ui.gameView.WantsRender()) {
                 renderer->BeginView(ui.gameView.GetView());
                 if (ui.gameView.ApplyCamera()) {
-                    RenderSystem::Draw(scene, &meshRegistry, &materialRegistry, &textureRegistry, renderer);
+                    RenderSystem::Draw(scene, &host.meshes, &host.materials, &host.textures, renderer);
 
                     // Optional debug rendering ("Debug" in the Game view's toolbar):
                     // the same queue as the Scene view, seen through the game camera
@@ -511,54 +419,26 @@ struct EditorApp {
         // back, while physics and the registries are all still alive
         if (!playController.IsEditing()) playController.Stop();
 
-        // Scripting shuts down first, while every module it may use is alive
-        scripting->Shutdown();
-        scriptingMod.Destroy(scripting);
+        // game.dll first, while every module it may use is alive
+        host.ShutdownGame();
+        scripting = nullptr;
 
-        // Unloading game.dll must have removed its components. Anything left
-        // points into freed memory, so only count them — reading the name
-        // could crash.
-        uint32_t leftover = 0;
-        for (uint32_t i = 0; i < componentRegistry.Count(); ++i) {
-            if (componentRegistry.OwnerAt(i) == ComponentOwner::Game) ++leftover;
-        }
-        if (leftover > 0) Log::Error("{} game component(s) still registered after game.dll unloaded", leftover);
-        componentRegistry.Clear();
-
-        // The scene's assets belong to the editor now: release them while the
-        // renderer is still alive
+        // Hot reload stops before the registries it feeds are released
         assetReloader.Shutdown();
-        meshRegistry.Shutdown(renderer);
-        textureRegistry.Shutdown(renderer);
-        materialRegistry.Shutdown();
-
-        // Debug draw holds renderer/physics pointers — release it before either
-        // goes away, and after game.dll can no longer queue shapes into it.
-        if (debugDraw) {
-            debugDraw->Shutdown();
-            debugDrawMod.Destroy(debugDraw);
-            debugDraw = nullptr;
-        }
+        host.ReleaseAssets(); // registries + debug draw, renderer still alive
+        debugDraw = nullptr;
 
         // Stop the asset watcher before draining the GPU
         ui.Shutdown();
 
-        // Flush the GPU before releasing any resources
-        renderer->Shutdown();
-
-        audio->Shutdown();
-        audioMod.Destroy(audio);
-
-        physics->Shutdown();
-        physicsMod.Destroy(physics);
-
-        scene->Shutdown();
-        sceneMod.Destroy(scene);
-
-        rendererMod.Destroy(renderer);
-
-        platform->Shutdown();
-        platformMod.Destroy(platform);
+        // Drains the GPU, then audio, physics, scene, renderer, platform.
+        // (The ImGui command list and heap are released with EditorApp, after
+        // the GPU is idle — same as before Phase 22.)
+        host.ShutdownModules();
+        platform = nullptr;
+        renderer = nullptr;
+        scene    = nullptr;
+        audio    = nullptr;
     }
 };
 
@@ -577,8 +457,7 @@ int main() {
     EditorApp app;
     app.logCapture = &logCapture;
 
-    if (!app.LoadModules())  return 1;
-    if (!app.InitGraphics()) return 1;
+    if (!app.Init()) return 1;
 
     app.RunLoop();
     app.Shutdown();
