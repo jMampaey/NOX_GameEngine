@@ -17,6 +17,7 @@ struct IRenderer : IModule {
     //     EndView()
     //     ...                            // next view
     //     SubmitCommandList(imguiList)   // optional, e.g. ImGui
+    //     PresentView(view)              // optional: show a view in the window (game.exe)
     //   EndFrame()
     //
     // BeginOffscreen / EndOffscreen are BeginView(DEFAULT_VIEW) / EndView().
@@ -70,6 +71,15 @@ struct IRenderer : IModule {
     // Copies the view's SRV (CPU descriptor) into a slot of the caller's
     // shader-visible heap, e.g. the ImGui SRV heap.
     virtual void CopyViewSRVTo(ViewHandle view, void* outCpuHandle) const = 0;
+
+    // Shows a view in the window: at the end of this frame (in EndFrame, after
+    // every submitted list) the view's colour target is copied over the back
+    // buffer. Between BeginFrame and EndFrame, after the view's EndView; one
+    // view per frame (a second call replaces the first). The view must be the
+    // window's size (ResizeView it after Resize) — a mismatched view is
+    // skipped with a log line. It replaces whatever else is in the back
+    // buffer, so it is for hosts without an ImGui overlay (game.exe, Phase 22).
+    virtual void PresentView(ViewHandle view) = 0;
 
     // Legacy single-target API: all of these operate on DEFAULT_VIEW
     virtual void BeginOffscreen() = 0;

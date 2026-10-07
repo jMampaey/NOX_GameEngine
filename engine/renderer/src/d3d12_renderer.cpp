@@ -294,6 +294,14 @@ void D3D12Renderer::CopyViewSRVTo(const ViewHandle view, void* outCpuHandle) con
     m_device->CopyDescriptorsSimple(1, dst, src, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
 }
 
+void D3D12Renderer::PresentView(const ViewHandle view) {
+    if (!m_frameInFlight) {
+        printf("Renderer: PresentView called outside BeginFrame/EndFrame - ignored\n");
+        return;
+    }
+    m_presentView = view;
+}
+
 void D3D12Renderer::SubmitCommandList(void* commandList) {
     if (commandList && m_pendingListCount <
         MAX_PENDING_LISTS) m_pendingListData[m_pendingListCount++] = static_cast<ID3D12CommandList*>(commandList);
@@ -302,6 +310,32 @@ void D3D12Renderer::SubmitCommandList(void* commandList) {
 void D3D12Renderer::EndFrame() {
     m_transitionAllocators[m_frameIndex]->Reset();
     m_transitionList->Reset(m_transitionAllocators[m_frameIndex].Get(), nullptr);
+
+    // ── PresentView: the view's colour target over the back buffer ─────────
+    // Recorded here, in the last list of the frame, so it runs after every
+    // view has been drawn. Same format (R8G8B8A8_UNORM) and size, so it is one
+    // CopyResource between two pairs of barriers.
+    if (IsLiveView(m_presentView) && m_views[m_presentView].target) {
+        RenderView& v = m_views[m_presentView];
+        if (v.width == m_width && v.height == m_height) {
+            ID3D12Resource* backBuffer = m_renderTargets[m_frameIndex].Get();
+            TransitionBarrier(m_transitionList.Get(), backBuffer, D3D12_RESOURCE_STATE_RENDER_TARGET,
+                              D3D12_RESOURCE_STATE_COPY_DEST);
+            TransitionBarrier(m_transitionList.Get(), v.target.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+                              D3D12_RESOURCE_STATE_COPY_SOURCE);
+            m_transitionList->CopyResource(backBuffer, v.target.Get());
+            TransitionBarrier(m_transitionList.Get(), v.target.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE,
+                              D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            TransitionBarrier(m_transitionList.Get(), backBuffer, D3D12_RESOURCE_STATE_COPY_DEST,
+                              D3D12_RESOURCE_STATE_RENDER_TARGET);
+            m_presentSizeWarned = false;
+        } else if (!m_presentSizeWarned) {
+            printf("Renderer: PresentView skipped - view %u is %ux%u, the window %ux%u (ResizeView it)\n",
+                   m_presentView, v.width, v.height, m_width, m_height);
+            m_presentSizeWarned = true;
+        }
+    }
+    m_presentView = INVALID_VIEW;
 
     TransitionBarrier(m_transitionList.Get(), m_renderTargets[m_frameIndex].Get(), D3D12_RESOURCE_STATE_RENDER_TARGET,
                       D3D12_RESOURCE_STATE_PRESENT);

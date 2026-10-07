@@ -79,6 +79,7 @@ public:
     void BeginView(ViewHandle view) override;
     void EndView() override;
     void CopyViewSRVTo(ViewHandle view, void* outCpuHandle) const override;
+    void PresentView(ViewHandle view) override;
 
     void BeginOffscreen() override { BeginView(DEFAULT_VIEW); }
     void EndOffscreen() override { EndView(); }
@@ -137,6 +138,10 @@ private:
     RenderView                 m_views[MAX_VIEWS];
     ID3D12GraphicsCommandList* m_currentList = nullptr;
     ViewHandle                 m_currentView = INVALID_VIEW;
+
+    // PresentView: copied over the back buffer in EndFrame (Phase 22)
+    ViewHandle m_presentView          = INVALID_VIEW;
+    bool       m_presentSizeWarned    = false; // log a size mismatch once, not every frame
 
     // ── Synchronization ────────────────────────────────────────────────────
     ComPtr<ID3D12Fence> m_fence;

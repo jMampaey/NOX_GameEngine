@@ -80,6 +80,9 @@ struct RecordingRenderer : IRenderer {
     void BeginView(ViewHandle) override {}
     void EndView() override {}
     void CopyViewSRVTo(ViewHandle, void*) const override {}
+    // Records the views shown in the window, in call order
+    void PresentView(const ViewHandle view) override { presentedViews.push_back(view); }
+    std::vector<ViewHandle> presentedViews;
     // No real vertex data is kept: tests that need bounds use Picking's
     // bounds callback directly
     bool GetMeshBounds(MeshHandle, vec3*, vec3*) const override { return false; }

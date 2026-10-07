@@ -50,7 +50,10 @@ add_library(engine.interfaces INTERFACE
         shared/include/physics_sync.hpp
         shared/include/reflection.hpp            # Phase 17: component reflection
         shared/include/component_registry.hpp
-        shared/include/component_layout.hpp)
+        shared/include/component_layout.hpp
+        shared/include/play_session.hpp          # Phase 22: shared by the editor and game.exe
+        shared/include/project_settings.hpp
+        shared/include/engine_host.hpp)
 target_include_directories(engine.interfaces INTERFACE
         "${CMAKE_SOURCE_DIR}/shared/include"
 )
@@ -100,3 +103,6 @@ add_subdirectory(tools/cooker)
 
 # ── Game (hot-reloadable DLL) ──────────────────────────────────────────────
 add_subdirectory(game)
+
+# ── Standalone runtime (Phase 22): runs the game without the editor ───────
+add_subdirectory(runtime)
