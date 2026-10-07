@@ -6,6 +6,11 @@
 #include <unordered_map>
 
 // ── AudioModule ────────────────────────────────────────────────────────────
+// No output device (a CI runner, a PC with no sound card or every device
+// disabled) is not an error: Init falls back to a silent engine, so the game
+// still starts. In silent mode assets still load (the file is checked) and
+// PlaySound returns INVALID_SOUND — nothing would ever advance the sound, so
+// it would never finish.
 
 class AudioModule : public IAudio {
 public:
@@ -29,6 +34,7 @@ private:
     // ── Miniaudio state ────────────────────────────────────────────────────
     ma_engine m_engine = {};
     bool m_initialised = false;
+    bool m_silent      = false; // initialised without an output device
 
     // ── Asset tracking ─────────────────────────────────────────────────────
     // We store the file path per asset so instances can be initialized

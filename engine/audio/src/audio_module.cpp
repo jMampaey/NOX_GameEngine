@@ -26,22 +26,39 @@ void AudioModule::Shutdown() {
 
     ma_engine_uninit(&m_engine);
     m_initialised = false;
+    m_silent      = false;
 }
 
 bool AudioModule::Init(const float masterVolume) {
     ma_engine_config config = ma_engine_config_init();
     config.listenerCount = 1;
 
-    const ma_result result = ma_engine_init(&config, &m_engine);
+    ma_result result = ma_engine_init(&config, &m_engine);
     if (result != MA_SUCCESS) {
-        printf("Audio: failed to initialise engine (error %d)\n", result);
-        return false;
+        // No backend / no device (e.g. a CI runner): run silent instead of
+        // failing the whole engine. noDevice needs an explicit format.
+        printf("Audio: no output device (error %d) - running silent\n", result);
+
+        m_engine             = {};
+        config               = ma_engine_config_init();
+        config.listenerCount = 1;
+        config.noDevice      = MA_TRUE;
+        config.channels      = 2;
+        config.sampleRate    = 48000;
+
+        result = ma_engine_init(&config, &m_engine);
+        if (result != MA_SUCCESS) {
+            printf("Audio: failed to initialise engine (error %d)\n", result);
+            m_engine = {};
+            return false;
+        }
+        m_silent = true;
     }
 
     ma_engine_set_volume(&m_engine, masterVolume);
     m_initialised = true;
 
-    printf("Audio: initialised (master volume %.2f)\n", masterVolume);
+    if (!m_silent) printf("Audio: initialised (master volume %.2f)\n", masterVolume);
     return true;
 }
 
@@ -51,6 +68,7 @@ void AudioModule::Update() {
 }
 
 SoundAssetID AudioModule::LoadAsset(const char* path) {
+    if (!m_initialised) return INVALID_SOUND_ASSET; // m_engine isn't valid
     if (!path || path[0] == '\0') {
         printf("Audio: LoadAsset called with empty path\n");
         return INVALID_SOUND_ASSET;
@@ -102,6 +120,7 @@ void AudioModule::UnloadAsset(const SoundAssetID id) {
 
 SoundID AudioModule::PlaySound(const SoundAssetID assetID, const vec3& position, const float volume, const bool loop) {
     if (!m_initialised) return INVALID_SOUND;
+    if (m_silent) return INVALID_SOUND; // nothing plays, and nothing would ever finish it
 
     const auto it = m_assets.find(assetID);
     if (it == m_assets.end()) {
