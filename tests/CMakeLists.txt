@@ -79,12 +79,15 @@ target_sources(engine.tests PRIVATE
         systems/test_editor_state.cpp
         systems/test_settings_window.cpp
         systems/test_project_settings.cpp
+        systems/test_settings_persistence.cpp
+        systems/test_play_controller_fixed_step.cpp
 
         # shared helpers (headers — listed so they show up in the IDE)
         support/stub_renderer.hpp
         support/cooked_files.hpp
         support/test_file_io.hpp
         support/test_paths.hpp
+        support/settings_test_utils.hpp
 
         # editor sources under test
         "${CMAKE_SOURCE_DIR}/editor/src/log_capture.cpp"
@@ -141,6 +144,7 @@ target_sources(engine.soak PRIVATE
         soak/test_asset_soak.cpp
         soak/test_scene_soak.cpp
         soak/test_undo_soak.cpp
+        soak/test_settings_soak.cpp
         "${CMAKE_SOURCE_DIR}/editor/src/asset_database.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/asset_watcher.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/recycle_bin.cpp"
@@ -150,6 +154,11 @@ target_sources(engine.soak PRIVATE
         "${CMAKE_SOURCE_DIR}/editor/src/undo_stack.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/editor_commands.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/material_editor.cpp"  # EditorCommands' material commands call it
+        "${CMAKE_SOURCE_DIR}/editor/src/user_settings.cpp"    # the settings soak registers the editor's settings
+        "${CMAKE_SOURCE_DIR}/editor/src/editor_state.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/project_settings.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/editor_camera.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/selection_outline.cpp"
 )
 
 target_include_directories(engine.soak PRIVATE
