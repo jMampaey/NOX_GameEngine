@@ -291,6 +291,21 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
     preferences.SetSettings(&settings);
     projectSettings.SetSettings(&settings);
 
+    // Project settings: committed with the game. A missing file is written
+    // with the defaults right away, so there is something to commit.
+    m_projectSettingsPath = NOX_PROJECT_FILE;
+    {
+        const SettingsLoadResult loaded =
+            SettingsFile::Load(m_projectSettingsPath.c_str(), settings, SettingsScope::Project);
+        if (loaded.warnings > 0)
+            notifications.Push(ToastType::Warning, "Project settings partly reset to defaults", loaded.firstWarning);
+        if (!loaded.found) SettingsFile::Save(m_projectSettingsPath.c_str(), settings, SettingsScope::Project);
+    }
+    m_projectSaved.MarkSaved(settings);
+    projectSettings.isDirty  = [this] { return ProjectSettingsDirty(); };
+    projectSettings.onSave   = [this] { SaveProjectSettings(); };
+    projectSettings.onRevert = [this] { RevertProjectSettings(); };
+
     // Editor state: missing on first run (defaults, no warning); a broken
     // file just starts fresh — it is only where things were left
     if (!m_editorStatePath.empty())
@@ -454,6 +469,10 @@ void EditorUI::BeginFrame() {
     undoStack.SetFrozen(!IsEditing());
     ApplyUserSettings();
     TrackEditorState();
+    if (m_play) {
+        const auto& physics = settings.Get<ProjectPhysicsSettings>();
+        m_play->SetPhysicsSettings(physics.gravity, physics.stepRate);
+    }
 
     SetupDockspace();
     HandleFileShortcuts();
@@ -481,7 +500,10 @@ void EditorUI::SetupDockspace() {
 
     constexpr ImGuiWindowFlags host_flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse |
                                             ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
-                                            ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_MenuBar;
+                                            ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_MenuBar |
+                                            // A click on the dock area must not raise the host (and every
+                                            // docked panel with it) over floating windows such as Preferences
+                                            ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNavFocus;
 
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
@@ -566,8 +588,8 @@ void EditorUI::DrawMainMenuBar() {
             if (ImGui::MenuItem((undoItem + "###Undo").c_str(), "Ctrl+Z", false, undoStack.CanUndo())) UndoRedo(true);
             if (ImGui::MenuItem((redoItem + "###Redo").c_str(), "Ctrl+Y", false, undoStack.CanRedo())) UndoRedo(false);
             ImGui::Separator();
-            if (ImGui::MenuItem("Preferences...")) preferences.SetOpen(true);
-            if (ImGui::MenuItem("Project Settings...")) projectSettings.SetOpen(true);
+            if (ImGui::MenuItem("Preferences...")) preferences.Open();
+            if (ImGui::MenuItem("Project Settings...")) projectSettings.Open();
             if (!IsEditing()) ImGui::TextDisabled("Stop playing to undo or redo");
             ImGui::EndMenu();
         }
@@ -810,6 +832,7 @@ void EditorUI::DrawUnsavedChangesPopup() {
         }
         if (dirtyMaterials.size() > kShown) ImGui::TextDisabled("... and %zu more", dirtyMaterials.size() - kShown);
     }
+    if (ProjectSettingsDirty()) ImGui::Text("The project settings have unsaved changes.");
     ImGui::TextDisabled("Do you want to save them before continuing? Discarded changes are lost.");
     ImGui::PopTextWrapPos();
 
@@ -835,6 +858,7 @@ void EditorUI::DrawUnsavedChangesPopup() {
     const ImVec2 buttonSize(buttonWidth, buttonHeight);
     if (ImGui::Button("Discard", buttonSize)) {
         materialEditor.RevertAll(); // back to what is on disk, before the action replaces anything
+        if (ProjectSettingsDirty()) RevertProjectSettings();
         finish(true);
     }
     ImGui::SameLine();
@@ -896,6 +920,25 @@ void EditorUI::SaveUserSettings() {
         notifications.Push(ToastType::Error, "Could not save preferences", m_userSettingsPath);
 }
 
+std::string EditorUI::ProjectStartupScene() const {
+    return ProjectSettings::StartupScenePath(settings, NOX_ASSET_SOURCE_DIR);
+}
+
+bool EditorUI::SaveProjectSettings() {
+    if (!SettingsFile::Save(m_projectSettingsPath.c_str(), settings, SettingsScope::Project)) {
+        notifications.Push(ToastType::Error, "Project settings not saved", m_projectSettingsPath);
+        return false;
+    }
+    m_projectSaved.MarkSaved(settings);
+    notifications.Push(ToastType::Success, "Project settings saved");
+    return true;
+}
+
+void EditorUI::RevertProjectSettings() {
+    SettingsFile::Load(m_projectSettingsPath.c_str(), settings, SettingsScope::Project);
+    m_projectSaved.MarkSaved(settings);
+}
+
 std::string EditorUI::StartupScene(const std::string& fallback) const {
     return EditorState::StartupScene(settings, fallback, [](const std::string& path) {
         std::error_code error;
@@ -949,11 +992,13 @@ void EditorUI::UndoRedo(const bool undo) {
 }
 
 bool EditorUI::HasUnsavedWork() const {
-    return (m_document && m_document->HasUnsavedChanges()) || materialEditor.DirtyCount() > 0;
+    return (m_document && m_document->HasUnsavedChanges()) || materialEditor.DirtyCount() > 0 ||
+           ProjectSettingsDirty();
 }
 
 bool EditorUI::SaveUnsaved() {
     materialEditor.SaveAll(); // queued on the watcher; each '*' clears when its write is confirmed
+    if (ProjectSettingsDirty() && !SaveProjectSettings()) return false;
     if (m_document && m_document->HasUnsavedChanges()) return Save();
     return true;
 }
@@ -975,6 +1020,7 @@ void EditorUI::InitMaterialEditor() {
 bool EditorUI::Save() {
     if (!m_document) return false;
     materialEditor.SaveAll(); // Ctrl+S saves everything that has unsaved edits
+    if (ProjectSettingsDirty()) SaveProjectSettings();
     if (!m_document->HasPath()) return SaveAs();
     const SceneResult result = m_document->Save(); // also logs its own result
     NotifySceneResult(notifications, result, "Scene saved", "Save failed", m_document->DisplayName());
@@ -1183,7 +1229,7 @@ void EditorUI::UpdateWindowTitle() {
     if (!m_hwnd || !m_document) return;
 
     std::string title = "Nox Editor - " + m_document->DisplayName();
-    if (m_document->IsMarkedDirty() || materialEditor.DirtyCount() > 0) title += "*";
+    if (m_document->IsMarkedDirty() || materialEditor.DirtyCount() > 0 || ProjectSettingsDirty()) title += "*";
     if (m_play && !m_play->IsEditing()) title += "  [Playing]";
 
     if (title != m_windowTitle) { // only touch the window when it changes

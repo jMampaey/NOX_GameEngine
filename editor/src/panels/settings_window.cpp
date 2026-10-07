@@ -32,6 +32,10 @@ std::vector<std::string> SettingsWindow::Categories() const {
 void SettingsWindow::Draw() {
     const float dpi = nox::editor::GetDpiScale();
     ImGui::SetNextWindowSize({720.f * dpi, 460.f * dpi}, ImGuiCond_FirstUseEver);
+    if (m_focusNext) {
+        ImGui::SetNextWindowFocus(); // also brings a docked tab to the front
+        m_focusNext = false;
+    }
 
     const bool dirty = isDirty && isDirty();
     // '*' in the title, with a fixed ID so the window keeps its place and size

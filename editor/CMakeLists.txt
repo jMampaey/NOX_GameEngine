@@ -57,6 +57,8 @@ target_sources(editor PRIVATE
         src/reflected_field_ui.hpp
         src/panels/settings_window.cpp
         src/panels/settings_window.hpp
+        src/project_settings.cpp
+        src/project_settings.hpp
         src/component_edit.cpp
         src/component_edit.hpp
         src/component_extensions.cpp
@@ -138,5 +140,5 @@ target_compile_definitions(editor PRIVATE
         NOX_ASSET_SOURCE_DIR="${CMAKE_SOURCE_DIR}/game/assets"
         NOX_ASSET_OUTPUT_DIR="assets"
         NOX_SCENE_DIR="${CMAKE_SOURCE_DIR}/game/assets/scenes"
-        NOX_DEFAULT_SCENE="${CMAKE_SOURCE_DIR}/game/assets/scenes/default.noxscene"
+        NOX_PROJECT_FILE="${CMAKE_SOURCE_DIR}/game/project.noxproject"   # project settings (Phase 21)
 )

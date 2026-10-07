@@ -78,6 +78,7 @@ target_sources(engine.tests PRIVATE
         systems/test_user_settings.cpp
         systems/test_editor_state.cpp
         systems/test_settings_window.cpp
+        systems/test_project_settings.cpp
 
         # shared helpers (headers — listed so they show up in the IDE)
         support/stub_renderer.hpp
@@ -105,6 +106,7 @@ target_sources(engine.tests PRIVATE
         "${CMAKE_SOURCE_DIR}/editor/src/editor_commands.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/user_settings.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/editor_state.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/project_settings.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/editor_camera.cpp"
 )
 

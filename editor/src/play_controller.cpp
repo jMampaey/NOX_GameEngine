@@ -22,6 +22,9 @@ bool PlayController::Play() {
         return false;
     }
 
+    if (m_hasGravity && m_physics) m_physics->SetGravity(m_gravity);
+    m_accumulator = 0.f;
+
     const uint32_t bodies = m_physicsSync.Begin(m_scene, m_physics);
     m_mode          = Mode::Play;
     m_stepRequested = false;
@@ -65,19 +68,48 @@ void PlayController::Stop() {
     if (onSceneRestored) onSceneRestored();
 }
 
+void PlayController::SetPhysicsSettings(const vec3& gravity, const uint32_t stepRate) {
+    const bool changed = !m_hasGravity || gravity.x != m_gravity.x || gravity.y != m_gravity.y ||
+                         gravity.z != m_gravity.z;
+    m_hasGravity = true;
+    m_gravity    = gravity;
+    m_stepRate   = stepRate;
+    if (changed && m_mode != Mode::Edit && m_physics) m_physics->SetGravity(gravity);
+}
+
 void PlayController::Update(const float deltaTime, IGameModule* game) {
-    float step = 0.f;
-    if (m_mode == Mode::Play) {
-        step = deltaTime;
-    } else if (m_mode == Mode::Paused && m_stepRequested) {
-        step            = kStepDeltaTime;
+    const float fixedStep = m_stepRate > 0 ? 1.f / static_cast<float>(m_stepRate) : kStepDeltaTime;
+
+    if (m_mode == Mode::Paused && m_stepRequested) {
+        // One frame forward: one physics step
         m_stepRequested = false;
-    } else {
-        return; // Edit, or paused without a step: nothing simulates
+        m_physicsSync.Step(fixedStep);
+        if (game) game->Update(fixedStep);
+        return;
+    }
+    if (m_mode != Mode::Play) return; // Edit, or paused without a step: nothing simulates
+
+    if (m_stepRate == 0) { // variable: one step of the frame's length
+        m_physicsSync.Step(deltaTime);
+        if (game) game->Update(deltaTime);
+        return;
     }
 
-    m_physicsSync.Step(step);
-    if (game) game->Update(step);
+    // Fixed steps: the simulation runs at stepRate whatever the frame rate.
+    // A tiny tolerance keeps 60 fps at 60 Hz from skipping a step to float
+    // rounding; after a long frame (a hitch) the backlog is dropped instead
+    // of running dozens of steps in one frame.
+    m_accumulator += deltaTime;
+    uint32_t steps = 0;
+    while (m_accumulator >= fixedStep * 0.999f && steps < kMaxStepsPerFrame) {
+        m_physicsSync.Step(fixedStep);
+        m_accumulator -= fixedStep;
+        ++steps;
+    }
+    if (steps == kMaxStepsPerFrame) m_accumulator = 0.f;
+    if (m_accumulator < 0.f) m_accumulator = 0.f;
+
+    if (game) game->Update(deltaTime); // game code runs once per frame
 }
 
 void PlayController::OnTransformEdited(const EntityID entity) {

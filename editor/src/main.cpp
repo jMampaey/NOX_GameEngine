@@ -301,8 +301,8 @@ struct EditorApp {
         // the first FlushPending of the frame loop, outside the render pass
         sceneDocument.Init(scene, &materialRegistry, &meshRegistry, &textureRegistry);
         // The scene from the last session if it still exists, else the
-        // default scene (Phase 21, Step 3; the project's startup scene in Step 5)
-        const std::string startup = ui.StartupScene(NOX_DEFAULT_SCENE);
+        // project's startup scene (Phase 21, Steps 3 and 5)
+        const std::string startup = ui.StartupScene(ui.ProjectStartupScene());
         const SceneResult opened  = startup.empty() ? SceneResult{} : sceneDocument.Open(startup.c_str());
         if (opened.ok) {
             ui.ReportMissingAssets(sceneDocument.DisplayName()); // toast only if something is missing

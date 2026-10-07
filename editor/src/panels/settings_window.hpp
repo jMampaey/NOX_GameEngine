@@ -33,6 +33,13 @@ public:
     std::function<void()> onSave;
     std::function<void()> onRevert;
 
+    // Opens the window, or brings it to the front if it is already open
+    // (behind other windows, or a hidden tab after docking it)
+    void Open() {
+        SetOpen(true);
+        m_focusNext = true;
+    }
+
     void Draw() override;
 
     // Category paths ("Editor/Camera") of the visible types, sorted; parents
@@ -50,4 +57,5 @@ private:
     std::string       m_rejectedType;    // the type whose last edit was refused
     std::string       m_rejectedMessage;
     std::vector<unsigned char> m_scratch;
+    bool                       m_focusNext = false;
 };

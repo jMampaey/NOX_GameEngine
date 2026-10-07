@@ -40,6 +40,14 @@ public:
     void Init(IScene* scene, IPhysics* physics, MaterialRegistry* materials, MeshRegistry* meshes,
               TextureRegistry* textures);
 
+    // Project physics settings (Phase 21, Step 5). Gravity is applied when
+    // Play starts and right away while playing. stepRate > 0: physics runs in
+    // fixed steps of 1/stepRate s, as many per frame as the frame time needs
+    // (at most kMaxStepsPerFrame); 0 (the default before this is called):
+    // one step of the frame's length, as before.
+    void SetPhysicsSettings(const vec3& gravity, uint32_t stepRate);
+    static constexpr uint32_t kMaxStepsPerFrame = 8;
+
     // Called after Stop has restored the scene (entity IDs changed)
     std::function<void()> onSceneRestored;
 
@@ -73,4 +81,9 @@ private:
     std::string m_snapshot;
     PhysicsSync m_physicsSync;
     bool        m_stepRequested = false;
+
+    bool     m_hasGravity  = false;
+    vec3     m_gravity     = {};
+    uint32_t m_stepRate    = 0;
+    float    m_accumulator = 0.f; // frame time not yet simulated (fixed steps)
 };

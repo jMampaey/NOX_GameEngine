@@ -39,6 +39,7 @@
 #include "user_settings.hpp"
 #include "editor_state.hpp"
 #include "settings_window.hpp"
+#include "project_settings.hpp"
 
 // ── EditorUI ───────────────────────────────────────────────────────────────
 // Owns ImGui lifetime, the dockspace, and the asset pipeline (AssetDatabase +
@@ -217,6 +218,12 @@ struct EditorUI {
     // scene if it still exists, else fallback; empty if neither exists
     [[nodiscard]] std::string StartupScene(const std::string& fallback) const;
 
+    // Project settings (Phase 21, Step 5): game/project.noxproject
+    [[nodiscard]] std::string ProjectStartupScene() const;   // full path, empty if unset
+    [[nodiscard]] bool ProjectSettingsDirty() const { return m_projectSaved.HasUnsaved(settings); }
+    bool SaveProjectSettings();
+    void RevertProjectSettings();
+
 private:
     // Non-static: the menu bar reads the debug draw module's settings.
     void SetupDockspace();
@@ -316,5 +323,7 @@ private:
     std::string      m_iniPath;          // .nox/imgui.ini — ImGui keeps the pointer
     std::string      m_trackedScene;     // normalized path whose camera the editor camera is
     bool             m_trackingStarted = false;
+    std::string      m_projectSettingsPath;
+    SettingsAutosave m_projectSaved{SettingsScope::Project}; // only for "changed since saved" — never autosaves
     SettingsAutosave m_stateAutosave{SettingsScope::EditorState, 30.f}; // crash-safe within 30 s
 };
