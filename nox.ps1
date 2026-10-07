@@ -7,6 +7,10 @@
     .\nox.ps1 build game            # build one or more targets
     .\nox.ps1 rebuild               # clean + build everything (or given targets)
     .\nox.ps1 run                   # build + start the editor
+    .\nox.ps1 game                  # build + start the standalone game (nox_game.exe)
+    .\nox.ps1 game --frames 120     # extra args go to nox_game.exe
+    .\nox.ps1 package               # build a shippable folder in build\<Config>\package
+    .\nox.ps1 package -Run          # ...and start the game from that folder
     .\nox.ps1 targets               # list every buildable target
     .\nox.ps1 test                  # build + run engine.tests
     .\nox.ps1 test "*wrong magic*"  # only matching test cases
@@ -17,7 +21,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('help', 'configure', 'build', 'rebuild', 'targets', 'run', 'cook', 'test', 'ctest', 'soak', 'asan', 'analyze', 'ci', 'clean')]
+    [ValidateSet('help', 'configure', 'build', 'rebuild', 'targets', 'run', 'game', 'package', 'cook', 'test', 'ctest', 'soak', 'asan', 'analyze', 'ci', 'clean')]
     [string]$Command = 'help',
 
     [Parameter(Position = 1, ValueFromRemainingArguments = $true)]
@@ -33,7 +37,10 @@ param(
     [string]$Suite,
 
     # test / soak / asan: list test suites instead of running them
-    [switch]$ListSuites
+    [switch]$ListSuites,
+
+    # package: start nox_game.exe from the package folder afterwards
+    [switch]$Run
 )
 
 $ErrorActionPreference = 'Stop'
@@ -43,6 +50,7 @@ $Root      = $PSScriptRoot
 $Folder    = if ($Config -eq 'release') { 'Release' } else { 'Debug' }
 $BuildDir  = Join-Path $Root "build\$Folder"
 $BinDir    = Join-Path $BuildDir 'bin'
+$PackageDir = Join-Path $BuildDir 'package'
 
 # ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -162,6 +170,16 @@ function Invoke-FromBin([string]$Exe, [string[]]$Arguments) {
     finally { Pop-Location }
 }
 
+# Starts nox_game.exe from a folder (bin or a package). The exit code is
+# passed on, so 'nox game --frames 120' works as a smoke test.
+function Start-Game([string]$Dir, [string[]]$Arguments) {
+    $exe = Join-Path $Dir 'nox_game.exe'
+    if (-not (Test-Path $exe)) { throw "nox_game.exe not found in $Dir" }
+    Push-Location $Dir
+    try { Invoke-Native $exe $Arguments }
+    finally { Pop-Location }
+}
+
 function Invoke-Cook {
     Invoke-Native (Join-Path $BinDir 'engine.cooker.exe') @('--all', (Join-Path $Root 'game\assets'), (Join-Path $BinDir 'assets'))
 }
@@ -176,6 +194,12 @@ Usage: .\nox.ps1 <command> [args] [-Config debug|release]
   targets [filter]   List buildable targets (filter: substring, e.g. "engine";
                      -All also shows internal object/interface libraries)
   run                Build the editor and start it
+  game [args]        Build the standalone runtime and start it from bin
+                     (assets cooked, scenes copied by the build). Args go to
+                     nox_game.exe: --scene <path>, --frames <n>, --debug-draw
+  package [-Run]     Build build\<Config>\package (what you ship); -Run starts
+                     the game from there, args as for 'game'
+                     (use -Config release to run it on another PC)
   cook               Cook all game assets into bin\assets
   test [pattern]     Build + run engine.tests
                        pattern       only matching test cases, e.g. "*magic*"
@@ -216,6 +240,20 @@ try {
             Push-Location $BinDir
             try { & (Join-Path $BinDir 'editor.exe') @Args_ }
             finally { Pop-Location }
+        }
+
+        # game.runtime's post-build step cooks the assets and copies scenes +
+        # project.noxproject into bin, so nox_game.exe runs straight from there.
+        # game.dll is built too: the runtime loads it but doesn't link it.
+        'game' {
+            Invoke-Build @('game.runtime', 'game')
+            Start-Game $BinDir $Args_
+        }
+
+        'package' {
+            Invoke-Build @('game.package')
+            Write-Host "Package: $PackageDir" -ForegroundColor Green
+            if ($Run) { Start-Game $PackageDir $Args_ }
         }
 
         'cook' {
