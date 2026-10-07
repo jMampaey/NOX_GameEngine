@@ -147,6 +147,7 @@ target_sources(engine.soak PRIVATE
         soak/test_scene_soak.cpp
         soak/test_undo_soak.cpp
         soak/test_settings_soak.cpp
+        soak/test_engine_host_soak.cpp        # Phase 22: boot / play / shutdown, 40 rounds
         "${CMAKE_SOURCE_DIR}/editor/src/asset_database.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/asset_watcher.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/recycle_bin.cpp"
@@ -160,6 +161,17 @@ target_sources(engine.soak PRIVATE
         "${CMAKE_SOURCE_DIR}/editor/src/editor_state.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/editor_camera.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/selection_outline.cpp"
+)
+
+# The EngineHost soak boots every module and loads game.dll at runtime
+# (LoadLibraryA): build them along with the soak so they are never stale
+add_dependencies(engine.soak
+        engine.platform
+        engine.renderer
+        engine.scene
+        engine.physics
+        engine.audio
+        game
 )
 
 target_include_directories(engine.soak PRIVATE

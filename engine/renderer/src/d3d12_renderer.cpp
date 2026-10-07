@@ -457,41 +457,68 @@ void D3D12Renderer::Shutdown() {
 
     WaitForGPU();
 
-    // Unmap the persistently mapped readback buffer before releasing it
+    // Every object created from the device must be released here, before the
+    // device itself: anything left holds a reference that keeps the device —
+    // and the event / thread handles the runtime and debug layer own for it —
+    // alive past Shutdown. (Phase 22: the EngineHost soak found 2 handles kept
+    // per Init/Shutdown; the debug pipeline, line buffers, upload list, texture
+    // pool and texture heap were never released here.)
+
+#ifdef _DEBUG
+    // Kept until the very end to report what is still alive (Debug console)
+    ComPtr<ID3D12DebugDevice> debugDevice;
+    m_device.As(&debugDevice);
+#endif
+
+    // Unmap the persistently mapped buffers before releasing them
     if (m_timestampReadback && m_timestampData) {
         m_timestampReadback->Unmap(0, nullptr);
         m_timestampData = nullptr;
     }
+    for (uint32_t i = 0; i < FRAME_COUNT; ++i) {
+        if (m_debugLineBuffers[i] && m_debugLineMapped[i]) m_debugLineBuffers[i]->Unmap(0, nullptr);
+        m_debugLineMapped[i] = nullptr;
+        m_debugLineBuffers[i].Reset();
+    }
 
-    // Release all mesh GPU resources
+    // Meshes and textures (the white fallback included), then the texture heap
     for (auto& mesh: m_meshes) mesh = {};
+    for (auto& texture: m_textures) texture = {};
+    m_whiteTexture = INVALID_TEXTURE;
+    m_srvHeap.Reset();
 
-    // Release pipeline objects
+    // Pipelines
     m_outlineEdgePSO.Reset();
     m_outlineEdgeRootSig.Reset();
     m_outlineMaskCoveredPSO.Reset();
     m_outlineMaskVisiblePSO.Reset();
+    m_debugPSODepth.Reset();
+    m_debugPSO.Reset();
+    m_debugRootSig.Reset();
     m_meshVS.Reset();
     m_meshPSO.Reset();
     m_rootSignature.Reset();
 
-    // Release timestamp query resources
+    // Timestamp queries
     m_timestampReadback.Reset();
     m_timestampHeap.Reset();
 
-    // Release every view (targets, descriptors, command lists)
+    // Every view (targets, descriptors, command lists)
     m_currentList = nullptr;
     m_currentView = INVALID_VIEW;
+    m_presentView = INVALID_VIEW;
     for (auto& view: m_views) view = {};
 
-    // Release frame resources
+    // Command lists and allocators
+    m_uploadList.Reset();
+    m_uploadAllocator.Reset();
     m_transitionList.Reset();
     for (auto& a: m_transitionAllocators) a.Reset();
     m_commandList.Reset();
     for (auto& a: m_commandAllocators) a.Reset();
     for (auto& rt: m_renderTargets) rt.Reset();
 
-    // Release core objects last
+    // Core objects last
     m_rtvHeap.Reset();
     m_fence.Reset();
 
@@ -503,6 +530,12 @@ void D3D12Renderer::Shutdown() {
     m_swapChain.Reset();
     m_commandQueue.Reset();
     m_device.Reset();
+
+#ifdef _DEBUG
+    // Only the debug device itself should still hold the device now. Anything
+    // else listed (CLion Debug console, not the Run tab) was not released.
+    if (debugDevice) debugDevice->ReportLiveDeviceObjects(D3D12_RLDO_SUMMARY | D3D12_RLDO_IGNORE_INTERNAL);
+#endif
 }
 
 bool D3D12Renderer::CreateDevice() {
