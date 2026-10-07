@@ -151,19 +151,31 @@ Still open from [Reviews & Fixes](engine_design.md#reviews--fixes) and earlier p
 
 ## Phase 28 — Input System with Actions
 
-**Goal:** gameplay code asks about *actions* (`Jump`, `Attack`, `Move`, `Look`), not keys. Bindings are data in project settings, so they can change without recompiling `game.dll` — the model of Unreal's Enhanced Input and Unity's Input System.
+**Goal:** gameplay code asks about *actions* (`Move`, `Look`, `Jump`, `Attack`), never keys. Bindings are data in project settings, so they change without rebuilding `game.dll` — the model of Unreal's Enhanced Input and Unity's Input System. Keyboard/mouse and gamepad, in editor Play mode and in `nox_game.exe`.
 
-**Design questions to settle:**
-- **Action types:** button (pressed / held / released this frame), 1D axis, 2D axis (e.g. `Move` from WASD *or* a gamepad stick, composed from four keys).
-- **Devices:** keyboard and mouse through `engine.platform` (extend `IPlatform` with key/mouse/raw-delta events instead of polling `GetAsyncKeyState`), gamepad through XInput (hack-and-slash games are often played on a pad). Modifiers: dead zone, invert, sensitivity, scale.
-- **Contexts / mapping layers:** a stack of action maps (Gameplay, Menu) that can be pushed and popped, so the same key can mean different things.
-- **Frame consistency:** sample input once per frame into a snapshot; "pressed this frame" must not be missed or doubled, including across `game.dll` hot reload.
-- **Interface:** `IInput` in `shared/include`, POD-only across the DLL boundary (action IDs = hashed names, like component IDs).
-- **Editor integration:** in Play mode the Game view gets input only when focused (click to capture, Shift+F1 to release the mouse, like Unreal); the editor camera never sees game input and vice versa. Mouse lock for gameplay reuses `MouseCapture`.
-- **Runtime integration:** `game.exe` (Phase 22) owns input directly through `EngineHost`; no focus rules needed.
-- Bindings editor in Project Settings (Phase 21), plus "press a key to bind".
+**Why now:** started 2026-10-07, before icons and lighting, to get a character moving sooner (Phase 29 depends on it; the rendering track doesn't).
 
-**Milestone:** `game.dll` moves a test entity with `Move` and jumps with `Jump`, working from both keyboard and gamepad, in the editor and in `game.exe`, with bindings changed in Project Settings and no rebuild.
+### Decisions (agreed 2026-10-07)
+
+- **A — A1: a new `engine.input` DLL**, `IInput` in `shared/include`. `IPlatform` stays the device layer: a full `KeyCode` set, key / mouse-button / wheel events from `WM_*` messages instead of polling `GetAsyncKeyState`, raw mouse delta, focus loss. `engine.input` turns platform events + XInput into actions; it is tested with a fake platform. (A2, inside `engine.platform`, rejected: mixes Win32 with mapping logic.)
+- **B — Action types:** `Button` (`Pressed` / `Held` / `Released` this frame), `Axis1D` (float), `Axis2D` (vec2). An `Axis2D` binding is four keys (WASD composite), a stick, or mouse delta. Several bindings on one action: largest magnitude wins. Per-binding modifiers: dead zone (radial for sticks), scale / sensitivity, invert X / Y, normalize (WASD diagonal).
+- **C — POD interface, actions are hashed names** (FNV, like component IDs): `ActionId jump = Input::Action("Jump"); ctx.input->Pressed(jump); ctx.input->Axis2D(move);`. No STL across the boundary. `GameContext` gets `input`; `FirstMissing()` checks it.
+- **D — One snapshot per frame.** `IInput::Update()` once per frame after `PollEvents`; every query that frame reads the same snapshot. Edges come from events, not polled state: a down + up between two frames is exactly one press. Gameplay reads input in `Update` (once per frame), not in fixed physics steps — documented rule. The snapshot lives in `engine.input`, so a `game.dll` hot reload loses nothing.
+- **E — Contexts:** a priority stack of action maps (`Gameplay`, `Menu`) with `PushContext` / `PopContext`; a key consumed by a higher context doesn't reach lower ones. One `Gameplay` context for the milestone; the stack exists so menus don't need a redesign.
+- **F — Bindings in project settings** (`settings.Project.Input`, `NOX_SETTINGS`, saved in `project.noxproject`). Project Settings gets a bindings editor: add / remove actions and bindings, "press a key to bind", undoable through the Phase 21 settings path. Defaults: `Move` WASD + left stick, `Look` mouse + right stick, `Jump` Space + A, `Attack` LMB + X.
+- **G — Editor Play mode focus.** The Game view gets input only while Play runs and the view is focused: click to capture (reuses `MouseCapture`), **Shift+F1** releases (like Unreal). While the game has focus the editor camera and shortcuts get nothing; outside Play the game gets nothing. Gamepad goes to the game only while the Game view is focused. `nox_game.exe`: no focus rules; the mouse is locked when the game asks.
+- **H — Gamepad: XInput, pad 0** (Xbox pads; PlayStation through Steam Input / DS4Windows). Hot-plug; disconnected pads polled once a second (XInput is slow there). Raw HID / GameInput → backlog.
+
+### Steps
+
+1. [ ] `IPlatform` events: full `KeyCode` set, key / button / wheel events, raw mouse delta, focus loss releases every key (no stuck keys).
+2. [ ] `engine.input`: `IInput`, snapshot + edges, `Axis2D` composites, modifiers, contexts. Tests with a fake platform.
+3. [ ] XInput gamepad: dead zones, hot-plug.
+4. [ ] `settings.Project.Input`, `GameContext.input`, `EngineHost` loads `engine.input` (the runtime gets it for free).
+5. [ ] Editor: Game view focus / capture, Shift+F1, bindings editor with press-to-bind.
+6. [ ] `game.dll` test: a cube moves with `Move` and jumps with `Jump`. Soak, CI, docs.
+
+**Milestone:** the cube moves on keyboard and gamepad, in Play mode and in `nox_game.exe`; rebind `Jump` in Project Settings, press Play again, and the new key works with no rebuild.
 
 ---
 

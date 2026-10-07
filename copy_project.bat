@@ -8,6 +8,8 @@ setlocal EnableDelayedExpansion
 ::    engine/audio/CMakeLists.txt -> engine__audio__CMakeLists.txt
 ::
 ::  File list comes from git, so .gitignore is respected.
+::  Build output is excluded explicitly as well (EXCLUDES below),
+::  so it never ends up in the export even if .gitignore misses it.
 ::  Usage: copy_project.bat [output_dir]
 ::  Default output: .\project_export
 :: ============================================================
@@ -21,6 +23,9 @@ if "%~1"=="" (
 )
 
 set "EXTS=.cpp .hpp .h .c .cmake .md .txt .json .hlsl"
+
+:: Folders that are never source (git pathspecs, relative to the repo root)
+set EXCLUDES=":(exclude)build" ":(exclude)out" ":(exclude)cmake-build-*" ":(exclude)project_export" ":(exclude)vcpkg_installed" ":(exclude).vs" ":(exclude).idea"
 
 git rev-parse --is-inside-work-tree >nul 2>&1
 if errorlevel 1 (
@@ -39,7 +44,7 @@ if exist "%OUTPUT_DIR%" (
 set COUNT=0
 
 :: Tracked files + new files that aren't ignored yet
-for /f "usebackq delims=" %%F in (`git -c core.quotepath^=off ls-files --cached --others --exclude-standard`) do (
+for /f "usebackq delims=" %%F in (`git -c core.quotepath^=off ls-files --cached --others --exclude-standard -- . %EXCLUDES%`) do (
     set "KEEP=0"
     for %%E in (%EXTS%) do (
         if /I "%%~xF"=="%%E" set "KEEP=1"
