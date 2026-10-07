@@ -31,7 +31,7 @@ TEST_SUITE("ProjectSettings") {
         CHECK(f.settings.Get<ProjectPhysicsSettings>().stepRate == 60u);
     }
 
-    TEST_CASE("The startup scene resolves under the asset root; empty stays empty") {
+    TEST_CASE("The startup scene resolves under the asset root - empty stays empty") {
         Fixture f;
         CHECK(ProjectSettings::StartupScenePath(f.settings, "C:/nox/game/assets") ==
               "C:/nox/game/assets/scenes/default.noxscene");
@@ -39,7 +39,7 @@ TEST_SUITE("ProjectSettings") {
         CHECK(ProjectSettings::StartupScenePath(f.settings, "C:/nox/game/assets").empty());
     }
 
-    TEST_CASE("Round trip; a project file never contains user settings") {
+    TEST_CASE("Round trip - a project file never contains user settings") {
         Fixture f;
         f.settings.Get<ProjectPhysicsSettings>().stepRate = 120;
         std::snprintf(f.settings.Get<ProjectWindowSettings>().title, 64, "%s", "Hack & Slash");

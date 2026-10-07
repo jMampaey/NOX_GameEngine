@@ -118,7 +118,7 @@ TEST_SUITE("SettingsAutosave") {
         CHECK_FALSE(autosave.Update(f.settings, 5.f));
     }
 
-    TEST_CASE("Changing a value back before the delay needs no save; another scope is ignored") {
+    TEST_CASE("Changing a value back before the delay needs no save - another scope is ignored") {
         Fixture f;
         SettingsAutosave autosave(SettingsScope::User, 1.f);
         autosave.MarkSaved(f.settings);

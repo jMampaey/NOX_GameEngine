@@ -33,7 +33,7 @@ TEST_SUITE("EditorState") {
         CHECK(f.settings.Get<EditorSessionState>().tileSize == 80.f);
     }
 
-    TEST_CASE("Remember -> find; unknown scenes and empty paths find nothing") {
+    TEST_CASE("Remember -> find - unknown scenes and empty paths find nothing") {
         Fixture f;
         EditorState::RememberCamera(f.settings, Scene(1), Pose(5.f));
         EditorState::CameraPose pose;
@@ -51,7 +51,7 @@ TEST_SUITE("EditorState") {
         CHECK(EditorState::FindCamera(f.settings, "c:/nox/game/scenes/a.noxscene", nullptr));
     }
 
-    TEST_CASE("Remembering again updates in place and moves the scene to the front; the oldest drops out") {
+    TEST_CASE("Remembering again updates in place and moves the scene to the front - the oldest drops out") {
         Fixture f;
         for (int i = 0; i < 10; ++i) EditorState::RememberCamera(f.settings, Scene(i), Pose(float(i)));
         EditorState::RememberCamera(f.settings, Scene(0), Pose(100.f)); // 0 is now the most recent

@@ -104,7 +104,7 @@ TEST_SUITE("PlayController - fixed physics steps") {
         CHECK(w.Frames(1, 1.f / 60.f) == 1);
     }
 
-    TEST_CASE("Paused: nothing runs; Step advances exactly one fixed step") {
+    TEST_CASE("Paused: nothing runs - Step advances exactly one fixed step") {
         FixedWorld w(120);
         w.play.Pause();
         CHECK(w.Frames(30, 1.f / 60.f) == 0);

@@ -9,7 +9,7 @@
 
 TEST_SUITE("Settings window categories") {
 
-    TEST_CASE("Preferences list the user categories with their parents; editor state never shows") {
+    TEST_CASE("Preferences list the user categories with their parents - editor state never shows") {
         SettingsRegistry settings;
         settings.RegisterAll();
         const std::vector<std::string> categories = UserSettings::WindowCategories(settings, SettingsScope::User);

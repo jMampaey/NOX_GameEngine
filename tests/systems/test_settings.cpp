@@ -87,7 +87,7 @@ using namespace settings_test;
 
 TEST_SUITE("Settings - registry") {
 
-    TEST_CASE("RegisterAll: every NOX_SETTINGS at its defaults, with scope and category; twice adds nothing") {
+    TEST_CASE("RegisterAll: every NOX_SETTINGS at its defaults, with scope and category - twice adds nothing") {
         Fixture f;
         const uint32_t count = f.registry.Count();
         CHECK(f.registry.RegisterAll() == 0);
@@ -106,7 +106,7 @@ TEST_SUITE("Settings - registry") {
         CHECK(f.registry.Find("settings.Test.Missing") == nullptr);
     }
 
-    TEST_CASE("Get returns the live value; ResetToDefaults resets one scope only") {
+    TEST_CASE("Get returns the live value - ResetToDefaults resets one scope only") {
         Fixture f;
         f.Camera().moveSpeed = 9.f;
         f.registry.Get<ProjectPhysics>().gravity = -3.f;
@@ -120,7 +120,7 @@ TEST_SUITE("Settings - registry") {
 
 TEST_SUITE("Settings - files") {
 
-    TEST_CASE("Round trip of every field type; saving again gives the same text") {
+    TEST_CASE("Round trip of every field type - saving again gives the same text") {
         Fixture f;
         CameraSettings& c = f.Camera();
         c.moveSpeed = 7.5f;
@@ -165,7 +165,7 @@ TEST_SUITE("Settings - files") {
         CHECK(f.registry.Get<AaaSettings>().value == 7);
     }
 
-    TEST_CASE("A bad value keeps that field's default with a warning; the other fields still load") {
+    TEST_CASE("A bad value keeps that field's default with a warning - the other fields still load") {
         Fixture f;
         const SettingsLoadResult result = f.Load(File(R"({ "settings.Test.Camera": {
             "moveSpeed": 500.0, "fastSpeed": "fast", "quality": "Ultra", "label": 3, "offset": [1, 2],
@@ -191,7 +191,7 @@ TEST_SUITE("Settings - files") {
         CHECK(f.registry.Get<AaaSettings>().value == 3); // other types unaffected
     }
 
-    TEST_CASE("Unknown types and unknown fields are kept and written back; known values win") {
+    TEST_CASE("Unknown types and unknown fields are kept and written back - known values win") {
         Fixture f;
         const SettingsLoadResult result = f.Load(File(R"({
             "settings.Test.Camera": { "moveSpeed": 6.0, "removedField": [1, 2, 3] },
@@ -236,7 +236,7 @@ TEST_SUITE("Settings - files") {
         CHECK(f.Camera().moveSpeed == 7.f);
     }
 
-    TEST_CASE("Loading one scope never touches another; another scope's type in the file is just kept") {
+    TEST_CASE("Loading one scope never touches another - another scope's type in the file is just kept") {
         Fixture f;
         f.registry.Get<ProjectPhysics>().gravity = -1.f;
         f.Load(File(R"({ "settings.Test.Physics": { "gravity": -20.0 } })"));
@@ -251,7 +251,7 @@ TEST_SUITE("Settings - files") {
         CHECK(f.registry.Get<ProjectPhysics>().stepRate == 120u);
     }
 
-    TEST_CASE("Files: a missing file is no warning; save creates folders; an unreadable file is backed up") {
+    TEST_CASE("Files: a missing file is no warning - save creates folders - an unreadable file is backed up") {
         const std::filesystem::path dir = std::filesystem::temp_directory_path() / "nox_settings_test";
         std::filesystem::remove_all(dir);
         const std::string path = (dir / "nested" / "user_settings.json").string();
