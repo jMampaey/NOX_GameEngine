@@ -8,6 +8,7 @@ Rules that apply to every phase:
 - Every new system gets tests before the next phase starts (see [Testing](engine_design.md#testing)).
 - Every delivery leaves a working editor.
 - New editor features follow the [notification checklist](engine_design.md#checklist-for-new-features).
+- Persistent settings are one struct + `NOX_SETTINGS` ([Phase 21](engine_design.md#phase-21--settings--editor-state-)); never hard-code a value a user or the project may want to change.
 - New components are one header + one macro ([Phase 17](engine_design.md#phase-17--component-system--reflection-)); anything the editor edits goes through the undo system ([Phase 20](engine_design.md#phase-20--undo--redo-): `EditorCommands`).
 
 ---
@@ -17,15 +18,14 @@ Rules that apply to every phase:
 | # | Phase | Track | Depends on |
 |---|---|---|---|
 | — | [Open items carried from reviews](#open-items-carried-from-reviews) | Housekeeping | — |
-| 21 | [Settings & editor state](#phase-21--settings--editor-state) | Editor | 17 (reflection) |
-| 22 | [Editor icons](#phase-22--editor-icons) | Editor | 21 (theme/user settings) |
+| 22 | [Editor icons](#phase-22--editor-icons) | Editor | 21 ✅ (user settings) |
 | 23 | [Lighting: directional & point](#phase-23--lighting-directional--point) | Rendering | — |
 | 24 | [Editor billboards & light gizmos](#phase-24--editor-billboards--light-gizmos) | Editor | 22, 23 |
 | 25 | [PBR materials](#phase-25--pbr-materials) | Rendering | 19, 23 |
 | 26 | [Material editor (Unreal-style)](#phase-26--material-editor-unreal-style) | Editor | 20, 25 |
-| 27 | [Input system with actions](#phase-27--input-system-with-actions) | Gameplay | 21 (project settings) |
+| 27 | [Input system with actions](#phase-27--input-system-with-actions) | Gameplay | 21 ✅ (project settings) |
 | 28 | [Character controller & third-person camera](#phase-28--character-controller--third-person-camera) | Gameplay | 27 |
-| 29 | [Standalone runtime (`game.exe`)](#phase-29--standalone-runtime-gameexe) | Runtime | 21, 27, 28 |
+| 29 | [Standalone runtime (`game.exe`)](#phase-29--standalone-runtime-gameexe) | Runtime | 21 ✅, 27, 28 |
 | 30 | [glTF import](#phase-30--gltf-import) *(suggested)* | Assets | 25 |
 | 31 | [Skeletal animation](#phase-31--skeletal-animation) | Animation | 28, 30 |
 | 32 | [Prefabs](#phase-32--prefabs) *(suggested)* | Editor / Scene | 20 (entity UUIDs) |
@@ -35,14 +35,14 @@ Rules that apply to every phase:
 ### Why this order
 
 1. **Undo/Redo first** ✅ *(done: [Phase 20](engine_design.md#phase-20--undo--redo-), with entity UUIDs pulled forward from Phase 32)*. It is the one feature that gets more expensive with every editor feature built before it: each edit path (Inspector, gizmo, Scene Tree, Materials panel, Content Browser drops) must become a command. Today there are a handful of choke points — `ComponentEdit::Commit`, `SceneEdit`, `MaterialEditor` — so it is the cheapest it will ever be. Everything after it (light placement, the material editor) is born undoable.
-2. **Settings and editor state next**, because several later phases need somewhere to store things: input actions and the startup scene are *project* settings, the outline colour and camera speed are *user* settings, and the open panels and camera pose are *editor state*. Built once on reflection, so a settings struct is drawn by the same generic code as a component.
+2. **Settings and editor state next** ✅ *(done: [Phase 21](engine_design.md#phase-21--settings--editor-state-))*, because several later phases need somewhere to store things: input actions and the startup scene are *project* settings, the outline colour and camera speed are *user* settings, and the open panels and camera pose are *editor state*. Built once on reflection, so a settings struct is drawn by the same generic code as a component.
 3. **Icons before billboards** — billboards *are* icons drawn in the scene, and the toolbar / Content Browser / Scene Tree icons use the same atlas.
 4. **Lighting before billboards and PBR.** Lights are the main thing billboards exist for, and PBR is a lighting model — it needs light data to shade with. Lighting also forces the renderer groundwork (constant buffers instead of root constants, HDR target, tonemap, sRGB) that PBR then relies on.
 5. **The material editor after PBR**, so it is designed around the real parameter set instead of texture + tint.
 6. **Gameplay foundation, then `game.exe`.** Input → character → camera is the minimum for something playable; `game.exe` is the payoff (the first build that runs without the editor) and it surfaces every hidden editor dependency in one go.
 7. **Skeletal animation last of the requested features.** It is the largest, needs a file format that has skins (OBJ doesn't — hence glTF import first), and is most useful once there is a character to animate.
 
-The rendering track (23 → 25 → 26) and the gameplay track (27 → 28 → 29) don't depend on each other. If you want to see your hack-and-slash character move sooner, swap the two tracks — 27–29 only need Phase 21.
+The rendering track (23 → 25 → 26) and the gameplay track (27 → 28 → 29) don't depend on each other. If you want to see your hack-and-slash character move sooner, swap the two tracks — 27–29 only need Phase 21, which is done.
 
 ---
 
@@ -55,90 +55,8 @@ Still open from [Reviews & Fixes](engine_design.md#reviews--fixes) and earlier p
 - [ ] Check that the nightly soak/ASAN job covers every `engine.soak` test (CI config).
 - [ ] Toasts for a duplicate component name / hash collision and for unknown components in a loaded scene (Phase 17). Needs a way for `RegisterAllComponents` errors inside `game.dll` to reach the editor — e.g. a result list the editor reads after `LoadGame`.
 - [ ] Scene Tree: expand to reveal a picked child (Phase 15).
-- [ ] Outline colour / width → user settings in **Phase 21**.
 - [ ] Ray-vs-triangle or GPU ID-buffer picking for overlapping / hollow meshes — useful once levels get dense; ID buffer also picks billboards for free (see Phase 24).
 - *Known limit, no action:* gizmo on a child of a rotated, non-uniformly scaled parent loses shear. `PhysicsModule::Shutdown` global state (revisit only for a "restart simulation" feature).
-
----
-
-## Phase 21 — Settings & Editor State
-
-**Goal:** three kinds of persistent settings, each with a clear owner and file, edited through one generic settings window built on reflection.
-
-**Why here:** Phase 27 (input actions) and Phase 29 (`game.exe` startup scene, window settings) need project settings; Phase 22 icons and several existing "Later: … in editor settings" items need user settings. Today the values are hard-coded (`EditorCamera::moveSpeed`, gizmo snap steps, `outlineStyle`), the Content Browser tile size lives in `imgui.ini` through an `ImGuiSettingsHandler`, and the startup scene is the compile-time define `NOX_DEFAULT_SCENE`.
-
-| Kind | Owner | File | In Git | Saved |
-|---|---|---|---|---|
-| **Project settings** | the game | `game/project.noxproject` | Yes | Deliberately: dirty `*`, Ctrl+S (like materials) |
-| **User settings** | the person | `%APPDATA%/Nox/user_settings.json` | No | Right after a change (debounced) |
-| **Editor state** | this checkout | `<repo>/.nox/editor_state.json` + `.nox/imgui.ini` | No (`.gitignore`) | On exit, and every 30 s if changed (crash-safe) |
-
-### Decisions
-
-#### Decision A — Declaring a settings struct
-
-| | A1. Reuse `NOX_COMPONENT` | **A2. `NOX_SETTINGS`, same reflection (chosen)** | A3. Hand-written JSON |
-|---|---|---|---|
-| How | Settings as components on a hidden entity | Sibling macro producing the same `ComponentInfo` / `FieldInfo`, registered in a separate `SettingsRegistry` | `ToJson` / `FromJson` per struct |
-| Free | Everything — but settings end up in scenes and the undo history | `Range`, `Color`, `Angle`, enums, tooltips, `Validate`, Inspector widgets | Nothing |
-
-**Chosen: A2.** New metadata: `.Category("Editor/Camera")` groups fields into the window's left-hand tree. Type names use the `settings.` prefix (`settings.Editor.Camera`, `settings.Project.Physics`).
-
-#### Decision B — Where field-level JSON lives
-
-**Chosen:** `ComponentJson` / `ReadField` move out of `scene_serializer.cpp` into **`reflected_json.cpp` in `engine.systems.objects`**, used by the serializer, the settings files and the hot-reload snapshot. `game.exe` links `engine.systems.objects` anyway (it loads the startup scene), so the runtime can read project settings. The public header doesn't include nlohmann.
-
-#### Decision C — Reading settings files
-
-Same spirit as `.noxscene`, one deliberate difference: a scene is **all-or-nothing**, a settings file is **per field**. A missing or invalid value falls back to its default with a warning; unknown keys are kept and written back; a broken file never blocks startup. Writes use `WriteFileAtomic`. Each file has `"format"` and `"version"` like a scene.
-
-#### Decision D — UI
-
-- **Edit > Project Settings…** and **Edit > Preferences…** open the same `SettingsWindow`: category tree left, reflected fields right.
-- `InspectorPanel::DrawField` moves to a shared `ReflectedFieldUI` — the Inspector and the settings window draw fields with the same code.
-- Changes apply live. Preferences save themselves; project settings show `*`, save with Ctrl+S, and have **Revert**.
-- **Settings edits are not undo steps** (as in Unreal and Unity). If that changes, it is one `ICommand` with `ChangesScene() = false`.
-
-#### Decision E — Editor state
-
-- `imgui.ini` moves to `.nox/` (`io.IniFilename`): dock layout per checkout, out of the build folder.
-- The Content Browser tile size leaves its `ImGuiSettingsHandler` for `editor_state.json`, next to the open folder.
-- **Editor camera pose per scene**, keyed by the scene's path (last 20 scenes).
-- **Startup opens the last open scene**; missing → the project's startup scene; missing too → an empty scene.
-
-#### Decision F — Who declares settings
-
-**Engine and editor only for now.** `game.dll` settings need the same hot-reload care as game components and nothing needs them before Phase 27; they follow the game-component path then.
-
-### Steps
-
-**Step 1 — Reflected settings and JSON**
-- [ ] `NOX_SETTINGS` macro, `SettingsRegistry`, `.Category()` metadata
-- [ ] `reflected_json.cpp` in `engine.systems.objects`; the scene serializer moved onto it (every scene test still passes)
-- [ ] Settings file read / write: format + version, per-field fallback with warnings, unknown keys kept, atomic writes
-- [ ] Tests: round trip, missing / invalid / unknown fields, corrupt file, wrong format, newer version
-
-**Step 2 — User settings**
-- [ ] `settings.Editor.Camera` (speed, fast speed, sensitivity), `.Gizmo` (snap steps), `.Outline` (colour, width), `.Theme` (UI scale)
-- [ ] Hard-coded values replaced; `%APPDATA%/Nox/user_settings.json`, saved shortly after a change
-
-**Step 3 — Editor state**
-- [ ] Last open scene, per-scene camera pose, Content Browser folder and tile size
-- [ ] `imgui.ini` → `.nox/`; `.nox/` in `.gitignore`; save on exit and every 30 s if changed
-- [ ] Startup order: last scene → project startup scene → empty scene
-
-**Step 4 — Settings window**
-- [ ] `ReflectedFieldUI` extracted from the Inspector (Inspector unchanged in behaviour)
-- [ ] `SettingsWindow` (category tree + fields), Edit > Project Settings… / Preferences…
-
-**Step 5 — Project settings**
-- [ ] `game/project.noxproject`: startup scene (replaces `NOX_DEFAULT_SCENE`), physics gravity and step rate, game window title and resolution
-- [ ] Dirty `*`, Ctrl+S saves it, Revert; physics values applied on Play
-
-**Step 6 — Tests and soak**
-- [ ] Every settings type round-trips; corrupt and partial files; restart test (write state → new editor state object → identical)
-
-**Milestone:** close and reopen the editor and it comes back exactly as you left it — same scene, camera, panels and folder; user preferences survive a project switch; project settings are committed and shared.
 
 ---
 
@@ -355,7 +273,7 @@ Not scheduled yet; ideas that would help the engine and the hack-and-slash game.
 | Particles / VFX (CPU first) | Hit sparks, slashes, dust — core hack-and-slash feel | After 25 |
 | Skybox / sky from the IBL environment | The environment map from Phase 25 doubles as the background | With 25 |
 | Cooked binary scenes for `game.exe` | Faster loads, no JSON parser in shipping builds | After 29 |
-| Autosave + crash recovery of unsaved scenes | The crash handler exists; pair it with an autosave file | With 21 |
+| Autosave + crash recovery of unsaved scenes | The crash handler exists; pair it with an autosave file | After 21 (settings exist) |
 | Asset reference counting and unloading | Memory stays bounded when switching scenes | Before levels get large |
 | In-game debug console / stats overlay | Tweak values and see FPS in `game.exe` | With 29 |
 | Animation state machine / graph | Combat combos, hit reactions, locomotion states | After 31 |

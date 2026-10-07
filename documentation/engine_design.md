@@ -35,10 +35,11 @@ This document describes **how the engine is built**: its architecture, rules and
 20. [Phase 18 — Content Browser ✅](#phase-18--content-browser-)
 21. [Phase 19 — Materials as Assets ✅](#phase-19--materials-as-assets-)
 22. [Phase 20 — Undo / Redo ✅](#phase-20--undo--redo-)
+23. [Phase 21 — Settings & Editor State ✅](#phase-21--settings--editor-state-)
 
 **History**
 
-23. [Reviews & Fixes](#reviews--fixes)
+24. [Reviews & Fixes](#reviews--fixes)
 
 ---
 
@@ -582,6 +583,8 @@ Run unit tests from CLion by selecting the `engine.tests` target, or from the te
 cmake --build --preset debug --target engine.tests
 ./build/Debug/bin/engine.tests.exe --duration=true
 ```
+
+Test names (`TEST_CASE`, `TEST_SUITE`, `SUBCASE`) never contain `;`: CMake reads it as a list separator, so `doctest_discover_tests` splits the name into broken CTest entries. Use ` - ` instead.
 
 Run soak and ASan tests via their dedicated CMake Application run configurations in CLion (working directory must be `build/Debug/bin` so `LoadLibraryA` finds the DLLs).
 
@@ -1948,7 +1951,7 @@ tests/systems/
   - The open scene: delete is refused in the confirmation (also when it is inside a selected folder). A rename or move of it — or of a folder containing it — is remembered until its `EVENT_ASSET_FILE_OP` succeeds, then `onSceneFileMoved` → new `SceneDocument::SetPath`, which keeps the unsaved state. Path helpers: `RelativeToRoot`, `RemapMovedPath`.
   - Delete confirmation: the selected items (folders with their asset / scene counts), then every asset still referenced in the open scene with its entity count.
   - Double-clicking a mesh or texture calls the new `AssetsPanel::RevealAsset` (focus, highlight, scroll, filter cleared).
-  - Tile size is saved in `imgui.ini` under `[NoxContentBrowser][Settings]` through an `ImGuiSettingsHandler`.
+  - Tile size is saved in `imgui.ini` under `[NoxContentBrowser][Settings]` through an `ImGuiSettingsHandler`. *(Phase 21: moved to `.nox/editor_state.json` with the open folder; the handler is gone.)*
 - [x] Window menu entry; open by default, docked as a tab **next to the Console** in the bottom strip (changed from "next to the Assets panel": that column is 20% wide, too narrow for a tree + grid)
 - [x] Tests: `RenameTarget`, `UniquePath`, `RelativeToRoot`, `RemapMovedPath` (`test_content_browser_model.cpp`), `RequestCreateScene` incl. loading the result (`test_asset_watcher.cpp`), `SetPath` (`test_scene_document.cpp`)
 
@@ -2234,6 +2237,143 @@ New component types need nothing: `SetComponent`, `AddComponent` and `RemoveComp
 - Soak `test_undo_soak.cpp`: 3 seeds × 4,000 random operations — edits of every kind, undos, redos, dropped redo branches, Play → Stop — every undo and redo lands on the exact remembered text; undo-all gives the starting text and redo-all the final text, byte for byte.
 
 **Milestone (reached 2026-10-06):** any sequence of editor edits can be undone back to the opened scene and redone, verified byte-for-byte by the serializer in the soak test.
+
+---
+
+## Phase 21 — Settings & Editor State ✅
+
+**Goal:** three kinds of persistent settings, each with a clear owner and file, edited through one generic settings window built on reflection.
+
+**Why here:** see [Why this order](roadmap.md#why-this-order). Phase 27 (input actions) and Phase 29 (`game.exe` startup scene, window settings) need project settings; Phase 22 and the old "later: in editor settings" items need user settings. Before this phase the values were hard-coded (`EditorCamera::moveSpeed`, gizmo snap steps, `outlineStyle`), the Content Browser tile size lived in `imgui.ini` through an `ImGuiSettingsHandler`, the startup scene was the compile-time define `NOX_DEFAULT_SCENE`, and the dock layout was rebuilt on every start.
+
+| Kind | Owner | File | In Git | Saved |
+|---|---|---|---|---|
+| **Project settings** | the game | `game/project.noxproject` | Yes | Deliberately: `*` in the title, Save / Ctrl+S, Revert (like materials) |
+| **User settings** (Preferences) | the person | `%APPDATA%/Nox/user_settings.json` | No | 1 s after the last change (debounced), and on exit |
+| **Editor state** | this checkout | `<repo>/.nox/editor_state.json` + `.nox/imgui.ini` | No (`/.nox/` in `.gitignore`) | Every 30 s if changed (crash-safe), and on exit |
+
+### Decisions
+
+- **A — Declaring settings: `NOX_SETTINGS`, the same reflection as components.** A sibling of `NOX_COMPONENT` that produces the same `ComponentInfo` / `FieldInfo`, so `NOX_META` (`Range`, `Color`, `Angle`, enums, `Tooltip`, `Hidden`, `VisibleIf`, `Validate`) and the Inspector's widgets work unchanged. Settings are never components: they live in a `SettingsRegistry`, never in a scene or the undo history. Type names use the `settings.` prefix (`settings.Editor.Camera`).
+- **B — Field-level JSON in `reflected_json.cpp`** (`engine.systems.objects`), shared by the scene serializer and the settings files. `game.exe` links `engine.systems.objects` anyway, so it can read project settings. The public headers don't include nlohmann.
+- **C — Settings files are read per field**, unlike a scene (all-or-nothing). A missing field keeps its default; a bad value keeps its default with a warning; unknown types and fields are kept and written back; a broken file never blocks startup.
+- **D — One generic `SettingsWindow`** for Edit > Preferences… and Edit > Project Settings…, drawn with `ReflectedFieldUI` (extracted from the Inspector). Changes apply live. **Settings edits are not undo steps** (as in Unreal and Unity).
+- **E — Editor state per checkout:** the dock layout and open panels, the open scene, the editor camera per scene, the Content Browser's folder and tile size. Startup opens the last scene, else the project's startup scene, else an empty scene.
+- **F — Engine and editor only for now.** `game.dll` declares no settings; game settings need the same hot-reload care as game components and come with Phase 27.
+
+### Implementation notes (decided while building)
+
+- **The category is an argument of `NOX_SETTINGS`** (`"Editor/Camera"`), not a `.Category()` meta call: every settings type has exactly one, so it can't be forgotten.
+- **10 remembered camera poses, not 20.** Settings structs have no arrays, so `EditorCameraHistory` is fixed slots `scene0..9`, `position0..9`, `angles0..9` — 30 fields, under `kMaxComponentFields` (32). Only `EditorState::` touches them, by field name; all `Hidden`.
+- **Hidden types never show in the window.** A type appears in a `SettingsWindow` when it is in that window's scope and has at least one field that isn't `Hidden` (`UserSettings::ShowsInWindow`), which keeps editor state out of Preferences.
+- **Edits are validated before they apply.** The window edits a copy; a value the type's `Validate` rejects is not applied and its message stays under the type until the next accepted edit. Every type has *Reset to defaults*.
+- **"Changed since saved" is a byte snapshot.** `SettingsAutosave` keeps the scope's values at the last save; it drives the user debounce, the 30 s editor-state save, and the project `*` (never autosaving there). Undoing an edit by hand clears the `*`.
+- **Project settings count as unsaved work:** the title `*`, Ctrl+S (when the Project Settings window is focused), the unsaved-changes prompt's Save / Discard, and `HasUnsavedWork`. A missing `project.noxproject` is written with the defaults at startup so there is something to commit.
+- **Fixed physics steps.** `PlayController::SetPhysicsSettings(gravity, stepRate)`: physics runs in steps of `1/stepRate` s with an accumulator (0.999 tolerance so 60 fps at 60 Hz never skips), at most `kMaxStepsPerFrame` (8) per frame, dropping the backlog after a hitch. The game still updates once per frame with the real frame time. A paused Step is one fixed step. `stepRate` 0 is the old variable step. Gravity is applied on Play and immediately when it changes while playing.
+- **The window layout persists.** The default dock layout (`BuildDefaultLayout`) is only built when `.nox/imgui.ini` has none — before, it was rebuilt on every start and threw the saved layout away. Which panels are open is saved in the same file by a `[NoxPanels][Open]` settings handler (ImGui doesn't track it), so one file holds the whole layout. **Reset Layout** (Preferences footer, with confirmation, and Window > Reset Layout) rebuilds the default docking and the default open panels.
+- **`imgui.ini` moved to `.nox/`**; an `imgui.ini` from the old location is copied over once. The Content Browser's `[NoxContentBrowser]` handler is gone — tile size and folder are editor state.
+- `SettingsWindow::footerActions` holds buttons for things that aren't a reflected setting (Reset Layout is the first), each with an optional confirmation.
+- The dockspace host has `NoBringToFrontOnFocus | NoNavFocus`, so clicking the dock area doesn't bury a floating Preferences window; `SettingsWindow::Open()` also focuses an already-open window.
+
+### The settings
+
+| Type | Scope | Category | Fields |
+|---|---|---|---|
+| `settings.Editor.Camera` | User | Editor/Camera | `moveSpeed` 5, `fastSpeed` 15, `mouseSensitivity` 0.2 — fast ≥ normal (`Validate`) |
+| `settings.Editor.Gizmo` | User | Editor/Gizmo | `translateSnap` 0.5, `rotateSnap` 15°, `scaleSnap` 0.1 |
+| `settings.Editor.Outline` | User | Editor/Selection Outline | `color` (theme accent), `widthPixels` 2, `hiddenAlpha` 0.35 |
+| `settings.Editor.Theme` | User | Editor/Appearance | `uiScale` 1 (after a restart) |
+| `settings.EditorState.Session` | EditorState | — (hidden) | `lastScene`, `contentFolder`, `tileSize` 80 |
+| `settings.EditorState.Cameras` | EditorState | — (hidden) | 10 × (`scene`, `position`, `angles`) |
+| `settings.Project.General` | Project | Project/General | `startupScene` `scenes/default.noxscene` (relative to `game/assets`) |
+| `settings.Project.Physics` | Project | Project/Physics | `gravity` (0, −9.8, 0), `stepRate` 60 (10–1000) |
+| `settings.Project.Window` | Project | Project/Game Window | `title` "Nox Game", `width` 1280, `height` 720, `fullscreen` false (for Phase 29) |
+
+### The `noxsettings` file format (version 1)
+
+All three files share it:
+
+```json
+{
+  "format": "noxsettings",
+  "version": 1,
+  "scope": "user",
+  "settings": {
+    "settings.Editor.Camera": { "moveSpeed": 5.0, "fastSpeed": 15.0, "mouseSensitivity": 0.2 },
+    "settings.Editor.Gizmo": { "translateSnap": 0.5, "rotateSnap": 15.0, "scaleSnap": 0.1 }
+  }
+}
+```
+
+- `scope` is `user`, `project` or `editor_state`. Types are written sorted by name and fields in declaration order, so a committed project file only changes where a value changed. Field values use the same JSON as a scene (`ReflectedJson`).
+- **Reading** (`SettingsFile::Load` / `LoadFromString`) resets the scope to defaults, then reads per field:
+  - missing field → its default, no warning;
+  - bad value (wrong type, outside its `Range`, unknown enum name) → its default, with a warning;
+  - a type whose `Validate` rejects the result → that whole type back to defaults, with a warning;
+  - unknown types and unknown fields → kept (`SettingsRegistry::Preserved`) and written back after the known ones;
+  - a newer `version` → a warning; what this editor understands is read, the rest is kept;
+  - not JSON or not a `noxsettings` document → everything at defaults, and the file is copied to `<path>.bak` before anything overwrites it.
+- A missing file is not a warning (first run). Warnings are logged; the first one becomes a toast for user and project settings.
+- **Writing** (`SettingsFile::Save`) is atomic (`WriteFileAtomic`) and creates missing folders.
+
+### Adding a setting
+
+1. Pick the scope: **User** (a preference of the person), **Project** (the game; committed) or **EditorState** (where this checkout was left; usually all `Hidden`).
+2. Declare a plain, trivially copyable struct with default member initialisers, then `NOX_SETTINGS` and `NOX_META`:
+   ```cpp
+   struct EditorGridSettings {
+       float spacing = 1.f;
+       bool  visible = true;
+   };
+   NOX_SETTINGS(EditorGridSettings, "settings.Editor.Grid", User, "Editor/Grid", spacing, visible)
+   NOX_META(EditorGridSettings) {
+       r.Meta(&EditorGridSettings::spacing).Range(0.01f, 100.f).Tooltip("World units between grid lines");
+   }
+   ```
+3. Read it where it is used: `settings.Get<EditorGridSettings>().spacing` (EditorUI copies settings into editor objects every frame, so edits apply live — no change notifications).
+4. Nothing else: it appears in its window under its category, saves, loads, and is covered by the generic round-trip, broken-file and soak tests.
+
+Renaming a field or type loses the stored value (it is kept in the file as unknown, but no longer read); add the new name and leave the old value to be preserved.
+
+### Steps
+
+**Step 1 — Reflected settings and JSON** ✅
+- [x] `NOX_SETTINGS`, `SettingsRegistry` (per-module registration list, `Get<T>`, `Find`, `ResetToDefaults`, `Preserved`)
+- [x] `reflected_json.cpp` in `engine.systems.objects`; the scene serializer moved onto it (every scene test still passes)
+- [x] `SettingsFile`: format + version, per-field fallback with warnings, unknown keys kept, `.bak` of unreadable files, atomic writes
+
+**Step 2 — User settings** ✅
+- [x] Camera, gizmo snaps, outline, UI scale; the hard-coded values replaced
+- [x] `%APPDATA%/Nox/user_settings.json`, saved 1 s after the last change (`SettingsAutosave`) and on exit
+
+**Step 3 — Editor state** ✅
+- [x] Last open scene, camera per scene (10), Content Browser folder and tile size
+- [x] `imgui.ini` → `.nox/`; `/.nox/` in `.gitignore`; saved every 30 s if changed and on exit
+- [x] Startup order: last scene → project startup scene → empty scene
+
+**Step 4 — Settings window** ✅
+- [x] `ReflectedFieldUI` extracted from the Inspector (Inspector unchanged in behaviour)
+- [x] `SettingsWindow` (category tree + fields, validated edits, Reset to defaults), Edit > Preferences… / Project Settings…
+
+**Step 5 — Project settings** ✅
+- [x] `game/project.noxproject`: startup scene (replaces `NOX_DEFAULT_SCENE`), gravity and fixed step rate, game window title and resolution
+- [x] `*`, Save / Ctrl+S, Revert, unsaved-changes prompt; physics applied on Play and live
+
+**Step 6 — Tests and soak** ✅
+- [x] Every settings type round-trips in every scope; restart test; junk / empty / cut-off / newer-version files; fixed-step tests; soak
+
+**After the phase — window layout** ✅
+- [x] The saved dock layout and open panels are restored; Reset Layout in Preferences and the Window menu
+
+### Tests
+
+- `test_settings.cpp` (11): registration, `Get`, per-scope reset, round trip of every field type, bad / unknown values, scope isolation, files and `.bak` — with test-only settings types.
+- `test_user_settings.cpp` (9), `test_editor_state.cpp` (8), `test_settings_window.cpp` (2), `test_project_settings.cpp` (6): defaults equal the old hard-coded values, `SettingsAutosave` debounce, camera slots (update in place, oldest drops out), startup scene order, window categories.
+- `test_settings_persistence.cpp` (4): generic over every registered type — random in-range values round-trip exactly and re-save byte-identical in every scope; defaults are valid; a save → new registry → load restart restores preferences, project settings and editor state; junk, empty, cut-off and newer-version files never crash and always leave valid values. Helpers in `support/settings_test_utils.hpp`.
+- `test_play_controller_fixed_step.cpp` (7): with a counting fake `IPhysics` — 60 Hz at 60 fps is one step per frame for 600 frames, 120 Hz two, 30 Hz every other frame; a 1 s hitch runs 8 steps and drops the backlog; paused Step is one fixed step; `stepRate` 0 is the old behaviour; when gravity reaches the physics world.
+- Soak `test_settings_soak.cpp`: 5,000 rounds of random validated edits, each saved and loaded through a real file — values identical, bytes stable, everything in range and valid; every 50th round the file is corrupted on purpose and must load to valid values.
+
+**Milestone (reached 2026-10-07):** close and reopen the editor and it comes back as you left it — same scene, camera, layout, open panels and Content Browser folder; preferences live in the user profile; project settings are committed with the game.
 
 ---
 
