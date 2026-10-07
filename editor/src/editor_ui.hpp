@@ -41,6 +41,8 @@
 #include "settings_window.hpp"
 #include "project_settings.hpp"
 
+struct ImGuiSettingsHandler; // imgui_internal.h
+
 // ── EditorUI ───────────────────────────────────────────────────────────────
 // Owns ImGui lifetime, the dockspace, and the asset pipeline (AssetDatabase +
 // AssetWatcher). Panels are registered via AddPanel() and drawn in order each
@@ -227,6 +229,18 @@ struct EditorUI {
 private:
     // Non-static: the menu bar reads the debug draw module's settings.
     void SetupDockspace();
+
+    // ── Window layout (persisted in .nox/imgui.ini) ────────────────────────
+    // ImGui saves the docking layout itself; which panels are open is saved
+    // in the same file by a "[NoxPanels]" handler, so the whole layout lives
+    // in one place and one reset clears all of it.
+    void BuildDefaultLayout(unsigned int dockspaceId);
+    void ResetLayout();            // the default dock layout and open panels, next frame
+    void RegisterPanelIniHandler(); // before the first NewFrame (ImGui loads the .ini there)
+    void TrackPanelOpenState();    // every frame: an opened / closed panel marks the .ini dirty
+    static void* PanelIniReadOpen(ImGuiContext*, ImGuiSettingsHandler*, const char* name);
+    static void  PanelIniReadLine(ImGuiContext*, ImGuiSettingsHandler*, void* entry, const char* line);
+    static void  PanelIniWriteAll(ImGuiContext*, ImGuiSettingsHandler*, ImGuiTextBuffer* buffer);
     void DrawMainMenuBar();
     void DrawDebugMenu();
 
@@ -315,6 +329,10 @@ private:
     bool           m_exitApproved     = false;
     std::string    m_windowTitle;
     std::vector<EditorPanel*> m_panels;
+    std::vector<bool>         m_panelDefaultOpen; // per m_panels entry, for Reset Layout
+    std::vector<bool>         m_panelLastOpen;    // last frame's open flags
+    bool                      m_layoutChecked = false; // first frame: the .ini's layout, or the default
+    bool                      m_resetLayout   = false; // Reset Layout requested: rebuild next frame
 
     std::string      m_userSettingsPath;
     SettingsAutosave m_userAutosave{SettingsScope::User};

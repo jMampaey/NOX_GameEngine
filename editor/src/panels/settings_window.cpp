@@ -53,7 +53,8 @@ void SettingsWindow::Draw() {
     const std::vector<std::string> categories = Categories();
     if (m_selected.empty() && !categories.empty()) m_selected = categories.front();
 
-    const float footer = onSave ? ImGui::GetFrameHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y : 0.f;
+    const bool  hasFooter = onSave || !footerActions.empty();
+    const float footer    = hasFooter ? ImGui::GetFrameHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y : 0.f;
 
     ImGui::BeginChild("tree", {200.f * dpi, -footer}, ImGuiChildFlags_Borders);
     DrawTree(categories);
@@ -63,8 +64,8 @@ void SettingsWindow::Draw() {
     DrawCategory(m_selected);
     ImGui::EndChild();
 
+    if (hasFooter) ImGui::Separator();
     if (onSave) {
-        ImGui::Separator();
         ImGui::BeginDisabled(!dirty);
         if (ImGui::Button("Save")) onSave();
         ImGui::SameLine();
@@ -76,7 +77,43 @@ void SettingsWindow::Draw() {
             ImGui::IsKeyPressed(ImGuiKey_S, false))
             onSave();
     }
+    DrawFooterActions();
     ImGui::End();
+}
+
+void SettingsWindow::DrawFooterActions() {
+    for (size_t i = 0; i < footerActions.size(); ++i) {
+        const FooterAction& action = footerActions[i];
+        if (i > 0 || onSave) ImGui::SameLine();
+        ImGui::PushID(static_cast<int>(i));
+        if (ImGui::Button(action.label)) {
+            if (action.confirmation) {
+                m_confirming = static_cast<int>(i);
+                ImGui::OpenPopup("Confirm");
+            } else if (action.run) {
+                action.run();
+            }
+        }
+        if (action.tooltip && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", action.tooltip);
+
+        if (m_confirming == static_cast<int>(i) &&
+            ImGui::BeginPopupModal("Confirm", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+            ImGui::TextUnformatted(action.confirmation);
+            ImGui::Spacing();
+            if (ImGui::Button(action.label)) {
+                if (action.run) action.run();
+                m_confirming = -1;
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+                m_confirming = -1;
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::EndPopup();
+        }
+        ImGui::PopID();
+    }
 }
 
 void SettingsWindow::DrawTree(const std::vector<std::string>& categories) {

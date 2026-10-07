@@ -33,6 +33,17 @@ public:
     std::function<void()> onSave;
     std::function<void()> onRevert;
 
+    // Optional buttons in the window's footer for things that aren't a
+    // reflected setting (Preferences: "Reset Layout"). With a confirmation
+    // text, the button asks first.
+    struct FooterAction {
+        const char*           label;
+        const char*           tooltip;
+        const char*           confirmation; // nullptr: run right away
+        std::function<void()> run;
+    };
+    std::vector<FooterAction> footerActions;
+
     // Opens the window, or brings it to the front if it is already open
     // (behind other windows, or a hidden tab after docking it)
     void Open() {
@@ -49,6 +60,7 @@ public:
 private:
     void DrawTree(const std::vector<std::string>& categories);
     void DrawCategory(const std::string& category);
+    void DrawFooterActions();
     [[nodiscard]] bool IsVisible(const SettingsEntry& entry) const;
 
     SettingsRegistry* m_settings = nullptr;
@@ -58,4 +70,5 @@ private:
     std::string       m_rejectedMessage;
     std::vector<unsigned char> m_scratch;
     bool                       m_focusNext = false;
+    int                        m_confirming = -1; // footerActions index waiting for its confirmation
 };

@@ -6,6 +6,7 @@
 #include <imgui_internal.h>
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <thread>
 #include <vector>
 
@@ -399,6 +400,14 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
     preferences.SetOpen(false);
     projectSettings.SetOpen(false);
 
+    // The window layout: ImGui reads .nox/imgui.ini in the first NewFrame,
+    // including which panels were open (RegisterPanelIniHandler)
+    for (const EditorPanel* panel : m_panels) m_panelDefaultOpen.push_back(panel->IsOpen());
+    RegisterPanelIniHandler();
+    preferences.footerActions.push_back(
+        {"Reset Layout", "Dock every panel back where it starts on a fresh install, and reopen the default panels",
+         "Put every panel back in the default layout?\nYour current layout is replaced.", [this] { ResetLayout(); }});
+
     // Clicking in the Scene view selects like clicking in the Scene Tree;
     // a click on empty space clears the selection
     sceneView.onEntityPicked = [this](const EntityID entity) { sceneTree.SetSelected(entity); };
@@ -481,6 +490,7 @@ void EditorUI::BeginFrame() {
         panel->Tick();                       // always — e.g. Console keeps draining logs
         if (panel->IsOpen()) panel->Draw();  // only open panels submit a window
     }
+    TrackPanelOpenState();
 
     DrawUnsavedChangesPopup();
     notifications.Draw(); // last, so toasts sit on top of every panel
@@ -510,55 +520,119 @@ void EditorUI::SetupDockspace() {
     ImGui::Begin("##DockspaceHost", nullptr, host_flags);
     ImGui::PopStyleVar(2);
 
-    ImGui::DockSpace(ImGui::GetID("MainDockspace"), ImVec2(0, 0), ImGuiDockNodeFlags_PassthruCentralNode);
+    // The layout from .nox/imgui.ini when there is one (ImGui loaded it in
+    // NewFrame, before this); the default layout on a first run or after
+    // Reset Layout. Checked before DockSpace(), which would create the node.
+    const ImGuiID dockspaceId = ImGui::GetID("MainDockspace");
+    const bool    buildDefault = m_resetLayout || (!m_layoutChecked && ImGui::DockBuilderGetNode(dockspaceId) == nullptr);
+    m_layoutChecked = true;
+    m_resetLayout   = false;
 
-    static auto first_time = true;
-    if (first_time) {
-        first_time = false;
-
-        ImGuiID dockspace_id = ImGui::GetID("MainDockspace");
-        ImGui::DockBuilderRemoveNode(dockspace_id);
-        ImGui::DockBuilderAddNode(dockspace_id, ImGuiDockNodeFlags_PassthruCentralNode);
-        ImGui::DockBuilderSetNodeSize(dockspace_id, vp->Size);
-
-        const ImGuiID dock_left =
-                ImGui::DockBuilderSplitNode(dockspace_id, ImGuiDir_Left, 0.2f, nullptr, &dockspace_id);
-        const ImGuiID dock_right = ImGui::DockBuilderSplitNode(dockspace_id, ImGuiDir_Right, 0.25f, nullptr,
-                                                               &dockspace_id);
-
-        // Console along the bottom of the centre column, under the viewport
-        const ImGuiID dock_bottom = ImGui::DockBuilderSplitNode(dockspace_id, ImGuiDir_Down, 0.28f, nullptr,
-                                                                &dockspace_id);
-
-        // Split the right column: Performance on top, Inspector below
-        ImGuiID dock_right_bottom;
-        const ImGuiID dock_right_top = ImGui::DockBuilderSplitNode(dock_right, ImGuiDir_Up, 0.3f, nullptr,
-                                                                   &dock_right_bottom);
-
-        // Split the left column: Scene Tree on top, Assets below
-        ImGuiID dock_left_bottom;
-        const ImGuiID dock_left_top = ImGui::DockBuilderSplitNode(dock_left, ImGuiDir_Up, 0.6f, nullptr,
-                                                                  &dock_left_bottom);
-
-        // Window names come from the panels, so a title is defined in one place.
-        // Docking a closed panel only decides where it lands when it's opened.
-        ImGui::DockBuilderDockWindow(sceneTree.GetName(),   dock_left_top);
-        ImGui::DockBuilderDockWindow(assets.GetName(),      dock_left_bottom);
-        ImGui::DockBuilderDockWindow(materials.GetName(),   dock_left_bottom); // tab next to Assets
-        ImGui::DockBuilderDockWindow(performance.GetName(), dock_right_top);
-        ImGui::DockBuilderDockWindow(inspector.GetName(),   dock_right_bottom);
-        ImGui::DockBuilderDockWindow(console.GetName(),     dock_bottom);
-        // The Content Browser needs width for its tree + grid, so it gets the
-        // bottom strip as a tab next to the Console (the Assets panel's
-        // column is too narrow)
-        ImGui::DockBuilderDockWindow(contentBrowser.GetName(), dock_bottom);
-        ImGui::DockBuilderDockWindow(sceneView.GetName(),    dockspace_id);
-        ImGui::DockBuilderDockWindow(gameView.GetName(),    dockspace_id); // tab next to Scene
-        ImGui::DockBuilderFinish(dockspace_id);
-    }
+    ImGui::DockSpace(dockspaceId, ImVec2(0, 0), ImGuiDockNodeFlags_PassthruCentralNode);
+    if (buildDefault) BuildDefaultLayout(dockspaceId);
 
     DrawMainMenuBar();
     ImGui::End();
+}
+
+void EditorUI::BuildDefaultLayout(const unsigned int dockspaceIdIn) {
+    const ImGuiViewport* vp           = ImGui::GetMainViewport();
+    ImGuiID              dockspace_id = dockspaceIdIn;
+    ImGui::DockBuilderRemoveNode(dockspace_id);
+    ImGui::DockBuilderAddNode(dockspace_id, ImGuiDockNodeFlags_PassthruCentralNode);
+    ImGui::DockBuilderSetNodeSize(dockspace_id, vp->Size);
+
+    const ImGuiID dock_left =
+            ImGui::DockBuilderSplitNode(dockspace_id, ImGuiDir_Left, 0.2f, nullptr, &dockspace_id);
+    const ImGuiID dock_right = ImGui::DockBuilderSplitNode(dockspace_id, ImGuiDir_Right, 0.25f, nullptr,
+                                                           &dockspace_id);
+
+    // Console along the bottom of the centre column, under the viewport
+    const ImGuiID dock_bottom = ImGui::DockBuilderSplitNode(dockspace_id, ImGuiDir_Down, 0.28f, nullptr,
+                                                            &dockspace_id);
+
+    // Split the right column: Performance on top, Inspector below
+    ImGuiID dock_right_bottom;
+    const ImGuiID dock_right_top = ImGui::DockBuilderSplitNode(dock_right, ImGuiDir_Up, 0.3f, nullptr,
+                                                               &dock_right_bottom);
+
+    // Split the left column: Scene Tree on top, Assets below
+    ImGuiID dock_left_bottom;
+    const ImGuiID dock_left_top = ImGui::DockBuilderSplitNode(dock_left, ImGuiDir_Up, 0.6f, nullptr,
+                                                              &dock_left_bottom);
+
+    // Window names come from the panels, so a title is defined in one place.
+    // Docking a closed panel only decides where it lands when it's opened.
+    ImGui::DockBuilderDockWindow(sceneTree.GetName(),   dock_left_top);
+    ImGui::DockBuilderDockWindow(assets.GetName(),      dock_left_bottom);
+    ImGui::DockBuilderDockWindow(materials.GetName(),   dock_left_bottom); // tab next to Assets
+    ImGui::DockBuilderDockWindow(performance.GetName(), dock_right_top);
+    ImGui::DockBuilderDockWindow(inspector.GetName(),   dock_right_bottom);
+    ImGui::DockBuilderDockWindow(console.GetName(),     dock_bottom);
+    // The Content Browser needs width for its tree + grid, so it gets the
+    // bottom strip as a tab next to the Console (the Assets panel's
+    // column is too narrow)
+    ImGui::DockBuilderDockWindow(contentBrowser.GetName(), dock_bottom);
+    ImGui::DockBuilderDockWindow(sceneView.GetName(),    dockspace_id);
+    ImGui::DockBuilderDockWindow(gameView.GetName(),    dockspace_id); // tab next to Scene
+    ImGui::DockBuilderFinish(dockspace_id);
+    ImGui::MarkIniSettingsDirty();
+}
+
+void EditorUI::ResetLayout() {
+    m_resetLayout = true;
+    for (size_t i = 0; i < m_panels.size(); ++i) m_panels[i]->SetOpen(m_panelDefaultOpen[i]);
+    preferences.SetOpen(true); // the reset was clicked there: don't pull it away
+    notifications.Push(ToastType::Success, "Layout reset to the default");
+}
+
+// ── Panel open state in imgui.ini ──────────────────────────────────────────
+//     [NoxPanels][Open]
+//     Scene Tree=1
+//     Preferences=0
+// A panel missing from the file keeps its default; an unknown name is ignored.
+
+void EditorUI::RegisterPanelIniHandler() {
+    ImGuiSettingsHandler handler;
+    handler.TypeName   = "NoxPanels";
+    handler.TypeHash   = ImHashStr("NoxPanels");
+    handler.ReadOpenFn = &EditorUI::PanelIniReadOpen;
+    handler.ReadLineFn = &EditorUI::PanelIniReadLine;
+    handler.WriteAllFn = &EditorUI::PanelIniWriteAll;
+    handler.UserData   = this;
+    ImGui::AddSettingsHandler(&handler);
+}
+
+void* EditorUI::PanelIniReadOpen(ImGuiContext*, ImGuiSettingsHandler* handler, const char* name) {
+    return std::strcmp(name, "Open") == 0 ? handler->UserData : nullptr;
+}
+
+void EditorUI::PanelIniReadLine(ImGuiContext*, ImGuiSettingsHandler*, void* entry, const char* line) {
+    auto*       ui     = static_cast<EditorUI*>(entry);
+    const char* equals = std::strrchr(line, '=');
+    if (!equals || (equals[1] != '0' && equals[1] != '1')) return;
+    const std::string name(line, equals);
+    for (EditorPanel* panel : ui->m_panels)
+        if (name == panel->GetName()) panel->SetOpen(equals[1] == '1');
+}
+
+void EditorUI::PanelIniWriteAll(ImGuiContext*, ImGuiSettingsHandler* handler, ImGuiTextBuffer* buffer) {
+    const auto* ui = static_cast<const EditorUI*>(handler->UserData);
+    buffer->appendf("[%s][Open]\n", handler->TypeName);
+    for (const EditorPanel* panel : ui->m_panels) buffer->appendf("%s=%d\n", panel->GetName(), panel->IsOpen() ? 1 : 0);
+    buffer->append("\n");
+}
+
+void EditorUI::TrackPanelOpenState() {
+    // Closing a panel isn't a layout change ImGui notices: mark the .ini so
+    // its periodic save (and the one on exit) writes it
+    bool changed = m_panelLastOpen.size() != m_panels.size();
+    m_panelLastOpen.resize(m_panels.size());
+    for (size_t i = 0; i < m_panels.size(); ++i) {
+        if (m_panelLastOpen[i] != m_panels[i]->IsOpen()) changed = true;
+        m_panelLastOpen[i] = m_panels[i]->IsOpen();
+    }
+    if (changed) ImGui::MarkIniSettingsDirty();
 }
 
 void EditorUI::DrawMainMenuBar() {
@@ -598,6 +672,8 @@ void EditorUI::DrawMainMenuBar() {
             // ImGui show a checkmark and toggle it on click.
             for (EditorPanel* panel : m_panels)
                 ImGui::MenuItem(panel->GetName(), nullptr, panel->OpenFlag());
+            ImGui::Separator();
+            if (ImGui::MenuItem("Reset Layout")) ResetLayout();
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Debug")) {
