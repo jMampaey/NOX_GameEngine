@@ -10,7 +10,7 @@ Rules that apply to every phase:
 - New editor features follow the [notification checklist](engine_design.md#checklist-for-new-features).
 - Persistent settings are one struct + `NOX_SETTINGS` ([Phase 21](engine_design.md#phase-21--settings--editor-state-)); never hard-code a value a user or the project may want to change.
 - New components are one header + one macro ([Phase 17](engine_design.md#phase-17--component-system--reflection-)); anything the editor edits goes through the undo system ([Phase 20](engine_design.md#phase-20--undo--redo-): `EditorCommands`).
-- From Phase 22 on: **`game.exe` keeps working.** Every phase that touches runtime code keeps the `runtime-smoke` CI job green.
+- From Phase 22 on: **`game.exe` keeps working.** Every phase that touches runtime code keeps CI's package check and runtime smoke test (`nox_game.exe --frames 120`) green.
 
 ---
 
@@ -19,13 +19,12 @@ Rules that apply to every phase:
 | # | Phase | Track | Depends on |
 |---|---|---|---|
 | — | [Open items carried from reviews](#open-items-carried-from-reviews) | Housekeeping | — |
-| 22 | [Standalone runtime (`game.exe`)](#phase-22--standalone-runtime-gameexe) | Runtime | 21 ✅ (project settings) |
 | 23 | [Editor icons](#phase-23--editor-icons) | Editor | 21 ✅ (user settings) |
 | 24 | [Lighting: directional & point](#phase-24--lighting-directional--point) | Rendering | — |
 | 25 | [Editor billboards & light gizmos](#phase-25--editor-billboards--light-gizmos) | Editor | 23, 24 |
 | 26 | [PBR materials](#phase-26--pbr-materials) | Rendering | 19, 24 |
 | 27 | [Material editor (Unreal-style)](#phase-27--material-editor-unreal-style) | Editor | 20, 26 |
-| 28 | [Input system with actions](#phase-28--input-system-with-actions) | Gameplay | 21 ✅ (project settings), 22 |
+| 28 | [Input system with actions](#phase-28--input-system-with-actions) | Gameplay | 21 ✅, 22 ✅ |
 | 29 | [Character controller & third-person camera](#phase-29--character-controller--third-person-camera) | Gameplay | 28 |
 | 30 | [glTF import](#phase-30--gltf-import) *(suggested)* | Assets | 26 |
 | 31 | [Skeletal animation](#phase-31--skeletal-animation) | Animation | 29, 30 |
@@ -37,14 +36,14 @@ Rules that apply to every phase:
 
 1. **Undo/Redo first** ✅ *(done: [Phase 20](engine_design.md#phase-20--undo--redo-), with entity UUIDs pulled forward from Phase 32)*. It is the one feature that gets more expensive with every editor feature built before it: each edit path (Inspector, gizmo, Scene Tree, Materials panel, Content Browser drops) must become a command. Today there are a handful of choke points — `ComponentEdit::Commit`, `SceneEdit`, `MaterialEditor` — so it is the cheapest it will ever be. Everything after it (light placement, the material editor) is born undoable.
 2. **Settings and editor state next** ✅ *(done: [Phase 21](engine_design.md#phase-21--settings--editor-state-))*, because several later phases need somewhere to store things: input actions and the startup scene are *project* settings, the outline colour and camera speed are *user* settings, and the open panels and camera pose are *editor state*. Built once on reflection, so a settings struct is drawn by the same generic code as a component.
-3. **`game.exe` before any new feature** *(moved forward 2026-10-07; was Phase 29)*. Phases 13–21 built scene files, UUID assets, material assets, reflection and project settings, and every one of them claims to be editor-independent. Nothing has proved it yet. Each new phase adds editor code, so finding the hidden editor dependencies gets more expensive over time, exactly like undo did. Doing it now also gives the gameplay phases a runtime to be verified in, and gives every later phase a CI check (`runtime-smoke`) that keeps the editor and runtime apart.
+3. **`game.exe` before any new feature** ✅ *(done: [Phase 22](engine_design.md#phase-22--standalone-runtime-gameexe-); moved forward from Phase 29)*. Phases 13–21 built scene files, UUID assets, material assets, reflection and project settings, and every one of them claims to be editor-independent. Phase 22 proved it. Each new phase adds editor code, so finding the hidden editor dependencies gets more expensive over time, exactly like undo did. Doing it now also gives the gameplay phases a runtime to be verified in, and gives every later phase a CI check (package + runtime smoke test) that keeps the editor and runtime apart.
 4. **Icons before billboards** — billboards *are* icons drawn in the scene, and the toolbar / Content Browser / Scene Tree icons use the same atlas.
 5. **Lighting before billboards and PBR.** Lights are the main thing billboards exist for, and PBR is a lighting model — it needs light data to shade with. Lighting also forces the renderer groundwork (constant buffers instead of root constants, HDR target, tonemap, sRGB) that PBR then relies on.
 6. **The material editor after PBR**, so it is designed around the real parameter set instead of texture + tint.
 7. **Gameplay foundation: input → character → camera** is the minimum for something playable, built and checked in both editor Play mode and `game.exe`.
 8. **Skeletal animation last of the requested features.** It is the largest, needs a file format that has skins (OBJ doesn't — hence glTF import first), and is most useful once there is a character to animate.
 
-The rendering track (24 → 26 → 27) and the gameplay track (28 → 29) don't depend on each other. If you want to see your hack-and-slash character move sooner, do 28–29 right after 22 — they only need Phases 21 and 22, which will both be done.
+The rendering track (24 → 26 → 27) and the gameplay track (28 → 29) don't depend on each other. If you want to see your hack-and-slash character move sooner, do 28–29 next — they only need Phases 21 and 22, both done.
 
 ---
 
@@ -54,159 +53,10 @@ Still open from [Reviews & Fixes](engine_design.md#reviews--fixes) and earlier p
 
 - [ ] Debug-draw render regression test (`DrawDebugLines` clamping at `MAX_DEBUG_LINE_VERTS`, depth vs. no-depth PSO) — with `RecordingRenderer`.
 - [ ] Per-pass GPU timing → **Phase 24** (the frame gets several passes there).
-- [ ] Check that the nightly soak/ASAN job covers every `engine.soak` test (CI config) → **Phase 22** touches the CI config anyway.
 - [ ] Toasts for a duplicate component name / hash collision and for unknown components in a loaded scene (Phase 17). Needs a way for `RegisterAllComponents` errors inside `game.dll` to reach the editor — e.g. a result list the editor reads after `LoadGame`.
 - [ ] Scene Tree: expand to reveal a picked child (Phase 15).
 - [ ] Ray-vs-triangle or GPU ID-buffer picking for overlapping / hollow meshes — useful once levels get dense; ID buffer also picks billboards for free (see Phase 25).
 - *Known limit, no action:* gizmo on a child of a rotated, non-uniformly scaled parent loses shear. `PhysicsModule::Shutdown` global state (revisit only for a "restart simulation" feature).
-
----
-
-## Phase 22 — Standalone Runtime (`game.exe`)
-
-**Goal:** a `game.exe` that runs the game without the editor. It loads the startup scene from project settings, runs `game.dll`, renders through the primary camera in a window sized from project settings, and can be packaged into a folder that runs on another PC.
-
-**Why now:** see [Why this order](#why-this-order), point 3.
-
-**Non-goals:** installers, pak/archive files, compression; cooked binary scenes (backlog); hot reload in the runtime; gameplay systems (Phases 28–29); an in-game console (backlog).
-
-### Decisions to settle
-
-#### Decision A — Shared host loop
-
-The editor's `main.cpp` owns module loading, init order, the frame loop and shutdown order. `game.exe` needs the same thing without panels.
-
-| | A1. `EngineHost` class **(recommended)** | A2. Copy the loop into `game.exe` |
-|---|---|---|
-| How | `EngineHost` (in `engine.systems.objects`): load modules in order through `ScopedModule<T>`, build `GameContext`, `Tick(dt)`, shut down in reverse. The editor becomes "host + UI". | A second `main.cpp` with its own init and shutdown order. |
-| Shutdown-order bugs | Fixed once (the Phase 9 renderer-last lesson lives in one place). | Two places to keep in sync. |
-| Soak tests | Drive `EngineHost` directly. | Keep their own copy. |
-
-#### Decision B — Play logic outside the editor
-
-`PlayController` (`editor/src/`) holds the fixed-step accumulator, `PhysicsSync` lifetime and the game update order. The runtime needs the same thing minus snapshot/restore.
-
-**Recommended:** extract `PlaySession` (`engine/core/src/systems/play_session.cpp`, header in `shared/include/`): `Begin(scene)`, `Tick(dt, game)`, `End()`, `SetPhysicsSettings(gravity, stepRate)`. `PlayController` keeps the Edit/Play/Paused state machine and the serializer snapshot, built on top of `PlaySession`. The fixed-step tests move with it unchanged.
-
-#### Decision C — Project settings in the runtime
-
-The `settings.Project.*` types are declared in `editor/src/project_settings.*`, so `game.exe` can't see them.
-
-**Recommended:** move the `Project`-scope settings types into `engine/core/src/systems/project_settings.*` (header in `shared/include/`). `SettingsRegistry` and `SettingsFile` are already in `engine.systems.objects`. User settings and editor state stay in the editor.
-
-#### Decision D — What the runtime renders into
-
-| | D1. Back buffer directly **(recommended)** | D2. `DEFAULT_VIEW` + copy |
-|---|---|---|
-| How | A runtime path in the renderer that sets the camera and draws into the swapchain target | Same view path as the editor, then a full-screen copy to the back buffer |
-| Cost | Small renderer addition | One extra copy per frame; no renderer change |
-| Later | Tonemap (Phase 24) writes to the back buffer anyway | The copy becomes the tonemap pass |
-
-D2 is the fallback if D1 touches too much of `D3D12Renderer`. Decide after reading the view code.
-
-#### Decision E — Packaging
-
-`engine.cooker.exe --package <outDir>`: cook `game/assets` → `<out>/assets`, copy `game.exe`, the engine DLLs, `game.dll`, shader(s) and `project.noxproject`. Scenes stay JSON (cooked binary scenes are a backlog item).
-
-- **Everything or referenced only?** Start with everything. A reference walk (scene → mesh / material → texture, using reflection to find `AssetID` fields) is a later improvement.
-- **`engine.debugdraw.dll`:** optional and off by default in the runtime (`--debug-draw` flag). It is not packaged in Release.
-- **Editor-only content** (`editor/resources/`, from Phase 23) is never packaged.
-
-#### Decision F — Runtime command line
-
-`game.exe [--project <path>] [--scene <path>] [--frames <n>] [--headless] [--debug-layer] [--debug-draw]`
-
-- `--frames n` exits cleanly after n frames (CI).
-- `--headless` opens no visible window and skips present, if the renderer allows it. Otherwise the CI job probes for a GPU and skips, like the integrated soak.
-- `--debug-layer` defaults on in Debug builds and off in Release.
-- Exit code 0 on success, non-zero on any load failure, with the reason logged.
-
-### Step 1 findings — editor coupling audit (2026-10-07)
-
-Read from the repository snapshot: `engine/core/CMakeLists.txt`, `editor/CMakeLists.txt`, `game/CMakeLists.txt`, `editor/src/main.cpp`, `play_controller.*`, `project_settings.*`, `shared/include/game_context.hpp`, `i_renderer.hpp`, `i_scripting.hpp`, `settings.hpp`, and the `settings`, `scene_assets`, `render_system` and `physics_sync` sources. Not yet read line by line: `scene_serializer.cpp`, `reflected_json.cpp` — re-check their includes at the start of Step 2.
-
-**Already runtime-clean (no change needed)**
-- `engine.systems.objects` links only `engine.interfaces` + nlohmann-json; the sources read include no `editor/` header, no ImGui, no `AssetDatabase` / `AssetWatcher` / cooker. `RenderSystem`, `SceneAssets`, `PhysicsSync` and `SettingsRegistry` / `SettingsFile` can be used by `game.exe` as they are.
-- The registries take an absolute cooked root (`Init(cookedDir)`), and the renderer finds `mesh_shader.hlsl` next to its DLL. Neither depends on the working directory.
-- `game.dll` links only `engine.core.objects`. `GameModule` uses only `ctx.components` (to register its components); it reads no other `GameContext` field today.
-- Reflection metadata: nothing editor-only is needed at load time. Editor behaviour lives in `editor/src/component_extensions.*`, keyed by name and never consulted by the serializer.
-
-**Must change**
-
-| # | Finding | Where | Fix (step) |
-|---|---|---|---|
-| F1 | Project settings types (`settings.Project.General / Physics / Window`) and `ProjectSettings::StartupScenePath` live in the editor | `editor/src/project_settings.*` | Move to `shared/include/project_settings.hpp` + `engine/core/src/systems/project_settings.cpp` (Decision C, Step 2) |
-| F2 | Fixed-step accumulator, gravity and `PhysicsSync` lifetime live in the editor's `PlayController` | `editor/src/play_controller.*` | Extract `PlaySession` (Decision B, Step 2). `tests/CMakeLists.txt` compiles `play_controller.cpp` — update it with the move. |
-| F3 | Module loading, init order, `GameContext` assembly and shutdown order are inline in `EditorApp`, interleaved with ImGui/D3D12 setup and `EditorUI::Init` | `editor/src/main.cpp` | `EngineHost` (Decision A, Step 2) |
-| F4 | `GameContext` is filled field by field with no check — the old `materialRegistry` nullptr bug can recur in a second host | `main.cpp`, `game_context.hpp` | `GameContext::Validate()`, called by both hosts (Step 2) |
-| F5 | **The renderer can't draw to the window.** `DrawMesh` / `DrawDebugLines` are ignored outside a view, and views are offscreen targets the editor only shows through ImGui. There is no back-buffer view and no blit. | `i_renderer.hpp`, `d3d12_renderer.cpp` | Decision D now needs a renderer change either way (see below). Read `d3d12_renderer.cpp` before choosing (Step 3). |
-| F6 | **Scenes aren't cooked.** `.noxscene` files are read from `game/assets/scenes/` and `startupScene` is relative to `game/assets`. A packaged folder has no source tree. | `project_settings.cpp`, `NOX_SCENE_DIR` | Packaging copies every `.noxscene` to `<out>/` at the same relative path (`<out>/scenes/default.noxscene`), and the runtime resolves `startupScene` against the exe folder (Decision E, Step 4) |
-| F7 | Scene load order: the editor opens the scene **before** `game.dll` registers its components, then calls `ResolveUnresolvedComponents` | `main.cpp` | Runtime loads `game.dll` first, then opens the scene. No unresolved components on the happy path; still call `ResolveUnresolvedComponents` defensively (Step 3) |
-| F8 | v1/v2 scenes with a legacy `materials` table are migrated to material assets by the editor only (`MaterialMigration`); the runtime would draw them white | `editor/src/material_migration.*` | Runtime refuses a scene that returns legacy materials (log + non-zero exit). Packaging refuses to package one. Re-save in the editor to upgrade (Steps 3–4). |
-| F9 | `IScripting` always starts the file watcher and copies `game.dll` to a temp file — editor behaviour | `engine.scripting.dll` | New Decision G below |
-| F10 | Every `NOX_*` path define (`NOX_PROJECT_ROOT`, `NOX_ASSET_SOURCE_DIR`, `NOX_SCENE_DIR`, `NOX_PROJECT_FILE`) is an absolute source-tree path baked in at compile time | `editor/CMakeLists.txt` | `game.runtime` gets **none** of them; every runtime path is relative to the exe folder (or `--project`) (Step 3) |
-| F11 | `engine.systems.objects` is documented as "linked ONLY by the editor and the tests" | `engine/core/CMakeLists.txt` | Update the comment: editor, tests and `game.runtime` — still never `game.dll` (Step 3) |
-| F12 | The crash handler (minidumps) is editor code | `editor/src/crash_handler.*` | Optional: move it into `engine.systems.objects` so the runtime writes dumps too (Step 3, nice-to-have) |
-| F13 | Physics is initialised with hard-coded gravity `{0, -9.8, 0}`; project gravity is applied only on Play | `main.cpp` | `PlaySession::Begin` applies the project gravity, so the runtime gets it automatically. No separate fix. |
-
-#### Decision G — How the runtime loads `game.dll` *(added after the audit, F9)*
-
-| | G1. Load it directly **(recommended)** | G2. Through `engine.scripting.dll` |
-|---|---|---|
-| How | `ScopedModule<IGameModule>` with `CreateGame` / `DestroyGame`, the way every other module is loaded. Before unloading: `Shutdown`, then `UnregisterAllOwnedBy(ComponentOwner::Game)` | Reuse `IScripting::LoadGame`; add an option to skip the watcher and the temp copy |
-| What ships | No scripting DLL, no watcher thread | Scripting DLL + an option only the runtime uses |
-| Risk | Must repeat the unregister-before-unload rule (one place, tested) | A watcher could accidentally run in shipped builds |
-
-#### Decision D, revised by F5
-
-Both options now need a renderer change. Pick after reading the view code in `d3d12_renderer.cpp`:
-- **D1** — a special `BACKBUFFER_VIEW` handle: `BeginView(BACKBUFFER_VIEW)` targets the current swapchain buffer, with its own depth buffer recreated in `Resize`.
-- **D2** — the runtime draws into `DEFAULT_VIEW`, then a new `PresentView(view)` copies or blits it to the back buffer. Phase 24's tonemap pass can later replace that copy.
-
-### Steps
-
-**Step 1 — Editor-coupling audit** ✅ *(2026-10-07; findings below)*
-- [x] Editor-only dependencies of `engine.systems.objects`
-- [x] Editor-only reflection metadata needed at load time
-- [x] Paths that assume the source layout
-- [x] What `GameContext` fields `game.dll` reads, and who sets them
-- [x] Findings written into this section
-
-**Step 2 — Extraction**
-- [ ] `PlaySession` out of `PlayController` (Decision B); fixed-step tests move with it.
-- [ ] Project settings types out of the editor (Decision C).
-- [ ] `EngineHost` (Decision A); the editor's `main.cpp` moves onto it with no behaviour change.
-- [ ] `GameContext::Validate()` asserts every required pointer is set; called by both hosts (guards against a repeat of the `materialRegistry` nullptr bug).
-- [ ] Every delivery still leaves a working editor; all existing tests pass.
-
-**Step 3 — `game.exe`**
-- [ ] `game/runtime/src/main.cpp`, CMake target `game.runtime` (output `game.exe`). It must not link any `editor` target, ImGui or `engine.cooker.objects`. A CMake check fails the configure if one appears in its link closure.
-- [ ] Boot: parse args → load project settings → registries rooted at `<exe dir>/assets` (read-only; no scanner, no watcher) → `EngineHost` → load `game.dll` directly (no scripting watcher) → open the startup scene → `PlaySession::Begin` → loop → `End` → shutdown.
-- [ ] Window title, size and fullscreen from `settings.Project.Window`; rendering per Decision D through the primary camera. No camera means a clear colour and a logged warning.
-- [ ] Missing startup scene or cooked asset: log the reason, exit non-zero (no toasts in the runtime).
-
-**Step 4 — Packaging**
-- [ ] `engine.cooker.exe --package <outDir>` (Decision E).
-- [ ] Run the packaged folder from a path outside the repo to prove nothing reads the source tree.
-
-**Step 5 — CI**
-- [ ] `runtime-smoke` job (per push, blocking): build `game.runtime` + `engine.cooker`, package, run `game.exe --frames 120` (headless or GPU-probe skip), expect exit 0.
-- [ ] Dependency check: `dumpbin /dependents game.exe` lists no ImGui or editor DLL.
-- [ ] While in the CI config: confirm the nightly job runs every `engine.soak` test (carried item).
-- [ ] Discord notification names the failing stage, like the other jobs.
-
-### Tests
-- `PlaySession`: the moved fixed-step tests, plus Begin/Tick/End without an editor.
-- `EngineHost`: modules load in order and shut down in reverse; a failing module load unwinds what was loaded.
-- `GameContext::Validate`: fails for each missing required pointer.
-- Load parity: one fixture scene loaded through the editor path and through the runtime path (cooked root only) gives the same entities, UUIDs, components and resolved materials.
-- Project settings load from a packaged folder; missing file → defaults with a warning.
-- Soak: `EngineHost` boot → 60 frames → shutdown × N, with no leaked handles (process handle count, as in the scene soak).
-
-### Notifications
-The runtime has no toasts; everything goes to the log. For the editor, nothing new is user-visible. If an editor *Launch Standalone* button is added later, it needs Success/Error toasts per the checklist.
-
-**Milestone:** the packaged folder, copied outside the repo, runs `default.noxscene` in a window. Physics runs and `game.dll` updates, with no editor code loaded. `runtime-smoke` is green and blocking, and the editor behaves exactly as before.
 
 ---
 

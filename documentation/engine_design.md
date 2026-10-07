@@ -36,10 +36,11 @@ This document describes **how the engine is built**: its architecture, rules and
 21. [Phase 19 — Materials as Assets ✅](#phase-19--materials-as-assets-)
 22. [Phase 20 — Undo / Redo ✅](#phase-20--undo--redo-)
 23. [Phase 21 — Settings & Editor State ✅](#phase-21--settings--editor-state-)
+24. [Phase 22 — Standalone Runtime (`game.exe`) ✅](#phase-22--standalone-runtime-gameexe-)
 
 **History**
 
-24. [Reviews & Fixes](#reviews--fixes)
+25. [Reviews & Fixes](#reviews--fixes)
 
 ---
 
@@ -2374,6 +2375,99 @@ Renaming a field or type loses the stored value (it is kept in the file as unkno
 - Soak `test_settings_soak.cpp`: 5,000 rounds of random validated edits, each saved and loaded through a real file — values identical, bytes stable, everything in range and valid; every 50th round the file is corrupted on purpose and must load to valid values.
 
 **Milestone (reached 2026-10-07):** close and reopen the editor and it comes back as you left it — same scene, camera, layout, open panels and Content Browser folder; preferences live in the user profile; project settings are committed with the game.
+
+---
+
+## Phase 22 — Standalone Runtime (`game.exe`) ✅
+
+**Goal:** run the game without the editor. `nox_game.exe` loads the startup scene from project settings, runs `game.dll`, draws through the scene's primary camera in a window sized from project settings, and a packaged folder runs on another PC.
+
+**Why here:** pulled forward from Phase 29 (2026-10-07). Phases 13–21 built scene files, UUID assets, material assets, reflection and project settings, and each claimed to be editor-independent; nothing had proved it. Every later phase adds editor code, so finding the hidden dependencies only gets more expensive.
+
+### Step 1 — Editor-coupling audit
+
+Already runtime-clean: `RenderSystem`, `SceneAssets`, `PhysicsSync`, `SettingsRegistry` / `SettingsFile` (no editor includes, no ImGui, no asset database or watcher); the registries take an absolute cooked root; the renderer finds its shader next to its DLL; `game.dll` only reads `ctx.components`; no editor-only reflection metadata is needed at load time.
+
+| # | Finding | Resolution |
+|---|---|---|
+| F1 | Project settings types lived in `editor/src/project_settings.*` | Moved to `shared/include/project_settings.hpp` + `engine/core/src/systems/project_settings.cpp` |
+| F2 | Fixed-step physics, gravity and `PhysicsSync` lifetime lived in `PlayController` | `PlaySession` (below) |
+| F3 | Module loading, init / shutdown order and `GameContext` assembly were inline in the editor's `main.cpp` | `EngineHost` (below) |
+| F4 | `GameContext` was filled field by field with no check (the old `materialRegistry` bug) | `GameContext::FirstMissing()`, checked by both hosts |
+| F5 | The renderer could not draw to the window: every view is offscreen, shown only through ImGui | `IRenderer::PresentView` (Decision D) |
+| F6 | Scenes aren't cooked; the startup scene was relative to `game/assets` | Packaging copies scenes at the same relative path; the runtime resolves against its content root |
+| F7 | The editor opens the scene before `game.dll` registers its components | The runtime loads `game.dll` first, then the scene |
+| F8 | Old scenes (materials table) are only migrated by the editor | The runtime and the packager refuse them with "open and save it in the editor" |
+| F9 | `engine.scripting.dll` always starts the watcher and copies `game.dll` | The runtime loads `game.dll` directly (Decision G) |
+| F10 | Every `NOX_*` path define is a source-tree path | `game.runtime` has none; every path is relative to the exe or `--project` |
+| F11 | `engine.systems.objects` was documented as editor + tests only | Now editor, tests and `game.runtime` — still never `game.dll` |
+| F13 | Physics started with hard-coded gravity | `PlaySession::Begin` applies the project's gravity |
+
+(F12, the crash handler in the runtime, was left for later.)
+
+### Decisions
+
+- **A — `EngineHost`** (`shared/include/engine_host.hpp`, `engine/core/src/systems/engine_host.cpp`): owns the module DLLs and the engine-owned systems (event bus, mesh / texture / material registries, component registry). `Start(EngineHostDesc)` loads and inits in the editor's order — platform + window, renderer, scene + engine components, physics, audio, optional debug draw, optional scripting. `InitAssetRegistries(cookedDir)`, `MakeGameContext()`, `FlushAssets()` (meshes → materials → textures, before `BeginFrame`). Shutdown in three stages so the editor can stop its watcher in between: `ShutdownGame()` (scripting first; checks no game component outlived `game.dll`) → `ReleaseAssets()` (registries and debug draw, renderer alive) → `ShutdownModules()` (drains the GPU, then audio, physics, scene, renderer, platform). Every stage is safe after a failed `Start` and when repeated. The editor's `main.cpp` is "host + UI" now.
+- **B — `PlaySession`** (`shared/include/play_session.hpp`, `engine/core/src/systems/play_session.cpp`): what "playing" means without the editor — `Begin` (project gravity, bodies), `Tick(dt, game)` (fixed steps, at most 8 per frame, backlog dropped after a hitch; the game updates once with the real frame time), `StepOnce`, `End`. `PlayController` keeps only the Edit / Play / Paused modes and the snapshot, on top of it; its public API and the fixed-step tests are unchanged.
+- **C — Project settings in `shared/include`.** `NOX_SETTINGS` registers per module, so every executable that includes the header registers them; `game.dll` doesn't.
+- **D — D2: `IRenderer::PresentView(view)`.** In `EndFrame`, after every submitted list, the view's colour target is copied over the back buffer (same format; one `CopyResource` between barriers). One view per frame; a size mismatch is skipped with one log line; not for hosts with an ImGui overlay. Chosen over a back-buffer view (D1) because it needed no change to the view or pipeline code; Phase 24's tonemap pass can replace the copy.
+- **E — Packaging, everything:** every cooked asset, not a reference walk (backlog).
+- **F — Command line:** `--project`, `--scene`, `--frames <n>` (exit 0 after n frames, for CI), `--debug-draw`. `--headless` and `--debug-layer` were dropped: CI reports "no GPU" as skipped, and the debug layer follows the build type.
+- **G — The runtime loads `game.dll` itself** with `ScopedModule<IGameModule>`; before freeing it: `Shutdown`, then `UnregisterAllOwnedBy(ComponentOwner::Game)`. No scripting DLL, no watcher thread in a shipped game.
+- **Output name `nox_game.exe`**, not `game.exe`: `game.dll` already owns `game.pdb` / `.ilk` / `.lib` in `bin/`.
+
+### The runtime (`runtime/src/main.cpp`, target `game.runtime`)
+
+Boot: project settings → `EngineHost` (no scripting; window title, size and borderless full screen from `settings.Project.Window`) → `game.dll` → startup scene (or `--scene`) → `ResolveUnresolvedComponents` → `SceneAssets::EnsureLoaded` → `PlaySession::Begin`. Each frame: poll, resize swapchain + view with the window, `FlushAssets`, `BeginFrame`, `Tick`, draw through the primary camera into a view, `PresentView`, `EndFrame`. No primary camera: one warning, black window. Exit 0, or 1 with the reason logged (no toasts in the runtime).
+
+Content root = the folder holding `project.noxproject`: `<root>/scenes/...`, `<root>/assets/<uuid>.*`. A post-build step lays this out in `bin/` (cook, copy scenes and project file), so `nox_game.exe` runs straight from the build. The CMake file fails the configure if `game.runtime` links anything editor, ImGui or cooker.
+
+### Packaging (`engine.cooker --package <gameDir> <outDir> [--debug-draw]`, target `game.package`)
+
+Implemented in `tools/cooker/src/package.cpp` (`engine.cooker.objects`, so the tests call it). Every scene is checked first (`IsPackagableScene`: a `.noxscene`, version 3 to current, no materials table); then the output is prepared, assets cooked with `CookAll`, scenes copied at their relative path, the project file and the binaries copied. Packaged: `nox_game.exe`, every DLL except `engine.scripting.dll`, the scripting module's `game_*.dll` temp copies and (without `--debug-draw`) `engine.debugdraw.dll`; `*.hlsl`. Never: other exes, `.pdb` / `.lib` / `.ilk`, sources, `.meta` files. Safety: the output folder must be missing, empty, or a previous package (`.noxpackage` marker) — packaging never deletes a folder it didn't create. A Debug package needs the MSVC debug runtime; use the release preset for another PC.
+
+### Found along the way
+
+- **`D3D12Renderer::Shutdown` released the device while the debug pipeline, the mapped debug-line buffers, the upload list, the texture pool and the texture heap still referenced it.** Now every device object goes first; Debug builds end with `ReportLiveDeviceObjects` (CLion Debug console).
+- **Each D3D12 device creation keeps ~2 process handles until the process exits** — the D3D12 runtime / driver, not Nox: measured in Debug and Release (so not the debug layer), with every Nox module flat in a per-module reload/resident diagnosis, and reproduced by a bare `D3D12CreateDevice` + `Release`. Every host creates one device, so it costs 2 handles once. The soak accounts for it explicitly (below).
+- doctest's `MESSAGE(x)` turns a `const char*` into a bool and mangles inline `+` / `<<` expressions: build the text first and pass a `doctest::String`.
+
+### Tests
+
+- `systems/test_play_session.cpp` (8): `PlaySession` alone — nothing runs outside a session, bodies created and destroyed, `Begin` twice, the destructor, when gravity is applied, fixed steps, `StepOnce`, no physics.
+- `core/test_game_context.cpp` (4): `FirstMissing` — complete, `debugDraw` optional, empty, each required pointer by name.
+- `assets/test_package.cpp` (8): which binaries and scenes are packaged, the full package layout, `--debug-draw`, re-packaging, a foreign folder refused, an old scene failing before anything is written, missing inputs.
+- Soak `soak/test_engine_host_soak.cpp` (3): 40 play cycles on one boot (`game.dll` in and out, a scene with bodies, 60 frames ending in `PresentView`) within the usual ±10 handles; 15 full boots with every DLL freed, allowed 3 handles per D3D12 device; a bare D3D12 device as the reference for that allowance.
+- `RecordingRenderer` records `PresentView`. `test_play_controller_fixed_step.cpp` is unchanged and covers `PlaySession` through `PlayController`.
+
+### CI
+
+`build-and-test` (every push) also builds `game.runtime`, runs `game.package`, checks the package for editor-only files and `nox_game.exe` with `dumpbin /dependents` for ImGui / editor libraries, and runs `nox_game.exe --frames 120` **from the package**. A runner without a D3D12 device reports the smoke test as skipped, never as passed. Discord gets a runtime line and a "Runtime failed" state. The nightly soak builds `engine.platform` too and runs `engine.soak` without a filter, so every soak test runs (carried item closed).
+
+### Project Layout additions
+
+```
+shared/include/
+├── engine_host.hpp        # EngineHost, EngineHostDesc
+├── play_session.hpp       # PlaySession
+└── project_settings.hpp   # settings.Project.* (moved from editor/src)
+engine/core/src/systems/
+├── engine_host.cpp
+├── play_session.cpp
+└── project_settings.cpp
+runtime/
+├── CMakeLists.txt         # game.runtime (nox_game.exe), game.package
+└── src/main.cpp
+tools/cooker/src/
+└── package.cpp/.hpp       # --package
+tests/
+├── core/test_game_context.cpp
+├── systems/test_play_session.cpp
+├── assets/test_package.cpp
+└── soak/test_engine_host_soak.cpp
+```
+
+**Milestone (reached 2026-10-07):** `nox_game.exe` plays `default.noxscene` with physics and `game.dll`, from `bin/` and from a package outside the repo; the editor behaves as before on `EngineHost` and `PlaySession`; the soaks pass; CI packages and smoke-tests the runtime on every push.
 
 ---
 
