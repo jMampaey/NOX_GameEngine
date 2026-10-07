@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "settings.hpp"
 #include "types.hpp"
@@ -81,6 +81,14 @@ namespace UserSettings {
     // Settings → editor objects. Cheap; called every frame.
     void ApplyToCamera(const SettingsRegistry& settings, EditorCamera& camera);
     OutlineStyle OutlineFrom(const SettingsRegistry& settings);
+
+    // The settings window (Phase 21, Step 4): a type shows if it is in the
+    // scope and has at least one field that isn't Hidden
+    bool ShowsInWindow(const SettingsEntry& entry, SettingsScope scope);
+
+    // Category paths of the shown types plus every parent ("Editor" for
+    // "Editor/Camera"), sorted: a parent always comes before its children
+    std::vector<std::string> WindowCategories(const SettingsRegistry& settings, SettingsScope scope);
 
 } // namespace UserSettings
 

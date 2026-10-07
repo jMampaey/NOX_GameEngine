@@ -288,6 +288,8 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
             notifications.Push(ToastType::Warning, "Preferences partly reset to defaults", loaded.firstWarning);
     }
     m_userAutosave.MarkSaved(settings);
+    preferences.SetSettings(&settings);
+    projectSettings.SetSettings(&settings);
 
     // Editor state: missing on first run (defaults, no warning); a broken
     // file just starts fresh — it is only where things were left
@@ -377,7 +379,10 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
 
     // Register panels in draw order — also the order of the Window menu
     m_panels = {&sceneTree,   &inspector, &materials,      &sceneView, &gameView,
-                &performance, &assets,    &contentBrowser, &console};
+                &performance, &assets,    &contentBrowser, &console,
+                &preferences, &projectSettings}; // floating, closed until opened from Edit
+    preferences.SetOpen(false);
+    projectSettings.SetOpen(false);
 
     // Clicking in the Scene view selects like clicking in the Scene Tree;
     // a click on empty space clears the selection
@@ -560,6 +565,9 @@ void EditorUI::DrawMainMenuBar() {
             // "###" keeps the item's ID fixed while its text changes
             if (ImGui::MenuItem((undoItem + "###Undo").c_str(), "Ctrl+Z", false, undoStack.CanUndo())) UndoRedo(true);
             if (ImGui::MenuItem((redoItem + "###Redo").c_str(), "Ctrl+Y", false, undoStack.CanRedo())) UndoRedo(false);
+            ImGui::Separator();
+            if (ImGui::MenuItem("Preferences...")) preferences.SetOpen(true);
+            if (ImGui::MenuItem("Project Settings...")) projectSettings.SetOpen(true);
             if (!IsEditing()) ImGui::TextDisabled("Stop playing to undo or redo");
             ImGui::EndMenu();
         }

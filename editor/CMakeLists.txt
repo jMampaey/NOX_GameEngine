@@ -53,6 +53,10 @@ target_sources(editor PRIVATE
         src/user_settings.hpp
         src/editor_state.cpp
         src/editor_state.hpp
+        src/reflected_field_ui.cpp
+        src/reflected_field_ui.hpp
+        src/panels/settings_window.cpp
+        src/panels/settings_window.hpp
         src/component_edit.cpp
         src/component_edit.hpp
         src/component_extensions.cpp

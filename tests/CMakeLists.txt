@@ -1,4 +1,4 @@
-﻿# tests/
+# tests/
 #
 # Test sources are grouped by what they test:
 #   core/       engine.core building blocks — allocators, ECS registry, events, math, logging, reflection
@@ -77,6 +77,7 @@ target_sources(engine.tests PRIVATE
         systems/test_settings.cpp
         systems/test_user_settings.cpp
         systems/test_editor_state.cpp
+        systems/test_settings_window.cpp
 
         # shared helpers (headers — listed so they show up in the IDE)
         support/stub_renderer.hpp

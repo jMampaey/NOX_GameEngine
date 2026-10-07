@@ -1,0 +1,53 @@
+#pragma once
+
+#include "editor_panel.hpp"
+#include "settings.hpp"
+
+#include <functional>
+#include <string>
+#include <vector>
+
+// ── SettingsWindow (Phase 21, Step 4) ──────────────────────────────────────
+// Edit > Preferences… (User scope) and Edit > Project Settings… (Project
+// scope): a category tree on the left, the selected category's settings on
+// the right, drawn with ReflectedFieldUI like the Inspector.
+//
+// Edits go straight into the live SettingsRegistry values, so they apply
+// immediately (EditorUI copies them into the editor every frame). A value a
+// type's Validate rejects is not applied; the message stays under it until
+// the next accepted edit. Not undo steps (Decision D).
+//
+// Saving is the owner's business: user settings autosave; project settings
+// show a '*' and save with the Save button or Ctrl+S (callbacks below).
+// Types whose fields are all Hidden (editor state) never appear.
+
+class SettingsWindow : public EditorPanel {
+public:
+    SettingsWindow(const char* title, SettingsScope scope) : EditorPanel(title), m_scope(scope) {}
+
+    void SetSettings(SettingsRegistry* settings) { m_settings = settings; }
+
+    // Optional: project settings. With onSave set, the window shows Save /
+    // Revert and a '*' while isDirty() is true.
+    std::function<bool()> isDirty;
+    std::function<void()> onSave;
+    std::function<void()> onRevert;
+
+    void Draw() override;
+
+    // Category paths ("Editor/Camera") of the visible types, sorted; parents
+    // come before children. Public for tests.
+    [[nodiscard]] std::vector<std::string> Categories() const;
+
+private:
+    void DrawTree(const std::vector<std::string>& categories);
+    void DrawCategory(const std::string& category);
+    [[nodiscard]] bool IsVisible(const SettingsEntry& entry) const;
+
+    SettingsRegistry* m_settings = nullptr;
+    SettingsScope     m_scope;
+    std::string       m_selected;
+    std::string       m_rejectedType;    // the type whose last edit was refused
+    std::string       m_rejectedMessage;
+    std::vector<unsigned char> m_scratch;
+};

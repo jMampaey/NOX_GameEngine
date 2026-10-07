@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "editor_panel.hpp"
 #include "i_scene.hpp"

@@ -1,9 +1,10 @@
-﻿#include "user_settings.hpp"
+#include "user_settings.hpp"
 #include "editor_camera.hpp"
 
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <set>
 
 namespace UserSettings {
 
@@ -30,6 +31,28 @@ OutlineStyle OutlineFrom(const SettingsRegistry& settings) {
     style.widthPixels = s.widthPixels;
     style.hiddenAlpha = s.hiddenAlpha;
     return style;
+}
+
+bool ShowsInWindow(const SettingsEntry& entry, const SettingsScope scope) {
+    if (entry.scope != scope) return false;
+    for (uint32_t i = 0; i < entry.info->fieldCount; ++i)
+        if (!(entry.info->fields[i].flags & FieldFlags::Hidden)) return true;
+    return false;
+}
+
+std::vector<std::string> WindowCategories(const SettingsRegistry& settings, const SettingsScope scope) {
+    std::set<std::string> all;
+    for (uint32_t i = 0; i < settings.Count(); ++i) {
+        const SettingsEntry& entry = settings.At(i);
+        if (!ShowsInWindow(entry, scope)) continue;
+        std::string path = entry.category;
+        while (!path.empty()) {
+            all.insert(path);
+            const size_t slash = path.rfind('/');
+            path = slash == std::string::npos ? std::string() : path.substr(0, slash);
+        }
+    }
+    return {all.begin(), all.end()}; // std::set order puts "A" before "A/B"
 }
 
 } // namespace UserSettings

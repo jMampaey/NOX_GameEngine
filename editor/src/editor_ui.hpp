@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "scene_serializer.hpp"
 
@@ -38,6 +38,7 @@
 #include "editor_commands.hpp"
 #include "user_settings.hpp"
 #include "editor_state.hpp"
+#include "settings_window.hpp"
 
 // ── EditorUI ───────────────────────────────────────────────────────────────
 // Owns ImGui lifetime, the dockspace, and the asset pipeline (AssetDatabase +
@@ -63,6 +64,11 @@ struct EditorUI {
     // Settings (Phase 21). User settings are loaded in Init and saved
     // shortly after they change, and on exit.
     SettingsRegistry settings;
+
+    // Edit > Preferences… and Edit > Project Settings… (Phase 21, Step 4).
+    // Project settings get their file and Save in Step 5.
+    SettingsWindow preferences{"Preferences", SettingsScope::User};
+    SettingsWindow projectSettings{"Project Settings", SettingsScope::Project};
 
     UndoStack      undoStack;
     EditorCommands commands;
