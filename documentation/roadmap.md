@@ -63,25 +63,80 @@ Still open from [Reviews & Fixes](engine_design.md#reviews--fixes) and earlier p
 
 ## Phase 21 — Settings & Editor State
 
-**Goal:** three kinds of persistent settings, each with a clear owner and file, edited through one generic settings window.
+**Goal:** three kinds of persistent settings, each with a clear owner and file, edited through one generic settings window built on reflection.
 
-| Kind | Examples | File | In Git? |
+**Why here:** Phase 27 (input actions) and Phase 29 (`game.exe` startup scene, window settings) need project settings; Phase 22 icons and several existing "Later: … in editor settings" items need user settings. Today the values are hard-coded (`EditorCamera::moveSpeed`, gizmo snap steps, `outlineStyle`), the Content Browser tile size lives in `imgui.ini` through an `ImGuiSettingsHandler`, and the startup scene is the compile-time define `NOX_DEFAULT_SCENE`.
+
+| Kind | Owner | File | In Git | Saved |
+|---|---|---|---|---|
+| **Project settings** | the game | `game/project.noxproject` | Yes | Deliberately: dirty `*`, Ctrl+S (like materials) |
+| **User settings** | the person | `%APPDATA%/Nox/user_settings.json` | No | Right after a change (debounced) |
+| **Editor state** | this checkout | `<repo>/.nox/editor_state.json` + `.nox/imgui.ini` | No (`.gitignore`) | On exit, and every 30 s if changed (crash-safe) |
+
+### Decisions
+
+#### Decision A — Declaring a settings struct
+
+| | A1. Reuse `NOX_COMPONENT` | **A2. `NOX_SETTINGS`, same reflection (chosen)** | A3. Hand-written JSON |
 |---|---|---|---|
-| **Project settings** | startup scene, input actions (Phase 27), physics gravity / step rate, default material, renderer defaults (tonemap, exposure), game window title & resolution | `game/project.noxproject` | Yes |
-| **User settings** | theme / UI scale, editor camera speed & sensitivity, gizmo snap steps, outline colour & width, autosave interval, recent scenes list | `%APPDATA%/Nox/user_settings.json` | No (per person) |
-| **Editor state** | last open scene, editor camera pose per scene, open panels and dock layout, Content Browser folder & tile size, Scene/Game view toggles | `<project>/.nox/editor_state.json` (+ `imgui.ini`) | No (`.gitignore`) |
+| How | Settings as components on a hidden entity | Sibling macro producing the same `ComponentInfo` / `FieldInfo`, registered in a separate `SettingsRegistry` | `ToJson` / `FromJson` per struct |
+| Free | Everything — but settings end up in scenes and the undo history | `Range`, `Color`, `Angle`, enums, tooltips, `Validate`, Inspector widgets | Nothing |
 
-**Why here:** Phase 27 (input actions) and Phase 29 (`game.exe` startup scene, window settings) need project settings; Phase 22 icons and several existing "Later: … in editor settings" items need user settings.
+**Chosen: A2.** New metadata: `.Category("Editor/Camera")` groups fields into the window's left-hand tree. Type names use the `settings.` prefix (`settings.Editor.Camera`, `settings.Project.Physics`).
 
-**Design questions to settle:**
-- **Reuse reflection.** A settings struct declared with the same `NOX_COMPONENT`-style macro (or a `NOX_SETTINGS` variant) gets save/load and an editor UI from existing generic code: `Range`, `Color`, `Angle`, tooltips, enums all work as they do in the Inspector. One new idea: `Category` metadata for grouping into a left-hand tree (like Unreal's Project Settings).
-- **Where the generic JSON read/write lives.** It is in the serializer today (`engine.systems.objects`). `game.exe` needs to read project settings too, so it must be reachable from the runtime — same question as Phase 17 Step 6 option B.
-- **Versioning and unknown keys** follow the `.noxscene` rules: unknown keys kept/ignored, invalid values fall back to defaults with a warning, never crash on a bad file.
-- **Atomic writes** with `WriteFileAtomic`; editor state saved on exit and every N seconds (crash-safe).
-- **Edit > Project Settings…** and **Edit > Preferences…** windows; changes apply live where possible; project settings edits mark a dirty `*` and save with Ctrl+S (consistent with materials).
-- Does `imgui.ini` move into `.nox/`? (It already holds the Content Browser tile size.)
+#### Decision B — Where field-level JSON lives
 
-**Rough steps:** reflected settings structs + JSON read/write + tests → user settings (move outline / snap / camera values) → editor state (restore last scene + camera + panels) → project settings file and window → wire the startup scene.
+**Chosen:** `ComponentJson` / `ReadField` move out of `scene_serializer.cpp` into **`reflected_json.cpp` in `engine.systems.objects`**, used by the serializer, the settings files and the hot-reload snapshot. `game.exe` links `engine.systems.objects` anyway (it loads the startup scene), so the runtime can read project settings. The public header doesn't include nlohmann.
+
+#### Decision C — Reading settings files
+
+Same spirit as `.noxscene`, one deliberate difference: a scene is **all-or-nothing**, a settings file is **per field**. A missing or invalid value falls back to its default with a warning; unknown keys are kept and written back; a broken file never blocks startup. Writes use `WriteFileAtomic`. Each file has `"format"` and `"version"` like a scene.
+
+#### Decision D — UI
+
+- **Edit > Project Settings…** and **Edit > Preferences…** open the same `SettingsWindow`: category tree left, reflected fields right.
+- `InspectorPanel::DrawField` moves to a shared `ReflectedFieldUI` — the Inspector and the settings window draw fields with the same code.
+- Changes apply live. Preferences save themselves; project settings show `*`, save with Ctrl+S, and have **Revert**.
+- **Settings edits are not undo steps** (as in Unreal and Unity). If that changes, it is one `ICommand` with `ChangesScene() = false`.
+
+#### Decision E — Editor state
+
+- `imgui.ini` moves to `.nox/` (`io.IniFilename`): dock layout per checkout, out of the build folder.
+- The Content Browser tile size leaves its `ImGuiSettingsHandler` for `editor_state.json`, next to the open folder.
+- **Editor camera pose per scene**, keyed by the scene's path (last 20 scenes).
+- **Startup opens the last open scene**; missing → the project's startup scene; missing too → an empty scene.
+
+#### Decision F — Who declares settings
+
+**Engine and editor only for now.** `game.dll` settings need the same hot-reload care as game components and nothing needs them before Phase 27; they follow the game-component path then.
+
+### Steps
+
+**Step 1 — Reflected settings and JSON**
+- [ ] `NOX_SETTINGS` macro, `SettingsRegistry`, `.Category()` metadata
+- [ ] `reflected_json.cpp` in `engine.systems.objects`; the scene serializer moved onto it (every scene test still passes)
+- [ ] Settings file read / write: format + version, per-field fallback with warnings, unknown keys kept, atomic writes
+- [ ] Tests: round trip, missing / invalid / unknown fields, corrupt file, wrong format, newer version
+
+**Step 2 — User settings**
+- [ ] `settings.Editor.Camera` (speed, fast speed, sensitivity), `.Gizmo` (snap steps), `.Outline` (colour, width), `.Theme` (UI scale)
+- [ ] Hard-coded values replaced; `%APPDATA%/Nox/user_settings.json`, saved shortly after a change
+
+**Step 3 — Editor state**
+- [ ] Last open scene, per-scene camera pose, Content Browser folder and tile size
+- [ ] `imgui.ini` → `.nox/`; `.nox/` in `.gitignore`; save on exit and every 30 s if changed
+- [ ] Startup order: last scene → project startup scene → empty scene
+
+**Step 4 — Settings window**
+- [ ] `ReflectedFieldUI` extracted from the Inspector (Inspector unchanged in behaviour)
+- [ ] `SettingsWindow` (category tree + fields), Edit > Project Settings… / Preferences…
+
+**Step 5 — Project settings**
+- [ ] `game/project.noxproject`: startup scene (replaces `NOX_DEFAULT_SCENE`), physics gravity and step rate, game window title and resolution
+- [ ] Dirty `*`, Ctrl+S saves it, Revert; physics values applied on Play
+
+**Step 6 — Tests and soak**
+- [ ] Every settings type round-trips; corrupt and partial files; restart test (write state → new editor state object → identical)
 
 **Milestone:** close and reopen the editor and it comes back exactly as you left it — same scene, camera, panels and folder; user preferences survive a project switch; project settings are committed and shared.
 

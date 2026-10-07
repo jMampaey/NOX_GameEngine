@@ -41,6 +41,8 @@ add_library(engine.systems.objects OBJECT)
 
 target_sources(engine.systems.objects PRIVATE
         src/systems/scene_serializer.cpp
+        src/systems/reflected_json.cpp
+        src/systems/settings.cpp
         src/systems/scene_assets.cpp
         src/systems/render_system.cpp
         src/systems/physics_sync.cpp

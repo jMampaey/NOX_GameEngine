@@ -49,6 +49,8 @@ target_sources(editor PRIVATE
         src/undo_stack.hpp
         src/editor_commands.cpp
         src/editor_commands.hpp
+        src/user_settings.cpp
+        src/user_settings.hpp
         src/component_edit.cpp
         src/component_edit.hpp
         src/component_extensions.cpp

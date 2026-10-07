@@ -74,6 +74,8 @@ target_sources(engine.tests PRIVATE
         systems/test_undo_stack.cpp
         systems/test_editor_commands.cpp
         systems/test_structure_commands.cpp
+        systems/test_settings.cpp
+        systems/test_user_settings.cpp
 
         # shared helpers (headers — listed so they show up in the IDE)
         support/stub_renderer.hpp
@@ -99,6 +101,8 @@ target_sources(engine.tests PRIVATE
         "${CMAKE_SOURCE_DIR}/editor/src/material_migration.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/undo_stack.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/editor_commands.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/user_settings.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/editor_camera.cpp"
 )
 
 target_include_directories(engine.tests PRIVATE

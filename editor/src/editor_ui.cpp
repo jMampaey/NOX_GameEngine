@@ -262,8 +262,21 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
 
-    // Match the monitor's Windows scaling (1.0 at 100%, 1.5 at 150%, ...)
-    nox::editor::ApplyEditorTheme(ImGui_ImplWin32_GetDpiScaleForHwnd(hwnd));
+    // User settings first: the UI scale is applied with the theme
+    settings.RegisterAll();
+    m_userSettingsPath = UserSettings::DefaultPath();
+    if (!m_userSettingsPath.empty()) {
+        const SettingsLoadResult loaded =
+            SettingsFile::Load(m_userSettingsPath.c_str(), settings, SettingsScope::User);
+        if (loaded.warnings > 0)
+            notifications.Push(ToastType::Warning, "Preferences partly reset to defaults", loaded.firstWarning);
+    }
+    m_userAutosave.MarkSaved(settings);
+
+    // Match the monitor's Windows scaling (1.0 at 100%, 1.5 at 150%, ...),
+    // times the user's own UI scale
+    nox::editor::ApplyEditorTheme(ImGui_ImplWin32_GetDpiScaleForHwnd(hwnd) *
+                                  settings.Get<EditorThemeSettings>().uiScale);
     io.Fonts->Build();
 
     if (!ImGui_ImplWin32_Init(hwnd)) return false;
@@ -377,6 +390,7 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
 }
 
 void EditorUI::Shutdown() {
+    if (m_userAutosave.HasUnsaved(settings)) SaveUserSettings(); // don't wait for the debounce
     contentBrowser.Shutdown(); // unsubscribes from the bus
     materialEditor.Shutdown();
     if (m_eventBus) {
@@ -409,6 +423,7 @@ void EditorUI::BeginFrame() {
 
     // No history while playing: Play edits are thrown away by Stop
     undoStack.SetFrozen(!IsEditing());
+    ApplyUserSettings();
 
     SetupDockspace();
     HandleFileShortcuts();
@@ -555,29 +570,29 @@ void EditorUI::DrawDebugMenu() {
     }
     ImGui::Separator();
 
-    DebugDrawSettings* settings = m_debugDraw ? m_debugDraw->GetSettings() : nullptr;
-    if (!settings) {
+    DebugDrawSettings* debugSettings = m_debugDraw ? m_debugDraw->GetSettings() : nullptr;
+    if (!debugSettings) {
         ImGui::MenuItem("Debug draw unavailable", nullptr, false, false);
         return;
     }
 
     // Master switch for every debug shape and label. The toggles below keep
     // their state while it is off, so turning it back on restores the view.
-    ImGui::MenuItem("Show Debug Drawing", nullptr, &settings->enabled);
+    ImGui::MenuItem("Show Debug Drawing", nullptr, &debugSettings->enabled);
     ImGui::Separator();
 
-    ImGui::BeginDisabled(!settings->enabled);
+    ImGui::BeginDisabled(!debugSettings->enabled);
 
     // Passing a bool* makes ImGui draw a checkmark and flip the value on click.
-    ImGui::MenuItem("Physics", nullptr, &settings->physics);
+    ImGui::MenuItem("Physics", nullptr, &debugSettings->physics);
 
     // Per-type filters are greyed out while the master toggle is off,
     // but keep their state so turning Physics back on restores them.
-    ImGui::BeginDisabled(!settings->physics);
+    ImGui::BeginDisabled(!debugSettings->physics);
     ImGui::Indent();
-    ImGui::MenuItem("Dynamic",   nullptr, &settings->physicsDynamic);
-    ImGui::MenuItem("Static",    nullptr, &settings->physicsStatic);
-    ImGui::MenuItem("Kinematic", nullptr, &settings->physicsKinematic);
+    ImGui::MenuItem("Dynamic",   nullptr, &debugSettings->physicsDynamic);
+    ImGui::MenuItem("Static",    nullptr, &debugSettings->physicsStatic);
+    ImGui::MenuItem("Kinematic", nullptr, &debugSettings->physicsKinematic);
     ImGui::Unindent();
 
     if (ImGui::BeginMenu("Legend")) {
@@ -595,14 +610,14 @@ void EditorUI::DrawDebugMenu() {
     ImGui::EndDisabled();
 
     ImGui::Separator();
-    ImGui::MenuItem("Custom Shapes", nullptr, &settings->customShapes);
-    ImGui::BeginDisabled(!settings->customShapes);
+    ImGui::MenuItem("Custom Shapes", nullptr, &debugSettings->customShapes);
+    ImGui::BeginDisabled(!debugSettings->customShapes);
     ImGui::Indent();
-    ImGui::MenuItem("X-Ray (ignore depth)", nullptr, &settings->customXRay);
+    ImGui::MenuItem("X-Ray (ignore depth)", nullptr, &debugSettings->customXRay);
     ImGui::Unindent();
     ImGui::EndDisabled();
 
-    ImGui::MenuItem("Labels", nullptr, &settings->labels);
+    ImGui::MenuItem("Labels", nullptr, &debugSettings->labels);
 
     ImGui::EndDisabled(); // Show Debug Drawing
 
@@ -827,6 +842,25 @@ void EditorUI::HandleFileShortcuts() {
     } else if (ImGui::IsKeyPressed(ImGuiKey_N, false)) {
         RequestSceneAction(SceneAction::New);
     }
+}
+
+void EditorUI::ApplyUserSettings() {
+    UserSettings::ApplyToCamera(settings, sceneView.camera);
+    const auto& gizmo              = settings.Get<EditorGizmoSettings>();
+    sceneView.gizmo.translateSnap  = gizmo.translateSnap;
+    sceneView.gizmo.rotateSnap     = gizmo.rotateSnap;
+    sceneView.gizmo.scaleSnap      = gizmo.scaleSnap;
+    sceneView.outlineStyle         = UserSettings::OutlineFrom(settings);
+
+    if (m_userAutosave.Update(settings, ImGui::GetIO().DeltaTime)) SaveUserSettings();
+}
+
+void EditorUI::SaveUserSettings() {
+    if (m_userSettingsPath.empty()) return;
+    if (SettingsFile::Save(m_userSettingsPath.c_str(), settings, SettingsScope::User))
+        m_userAutosave.MarkSaved(settings);
+    else
+        notifications.Push(ToastType::Error, "Could not save preferences", m_userSettingsPath);
 }
 
 void EditorUI::UndoRedo(const bool undo) {

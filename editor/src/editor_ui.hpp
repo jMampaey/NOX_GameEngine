@@ -36,6 +36,7 @@
 #include "scene_document.hpp"
 #include "undo_stack.hpp"
 #include "editor_commands.hpp"
+#include "user_settings.hpp"
 
 // ── EditorUI ───────────────────────────────────────────────────────────────
 // Owns ImGui lifetime, the dockspace, and the asset pipeline (AssetDatabase +
@@ -58,6 +59,10 @@ struct EditorUI {
 
     // Undo / redo (Phase 20): one history for the editor, and the facade
     // every panel edits through
+    // Settings (Phase 21). User settings are loaded in Init and saved
+    // shortly after they change, and on exit.
+    SettingsRegistry settings;
+
     UndoStack      undoStack;
     EditorCommands commands;
 
@@ -219,6 +224,11 @@ private:
     // Edit > Undo / Redo and their shortcuts: one step, a toast if it failed,
     // and the selection cleared if its entity went away (Phase 20)
     void UndoRedo(bool undo);
+
+    // User settings → camera, gizmo snaps, outline (every frame), and the
+    // debounced save of %APPDATA%/Nox/user_settings.json
+    void ApplyUserSettings();
+    void SaveUserSettings();
     void UpdateWindowTitle();
 
     bool Save();   // Save As when the scene has no file yet; false if cancelled or failed
@@ -283,4 +293,7 @@ private:
     bool           m_exitApproved     = false;
     std::string    m_windowTitle;
     std::vector<EditorPanel*> m_panels;
+
+    std::string      m_userSettingsPath;
+    SettingsAutosave m_userAutosave{SettingsScope::User};
 };
