@@ -37,6 +37,7 @@
 #include "undo_stack.hpp"
 #include "editor_commands.hpp"
 #include "user_settings.hpp"
+#include "editor_state.hpp"
 
 // ── EditorUI ───────────────────────────────────────────────────────────────
 // Owns ImGui lifetime, the dockspace, and the asset pipeline (AssetDatabase +
@@ -206,6 +207,10 @@ struct EditorUI {
     // explains why the scene can't be saved).
     void MigrateLegacyMaterials();
 
+    // The scene main() opens at startup (Phase 21, Step 3): the last open
+    // scene if it still exists, else fallback; empty if neither exists
+    [[nodiscard]] std::string StartupScene(const std::string& fallback) const;
+
 private:
     // Non-static: the menu bar reads the debug draw module's settings.
     void SetupDockspace();
@@ -229,6 +234,10 @@ private:
     // debounced save of %APPDATA%/Nox/user_settings.json
     void ApplyUserSettings();
     void SaveUserSettings();
+
+    // Editor state (Phase 21, Step 3): <repo>/.nox/editor_state.json.
+    void TrackEditorState();       // every frame: scene switch, camera, Content Browser
+    void SaveEditorState();
     void UpdateWindowTitle();
 
     bool Save();   // Save As when the scene has no file yet; false if cancelled or failed
@@ -296,4 +305,10 @@ private:
 
     std::string      m_userSettingsPath;
     SettingsAutosave m_userAutosave{SettingsScope::User};
+
+    std::string      m_editorStatePath;  // empty: not persisted (no project root)
+    std::string      m_iniPath;          // .nox/imgui.ini — ImGui keeps the pointer
+    std::string      m_trackedScene;     // normalized path whose camera the editor camera is
+    bool             m_trackingStarted = false;
+    SettingsAutosave m_stateAutosave{SettingsScope::EditorState, 30.f}; // crash-safe within 30 s
 };

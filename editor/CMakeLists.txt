@@ -51,6 +51,8 @@ target_sources(editor PRIVATE
         src/editor_commands.hpp
         src/user_settings.cpp
         src/user_settings.hpp
+        src/editor_state.cpp
+        src/editor_state.hpp
         src/component_edit.cpp
         src/component_edit.hpp
         src/component_extensions.cpp
@@ -128,6 +130,7 @@ add_custom_command(TARGET editor POST_BUILD
 # Source assets belong to the game, not the editor: game/assets holds the
 # .obj / .png sources, their committed .meta files, and the scenes.
 target_compile_definitions(editor PRIVATE
+        NOX_PROJECT_ROOT="${CMAKE_SOURCE_DIR}"                 # .nox/ editor state (Phase 21)
         NOX_ASSET_SOURCE_DIR="${CMAKE_SOURCE_DIR}/game/assets"
         NOX_ASSET_OUTPUT_DIR="assets"
         NOX_SCENE_DIR="${CMAKE_SOURCE_DIR}/game/assets/scenes"

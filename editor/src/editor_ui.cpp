@@ -1,4 +1,5 @@
-﻿#include "editor_ui.hpp"
+#include "editor_ui.hpp"
+#include <filesystem>
 #include "scene_serializer.hpp"
 #include "material_migration.hpp"
 #include "file_utils.hpp"
@@ -262,6 +263,21 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
 
+    // Editor state lives in <repo>/.nox (Phase 21, Step 3): the dock layout
+    // (imgui.ini) and editor_state.json. An imgui.ini from before is moved
+    // in once, so the layout survives the switch.
+    {
+        namespace fs = std::filesystem;
+        std::error_code error;
+        const fs::path  stateDir = fs::path(NOX_PROJECT_ROOT) / ".nox";
+        fs::create_directories(stateDir, error);
+        m_iniPath = (stateDir / "imgui.ini").string();
+        if (!fs::exists(m_iniPath, error) && fs::exists("imgui.ini", error))
+            fs::copy_file("imgui.ini", m_iniPath, error);
+        io.IniFilename    = m_iniPath.c_str();
+        m_editorStatePath = (stateDir / "editor_state.json").string();
+    }
+
     // User settings first: the UI scale is applied with the theme
     settings.RegisterAll();
     m_userSettingsPath = UserSettings::DefaultPath();
@@ -272,6 +288,12 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
             notifications.Push(ToastType::Warning, "Preferences partly reset to defaults", loaded.firstWarning);
     }
     m_userAutosave.MarkSaved(settings);
+
+    // Editor state: missing on first run (defaults, no warning); a broken
+    // file just starts fresh — it is only where things were left
+    if (!m_editorStatePath.empty())
+        SettingsFile::Load(m_editorStatePath.c_str(), settings, SettingsScope::EditorState);
+    m_stateAutosave.MarkSaved(settings);
 
     // Match the monitor's Windows scaling (1.0 at 100%, 1.5 at 150%, ...),
     // times the user's own UI scale
@@ -292,9 +314,9 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
     materials.SetAssetDatabase(&m_assetDatabase);
     inspector.SetAssetDatabase(&m_assetDatabase); // mesh picker, missing-asset warnings
 
-    // The Content Browser's tile size lives in imgui.ini, which the first
-    // NewFrame loads — so its handler is registered now, pipeline or not
-    contentBrowser.RegisterSettingsHandler();
+    // The Content Browser's tile size and folder come from the editor state
+    contentBrowser.SetTileSize(settings.Get<EditorSessionState>().tileSize);
+    contentBrowser.RestoreFolder(settings.Get<EditorSessionState>().contentFolder);
     contentBrowser.SetWindowHandle(hwnd);
 
     // ── Asset pipeline ─────────────────────────────────────────────────────
@@ -391,6 +413,8 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
 
 void EditorUI::Shutdown() {
     if (m_userAutosave.HasUnsaved(settings)) SaveUserSettings(); // don't wait for the debounce
+    TrackEditorState(); // the camera's final pose
+    SaveEditorState();
     contentBrowser.Shutdown(); // unsubscribes from the bus
     materialEditor.Shutdown();
     if (m_eventBus) {
@@ -424,6 +448,7 @@ void EditorUI::BeginFrame() {
     // No history while playing: Play edits are thrown away by Stop
     undoStack.SetFrozen(!IsEditing());
     ApplyUserSettings();
+    TrackEditorState();
 
     SetupDockspace();
     HandleFileShortcuts();
@@ -861,6 +886,45 @@ void EditorUI::SaveUserSettings() {
         m_userAutosave.MarkSaved(settings);
     else
         notifications.Push(ToastType::Error, "Could not save preferences", m_userSettingsPath);
+}
+
+std::string EditorUI::StartupScene(const std::string& fallback) const {
+    return EditorState::StartupScene(settings, fallback, [](const std::string& path) {
+        std::error_code error;
+        return std::filesystem::is_regular_file(path, error);
+    });
+}
+
+void EditorUI::TrackEditorState() {
+    // The open scene changed (Open, New, Save As, a move in the Content
+    // Browser): the camera's pose so far belongs to the old scene, and the
+    // new one gets back where it was left
+    const std::string current =
+        m_document && m_document->HasPath() ? EditorState::NormalizePath(m_document->Path()) : std::string();
+    if (!m_trackingStarted || current != m_trackedScene) {
+        if (m_trackingStarted && !m_trackedScene.empty())
+            EditorState::RememberCamera(settings, m_trackedScene, EditorState::PoseOf(sceneView.camera));
+        if (EditorState::CameraPose pose; EditorState::FindCamera(settings, current, &pose))
+            EditorState::Apply(pose, sceneView.camera);
+        m_trackedScene    = current;
+        m_trackingStarted = true;
+        EditorState::SetLastScene(settings, current);
+    }
+
+    // Kept current every frame, so the periodic save has it after a crash
+    if (!m_trackedScene.empty())
+        EditorState::RememberCamera(settings, m_trackedScene, EditorState::PoseOf(sceneView.camera));
+    settings.Get<EditorSessionState>().tileSize = contentBrowser.TileSize();
+    EditorState::SetContentFolder(settings, contentBrowser.CurrentFolder());
+
+    if (m_stateAutosave.Update(settings, ImGui::GetIO().DeltaTime)) SaveEditorState();
+}
+
+void EditorUI::SaveEditorState() {
+    if (m_editorStatePath.empty()) return;
+    // No toast on failure: it is logged, and losing where the camera was is harmless
+    if (SettingsFile::Save(m_editorStatePath.c_str(), settings, SettingsScope::EditorState))
+        m_stateAutosave.MarkSaved(settings);
 }
 
 void EditorUI::UndoRedo(const bool undo) {

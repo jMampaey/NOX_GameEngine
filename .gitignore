@@ -13,3 +13,4 @@ CMakeUserPresets.json
 /.idea
 /project_export
 /build/Analyze
+/.nox/

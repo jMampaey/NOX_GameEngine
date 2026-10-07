@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "editor_panel.hpp"
 #include "asset_database.hpp"
@@ -7,6 +7,7 @@
 #include "content_browser_model.hpp"
 #include "scene_document.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <functional>
@@ -46,7 +47,8 @@
 // breadcrumb accept it and move the dragged items there. The Inspector, the
 // Scene view and the Scene Tree accept it too (see their headers).
 //
-// The tile size is saved in imgui.ini ([NoxContentBrowser][Settings]).
+// The tile size and the open folder are editor state (Phase 21): EditorUI
+// saves them in .nox/editor_state.json.
 //
 // Main thread only.
 
@@ -63,10 +65,16 @@ public:
     void Init(AssetWatcher* watcher, const AssetDatabase* database, EventBus* bus);
     void Shutdown(); // unsubscribes; safe to call more than once
 
-    // Registers the imgui.ini handler that remembers the tile size. Call once
-    // after ImGui::CreateContext and before the first NewFrame (which loads
-    // the ini file).
-    void RegisterSettingsHandler();
+    // Editor state (Phase 21, Step 3): EditorUI reads these every frame and
+    // restores them at startup from .nox/editor_state.json
+    [[nodiscard]] float TileSize() const { return m_tileSize; }
+    void SetTileSize(const float size) { m_tileSize = std::clamp(size, 48.f, 160.f); }
+    [[nodiscard]] const std::string& CurrentFolder() const { return m_model.CurrentFolder(); }
+    // Opened once the folder list exists (the first rebuild); ignored if it is gone
+    void RestoreFolder(const std::string& folder) {
+        m_restoreFolder  = folder;
+        m_restorePending = true;
+    }
 
     void SetWindowHandle(void* hwnd)                        { m_hwnd = hwnd; } // Import dialog owner
     void SetScene(IScene* scene)                            { m_scene = scene; }
@@ -215,4 +223,8 @@ private:
 
     // ── Settings ───────────────────────────────────────────────────────────
     float m_tileSize = 80.f; // at 100% scaling; GetDpiScale() applies on top
+
+    // RestoreFolder: applied after the first rebuild in Tick
+    std::string m_restoreFolder;
+    bool        m_restorePending = false;
 };

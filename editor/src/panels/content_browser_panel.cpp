@@ -4,7 +4,7 @@
 #include "cooker.hpp" // AssetTypeFromSourcePath
 
 #include <imgui.h>
-#include <imgui_internal.h> // ImGuiSettingsHandler (tile size in imgui.ini)
+#include <imgui_internal.h> // ImGui::RenderArrow (breadcrumb chevrons)
 
 #include <algorithm>
 #include <cctype>
@@ -31,7 +31,6 @@ namespace {
     constexpr const char* kTileContextMenu  = "content_browser_tile_context";
     constexpr const char* kGridContextMenu  = "content_browser_grid_context";
     constexpr const char* kNewMenu          = "content_browser_new_menu";
-    constexpr const char* kSettingsTypeName = "NoxContentBrowser";
 
     constexpr float kMinTileSize = 48.f;
     constexpr float kMaxTileSize = 160.f;
@@ -191,29 +190,6 @@ void ContentBrowserPanel::Shutdown() {
     m_bus = nullptr;
 }
 
-void ContentBrowserPanel::RegisterSettingsHandler() {
-    ImGuiSettingsHandler handler;
-    handler.TypeName   = kSettingsTypeName;
-    handler.TypeHash   = ImHashStr(kSettingsTypeName);
-    handler.UserData   = this;
-    handler.ReadOpenFn = [](ImGuiContext*, ImGuiSettingsHandler*, const char*) -> void* {
-        return reinterpret_cast<void*>(1); // one [Settings] entry; any non-null token works
-    };
-    handler.ReadLineFn = [](ImGuiContext*, ImGuiSettingsHandler* self, void*, const char* line) {
-        constexpr const char* key = "TileSize=";
-        if (std::strncmp(line, key, std::strlen(key)) != 0) return;
-        const float value = std::strtof(line + std::strlen(key), nullptr);
-        if (value > 0.f)
-            static_cast<ContentBrowserPanel*>(self->UserData)->m_tileSize =
-                std::clamp(value, kMinTileSize, kMaxTileSize);
-    };
-    handler.WriteAllFn = [](ImGuiContext*, ImGuiSettingsHandler* self, ImGuiTextBuffer* out) {
-        out->appendf("[%s][Settings]\nTileSize=%d\n\n", self->TypeName,
-                     static_cast<int>(static_cast<ContentBrowserPanel*>(self->UserData)->m_tileSize));
-    };
-    ImGui::AddSettingsHandler(&handler); // ImGui copies the struct
-}
-
 // ── Events (main thread, from AssetWatcher::FlushEvents) ───────────────────
 
 void ContentBrowserPanel::OnAssetEvent(const void* /*data*/, void* user) {
@@ -258,6 +234,12 @@ void ContentBrowserPanel::Tick() {
     m_lastRebuild = now;
 
     m_model.Rebuild(*m_database, ListSourceTree(m_watcher->SourceRoot()));
+
+    // The folder from the last session, once the folder list exists
+    if (m_restorePending) {
+        m_restorePending = false;
+        if (!m_restoreFolder.empty() && m_model.FindFolder(m_restoreFolder) >= 0) m_model.SetCurrentFolder(m_restoreFolder);
+    }
 
     if (!m_selectAfterRebuild.empty() && m_model.FindItem(m_selectAfterRebuild) >= 0) {
         m_model.Select(m_selectAfterRebuild);
@@ -749,7 +731,7 @@ void ContentBrowserPanel::DrawStatusBar() {
     ImGui::SameLine();
     RightAlign(sliderWidth);
     ImGui::SetNextItemWidth(sliderWidth);
-    if (ImGui::SliderFloat("##tile_size", &m_tileSize, kMinTileSize, kMaxTileSize, "")) ImGui::MarkIniSettingsDirty();
+    ImGui::SliderFloat("##tile_size", &m_tileSize, kMinTileSize, kMaxTileSize, ""); // saved as editor state
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Tile size");
 }
 

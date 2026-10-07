@@ -300,12 +300,17 @@ struct EditorApp {
         // Opening also requests every referenced mesh and texture; they load at
         // the first FlushPending of the frame loop, outside the render pass
         sceneDocument.Init(scene, &materialRegistry, &meshRegistry, &textureRegistry);
-        if (const SceneResult opened = sceneDocument.Open(NOX_DEFAULT_SCENE); opened.ok) {
+        // The scene from the last session if it still exists, else the
+        // default scene (Phase 21, Step 3; the project's startup scene in Step 5)
+        const std::string startup = ui.StartupScene(NOX_DEFAULT_SCENE);
+        const SceneResult opened  = startup.empty() ? SceneResult{} : sceneDocument.Open(startup.c_str());
+        if (opened.ok) {
             ui.ReportMissingAssets(sceneDocument.DisplayName()); // toast only if something is missing
         } else {
             Log::Warning("Scene: starting with an empty scene");
-            ui.notifications.Push(ToastType::Warning, "Default scene not loaded",
-                                  std::string(opened.message) + " - starting with an empty scene");
+            ui.notifications.Push(ToastType::Warning, "Startup scene not loaded",
+                                  startup.empty() ? std::string("no scene file found - starting with an empty scene")
+                                                  : std::string(opened.message) + " - starting with an empty scene");
             sceneDocument.New();
         }
 
