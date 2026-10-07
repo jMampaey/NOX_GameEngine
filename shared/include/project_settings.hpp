@@ -1,24 +1,28 @@
-#pragma once
+﻿#pragma once
 
 #include "settings.hpp"
 #include "types.hpp"
 
 #include <string>
 
-// ── Project settings (Phase 21, Step 5) ────────────────────────────────────
+// ── Project settings (Phase 21, Step 5; moved here in Phase 22) ────────────
 //
 // Settings of the game itself, in game/project.noxproject — committed and
-// shared, unlike user settings. Edited in Edit > Project Settings…; saved on
-// purpose (Save, Ctrl+S), like a scene or a material, never automatically.
+// shared, unlike user settings. The editor edits them in Edit > Project
+// Settings… and saves them on purpose (Save, Ctrl+S), like a scene or a
+// material, never automatically. game.exe reads the same file through the
+// same SettingsFile code.
 //
-// They live in the editor for now. game.exe (Phase 29) reads the same file
-// through the same SettingsFile code; the structs move to a shared header then.
+// NOX_SETTINGS registers per module, so every executable that includes this
+// header (editor, game.exe, the tests) registers these types with its own
+// SettingsRegistry::RegisterAll. game.dll doesn't include it (Decision F).
 
 constexpr uint32_t kProjectPathSize = 260;
 
 struct ProjectGeneralSettings {
-    // Relative to game/assets, '/' separators. Opened at startup when the
-    // editor has no last scene of its own (and by game.exe, Phase 29).
+    // Relative to the content root, '/' separators: game/assets in the editor,
+    // the packaged game's folder in game.exe. Opened at startup when the
+    // editor has no last scene of its own, and always by game.exe.
     char startupScene[kProjectPathSize] = "scenes/default.noxscene";
 };
 NOX_SETTINGS(ProjectGeneralSettings, "settings.Project.General", Project, "Project/General", startupScene)
@@ -46,7 +50,7 @@ struct ProjectWindowSettings {
 NOX_SETTINGS(ProjectWindowSettings, "settings.Project.Window", Project, "Project/Game Window", title, width, height,
              fullscreen)
 NOX_META(ProjectWindowSettings) {
-    r.Meta(&ProjectWindowSettings::title).Tooltip("Window title of the standalone game (Phase 29)");
+    r.Meta(&ProjectWindowSettings::title).Tooltip("Window title of the standalone game");
     r.Meta(&ProjectWindowSettings::width).Range(320.f, 7680.f);
     r.Meta(&ProjectWindowSettings::height).Range(240.f, 4320.f);
     r.Meta(&ProjectWindowSettings::fullscreen).Tooltip("Borderless full screen in the standalone game");
@@ -54,8 +58,9 @@ NOX_META(ProjectWindowSettings) {
 
 namespace ProjectSettings {
 
-    // The startup scene as a full path under assetSourceRoot, or empty if
-    // the setting is empty
-    std::string StartupScenePath(const SettingsRegistry& settings, const std::string& assetSourceRoot);
+    // The startup scene as a full path under contentRoot (game/assets in the
+    // editor, the packaged game's folder in game.exe), or empty if the
+    // setting is empty
+    std::string StartupScenePath(const SettingsRegistry& settings, const std::string& contentRoot);
 
 } // namespace ProjectSettings

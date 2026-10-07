@@ -31,8 +31,8 @@ target_link_libraries(engine.core.objects
 
 # ── engine.systems.objects ────────────────────────────────────────────────
 # Code that drives a whole scene: the serializer, scene asset loading, the
-# render system and physics sync. Linked ONLY by the editor
-# and the tests — never by game.dll. An OBJECT library puts all its object
+# render system, physics sync, play sessions and project settings. Linked by
+# the editor, the tests and game.exe (Phase 22) — never by game.dll. An OBJECT library puts all its object
 # files into every target that links it, so keeping these out of
 # engine.core.objects is what keeps them (and nlohmann-json) out of game.dll
 # (Phase 14, Revision 3). Consumers also link engine.core.objects, which
@@ -46,6 +46,8 @@ target_sources(engine.systems.objects PRIVATE
         src/systems/scene_assets.cpp
         src/systems/render_system.cpp
         src/systems/physics_sync.cpp
+        src/systems/play_session.cpp       # Phase 22: simulating a scene, shared by the editor and game.exe
+        src/systems/project_settings.cpp   # Phase 22: moved from editor/src
 )
 
 target_link_libraries(engine.systems.objects

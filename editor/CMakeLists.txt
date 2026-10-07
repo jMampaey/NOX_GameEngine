@@ -57,8 +57,6 @@ target_sources(editor PRIVATE
         src/reflected_field_ui.hpp
         src/panels/settings_window.cpp
         src/panels/settings_window.hpp
-        src/project_settings.cpp
-        src/project_settings.hpp
         src/component_edit.cpp
         src/component_edit.hpp
         src/component_extensions.cpp

@@ -81,6 +81,7 @@ target_sources(engine.tests PRIVATE
         systems/test_project_settings.cpp
         systems/test_settings_persistence.cpp
         systems/test_play_controller_fixed_step.cpp
+        systems/test_play_session.cpp
 
         # shared helpers (headers — listed so they show up in the IDE)
         support/stub_renderer.hpp
@@ -109,7 +110,6 @@ target_sources(engine.tests PRIVATE
         "${CMAKE_SOURCE_DIR}/editor/src/editor_commands.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/user_settings.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/editor_state.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/project_settings.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/editor_camera.cpp"
 )
 
@@ -156,7 +156,6 @@ target_sources(engine.soak PRIVATE
         "${CMAKE_SOURCE_DIR}/editor/src/material_editor.cpp"  # EditorCommands' material commands call it
         "${CMAKE_SOURCE_DIR}/editor/src/user_settings.cpp"    # the settings soak registers the editor's settings
         "${CMAKE_SOURCE_DIR}/editor/src/editor_state.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/project_settings.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/editor_camera.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/selection_outline.cpp"
 )

@@ -2108,7 +2108,7 @@ Delete a subtree, undo, then undo an earlier move on one of its entities: the re
 |---|---|---|---|
 | How | Commands hold `EntityID`s; a restore returns old → new and the stack rewrites every command | `LoadAdditiveFromString` recreates entities with `create(hint)` | Every entity has a 128-bit `EntityUUID`, saved in `.noxscene` v4; commands hold UUIDs and resolve them when they run |
 | Risk | A command type that forgets to remap is a silent bug | Relies on EnTT internals; IDs not stable across save/load or hot reload | Scene format bump + migration |
-| Later value | None | None | Phase 32 prefabs, Phase 28 camera target and any saved entity reference, stable hot-reload snapshots |
+| Later value | None | None | Phase 32 prefabs, Phase 29 camera target and any saved entity reference, stable hot-reload snapshots |
 
 **Chosen: A3.** Consistent with UUIDs for every asset (Phase 13). The entity-UUID part of Phase 32 moves here.
 
@@ -2244,7 +2244,7 @@ New component types need nothing: `SetComponent`, `AddComponent` and `RemoveComp
 
 **Goal:** three kinds of persistent settings, each with a clear owner and file, edited through one generic settings window built on reflection.
 
-**Why here:** see [Why this order](roadmap.md#why-this-order). Phase 27 (input actions) and Phase 29 (`game.exe` startup scene, window settings) need project settings; Phase 22 and the old "later: in editor settings" items need user settings. Before this phase the values were hard-coded (`EditorCamera::moveSpeed`, gizmo snap steps, `outlineStyle`), the Content Browser tile size lived in `imgui.ini` through an `ImGuiSettingsHandler`, the startup scene was the compile-time define `NOX_DEFAULT_SCENE`, and the dock layout was rebuilt on every start.
+**Why here:** see [Why this order](roadmap.md#why-this-order). Phase 28 (input actions) and Phase 22 (`game.exe` startup scene, window settings) need project settings; Phase 23 and the old "later: in editor settings" items need user settings. Before this phase the values were hard-coded (`EditorCamera::moveSpeed`, gizmo snap steps, `outlineStyle`), the Content Browser tile size lived in `imgui.ini` through an `ImGuiSettingsHandler`, the startup scene was the compile-time define `NOX_DEFAULT_SCENE`, and the dock layout was rebuilt on every start.
 
 | Kind | Owner | File | In Git | Saved |
 |---|---|---|---|---|
@@ -2259,7 +2259,7 @@ New component types need nothing: `SetComponent`, `AddComponent` and `RemoveComp
 - **C — Settings files are read per field**, unlike a scene (all-or-nothing). A missing field keeps its default; a bad value keeps its default with a warning; unknown types and fields are kept and written back; a broken file never blocks startup.
 - **D — One generic `SettingsWindow`** for Edit > Preferences… and Edit > Project Settings…, drawn with `ReflectedFieldUI` (extracted from the Inspector). Changes apply live. **Settings edits are not undo steps** (as in Unreal and Unity).
 - **E — Editor state per checkout:** the dock layout and open panels, the open scene, the editor camera per scene, the Content Browser's folder and tile size. Startup opens the last scene, else the project's startup scene, else an empty scene.
-- **F — Engine and editor only for now.** `game.dll` declares no settings; game settings need the same hot-reload care as game components and come with Phase 27.
+- **F — Engine and editor only for now.** `game.dll` declares no settings; game settings need the same hot-reload care as game components and come with Phase 28.
 
 ### Implementation notes (decided while building)
 
@@ -2287,7 +2287,7 @@ New component types need nothing: `SetComponent`, `AddComponent` and `RemoveComp
 | `settings.EditorState.Cameras` | EditorState | — (hidden) | 10 × (`scene`, `position`, `angles`) |
 | `settings.Project.General` | Project | Project/General | `startupScene` `scenes/default.noxscene` (relative to `game/assets`) |
 | `settings.Project.Physics` | Project | Project/Physics | `gravity` (0, −9.8, 0), `stepRate` 60 (10–1000) |
-| `settings.Project.Window` | Project | Project/Game Window | `title` "Nox Game", `width` 1280, `height` 720, `fullscreen` false (for Phase 29) |
+| `settings.Project.Window` | Project | Project/Game Window | `title` "Nox Game", `width` 1280, `height` 720, `fullscreen` false (for Phase 22) |
 
 ### The `noxsettings` file format (version 1)
 
