@@ -93,6 +93,10 @@ OrderedJson WriteFields(const ComponentInfo& info, const void* value, const bool
     for (uint32_t i = 0; i < info.fieldCount; ++i) {
         const FieldInfo& field = info.fields[i];
         if (!allFields && !IsFieldActive(field, value)) continue; // VisibleIf: not part of the data right now
+        // Transient (Phase 29): runtime state never goes into a file. The
+        // hot-reload snapshot (allFields) keeps it, so a character in mid-air
+        // stays in mid-air across a game.dll rebuild.
+        if (!allFields && (field.flags & FieldFlags::Transient)) continue;
         const void* p = FieldPtr(field, value);
 
         switch (field.type) {

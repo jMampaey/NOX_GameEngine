@@ -337,3 +337,48 @@ struct RigidBodyDesc {
     float          mass        = 1.f;
     CollisionLayer layer       = CollisionLayer::Auto;
 };
+
+// ── CharacterControllerDesc (Phase 29, Step 3) ─────────────────────────────
+// A kinematic character (nox.CharacterController): a capsule moved by
+// velocity that collides, slides along walls, climbs steps and sticks to the
+// floor. While playing, CharacterSync (PhysicsSync) creates one per ROOT
+// entity with the component and moves it in every fixed physics step; the
+// entity's position follows it (feet = the entity's position).
+//
+// Game code drives it through the component (Decision 3), in Update:
+//     if (auto* cc = scene->Get<CharacterControllerComponent>(player)) {
+//         cc->moveVelocity = {x, 0.f, z};          // horizontal, m/s
+//         if (jumpPressed) cc->jumpSpeed = 7.f;    // jumps on the next step if grounded
+//         bool onGround = cc->grounded;
+//     }
+// The runtime fields are Transient: hidden in the Inspector, never saved in
+// .noxscene, kept across a game.dll hot reload.
+//
+// The component name lives here, next to the struct, so game.dll and
+// engine.systems can use scene->Get<CharacterControllerComponent>() without
+// including engine.scene's headers (NOX_ENGINE_COMPONENT_FIELDS, Phase 29).
+// NOTE: POD struct — safe to pass across DLL boundaries.
+struct CharacterControllerDesc {
+    // Authored
+    float radius       = 0.35f;
+    float height       = 1.8f;   // feet to top, at least 2 x radius
+    float maxSlope     = 50.f;   // degrees
+    float stepHeight   = 0.35f;
+    float snapDistance = 0.3f;
+    float gravityScale = 1.f;
+
+    // Runtime, game -> engine
+    vec3  moveVelocity;          // m/s; only x and z are used (gravity owns y)
+    float jumpSpeed    = 0.f;    // > 0: jump with this upward speed on the next step if
+                                 // grounded; used up by that step either way
+
+    // Runtime, engine -> game
+    vec3  velocity;              // what the character really did last step
+    bool  grounded     = false;  // on walkable ground
+};
+
+using CharacterControllerComponent = CharacterControllerDesc;
+
+[[maybe_unused]] constexpr const char* NoxComponentName(const CharacterControllerDesc*) {
+    return "nox.CharacterController";
+}

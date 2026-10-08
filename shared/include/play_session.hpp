@@ -14,14 +14,18 @@
 // on top of it; game.exe uses it directly.
 //
 //   Begin(scene, physics) — applies the project gravity (if set), creates the
-//                           bodies (PhysicsSync) and starts the session.
+//                           bodies and characters (PhysicsSync) and starts the
+//                           session.
 //   Tick(dt, game)        — once per frame: as many fixed physics steps as the
 //                           frame time needs (at most kMaxStepsPerFrame), then
 //                           game->Update(dt) once with the real frame time.
+//                           Characters move inside the fixed steps (Phase 29):
+//                           what the game sets in Update of frame N is used by
+//                           the steps of frame N+1.
 //   StepOnce(game)        — exactly one fixed step and one game update (the
 //                           editor's Step button while paused).
-//   End()                 — destroys the bodies. The scene is left as it is;
-//                           restoring it is the caller's business.
+//   End()                 — destroys the bodies and characters. The scene is
+//                           left as it is; restoring it is the caller's business.
 //
 // stepRate > 0: physics runs in steps of 1/stepRate s whatever the frame
 // rate. A tiny tolerance keeps 60 fps at 60 Hz from skipping a step to float
@@ -44,7 +48,7 @@ public:
     PlaySession& operator=(const PlaySession&) = delete;
 
     // Project physics settings. Gravity is applied by Begin, and right away if
-    // it changes while a session is active.
+    // it changes while a session is active (bodies and characters alike).
     void SetPhysicsSettings(const vec3& gravity, uint32_t stepRate);
 
     // Starts the session (ends a previous one first). Returns the number of
@@ -58,13 +62,14 @@ public:
     // One fixed step + one game update; no-op when not active
     void StepOnce(IGameModule* game);
 
-    // An entity was moved by hand (Inspector, gizmo): teleport its body
+    // An entity was moved by hand (Inspector, gizmo): teleport its body or character
     void OnTransformEdited(EntityID entity);
 
     void End();
 
     [[nodiscard]] bool     IsActive() const { return m_active; }
     [[nodiscard]] uint32_t BodyCount() const { return m_physicsSync.BodyCount(); }
+    [[nodiscard]] uint32_t CharacterCount() const { return m_physicsSync.CharacterCount(); }
     [[nodiscard]] float    FixedStep() const;
 
 private:

@@ -40,6 +40,11 @@
 //
 // A component without fields: NOX_TAG_COMPONENT(DebugShowcase, "nox.DebugShowcase")
 //
+// A component whose name is declared elsewhere (next to the struct in a
+// shared header, so code that can't see the field list can still use
+// Get<T> — Phase 29): NOX_COMPONENT_FIELDS(Type, field, ...) after
+//     constexpr const char* NoxComponentName(const Type*) { return "nox.Name"; }
+//
 // ── Rules ──────────────────────────────────────────────────────────────────
 //   - Use the macros at namespace scope, in the SAME namespace as the type,
 //     with the type's unqualified name (the name is pasted into identifiers).
@@ -97,13 +102,16 @@ enum class FieldType : uint8_t {
 };
 
 namespace FieldFlags {
-    constexpr uint32_t None     = 0;
-    constexpr uint32_t Hidden   = 1u << 0;  // not drawn by the Inspector, still saved
-    constexpr uint32_t ReadOnly = 1u << 1;  // drawn but not editable
-    constexpr uint32_t Angle    = 1u << 2;  // Float / Vec3, stored and shown in degrees
-    constexpr uint32_t Color    = 1u << 3;  // UInt32 as packed RGBA8, or Vec4 as RGBA
+    constexpr uint32_t None      = 0;
+    constexpr uint32_t Hidden    = 1u << 0;  // not drawn by the Inspector, still saved
+    constexpr uint32_t ReadOnly  = 1u << 1;  // drawn but not editable
+    constexpr uint32_t Angle     = 1u << 2;  // Float / Vec3, stored and shown in degrees
+    constexpr uint32_t Color     = 1u << 3;  // UInt32 as packed RGBA8, or Vec4 as RGBA
     // 1u << 4 was Material (a MaterialHandle saved as a table index) until
     // Phase 19 made materials assets: material fields are AssetID + Asset(Material)
+    constexpr uint32_t Transient = 1u << 5;  // runtime state (Phase 29): never written to scene or
+                                             // settings files, kept by the hot-reload snapshot.
+                                             // Always set together with Hidden.
 }
 
 struct EnumInfo {
@@ -391,6 +399,14 @@ public:
         return *this;
     }
 
+    // Runtime state, not authored data (Phase 29): hidden in the Inspector,
+    // left out of scene and settings files, kept by the hot-reload snapshot.
+    // A loaded entity always starts with the field's default.
+    FieldMeta& Transient() {
+        m_field->flags |= FieldFlags::Hidden | FieldFlags::Transient;
+        return *this;
+    }
+
     // Captureless lambdas convert to this function pointer
     FieldMeta& VisibleIf(bool (*condition)(const T&)) {
         if (condition == nullptr) return Fail("VisibleIf() needs a function");
@@ -610,12 +626,17 @@ struct ComponentMetaAutoRegister {
 
 // ── Public macros ──────────────────────────────────────────────────────────
 
-#define NOX_COMPONENT(Type, Name, ...)                                                    \
-    [[maybe_unused]] constexpr const char* NoxComponentName(const Type*) { return Name; } \
+// The field list and registration, without the name: for a component whose
+// NoxComponentName is declared next to its struct (see the top of the file)
+#define NOX_COMPONENT_FIELDS(Type, ...)                                                   \
     inline void NoxDescribeFields(const Type*, ::ComponentFieldList<Type>& noxFields) {   \
         NOX_PP_FOR_EACH(NOX_PP_FIELD, Type, __VA_ARGS__)                                 \
     }                                                                                     \
     inline const ::ComponentAutoRegister<Type> NOX_PP_CAT(noxComponentAutoRegister_, Type){};
+
+#define NOX_COMPONENT(Type, Name, ...)                                                    \
+    [[maybe_unused]] constexpr const char* NoxComponentName(const Type*) { return Name; } \
+    NOX_COMPONENT_FIELDS(Type, __VA_ARGS__)
 
 #define NOX_TAG_COMPONENT(Type, Name)                                                     \
     [[maybe_unused]] constexpr const char* NoxComponentName(const Type*) { return Name; } \

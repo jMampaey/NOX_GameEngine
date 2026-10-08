@@ -6,6 +6,7 @@ void PlaySession::SetPhysicsSettings(const vec3& gravity, const uint32_t stepRat
     m_hasGravity = true;
     m_gravity    = gravity;
     m_stepRate   = stepRate;
+    m_physicsSync.SetGravity(gravity); // characters fall with it too (Phase 29)
     if (changed && m_active && m_physics) m_physics->SetGravity(gravity);
 }
 

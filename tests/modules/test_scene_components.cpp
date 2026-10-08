@@ -674,11 +674,67 @@ TEST_SUITE("Scene - native components") {
         CHECK_FALSE(scene.GetRigidBody(e, nullptr));
     }
 
+    TEST_CASE("nox.CharacterController: authored fields saved, runtime fields transient") {
+        SceneManager scene;
+        scene.Init();
+        ComponentRegistry registry;
+        scene.RegisterComponents(registry);
+
+        const ComponentInfo* info = registry.Find("nox.CharacterController");
+        REQUIRE(info != nullptr);
+        CHECK(info->id == ComponentID<CharacterControllerComponent>()); // the name in types.hpp
+        CHECK(info->size == sizeof(CharacterControllerDesc));
+        CHECK(registry.IsOwnedBy(info->id, ComponentOwner::Engine));
+        REQUIRE(info->fieldCount == 10);
+
+        for (const char* name : {"radius", "height", "maxSlope", "stepHeight", "snapDistance", "gravityScale"}) {
+            CAPTURE(name);
+            const FieldInfo* field = FindField(*info, name);
+            REQUIRE(field != nullptr);
+            CHECK(field->hasRange);
+            CHECK((field->flags & (FieldFlags::Hidden | FieldFlags::Transient)) == 0);
+        }
+        CHECK((FindField(*info, "maxSlope")->flags & FieldFlags::Angle) != 0);
+
+        for (const char* name : {"moveVelocity", "jumpSpeed", "velocity", "grounded"}) {
+            CAPTURE(name);
+            const FieldInfo* field = FindField(*info, name);
+            REQUIRE(field != nullptr);
+            CHECK((field->flags & FieldFlags::Transient) != 0);
+            CHECK((field->flags & FieldFlags::Hidden) != 0); // Transient implies Hidden
+        }
+
+        CharacterControllerDesc good;
+        ValidationError error;
+        CHECK(ValidateComponent(*info, &good, error));
+        CharacterControllerDesc squat;
+        squat.radius = 1.f;
+        squat.height = 1.5f;
+        CHECK_FALSE(ValidateComponent(*info, &squat, error));
+        CHECK(std::strcmp(error.message, "height must be at least twice the radius") == 0);
+    }
+
+    TEST_CASE("A generic nox.CharacterController is reachable through Get<T>") {
+        SceneManager scene;
+        scene.Init();
+        const EntityID e = scene.CreateEntity("Player");
+
+        CharacterControllerComponent* added = scene.Add<CharacterControllerComponent>(e);
+        REQUIRE(added != nullptr);
+        CHECK(added->height == 1.8f);
+        added->moveVelocity = {1.f, 0.f, 2.f};
+        REQUIRE(scene.Get<CharacterControllerComponent>(e) == added); // one storage, EnTT's
+        CHECK(scene.HasComponent(e, HashComponentName("nox.CharacterController")));
+        CHECK(scene.GetEntitiesWith(ComponentID<CharacterControllerComponent>(), nullptr, 0) == 1);
+        CHECK(scene.Remove<CharacterControllerComponent>(e));
+        CHECK_FALSE(scene.Has<CharacterControllerComponent>(e));
+    }
+
     TEST_CASE("Every engine component is now registered, in table order") {
         SceneManager scene;
         scene.Init();
         ComponentRegistry registry;
-        CHECK(scene.RegisterComponents(registry) == 6);
+        CHECK(scene.RegisterComponents(registry) == 7); // + nox.CharacterController (Phase 29)
 
         const EntityID e = scene.CreateEntity("Everything");
         const RigidBodyDesc body;
@@ -704,12 +760,13 @@ TEST_SUITE("Scene - native components") {
         // Each NOX_ENGINE_COMPONENT registers itself (components/*.hpp); the
         // order numbers, not file or link order, decide the sequence
         const std::span<const NativeComponent> natives = NativeComponents();
-        REQUIRE(natives.size() == 6);
+        REQUIRE(natives.size() == 7);
         for (size_t i = 1; i < natives.size(); ++i) CHECK(natives[i - 1].order < natives[i].order);
 
         CHECK(natives[0].id == HashComponentName("nox.Transform"));
         CHECK(natives[0].order == 10);
-        CHECK(natives[5].id == HashComponentName("nox.DebugShowcase"));
+        CHECK(natives[4].id == HashComponentName("nox.CharacterController")); // order 45
+        CHECK(natives[6].id == HashComponentName("nox.DebugShowcase"));
 
         // Required = can't be removed; the others can
         SceneManager scene;

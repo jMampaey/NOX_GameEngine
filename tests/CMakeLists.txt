@@ -64,6 +64,7 @@ target_sources(engine.tests PRIVATE
         systems/test_entity_uuid.cpp
         systems/test_render_system.cpp
         systems/test_physics_sync.cpp
+        systems/test_character_sync.cpp      # Phase 29: nox.CharacterController, CharacterMotion
         systems/test_asset_reloader.cpp
         systems/test_play_controller.cpp
         systems/test_scene_document.cpp
