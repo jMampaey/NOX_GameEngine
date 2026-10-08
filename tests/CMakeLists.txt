@@ -86,6 +86,7 @@ target_sources(engine.tests PRIVATE
         systems/test_settings_persistence.cpp
         systems/test_play_controller_fixed_step.cpp
         systems/test_play_session.cpp
+        systems/test_input_bindings.cpp      # Phase 28: bindings text, applying it to engine.input
 
         # shared helpers (headers — listed so they show up in the IDE)
         support/stub_renderer.hpp
@@ -185,6 +186,7 @@ target_sources(engine.soak PRIVATE
 # (LoadLibraryA): build them along with the soak so they are never stale
 add_dependencies(engine.soak
         engine.platform
+        engine.input
         engine.renderer
         engine.scene
         engine.physics

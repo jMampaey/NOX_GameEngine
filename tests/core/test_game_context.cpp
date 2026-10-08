@@ -24,6 +24,7 @@ GameContext FullContext() {
     ctx.materialRegistry = reinterpret_cast<MaterialRegistry*>(&storage[7]);
     ctx.debugDraw        = reinterpret_cast<IDebugDraw*>(&storage[8]);
     ctx.components       = reinterpret_cast<ComponentRegistry*>(&storage[9]);
+    ctx.input            = reinterpret_cast<IInput*>(&storage[10]);
     return ctx;
 }
 
@@ -62,6 +63,7 @@ TEST_SUITE("GameContext - validation") {
             {"textureRegistry",  [](GameContext& c) { c.textureRegistry = nullptr; }},
             {"materialRegistry", [](GameContext& c) { c.materialRegistry = nullptr; }},
             {"components",       [](GameContext& c) { c.components = nullptr; }},
+            {"input",            [](GameContext& c) { c.input = nullptr; }},
         };
         for (const Case& test : cases) {
             CAPTURE(test.name);

@@ -24,6 +24,13 @@
 // code never unregisters by hand. May be nullptr (tests that don't need
 // components pass GameContext{}); game code must check before registering.
 //
+// input (Phase 28): actions, never keys —
+//     if (ctx.input->Pressed(InputAction("Jump"))) ...
+// The host updates it once per frame before the game's Update; read it in
+// Update, not in a fixed physics step. In the editor it answers only while
+// playing. Game code doesn't define actions: they come from the project's
+// settings (settings.Project.Input).
+//
 // Validate (Phase 22): every host (editor, game.exe) checks the context with
 // FirstMissing() before handing it to game.dll, so a pointer a host forgot to
 // fill (the old materialRegistry bug) is an error at startup instead of a
@@ -39,6 +46,7 @@
 #include "i_audio.hpp"
 #include "i_renderer.hpp"
 #include "i_debug_draw.hpp"
+#include "i_input.hpp"
 #include "event_bus.hpp"
 #include "mesh_registry.hpp"
 #include "texture_registry.hpp"
@@ -46,16 +54,17 @@
 #include "component_registry.hpp"
 
 struct GameContext {
-    IScene*           scene            = nullptr;
-    IPhysics*         physics          = nullptr;
-    IAudio*           audio            = nullptr;
-    IRenderer*        renderer         = nullptr;
-    EventBus*         eventBus         = nullptr;
-    MeshRegistry*     meshRegistry     = nullptr;
-    TextureRegistry*  textureRegistry  = nullptr;
-    MaterialRegistry* materialRegistry = nullptr;
-    IDebugDraw*       debugDraw        = nullptr;
-    ComponentRegistry* components      = nullptr;
+    IScene*            scene            = nullptr;
+    IPhysics*          physics          = nullptr;
+    IAudio*            audio            = nullptr;
+    IRenderer*         renderer         = nullptr;
+    EventBus*          eventBus         = nullptr;
+    MeshRegistry*      meshRegistry     = nullptr;
+    TextureRegistry*   textureRegistry  = nullptr;
+    MaterialRegistry*  materialRegistry = nullptr;
+    IDebugDraw*        debugDraw        = nullptr;
+    ComponentRegistry* components       = nullptr;
+    IInput*            input            = nullptr; // Phase 28
 
     // Name of the first required pointer that is null, or nullptr if the
     // context is complete. debugDraw is optional and never reported.
@@ -69,6 +78,7 @@ struct GameContext {
         if (!textureRegistry)  return "textureRegistry";
         if (!materialRegistry) return "materialRegistry";
         if (!components)       return "components";
+        if (!input)            return "input";
         return nullptr;
     }
 };

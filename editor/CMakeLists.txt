@@ -111,6 +111,7 @@ target_link_libraries(editor PRIVATE
 # a LoadLibraryA failure (error 126) at startup.
 add_dependencies(editor
         engine.platform
+        engine.input
         engine.renderer
         engine.scene
         engine.physics
