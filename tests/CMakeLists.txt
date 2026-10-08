@@ -2,7 +2,7 @@
 #
 # Test sources are grouped by what they test:
 #   core/       engine.core building blocks — allocators, ECS registry, events, math, logging, reflection
-#   modules/    the DLL modules through their interfaces — renderer, scene, scripting, physics, audio
+#   modules/    the DLL modules through their interfaces — platform, renderer, scene, scripting, physics, audio
 #   resources/  runtime asset loading — loaders and the mesh / texture / material registries
 #   assets/     the asset pipeline — OBJ import, cooking, .meta files, AssetID, scanner, watcher
 #   systems/    code that drives a whole scene — serializer, render system, physics sync (Phase 14)
@@ -29,6 +29,7 @@ target_sources(engine.tests PRIVATE
         core/test_game_context.cpp
 
         # modules
+        modules/test_platform_input.cpp      # Phase 28: input events, key names
         modules/test_renderer.cpp
         modules/test_scene.cpp
         modules/test_scene_components.cpp
@@ -133,6 +134,21 @@ target_link_libraries(engine.tests PRIVATE
         psapi
         Ole32       # recycle_bin.cpp (the watcher links it; the tests replace it with a permanent delete)
         Shell32
+)
+
+# The module tests load these DLLs at runtime (LoadLibraryA), so nothing
+# links them: build them with the tests. A stale DLL built against an older
+# interface header has a different vtable layout - calls land in the wrong
+# function (garbage handles, crashes) instead of failing to compile.
+add_dependencies(engine.tests
+        engine.platform
+        engine.renderer
+        engine.scene
+        engine.scripting
+        engine.physics
+        engine.audio
+        engine.debugdraw
+        game
 )
 
 # ── Soak tests (run separately — too slow for the test panel) ─────────────
