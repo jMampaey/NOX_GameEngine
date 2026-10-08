@@ -601,7 +601,7 @@ TEST_SUITE("Scene - native components") {
         const ComponentInfo* info = registry.Find("nox.RigidBody");
         REQUIRE(info != nullptr);
         CHECK(info->size == sizeof(RigidBodyDesc));
-        REQUIRE(info->fieldCount == 6);
+        REQUIRE(info->fieldCount == 7);
 
         const FieldInfo* shape = FindField(*info, "shape");
         REQUIRE(shape->type == FieldType::Enum);
@@ -610,16 +610,26 @@ TEST_SUITE("Scene - native components") {
         REQUIRE(motion->type == FieldType::Enum);
         CHECK(std::strcmp(motion->enumInfo->names[1], "Dynamic") == 0); // types.hpp order
 
+        // Phase 29: collision layer, Auto by default and always shown
+        const FieldInfo* layer = FindField(*info, "layer");
+        REQUIRE(layer != nullptr);
+        REQUIRE(layer->type == FieldType::Enum);
+        CHECK(layer->enumInfo->count == 6);
+        CHECK(std::strcmp(layer->enumInfo->names[2], "Character") == 0);
+        CHECK(std::strcmp(layer->enumInfo->names[5], "Auto") == 0);
+
         const FieldInfo* halfExtents = FindField(*info, "halfExtents");
         const FieldInfo* radius      = FindField(*info, "radius");
         const FieldInfo* halfHeight  = FindField(*info, "halfHeight");
         const FieldInfo* mass        = FindField(*info, "mass");
 
         RigidBodyDesc body; // dynamic box
+        CHECK(body.layer == CollisionLayer::Auto);
         CHECK(IsFieldActive(*halfExtents, &body));
         CHECK_FALSE(IsFieldActive(*radius, &body));
         CHECK_FALSE(IsFieldActive(*halfHeight, &body));
         CHECK(IsFieldActive(*mass, &body));
+        CHECK(IsFieldActive(*layer, &body));
 
         body.shape = ShapeType::Capsule;
         CHECK_FALSE(IsFieldActive(*halfExtents, &body));
@@ -631,6 +641,7 @@ TEST_SUITE("Scene - native components") {
         CHECK(IsFieldActive(*radius, &body));
         CHECK_FALSE(IsFieldActive(*halfHeight, &body));
         CHECK_FALSE(IsFieldActive(*mass, &body));
+        CHECK(IsFieldActive(*layer, &body));
     }
 
     TEST_CASE("A generic nox.RigidBody and the typed rigidbody calls agree") {

@@ -48,6 +48,7 @@ uint32_t PhysicsSync::Begin(IScene* scene, IPhysics* physics) {
         desc.mass         = rb.mass;
         desc.is_static    = rb.motion == MotionType::Static;
         desc.is_kinematic = rb.motion == MotionType::Kinematic;
+        desc.layer        = rb.layer; // Auto is resolved by the physics module (Phase 29)
 
         const BodyID body = physics->CreateBody(desc);
         if (body == INVALID_BODY) {

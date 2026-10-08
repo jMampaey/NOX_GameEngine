@@ -1,5 +1,6 @@
 ﻿#include "physics_module.hpp"
 #include "math.hpp"
+#include <cmath>
 #include <cstdio>
 #include <ranges>
 #include <thread>
@@ -19,6 +20,7 @@ void PhysicsModule::Shutdown() {
         bodyInterface.DestroyBody(jphId);
     }
     m_bodies.clear();
+    m_bodyByJolt.clear();
 
     delete m_physicsSystem;
     m_physicsSystem = nullptr;
@@ -130,15 +132,29 @@ BodyID PhysicsModule::CreateBody(const BodyDesc& desc) {
             return INVALID_BODY;
     }
 
-    // ── Build the Jolt body ────────────────────────────────────────────────
-    // is_static wins over is_kinematic. Kinematic bodies live on the DYNAMIC
-    // (moving) layer so they collide with dynamic bodies; Jolt itself skips
-    // kinematic-vs-static pairs since neither side can respond.
-    const JPH::ObjectLayer layer = desc.is_static ? Layers::STATIC : Layers::DYNAMIC;
+    // ── Motion type ────────────────────────────────────────────────────────
+    // is_static wins over is_kinematic
+    MotionType motion = MotionType::Dynamic;
+    if (desc.is_static)         motion = MotionType::Static;
+    else if (desc.is_kinematic) motion = MotionType::Kinematic;
 
-    JPH::EMotionType motion = JPH::EMotionType::Dynamic;
-    if (desc.is_static)         motion = JPH::EMotionType::Static;
-    else if (desc.is_kinematic) motion = JPH::EMotionType::Kinematic;
+    JPH::EMotionType joltMotion = JPH::EMotionType::Dynamic;
+    if (motion == MotionType::Static)         joltMotion = JPH::EMotionType::Static;
+    else if (motion == MotionType::Kinematic) joltMotion = JPH::EMotionType::Kinematic;
+
+    // ── Collision layer (Phase 29) ─────────────────────────────────────────
+    // Auto: World for static bodies, Dynamic otherwise. A moving body on World
+    // would fall through the level (World doesn't collide with World).
+    CollisionLayer layer = ResolveLayer(desc.layer, motion);
+    if (static_cast<uint32_t>(layer) >= COLLISION_LAYER_COUNT) {
+        printf("Physics: unknown CollisionLayer %u - using the default for the motion type\n",
+               static_cast<unsigned>(layer));
+        layer = ResolveLayer(CollisionLayer::Auto, motion);
+    }
+    if (layer == CollisionLayer::World && motion != MotionType::Static) {
+        printf("Physics: a moving body can't be on the World layer - using Dynamic\n");
+        layer = CollisionLayer::Dynamic;
+    }
 
     // Convert Euler degrees to a Jolt quaternion
     // Jolt uses radians; our convention is degrees
@@ -147,10 +163,10 @@ BodyID PhysicsModule::CreateBody(const BodyDesc& desc) {
                                                            desc.rotation.z * Math::TO_RAD));
 
     JPH::BodyCreationSettings settings(shape, JPH::RVec3(desc.position.x, desc.position.y, desc.position.z), rotation,
-                                       motion, layer);
+                                       joltMotion, Layers::ToJolt(layer));
 
     // Mass only matters for dynamic bodies
-    if (motion == JPH::EMotionType::Dynamic) settings.mMassPropertiesOverride.mMass = desc.mass;
+    if (joltMotion == JPH::EMotionType::Dynamic) settings.mMassPropertiesOverride.mMass = desc.mass;
 
     auto& bodyInterface = m_physicsSystem->GetBodyInterface();
     JPH::Body* body = bodyInterface.CreateBody(settings);
@@ -162,9 +178,10 @@ BodyID PhysicsModule::CreateBody(const BodyDesc& desc) {
 
     bodyInterface.AddBody(body->GetID(), JPH::EActivation::Activate);
 
-    // Register in our lookup table
+    // Register in our lookup tables
     const BodyID noxId = m_nextBodyID++;
     m_bodies[noxId] = body->GetID();
+    m_bodyByJolt[body->GetID().GetIndexAndSequenceNumber()] = noxId;
 
     return noxId;
 }
@@ -178,6 +195,7 @@ void PhysicsModule::DestroyBody(const BodyID id) {
     auto& bodyInterface = m_physicsSystem->GetBodyInterface();
     bodyInterface.RemoveBody(it->second);
     bodyInterface.DestroyBody(it->second);
+    m_bodyByJolt.erase(it->second.GetIndexAndSequenceNumber());
     m_bodies.erase(it);
 }
 
@@ -294,6 +312,92 @@ uint32_t PhysicsModule::GetDebugBodies(DebugBodyInfo* outBuffer, const uint32_t 
     }
 
     return count;
+}
+
+// ── Queries (Phase 29, Decision 5) ─────────────────────────────────────────
+
+BodyID PhysicsModule::ToNox(const JPH::BodyID& joltId) const {
+    const auto it = m_bodyByJolt.find(joltId.GetIndexAndSequenceNumber());
+    return it != m_bodyByJolt.end() ? it->second : INVALID_BODY;
+}
+
+bool PhysicsModule::PrepareQuery(const vec3& dir, const float maxDistance, const LayerMask mask,
+                                 JPH::Vec3& outDir) const {
+    if (!m_physicsSystem || maxDistance <= 0.f || (mask & LAYER_MASK_ALL) == 0) return false;
+
+    const float length = std::sqrt(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);
+    if (!(length > 1e-6f)) return false; // also rejects NaN
+    outDir = ToJPH(dir / length);
+    return true;
+}
+
+bool PhysicsModule::RayCast(const vec3& from, const vec3& dir, const float maxDistance, const LayerMask mask,
+                            RayHit* hit) {
+    JPH::Vec3 direction;
+    if (!PrepareQuery(dir, maxDistance, mask, direction)) return false;
+
+    // Jolt rays are origin + full-length direction; the hit fraction is
+    // relative to that length
+    const JPH::RRayCast ray{JPH::RVec3(from.x, from.y, from.z), direction * maxDistance};
+    JPH::RayCastResult  result;
+    const LayerMaskFilter layerFilter(mask);
+
+    if (!m_physicsSystem->GetNarrowPhaseQuery().CastRay(ray, result, JPH::BroadPhaseLayerFilter{}, layerFilter))
+        return false;
+    if (!hit) return true;
+
+    const JPH::RVec3 point = ray.GetPointOnRay(result.mFraction);
+    hit->body     = ToNox(result.mBodyID);
+    hit->point    = {point.GetX(), point.GetY(), point.GetZ()};
+    hit->distance = result.mFraction * maxDistance;
+    hit->normal   = FromJPH(-direction); // fallback if the body is gone
+
+    // The surface normal needs the body itself
+    const JPH::BodyLockRead lock(m_physicsSystem->GetBodyLockInterface(), result.mBodyID);
+    if (lock.Succeeded()) hit->normal = FromJPH(lock.GetBody().GetWorldSpaceSurfaceNormal(result.mSubShapeID2, point));
+
+    return true;
+}
+
+bool PhysicsModule::SphereCast(const vec3& from, const vec3& dir, const float maxDistance, const float radius,
+                               const LayerMask mask, RayHit* hit) {
+    JPH::Vec3 direction;
+    if (radius <= 0.f || !PrepareQuery(dir, maxDistance, mask, direction)) return false;
+
+    const JPH::RefConst<JPH::Shape> sphere = new JPH::SphereShape(radius);
+    const JPH::RShapeCast cast = JPH::RShapeCast::sFromWorldTransform(
+        sphere, JPH::Vec3::sReplicate(1.f), JPH::RMat44::sTranslation(JPH::RVec3(from.x, from.y, from.z)),
+        direction * maxDistance);
+
+    // A sphere that starts inside something must still report it (distance 0):
+    //  - CollideWithBackFaces: by default Jolt drops a hit whose surface faces
+    //    away from the cast direction, and from inside a box every face does —
+    //    so a camera starting in a wall would fly straight out through it
+    //  - ReturnDeepestPoint: that hit gets a usable normal (out of the deepest
+    //    penetration) instead of an arbitrary one
+    JPH::ShapeCastSettings settings;
+    settings.mBackFaceModeConvex = JPH::EBackFaceMode::CollideWithBackFaces;
+    settings.mReturnDeepestPoint = true;
+
+    JPH::ClosestHitCollisionCollector<JPH::CastShapeCollector> collector;
+    const LayerMaskFilter layerFilter(mask);
+
+    // Base offset zero: contact points come back in world space
+    m_physicsSystem->GetNarrowPhaseQuery().CastShape(cast, settings, JPH::RVec3::sZero(), collector,
+                                                     JPH::BroadPhaseLayerFilter{}, layerFilter);
+    if (!collector.HadHit()) return false;
+    if (!hit) return true;
+
+    const JPH::ShapeCastResult& result = collector.mHit;
+    hit->body     = ToNox(result.mBodyID2);
+    hit->point    = FromJPH(result.mContactPointOn2);
+    hit->distance = result.mFraction * maxDistance;
+
+    // The penetration axis points from the sphere into the surface
+    const JPH::Vec3 axis = result.mPenetrationAxis;
+    hit->normal = axis.LengthSq() > 1e-12f ? FromJPH(-axis.Normalized()) : FromJPH(-direction);
+
+    return true;
 }
 
 // ── Factory ────────────────────────────────────────────────────────────────

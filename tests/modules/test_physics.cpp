@@ -9,6 +9,7 @@
 static constexpr auto EPSILON = 1e-3f; // coarser than math tests - physics is approximate
 
 static bool Near(const float a, const float b) { return fabsf(a - b) < EPSILON; }
+static bool Near(const float a, const float b, const float eps) { return fabsf(a - b) < eps; }
 
 // ── Fixture ────────────────────────────────────────────────────────────────
 
@@ -314,5 +315,193 @@ TEST_SUITE("Physics - simulation") {
 
         p->Shutdown();
         f.mod.Destroy(p);
+    }
+}
+
+// ── Queries (Phase 29, Step 1) ─────────────────────────────────────────────
+// A static floor whose top is at y = 0, and helpers for a wall and a box.
+
+namespace {
+
+struct QueryWorld {
+    PhysicsFixture f;
+    IPhysics*      p = nullptr;
+
+    QueryWorld() {
+        p = f.Make();
+        REQUIRE(p != nullptr);
+        p->SetGravity({0.f, 0.f, 0.f}); // nothing should move while we query
+    }
+    ~QueryWorld() {
+        if (!p) return;
+        p->Shutdown();
+        f.mod.Destroy(p);
+    }
+
+    BodyID AddStaticBox(const vec3& position, const vec3& halfExtents) const {
+        BodyDesc desc;
+        desc.shape        = ShapeType::Box;
+        desc.position     = position;
+        desc.half_extents = halfExtents;
+        desc.is_static    = true;
+        return p->CreateBody(desc);
+    }
+
+    BodyID AddFloor() const { return AddStaticBox({0.f, -0.5f, 0.f}, {10.f, 0.5f, 10.f}); }
+
+    BodyID AddDynamicBox(const vec3& position, const CollisionLayer layer = CollisionLayer::Auto) const {
+        BodyDesc desc;
+        desc.shape        = ShapeType::Box;
+        desc.position     = position;
+        desc.half_extents = {0.5f, 0.5f, 0.5f};
+        desc.layer        = layer;
+        return p->CreateBody(desc);
+    }
+};
+
+constexpr LayerMask kWorld   = LayerBit(CollisionLayer::World);
+constexpr LayerMask kDynamic = LayerBit(CollisionLayer::Dynamic);
+
+} // namespace
+
+TEST_SUITE("Physics - queries") {
+    TEST_CASE("RayCast down hits the floor at the right point, normal and distance") {
+        QueryWorld w;
+        const BodyID floor = w.AddFloor();
+        REQUIRE(floor != INVALID_BODY);
+
+        RayHit hit;
+        REQUIRE(w.p->RayCast({1.f, 5.f, 2.f}, {0.f, -1.f, 0.f}, 10.f, kWorld, &hit));
+        CHECK(hit.body == floor);
+        CHECK(Near(hit.distance, 5.f));
+        CHECK(Near(hit.point.x, 1.f));
+        CHECK(Near(hit.point.y, 0.f));
+        CHECK(Near(hit.point.z, 2.f));
+        CHECK(Near(hit.normal.x, 0.f));
+        CHECK(Near(hit.normal.y, 1.f));
+        CHECK(Near(hit.normal.z, 0.f));
+    }
+
+    TEST_CASE("RayCast normalises dir: a long dir gives the same hit") {
+        QueryWorld w;
+        w.AddFloor();
+
+        RayHit hit;
+        REQUIRE(w.p->RayCast({0.f, 3.f, 0.f}, {0.f, -7.f, 0.f}, 10.f, kWorld, &hit));
+        CHECK(Near(hit.distance, 3.f));
+    }
+
+    TEST_CASE("RayCast misses: pointing away, or too short") {
+        QueryWorld w;
+        w.AddFloor();
+
+        RayHit hit;
+        CHECK_FALSE(w.p->RayCast({0.f, 5.f, 0.f}, {0.f, 1.f, 0.f}, 100.f, LAYER_MASK_ALL, &hit));
+        CHECK_FALSE(w.p->RayCast({0.f, 5.f, 0.f}, {0.f, -1.f, 0.f}, 4.f, LAYER_MASK_ALL, &hit));
+    }
+
+    TEST_CASE("RayCast with a mask without World ignores the floor") {
+        QueryWorld w;
+        w.AddFloor();
+
+        CHECK_FALSE(w.p->RayCast({0.f, 5.f, 0.f}, {0.f, -1.f, 0.f}, 10.f, kDynamic, nullptr));
+        CHECK(w.p->RayCast({0.f, 5.f, 0.f}, {0.f, -1.f, 0.f}, 10.f, kWorld | kDynamic, nullptr));
+    }
+
+    TEST_CASE("A box on the Dynamic layer is hit only when the mask includes Dynamic") {
+        QueryWorld w;
+        const BodyID box = w.AddDynamicBox({0.f, 1.f, -5.f}); // Auto -> Dynamic
+        REQUIRE(box != INVALID_BODY);
+        w.p->Step(1.f / 60.f);
+
+        CHECK_FALSE(w.p->RayCast({0.f, 1.f, 0.f}, {0.f, 0.f, -1.f}, 20.f, kWorld, nullptr));
+
+        RayHit hit;
+        REQUIRE(w.p->RayCast({0.f, 1.f, 0.f}, {0.f, 0.f, -1.f}, 20.f, kDynamic, &hit));
+        CHECK(hit.body == box);
+        CHECK(Near(hit.distance, 4.5f));
+        CHECK(Near(hit.normal.z, 1.f));
+    }
+
+    TEST_CASE("A moving body asked to be on World is put on Dynamic instead") {
+        QueryWorld w;
+        const BodyID box = w.AddDynamicBox({0.f, 1.f, -5.f}, CollisionLayer::World);
+        REQUIRE(box != INVALID_BODY);
+
+        CHECK_FALSE(w.p->RayCast({0.f, 1.f, 0.f}, {0.f, 0.f, -1.f}, 20.f, kWorld, nullptr));
+        CHECK(w.p->RayCast({0.f, 1.f, 0.f}, {0.f, 0.f, -1.f}, 20.f, kDynamic, nullptr));
+    }
+
+    TEST_CASE("An explicit layer is kept: a dynamic box on Enemy") {
+        QueryWorld w;
+        const BodyID box = w.AddDynamicBox({0.f, 1.f, -5.f}, CollisionLayer::Enemy);
+        REQUIRE(box != INVALID_BODY);
+
+        CHECK_FALSE(w.p->RayCast({0.f, 1.f, 0.f}, {0.f, 0.f, -1.f}, 20.f, kDynamic, nullptr));
+        CHECK(w.p->RayCast({0.f, 1.f, 0.f}, {0.f, 0.f, -1.f}, 20.f, LayerBit(CollisionLayer::Enemy), nullptr));
+    }
+
+    TEST_CASE("SphereCast stops a radius short of a wall") {
+        QueryWorld w;
+        const BodyID wall = w.AddStaticBox({5.f, 1.f, 0.f}, {0.5f, 5.f, 5.f}); // near face at x = 4.5
+        REQUIRE(wall != INVALID_BODY);
+
+        RayHit hit;
+        REQUIRE(w.p->SphereCast({0.f, 1.f, 0.f}, {1.f, 0.f, 0.f}, 20.f, 0.5f, kWorld, &hit));
+        CHECK(hit.body == wall);
+        CHECK(Near(hit.distance, 4.f, 0.02f));
+        CHECK(Near(hit.point.x, 4.5f, 0.02f));
+        CHECK(Near(hit.normal.x, -1.f, 0.02f));
+        CHECK(Near(hit.normal.y, 0.f, 0.02f));
+    }
+
+    TEST_CASE("SphereCast misses past maxDistance and respects the mask") {
+        QueryWorld w;
+        w.AddStaticBox({5.f, 1.f, 0.f}, {0.5f, 5.f, 5.f});
+
+        CHECK_FALSE(w.p->SphereCast({0.f, 1.f, 0.f}, {1.f, 0.f, 0.f}, 3.5f, 0.5f, kWorld, nullptr));
+        CHECK_FALSE(w.p->SphereCast({0.f, 1.f, 0.f}, {1.f, 0.f, 0.f}, 20.f, 0.5f, kDynamic, nullptr));
+    }
+
+    TEST_CASE("SphereCast starting inside a wall hits at distance 0") {
+        QueryWorld w;
+        w.AddStaticBox({0.f, 0.f, 0.f}, {1.f, 1.f, 1.f});
+
+        RayHit hit;
+        REQUIRE(w.p->SphereCast({0.f, 0.f, 0.f}, {1.f, 0.f, 0.f}, 5.f, 0.25f, kWorld, &hit));
+        CHECK(Near(hit.distance, 0.f));
+    }
+
+    TEST_CASE("Invalid query arguments return false without crashing") {
+        QueryWorld w;
+        w.AddFloor();
+        const vec3 from = {0.f, 5.f, 0.f};
+        const vec3 down = {0.f, -1.f, 0.f};
+
+        CHECK_FALSE(w.p->RayCast(from, {0.f, 0.f, 0.f}, 10.f, LAYER_MASK_ALL, nullptr)); // zero dir
+        CHECK_FALSE(w.p->RayCast(from, down, 0.f, LAYER_MASK_ALL, nullptr));             // no length
+        CHECK_FALSE(w.p->RayCast(from, down, 10.f, 0, nullptr));                         // empty mask
+        CHECK_FALSE(w.p->SphereCast(from, down, 10.f, 0.f, LAYER_MASK_ALL, nullptr));    // no radius
+        CHECK_FALSE(w.p->SphereCast(from, {0.f, 0.f, 0.f}, 10.f, 0.5f, LAYER_MASK_ALL, nullptr));
+    }
+
+    TEST_CASE("Queries before Init return false") {
+        PhysicsFixture f;
+        REQUIRE(f.mod.Valid());
+        IPhysics* p = f.mod.Create();
+        REQUIRE(p != nullptr);
+
+        CHECK_FALSE(p->RayCast({}, {0.f, -1.f, 0.f}, 10.f, LAYER_MASK_ALL, nullptr));
+        CHECK_FALSE(p->SphereCast({}, {0.f, -1.f, 0.f}, 10.f, 0.5f, LAYER_MASK_ALL, nullptr));
+
+        f.mod.Destroy(p);
+    }
+
+    TEST_CASE("A destroyed body is no longer hit") {
+        QueryWorld w;
+        const BodyID floor = w.AddFloor();
+        w.p->DestroyBody(floor);
+
+        CHECK_FALSE(w.p->RayCast({0.f, 5.f, 0.f}, {0.f, -1.f, 0.f}, 10.f, LAYER_MASK_ALL, nullptr));
     }
 }

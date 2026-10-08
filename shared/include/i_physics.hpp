@@ -7,8 +7,8 @@
 using BodyID = uint32_t;
 constexpr auto INVALID_BODY = UINT32_MAX;
 
-// ShapeType and MotionType live in types.hpp (shared with IScene's
-// RigidBodyComponent since Phase 14).
+// ShapeType, MotionType, CollisionLayer and LayerMask live in types.hpp
+// (shared with IScene's RigidBodyComponent).
 
 // ── BodyDesc ───────────────────────────────────────────────────────────────
 // POD descriptor passed to CreateBody. Safe to cross the DLL boundary.
@@ -16,6 +16,9 @@ constexpr auto INVALID_BODY = UINT32_MAX;
 //   Box     — half_extents
 //   Sphere  — radius
 //   Capsule — radius, half_height
+// layer: Auto = World for static bodies, Dynamic otherwise. A moving body on
+// the World layer is moved to Dynamic with a warning (World doesn't collide
+// with World, so it would fall through the level).
 struct BodyDesc {
     ShapeType shape = ShapeType::Box;
     vec3 position = {};
@@ -26,6 +29,22 @@ struct BodyDesc {
     float mass = 1.f; // Ignored for static bodies
     bool is_static = false; // Static bodies are unmovable
     bool is_kinematic = false; // Kinematic bodies move by velocity only; ignored if is_static is set
+    CollisionLayer layer = CollisionLayer::Auto;
+};
+
+// ── RayHit ─────────────────────────────────────────────────────────────────
+// Closest hit of a RayCast / SphereCast (Phase 29, Decision 5).
+//   body     — the body that was hit (INVALID_BODY for non-body hits, e.g.
+//              characters from Step 2)
+//   point    — world-space contact point on the surface that was hit
+//   normal   — world-space surface normal at that point, pointing out of it
+//   distance — how far the ray / sphere centre travelled along dir before
+//              the hit. For a sphere cast that is "a radius short" of a wall.
+struct RayHit {
+    BodyID body     = INVALID_BODY;
+    vec3   point    = {};
+    vec3   normal   = {};
+    float  distance = 0.f;
 };
 
 // ── DebugBodyInfo ──────────────────────────────────────────────────────────
@@ -80,4 +99,18 @@ struct IPhysics : IModule {
     // Returns the number of bodies written (≤ maxCount).
     // Safe to call any time after Init; does not step the simulation.
     virtual uint32_t GetDebugBodies(DebugBodyInfo* outBuffer, uint32_t maxCount) = 0;
+
+    // ── Queries (Phase 29) ─────────────────────────────────────────────────
+    // Closest hit only. dir doesn't have to be normalised (it is normalised
+    // here); a zero dir, maxDistance <= 0 or an empty mask returns false.
+    // Only bodies whose layer bit is in mask are hit. hit may be nullptr if
+    // you only need yes/no. Both see the world as of the last Step().
+
+    // A ray from `from` along dir, up to maxDistance
+    virtual bool RayCast(const vec3& from, const vec3& dir, float maxDistance, LayerMask mask, RayHit* hit) = 0;
+
+    // A sphere of `radius` swept from `from` along dir, up to maxDistance.
+    // A sphere that already overlaps something at `from` hits at distance 0.
+    virtual bool SphereCast(const vec3& from, const vec3& dir, float maxDistance, float radius, LayerMask mask,
+                            RayHit* hit) = 0;
 };

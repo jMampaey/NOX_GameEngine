@@ -5,20 +5,61 @@
 
 #include <unordered_map>
 
-// ── Layer IDs ──────────────────────────────────────────────────────────────
-// Jolt uses object layers and broad phase layers to filter collision pairs.
-// For Phase 8 we only need two layers: static geometry and dynamic bodies.
+// ── Object layers (Phase 29, Decision 6) ───────────────────────────────────
+// Jolt object layers are the CollisionLayer values one to one (Auto is
+// resolved before a body is created, so it never reaches Jolt).
+//
+// Collision matrix — symmetric, X = the pair collides:
+//
+//              World  Dynamic  Character  Enemy  Trigger
+//   World        .       X         X        X       .
+//   Dynamic      X       X         X        X       X
+//   Character    X       X         X        X       X
+//   Enemy        X       X         X        X       X
+//   Trigger      .       X         X        X       .
+//
+// World vs World: static geometry never needs contacts. Trigger only overlaps
+// moving things (triggers themselves come with the backlog item).
 namespace Layers {
-    static constexpr JPH::ObjectLayer STATIC = 0;
-    static constexpr JPH::ObjectLayer DYNAMIC = 1;
+    static constexpr JPH::uint COUNT = COLLISION_LAYER_COUNT;
+
+    constexpr JPH::ObjectLayer ToJolt(const CollisionLayer layer) { return static_cast<JPH::ObjectLayer>(layer); }
+
+    // Row of the matrix above as a LayerMask
+    constexpr LayerMask CollidesWith(const JPH::ObjectLayer layer) {
+        constexpr LayerMask moving = LayerBit(CollisionLayer::Dynamic) | LayerBit(CollisionLayer::Character) |
+                                     LayerBit(CollisionLayer::Enemy);
+        switch (static_cast<CollisionLayer>(layer)) {
+            case CollisionLayer::World:
+            case CollisionLayer::Trigger:   return moving;
+            case CollisionLayer::Dynamic:
+            case CollisionLayer::Character:
+            case CollisionLayer::Enemy:     return LAYER_MASK_ALL;
+            default:                        return 0;
+        }
+    }
+
+    constexpr bool PairCollides(const JPH::ObjectLayer a, const JPH::ObjectLayer b) {
+        return b < COUNT && (CollidesWith(a) & (1u << b)) != 0;
+    }
+}
+
+// Two broad-phase trees: one for things that never move (World), one for the
+// rest. Keeping static geometry in its own tree means it is rarely rebuilt.
+namespace BPLayers {
+    static constexpr JPH::BroadPhaseLayer NON_MOVING{0};
+    static constexpr JPH::BroadPhaseLayer MOVING{1};
     static constexpr JPH::uint COUNT = 2;
 }
 
-namespace BPLayers {
-    static constexpr JPH::BroadPhaseLayer STATIC{0};
-    static constexpr JPH::BroadPhaseLayer DYNAMIC{1};
-    static constexpr JPH::uint COUNT = 2;
+// Compile-time check that the matrix is symmetric — Jolt assumes it is
+constexpr bool LayerMatrixIsSymmetric() {
+    for (JPH::ObjectLayer a = 0; a < Layers::COUNT; ++a)
+        for (JPH::ObjectLayer b = 0; b < Layers::COUNT; ++b)
+            if (Layers::PairCollides(a, b) != Layers::PairCollides(b, a)) return false;
+    return true;
 }
+static_assert(LayerMatrixIsSymmetric(), "collision matrix must be symmetric");
 
 // ── Collision filter implementations ──────────────────────────────────────
 // Jolt requires concrete implementations of these three interfaces.
@@ -28,33 +69,45 @@ class BPLayerInterface final : public JPH::BroadPhaseLayerInterface {
 public:
     [[nodiscard]] JPH::uint GetNumBroadPhaseLayers() const override { return BPLayers::COUNT; }
 
-    [[nodiscard]] JPH::BroadPhaseLayer GetBroadPhaseLayer(JPH::ObjectLayer layer) const override {
-        return layer == Layers::STATIC ? BPLayers::STATIC : BPLayers::DYNAMIC;
+    [[nodiscard]] JPH::BroadPhaseLayer GetBroadPhaseLayer(const JPH::ObjectLayer layer) const override {
+        return layer == Layers::ToJolt(CollisionLayer::World) ? BPLayers::NON_MOVING : BPLayers::MOVING;
     }
 
 #if defined(JPH_EXTERNAL_PROFILE) || defined(JPH_PROFILE_ENABLED)
     const char* GetBroadPhaseLayerName(JPH::BroadPhaseLayer layer) const override {
-        return layer == BPLayers::STATIC ? "Static" : "Dynamic";
+        return layer == BPLayers::NON_MOVING ? "NonMoving" : "Moving";
     }
 #endif
 };
 
 class ObjectVsBPLayerFilter final : public JPH::ObjectVsBroadPhaseLayerFilter {
 public:
-    [[nodiscard]] bool ShouldCollide(JPH::ObjectLayer layer, JPH::BroadPhaseLayer bp) const override {
-        if (layer == Layers::STATIC) return bp == BPLayers::DYNAMIC;
-        if (layer == Layers::DYNAMIC) return true;
-        return false;
+    [[nodiscard]] bool ShouldCollide(const JPH::ObjectLayer layer, const JPH::BroadPhaseLayer bp) const override {
+        // The NON_MOVING tree only holds World; the MOVING tree holds every
+        // other layer, and every layer collides with at least one of those
+        if (bp == BPLayers::NON_MOVING) return Layers::PairCollides(layer, Layers::ToJolt(CollisionLayer::World));
+        return true;
     }
 };
 
 class ObjectLayerPairFilter final : public JPH::ObjectLayerPairFilter {
 public:
-    [[nodiscard]] bool ShouldCollide(JPH::ObjectLayer a, JPH::ObjectLayer b) const override {
-        if (a == Layers::STATIC) return b == Layers::DYNAMIC;
-        if (a == Layers::DYNAMIC) return true;
-        return false;
+    [[nodiscard]] bool ShouldCollide(const JPH::ObjectLayer a, const JPH::ObjectLayer b) const override {
+        return a < Layers::COUNT && Layers::PairCollides(a, b);
     }
+};
+
+// Query filter: only layers whose bit is in the mask
+class LayerMaskFilter final : public JPH::ObjectLayerFilter {
+public:
+    explicit LayerMaskFilter(const LayerMask mask) : m_mask(mask) {}
+
+    [[nodiscard]] bool ShouldCollide(const JPH::ObjectLayer layer) const override {
+        return layer < Layers::COUNT && (m_mask & (1u << layer)) != 0;
+    }
+
+private:
+    LayerMask m_mask;
 };
 
 // ── PhysicsModule ──────────────────────────────────────────────────────────
@@ -75,6 +128,10 @@ public:
     void SetGravity(const vec3& gravity) override;
     uint32_t GetDebugBodies(DebugBodyInfo* outBuffer, uint32_t maxCount) override;
 
+    bool RayCast(const vec3& from, const vec3& dir, float maxDistance, LayerMask mask, RayHit* hit) override;
+    bool SphereCast(const vec3& from, const vec3& dir, float maxDistance, float radius, LayerMask mask,
+                    RayHit* hit) override;
+
 private:
     // ── Jolt globals (initialized once per process) ────────────────────────
     // Jolt requires RegisterDefaultAllocator / Factory::CreateInstance to be
@@ -93,11 +150,19 @@ private:
 
     // ── Body tracking ──────────────────────────────────────────────────────
     // Maps our BodyID (uint32_t) to Jolt's JPH::BodyID so we can look up
-    // bodies by our own handle without leaking Jolt types across the boundary
+    // bodies by our own handle without leaking Jolt types across the boundary.
+    // The reverse map turns a query hit back into our handle.
     uint32_t m_nextBodyID = 0;
     std::unordered_map<BodyID, JPH::BodyID> m_bodies;
+    std::unordered_map<JPH::uint32, BodyID> m_bodyByJolt; // key: JPH::BodyID::GetIndexAndSequenceNumber()
 
     // ── Helpers ────────────────────────────────────────────────────────────
     static JPH::Vec3 ToJPH(const vec3& v) { return {v.x, v.y, v.z}; }
     static vec3 FromJPH(JPH::Vec3Arg v) { return {v.GetX(), v.GetY(), v.GetZ()}; }
+
+    BodyID ToNox(const JPH::BodyID& joltId) const;
+
+    // Shared validation for both casts: normalises dir, false if the query
+    // can't hit anything
+    bool PrepareQuery(const vec3& dir, float maxDistance, LayerMask mask, JPH::Vec3& outDir) const;
 };

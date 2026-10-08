@@ -85,6 +85,38 @@ enum class MotionType : uint32_t {
     Kinematic
 };
 
+// ── Collision layers (Phase 29, Decision 6) ────────────────────────────────
+// A fixed set; the collision matrix lives in the physics module.
+//   World     — static level geometry
+//   Dynamic   — moving props (dynamic and kinematic bodies)
+//   Character — character controllers
+//   Enemy     — reserved for enemies
+//   Trigger   — reserved for trigger volumes (backlog)
+//   Auto      — not a real layer: "pick from the motion type" (Static → World,
+//               anything else → Dynamic). The default, so scenes saved before
+//               Phase 29 load unchanged. Queries never see it.
+enum class CollisionLayer : uint32_t {
+    World,
+    Dynamic,
+    Character,
+    Enemy,
+    Trigger,
+    Auto
+};
+
+constexpr uint32_t COLLISION_LAYER_COUNT = 5; // real layers, Auto excluded
+
+// One bit per CollisionLayer, for queries
+using LayerMask = uint32_t;
+constexpr LayerMask LayerBit(const CollisionLayer layer) { return 1u << static_cast<uint32_t>(layer); }
+constexpr LayerMask LAYER_MASK_ALL = (1u << COLLISION_LAYER_COUNT) - 1u;
+
+// Resolves Auto; real layers are returned as they are
+constexpr CollisionLayer ResolveLayer(const CollisionLayer layer, const MotionType motion) {
+    if (layer != CollisionLayer::Auto) return layer;
+    return motion == MotionType::Static ? CollisionLayer::World : CollisionLayer::Dynamic;
+}
+
 // ── Math types ─────────────────────────────────────────────────────────────
 // Plain POD structs — safe to pass across DLL boundaries.
 
@@ -294,12 +326,14 @@ struct CameraDesc {
 //   Sphere  — radius
 //   Capsule — radius, halfHeight (half the cylinder part)
 // mass is ignored for static bodies.
+// layer: Auto picks World for static bodies, Dynamic for the rest (Phase 29).
 // NOTE: POD struct — safe to pass across DLL boundaries.
 struct RigidBodyDesc {
-    ShapeType  shape       = ShapeType::Box;
-    MotionType motion      = MotionType::Dynamic;
-    vec3       halfExtents = {0.5f, 0.5f, 0.5f};
-    float      radius      = 0.5f;
-    float      halfHeight  = 0.5f;
-    float      mass        = 1.f;
+    ShapeType      shape       = ShapeType::Box;
+    MotionType     motion      = MotionType::Dynamic;
+    vec3           halfExtents = {0.5f, 0.5f, 0.5f};
+    float          radius      = 0.5f;
+    float          halfHeight  = 0.5f;
+    float          mass        = 1.f;
+    CollisionLayer layer       = CollisionLayer::Auto;
 };
