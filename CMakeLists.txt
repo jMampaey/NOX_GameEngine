@@ -24,6 +24,9 @@ add_library(engine.interfaces INTERFACE
         shared/include/i_scripting.hpp
         shared/include/i_physics.hpp
         shared/include/i_audio.hpp
+        shared/include/i_platform.hpp
+        shared/include/i_input.hpp               # Phase 28: input actions
+        shared/include/input_bindings.hpp        # Phase 28: bindings as text (project settings)
         shared/include/module_loader.hpp
         shared/include/game_context.hpp
         shared/include/nox_mesh.hpp
@@ -88,6 +91,7 @@ endif()
 
 # ── Engine modules ─────────────────────────────────────────────────────────
 add_subdirectory(engine/platform)
+add_subdirectory(engine/input)
 add_subdirectory(engine/core)
 add_subdirectory(engine/renderer)
 add_subdirectory(engine/scene)

@@ -4,8 +4,10 @@
 #include <d3d12.h>
 
 #include "editor_panel.hpp"
+#include "i_platform.hpp"
 #include "i_renderer.hpp"
 #include "i_scene.hpp"
+#include "mouse_capture.hpp"
 #include "play_controller.hpp"
 #include "i_debug_draw.hpp"
 
@@ -23,15 +25,36 @@
 //       EndView();
 //   }
 // Draw() (the ImGui part) then shows the result.
+//
+// ── Game input focus (Phase 28, Step 5) ────────────────────────────────────
+// While playing, the game gets keyboard, mouse and gamepad input only while
+// the Game view has input focus — like Unreal's Play In Editor:
+//   - Play gives the Game view focus (when it is visible)
+//   - clicking the Game view while playing gives it focus again (the click
+//     itself doesn't reach the game: engine.input ignores keys held when
+//     input is enabled)
+//   - Shift+F1 releases it, as does Stop, hiding the Game view, or another
+//     window becoming active (Alt+Tab)
+// With focus, the cursor is hidden and locked (MouseCapture) and ImGui gets no
+// mouse or keyboard at all, so the editor's shortcuts, gizmos and camera
+// never see game input; without it, the game sees nothing.
+// UpdateInputFocus() runs once per frame in main.cpp, before input is enabled
+// or disabled for the frame.
 class GameViewPanel : public EditorPanel {
 public:
     GameViewPanel() : EditorPanel("Game") {}
+    ~GameViewPanel() { ReleaseInputFocus(); }
 
     void SetScene(IScene* scene) { m_scene = scene; }
     void SetRenderer(IRenderer* renderer) { m_renderer = renderer; }
 
     // Optional: coloured border while playing, and the tab comes to the front on Play
     void SetPlayController(PlayController* play) { m_play = play; }
+
+    // Input focus needs both: Shift+F1 is read from the platform (ImGui gets
+    // no keyboard while the game has focus), the cursor is locked to the window
+    void SetPlatform(IPlatform* platform) { m_platform = platform; }
+    void SetWindow(void* hwnd) { m_hwnd = hwnd; }
 
     // Optional: debug rendering in the Game view (the "Debug" toggle in its
     // toolbar). Off by default: the Game view shows what the player sees.
@@ -65,13 +88,26 @@ public:
     // False if there's no primary camera.
     bool GetCameraMatrices(mat4* outView, mat4* outProj) const;
 
+    // ── Game input focus ───────────────────────────────────────────────────
+    // Once per frame, before the frame's input is enabled / disabled:
+    // applies a requested focus, releases it when it must go, keeps the
+    // locked cursor in place
+    void UpdateInputFocus();
+    [[nodiscard]] bool HasInputFocus() const { return m_focused; }
+    void ReleaseInputFocus(); // safe when not focused; main.cpp calls it before ImGui shuts down
+
     void Draw() override;
 
 private:
+    void TakeInputFocus();
+    [[nodiscard]] bool IsPlaying() const { return m_play && !m_play->IsEditing(); }
+
     IScene*         m_scene    = nullptr;
     IRenderer*      m_renderer = nullptr;
     PlayController* m_play      = nullptr;
     IDebugDraw*     m_debugDraw = nullptr;
+    IPlatform*      m_platform  = nullptr;
+    void*           m_hwnd      = nullptr;
 
     ViewHandle                  m_view   = INVALID_VIEW;
     D3D12_CPU_DESCRIPTOR_HANDLE m_srvCpu = {};
@@ -81,4 +117,11 @@ private:
     bool   m_visible    = false; // drawn (not collapsed / hidden tab) last frame
     bool   m_srvValid   = false; // m_srvCpu holds the current target's SRV
     bool   m_wasEditing = true;  // for bringing the tab to the front on Play
+
+    // Input focus
+    MouseCapture m_capture;
+    bool         m_focused        = false;
+    bool         m_focusRequested = false; // Play started or the image was clicked: take focus next update
+    bool         m_releaseHeld    = false; // Shift+F1 was down last frame (edge detection)
+    bool         m_setImGuiFlags  = false; // we set NoMouse / NoKeyboard, so we clear them again
 };

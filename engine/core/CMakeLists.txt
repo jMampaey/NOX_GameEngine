@@ -49,6 +49,7 @@ target_sources(engine.systems.objects PRIVATE
         src/systems/play_session.cpp       # Phase 22: simulating a scene, shared by the editor and game.exe
         src/systems/project_settings.cpp   # Phase 22: moved from editor/src
         src/systems/engine_host.cpp        # Phase 22: module lifetime, shared by every host
+        src/systems/input_bindings.cpp     # Phase 28: the project's input bindings as text
 )
 
 target_link_libraries(engine.systems.objects

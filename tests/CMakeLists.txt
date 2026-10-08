@@ -30,6 +30,7 @@ target_sources(engine.tests PRIVATE
 
         # modules
         modules/test_platform_input.cpp      # Phase 28: input events, key names
+        modules/test_input.cpp               # Phase 28: actions, contexts, modifiers
         modules/test_renderer.cpp
         modules/test_scene.cpp
         modules/test_scene_components.cpp
@@ -85,6 +86,8 @@ target_sources(engine.tests PRIVATE
         systems/test_settings_persistence.cpp
         systems/test_play_controller_fixed_step.cpp
         systems/test_play_session.cpp
+        systems/test_input_bindings.cpp      # Phase 28: bindings text, applying it to engine.input
+        systems/test_binding_capture.cpp     # Phase 28: press to bind
 
         # shared helpers (headers — listed so they show up in the IDE)
         support/stub_renderer.hpp
@@ -114,6 +117,7 @@ target_sources(engine.tests PRIVATE
         "${CMAKE_SOURCE_DIR}/editor/src/user_settings.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/editor_state.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/editor_camera.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/binding_capture.cpp"
 )
 
 target_include_directories(engine.tests PRIVATE
@@ -142,6 +146,7 @@ target_link_libraries(engine.tests PRIVATE
 # function (garbage handles, crashes) instead of failing to compile.
 add_dependencies(engine.tests
         engine.platform
+        engine.input
         engine.renderer
         engine.scene
         engine.scripting
@@ -164,6 +169,7 @@ target_sources(engine.soak PRIVATE
         soak/test_undo_soak.cpp
         soak/test_settings_soak.cpp
         soak/test_engine_host_soak.cpp        # Phase 22: boot / play / shutdown, 40 rounds
+        soak/test_input_soak.cpp              # Phase 28: random input, rebinding, DLL reloads
         "${CMAKE_SOURCE_DIR}/editor/src/asset_database.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/asset_watcher.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/recycle_bin.cpp"
@@ -183,6 +189,7 @@ target_sources(engine.soak PRIVATE
 # (LoadLibraryA): build them along with the soak so they are never stale
 add_dependencies(engine.soak
         engine.platform
+        engine.input
         engine.renderer
         engine.scene
         engine.physics
@@ -244,7 +251,9 @@ target_link_libraries(engine.asan PRIVATE
 
 target_compile_options(engine.asan PRIVATE /fsanitize=address /Zi)
 
-# Register with CTest
+# Register with CTest. The soak tests get an "engine.soak: " prefix, so CI's
+# push job can leave them to the nightly run (ctest --exclude-regex engine\.soak):
+# without it their names are just the test case names and nothing matches.
 include(doctest)
 doctest_discover_tests(engine.tests)
-doctest_discover_tests(engine.soak)
+doctest_discover_tests(engine.soak TEST_PREFIX "engine.soak: ")

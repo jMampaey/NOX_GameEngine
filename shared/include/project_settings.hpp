@@ -2,8 +2,10 @@
 
 #include "settings.hpp"
 #include "types.hpp"
+#include "input_bindings.hpp"
 
 #include <string>
+#include <vector>
 
 // ── Project settings (Phase 21, Step 5; moved here in Phase 22) ────────────
 //
@@ -56,11 +58,31 @@ NOX_META(ProjectWindowSettings) {
     r.Meta(&ProjectWindowSettings::fullscreen).Tooltip("Borderless full screen in the standalone game");
 }
 
+// Phase 28: actions and bindings as text (format: input_bindings.hpp). The
+// editor applies them when Play starts, game.exe at startup. Edited as text
+// until the bindings editor (Phase 28, Step 5).
+constexpr uint32_t kProjectInputBindingsSize = 4096;
+
+struct ProjectInputSettings {
+    char bindings[kProjectInputBindingsSize] = NOX_DEFAULT_INPUT_BINDINGS;
+};
+NOX_SETTINGS(ProjectInputSettings, "settings.Project.Input", Project, "Project/Input", bindings)
+NOX_META(ProjectInputSettings) {
+    r.Meta(&ProjectInputSettings::bindings)
+        .Tooltip("Actions and their bindings, e.g. Jump: Button = Key(Space), Pad(A); applied when Play starts");
+}
+
 namespace ProjectSettings {
 
     // The startup scene as a full path under contentRoot (game/assets in the
     // editor, the packaged game's folder in game.exe), or empty if the
     // setting is empty
     std::string StartupScenePath(const SettingsRegistry& settings, const std::string& contentRoot);
+
+    // Parses settings.Project.Input and applies it to input (every earlier
+    // binding is replaced). Returns the number of actions; *warnings gets
+    // anything that was skipped.
+    uint32_t ApplyInputBindings(const SettingsRegistry& settings, IInput* input,
+                                std::vector<std::string>* warnings = nullptr);
 
 } // namespace ProjectSettings

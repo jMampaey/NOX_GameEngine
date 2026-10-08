@@ -5,6 +5,7 @@
 
 bool EngineHost::LoadModules(const EngineHostDesc& desc) {
     if (!m_platformMod.Load("engine.platform.dll", "CreatePlatform", "DestroyPlatform")) return false;
+    if (!m_inputMod.Load("engine.input.dll", "CreateInput", "DestroyInput")) return false;
     if (!m_rendererMod.Load("engine.renderer.dll", "CreateRenderer", "DestroyRenderer")) return false;
     if (!m_sceneMod.Load("engine.scene.dll", "CreateScene", "DestroyScene")) return false;
     if (desc.loadScripting && !m_scriptingMod.Load("engine.scripting.dll", "CreateScripting", "DestroyScripting"))
@@ -42,6 +43,15 @@ bool EngineHost::Start(const EngineHostDesc& desc) {
         }
     }
 
+    // ── Input (Phase 28): actions from the platform's events and the gamepad.
+    // No bindings yet: the host applies the project's (ProjectSettings::ApplyInputBindings)
+    m_input = m_inputMod.Create();
+    if (!m_input || !m_input->Init()) {
+        Log::Error("Failed to init input");
+        return false;
+    }
+    m_inputReady = true;
+
     // ── Renderer
     m_renderer = m_rendererMod.Create();
     if (!m_renderer || !m_renderer->Init(hwnd, m_width, m_height)) {
@@ -72,7 +82,7 @@ bool EngineHost::Start(const EngineHostDesc& desc) {
     }
     m_physicsReady = true;
 
-    // ── Audio
+    // ── Audio (no output device is not a failure: it runs silent)
     m_audio = m_audioMod.Create();
     if (!m_audio || !m_audio->Init(1.0f)) {
         Log::Error("Failed to init audio");
@@ -119,7 +129,15 @@ GameContext EngineHost::MakeGameContext() {
     ctx.materialRegistry = &materials;
     ctx.debugDraw        = m_debugDraw;
     ctx.components       = &components;
+    ctx.input            = m_input;
     return ctx;
+}
+
+void EngineHost::UpdateInput() {
+    if (!m_input || !m_inputReady || !m_platform) return;
+    const InputEvent* events = nullptr;
+    const uint32_t    count  = m_platform->GetInputEvents(&events);
+    m_input->Update(events, count);
 }
 
 void EngineHost::FlushAssets() {
@@ -200,6 +218,14 @@ void EngineHost::ShutdownModules() {
     if (m_renderer) {
         m_rendererMod.Destroy(m_renderer);
         m_renderer = nullptr;
+    }
+
+    // Input reads the platform's events: before the platform goes
+    if (m_input) {
+        if (m_inputReady) m_input->Shutdown();
+        m_inputMod.Destroy(m_input);
+        m_input      = nullptr;
+        m_inputReady = false;
     }
 
     if (m_platform) {

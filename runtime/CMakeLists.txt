@@ -43,6 +43,7 @@ endforeach()
 # engine.cooker is: the post-build step below runs it.
 add_dependencies(game.runtime
         engine.platform
+        engine.input
         engine.renderer
         engine.scene
         engine.physics

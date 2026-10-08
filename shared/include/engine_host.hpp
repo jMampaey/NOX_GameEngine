@@ -5,6 +5,7 @@
 #include "game_context.hpp"
 #include "i_audio.hpp"
 #include "i_debug_draw.hpp"
+#include "i_input.hpp"
 #include "i_physics.hpp"
 #include "i_platform.hpp"
 #include "i_renderer.hpp"
@@ -27,6 +28,8 @@
 //   InitAssetRegistries(dir)  point the mesh / texture / material registries
 //                             at the cooked-asset folder (absolute path)
 //   MakeGameContext()         the context game.dll gets, every pointer filled
+//   UpdateInput()             once per frame, right after PollEvents: the
+//                             window's input events into engine.input (Phase 28)
 //   FlushAssets()             once per frame, before BeginFrame: pending loads
 //                             and hot reloads, in the order they depend on
 //   Shutdown()                = ShutdownGame + ReleaseAssets + ShutdownModules
@@ -40,7 +43,7 @@
 //   ReleaseAssets()    the registries' GPU resources and debug draw, while
 //                      the renderer is alive
 //   ShutdownModules()  drains the GPU, then audio, physics, scene, renderer,
-//                      platform
+//                      input, platform
 // Every stage is safe to call twice and after a failed Start.
 //
 // Part of engine.systems.objects (editor, tests, game.exe). Main thread only.
@@ -73,6 +76,11 @@ public:
 
     [[nodiscard]] GameContext MakeGameContext();
 
+    // The platform's events since the last PollEvents into engine.input.
+    // Every frame, even while input is disabled (the editor outside Play), so
+    // input knows what is held when it is enabled again.
+    void UpdateInput();
+
     void FlushAssets();
 
     void ShutdownGame();
@@ -82,6 +90,7 @@ public:
 
     // ── Modules (nullptr until Start created them; debugDraw / scripting may stay null)
     [[nodiscard]] IPlatform*  Platform() const { return m_platform; }
+    [[nodiscard]] IInput*     Input() const { return m_input; }
     [[nodiscard]] IRenderer*  Renderer() const { return m_renderer; }
     [[nodiscard]] IScene*     Scene() const { return m_scene; }
     [[nodiscard]] IPhysics*   Physics() const { return m_physics; }
@@ -104,6 +113,7 @@ private:
     bool LoadModules(const EngineHostDesc& desc);
 
     ScopedModule<IPlatform>  m_platformMod;
+    ScopedModule<IInput>     m_inputMod;
     ScopedModule<IRenderer>  m_rendererMod;
     ScopedModule<IScene>     m_sceneMod;
     ScopedModule<IScripting> m_scriptingMod;
@@ -112,6 +122,7 @@ private:
     ScopedModule<IDebugDraw> m_debugDrawMod;
 
     IPlatform*  m_platform  = nullptr;
+    IInput*     m_input     = nullptr;
     IRenderer*  m_renderer  = nullptr;
     IScene*     m_scene     = nullptr;
     IScripting* m_scripting = nullptr;
@@ -120,6 +131,7 @@ private:
     IDebugDraw* m_debugDraw = nullptr;
 
     // Which modules got past Init — only those are shut down
+    bool m_inputReady    = false;
     bool m_rendererReady = false;
     bool m_physicsReady  = false;
     bool m_audioReady    = false;

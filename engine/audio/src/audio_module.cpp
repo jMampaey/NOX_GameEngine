@@ -4,7 +4,27 @@
 
 #include "audio_module.hpp"
 
+#include <Windows.h> // GetEnvironmentVariableA / SetEnvironmentVariableA (miniaudio includes it too)
+
 #include <ranges>
+
+namespace {
+
+// NOX_AUDIO_SILENT=1 (environment): start without an output device, without
+// trying one first. A failed device init (no backend, error -203) leaks
+// handles inside the audio stack each time it is tried, so:
+//   - CI sets it: its runners have no sound device
+//   - the first failure in a process sets it, so later Inits in the same
+//     process (an EngineHost boot soak, a reloaded engine.audio.dll) don't
+//     try again
+constexpr const char* kSilentVariable = "NOX_AUDIO_SILENT";
+
+bool SilentRequested() {
+    char value[8] = {};
+    return GetEnvironmentVariableA(kSilentVariable, value, sizeof(value)) > 0 && value[0] == '1';
+}
+
+} // namespace
 
 
 // ── IModule ────────────────────────────────────────────────────────────────
@@ -33,11 +53,19 @@ bool AudioModule::Init(const float masterVolume) {
     ma_engine_config config = ma_engine_config_init();
     config.listenerCount = 1;
 
-    ma_result result = ma_engine_init(&config, &m_engine);
+    const bool silentRequested = SilentRequested();
+    ma_result  result          = MA_NO_DEVICE;
+    if (!silentRequested) result = ma_engine_init(&config, &m_engine);
+
     if (result != MA_SUCCESS) {
         // No backend / no device (e.g. a CI runner): run silent instead of
         // failing the whole engine. noDevice needs an explicit format.
-        printf("Audio: no output device (error %d) - running silent\n", result);
+        if (silentRequested) {
+            printf("Audio: %s=1 - running silent\n", kSilentVariable);
+        } else {
+            printf("Audio: no output device (error %d) - running silent\n", result);
+            SetEnvironmentVariableA(kSilentVariable, "1"); // don't try (and leak) again in this process
+        }
 
         m_engine             = {};
         config               = ma_engine_config_init();

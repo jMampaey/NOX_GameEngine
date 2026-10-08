@@ -12,12 +12,14 @@
 #include "engine_host.hpp"
 #include "log_capture.hpp"
 #include "editor_ui.hpp"
+#include "input_bindings_editor.hpp"
 #include "game_context.hpp"
 #include "asset_reloader.hpp"
 #include "scene_serializer.hpp"
 #include "scene_assets.hpp"
 #include "render_system.hpp"
 #include "play_controller.hpp"
+#include "project_settings.hpp"
 #include "scene_document.hpp"
 #include "math.hpp"
 #include "log.hpp"
@@ -90,6 +92,7 @@ struct EditorApp {
     IScripting* scripting = nullptr;
     IAudio*     audio     = nullptr;
     IDebugDraw* debugDraw = nullptr;
+    IInput*     input     = nullptr;
 
     // ── D3D12 / ImGui resources ───────────────────────────────────────────
     ComPtr<ID3D12Device>              device;
@@ -105,13 +108,30 @@ struct EditorApp {
     PlayController playController; // Edit / Play / Paused
     SceneDocument  sceneDocument;  // current scene file + unsaved changes
     EditorUI       ui;
+    InputBindingsEditor bindingsEditor; // Project Settings > Project/Input (Phase 28)
     LogCapture*    logCapture = nullptr; // owned by main(), outlives the app
 
     // ── Window state ──────────────────────────────────────────────────────
     uint32_t win_width  = 1280;
     uint32_t win_height = 720;
 
+    // Play mode last frame: the bindings are applied again when Play starts
+    bool wasPlaying = false;
+
     // ─────────────────────────────────────────────────────────────────────
+
+    // settings.Project.Input into engine.input (Phase 28). At startup, and
+    // every time Play starts, so an edit in Project Settings applies on the
+    // next Play without a rebuild. Skipped parts become one warning toast.
+    void ApplyInputBindings() {
+        std::vector<std::string> warnings;
+        const uint32_t actions = ProjectSettings::ApplyInputBindings(ui.settings, input, &warnings);
+        for (const std::string& warning : warnings) Log::Warning("Input: {}", warning);
+        if (!warnings.empty())
+            ui.notifications.Push(ToastType::Warning, "Input bindings",
+                                  warnings.front() + (warnings.size() > 1 ? " (and more - see the Console)" : ""));
+        Log::Info("Input: {} action(s)", actions);
+    }
 
     bool Init() {
         // ── Engine modules ────────────────────────────────────────────────
@@ -134,6 +154,7 @@ struct EditorApp {
         scripting  = host.Scripting();
         audio      = host.Audio();
         debugDraw  = host.DebugDraw();
+        input      = host.Input();
         win_width  = host.Width();
         win_height = host.Height();
         g_hwnd     = static_cast<HWND>(platform->GetWindowHandle());
@@ -142,6 +163,9 @@ struct EditorApp {
             Log::Error("engine.scripting.dll did not start");
             return false;
         }
+
+        // Game input only while playing (Phase 28): off in Edit mode
+        input->SetEnabled(false);
 
         // ── D3D12 device ──────────────────────────────────────────────────
         device.Attach(static_cast<ID3D12Device*>(renderer->GetDevice()));
@@ -192,6 +216,16 @@ struct EditorApp {
             return false;
         }
 
+        // Project Settings > Project/Input: the bindings editor instead of one
+        // line of text. Press-to-bind reads keys from the platform and the pad
+        // from engine.input.
+        bindingsEditor.SetPlatform(platform);
+        bindingsEditor.SetInput(input);
+        ui.projectSettings.SetCustomDrawer("settings.Project.Input", [this](void* value) {
+            auto* settings = static_cast<ProjectInputSettings*>(value);
+            return bindingsEditor.Draw(settings->bindings, sizeof(settings->bindings));
+        });
+
         ui.SetScene(scene);
         ui.SetMaterialRegistry(&host.materials);
         ui.SetMeshRegistry(&host.meshes);
@@ -199,6 +233,8 @@ struct EditorApp {
         ui.SetPlatform(platform);
         ui.SetOffscreenHandles(offscreen_cpu, offscreen_gpu);
         ui.gameView.SetView(game_view, game_view_cpu, game_view_gpu);
+        ui.gameView.SetPlatform(platform); // game input focus: Shift+F1 (Phase 28)
+        ui.gameView.SetWindow(g_hwnd);
         ui.SetScripting(scripting);
         ui.SetDebugDraw(debugDraw);
         ui.SetLogCapture(logCapture);
@@ -238,6 +274,11 @@ struct EditorApp {
         // An old (v1 / v2) default scene: turn its materials table into assets
         // now that the editor has the asset pipeline and the document
         ui.MigrateLegacyMaterials();
+
+        // ── Input bindings ────────────────────────────────────────────────
+        // ui.Init loaded the project settings. Applied before game.dll starts,
+        // so its Init already sees the project's actions.
+        ApplyInputBindings();
 
         // ── Game ──────────────────────────────────────────────────────────
         // game.dll only adds behaviour now — it no longer creates the scene
@@ -282,6 +323,19 @@ struct EditorApp {
             perf_prev = perf_now;
 
             platform->PollEvents();
+
+            // ── Game input (Phase 28) ──────────────────────────────────────
+            // Only while playing (or paused) AND the Game view has input
+            // focus (Play gives it, a click on the Game view gives it back,
+            // Shift+F1 releases it). Play starting re-applies the project's
+            // bindings, so edits made in Edit mode take effect. Updated every
+            // frame, enabled or not, so input always knows what is held.
+            const bool playing = !playController.IsEditing();
+            if (playing && !wasPlaying) ApplyInputBindings();
+            wasPlaying = playing;
+            ui.gameView.UpdateInputFocus();
+            input->SetEnabled(playing && ui.gameView.HasInputFocus());
+            host.UpdateInput();
 
             // Window X / Alt+F4: ask about unsaved changes before leaving.
             // (Escape no longer quits — it cancels dialogs and popups now.)
@@ -328,6 +382,9 @@ struct EditorApp {
 
             // Game view: resize to its panel, re-copy its SRV if recreated
             ui.gameView.ResizeView();
+
+            // A press-to-bind whose page is no longer drawn stops listening
+            bindingsEditor.Tick();
 
             // ── Move the editor camera (matrices are set per view below) ──
             ui.Update(dt);
@@ -419,6 +476,9 @@ struct EditorApp {
         // back, while physics and the registries are all still alive
         if (!playController.IsEditing()) playController.Stop();
 
+        // Cursor back and ImGui's mouse / keyboard on, while ImGui still exists
+        ui.gameView.ReleaseInputFocus();
+
         // game.dll first, while every module it may use is alive
         host.ShutdownGame();
         scripting = nullptr;
@@ -428,17 +488,20 @@ struct EditorApp {
         host.ReleaseAssets(); // registries + debug draw, renderer still alive
         debugDraw = nullptr;
 
-        // Stop the asset watcher before draining the GPU
+        // Stop the asset watcher before draining the GPU (and give ImGui its
+        // keyboard back first, in case a press-to-bind was listening)
+        bindingsEditor.StopCapture();
         ui.Shutdown();
 
-        // Drains the GPU, then audio, physics, scene, renderer, platform.
-        // (The ImGui command list and heap are released with EditorApp, after
-        // the GPU is idle — same as before Phase 22.)
+        // Drains the GPU, then audio, physics, scene, renderer, input,
+        // platform. (The ImGui command list and heap are released with
+        // EditorApp, after the GPU is idle — same as before Phase 22.)
         host.ShutdownModules();
         platform = nullptr;
         renderer = nullptr;
         scene    = nullptr;
         audio    = nullptr;
+        input    = nullptr;
     }
 };
 

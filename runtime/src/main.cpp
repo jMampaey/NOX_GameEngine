@@ -3,13 +3,14 @@
 // The standalone game: no editor, no ImGui, no asset cooking, no hot reload.
 //
 //   1. Project settings from project.noxproject (next to the exe, or --project)
-//   2. Engine modules through EngineHost, window from the project settings
+//   2. Engine modules through EngineHost, window from the project settings,
+//      input bindings from the project settings (Phase 28)
 //   3. game.dll loaded directly (Decision G) — before the scene, so its
 //      components are registered when the scene is read (F7)
 //   4. The startup scene (or --scene), then a PlaySession: the game plays
 //      from the first frame
-//   5. Each frame: physics + game update, the scene drawn through its primary
-//      camera into a view, the view shown in the window (PresentView)
+//   5. Each frame: input, physics + game update, the scene drawn through its
+//      primary camera into a view, the view shown in the window (PresentView)
 //
 // Every path is relative to the content root (the folder holding the project
 // file), never to the source tree or the working directory (F10):
@@ -40,6 +41,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -164,6 +166,13 @@ struct Runtime {
 
         host.InitAssetRegistries((contentRoot / "assets").string().c_str());
 
+        // The project's actions and bindings (Phase 28). A binding that can't
+        // be read is skipped with a warning; the game still starts.
+        std::vector<std::string> warnings;
+        const uint32_t actions = ProjectSettings::ApplyInputBindings(settings, host.Input(), &warnings);
+        for (const std::string& warning : warnings) Log::Warning("Input: {}", warning);
+        Log::Info("Input: {} action(s)", actions);
+
         // The view the scene is drawn into; shown in the window by PresentView
         view = host.Renderer()->CreateView(host.Width(), host.Height());
         if (view == INVALID_VIEW) {
@@ -274,6 +283,7 @@ struct Runtime {
             previous = now;
 
             platform->PollEvents();
+            host.UpdateInput(); // this frame's input snapshot, before the game reads it
 
             // Window resized (or made full screen): swapchain and view follow.
             // Minimized (0 x 0): nothing to draw.
