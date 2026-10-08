@@ -3,12 +3,14 @@
 #include "module_loader.hpp"
 
 #include <cmath>
+#include <initializer_list>
 #include <string>
 #include <vector>
 
-// ── engine.input (Phase 28, Step 2) ────────────────────────────────────────
-// The real engine.input.dll, driven with hand-made platform events — no
-// window, no keyboard, so this runs on every CI runner.
+// ── engine.input (Phase 28, Steps 2 and 3) ─────────────────────────────────
+// The real engine.input.dll, driven with hand-made platform events and an
+// injected gamepad — no window, no keyboard, no controller, so this runs on
+// every CI runner (and a pad plugged into your PC doesn't change the result).
 
 namespace {
 
@@ -39,7 +41,12 @@ struct InputFixture {
         REQUIRE(input->AddBinding(gameplay, look, InputBinding::FromMouseDelta()));
         REQUIRE(input->AddBinding(gameplay, turn, InputBinding::FromKeyAxis(KeyCode::Q, KeyCode::E)));
         REQUIRE(input->PushContext(gameplay));
+
+        // Never the real controller: a disconnected pad unless a test sets one
+        Pad(GamepadState{});
     }
+
+    void Pad(const GamepadState& state) const { input->InjectGamepad(&state); }
 
     ~InputFixture() {
         if (input) {
@@ -60,6 +67,16 @@ InputEvent Down(const MouseButton b) { return {InputEventType::MouseDown, static
 InputEvent Up(const MouseButton b) { return {InputEventType::MouseUp, static_cast<uint32_t>(b)}; }
 InputEvent Delta(const float x, const float y) { return {InputEventType::MouseDelta, 0, x, y}; }
 InputEvent Wheel(const float notches) { return {InputEventType::MouseWheel, 0, 0.f, notches}; }
+
+InputEvent FocusLost() { return {InputEventType::FocusLost}; }
+InputEvent FocusGained() { return {InputEventType::FocusGained}; }
+
+GamepadState PadWith(std::initializer_list<GamepadButton> buttons) {
+    GamepadState pad;
+    pad.connected = true;
+    for (const GamepadButton b : buttons) pad.buttons |= 1u << static_cast<uint32_t>(b);
+    return pad;
+}
 
 bool Near(const float a, const float b) { return std::fabs(a - b) < 1e-4f; }
 
@@ -356,6 +373,191 @@ TEST_SUITE("Input - enable and reload") {
         f.input->ClearBindings();
         CHECK_FALSE(f.input->IsContextActive(f.gameplay));
         f.Frame({Down(KeyCode::Space)});
+        CHECK_FALSE(f.input->Pressed(f.jump));
+    }
+}
+
+TEST_SUITE("Input - gamepad") {
+    TEST_CASE("Button and axis names map back to themselves") {
+        for (uint32_t i = 0; i < static_cast<uint32_t>(GamepadButton::Count); ++i) {
+            const auto  button = static_cast<GamepadButton>(i);
+            const char* name   = GamepadButtonName(button);
+            REQUIRE(name != nullptr);
+            GamepadButton back = GamepadButton::Count;
+            CHECK(GamepadButtonFromName(name, &back));
+            CHECK(back == button);
+        }
+        for (uint32_t i = 0; i < static_cast<uint32_t>(GamepadAxis::Count); ++i) {
+            const auto  axis = static_cast<GamepadAxis>(i);
+            const char* name = GamepadAxisName(axis);
+            REQUIRE(name != nullptr);
+            GamepadAxis back = GamepadAxis::Count;
+            CHECK(GamepadAxisFromName(name, &back));
+            CHECK(back == axis);
+        }
+        GamepadButton unused = GamepadButton::A;
+        CHECK_FALSE(GamepadButtonFromName("Z", &unused));
+    }
+
+    TEST_CASE("A button - pressed, held, released from two readings") {
+        InputFixture f;
+        REQUIRE(f.input->AddBinding(f.gameplay, f.jump, InputBinding::FromGamepadButton(GamepadButton::A)));
+
+        f.Pad(PadWith({GamepadButton::A}));
+        f.Frame();
+        CHECK(f.input->IsGamepadConnected());
+        CHECK(f.input->Pressed(f.jump));
+        f.Frame();
+        CHECK_FALSE(f.input->Pressed(f.jump));
+        CHECK(f.input->Held(f.jump));
+
+        f.Pad(PadWith({}));
+        f.Frame();
+        CHECK(f.input->Released(f.jump));
+    }
+
+    TEST_CASE("Keyboard and gamepad on one action") {
+        InputFixture f;
+        REQUIRE(f.input->AddBinding(f.gameplay, f.jump, InputBinding::FromGamepadButton(GamepadButton::A)));
+
+        f.Pad(PadWith({GamepadButton::A}));
+        f.Frame({Down(KeyCode::Space)});
+        CHECK(f.input->Pressed(f.jump));
+        f.Pad(PadWith({}));
+        f.Frame();
+        CHECK(f.input->Held(f.jump)); // Space still down
+        f.Frame({Up(KeyCode::Space)});
+        CHECK(f.input->Released(f.jump));
+    }
+
+    TEST_CASE("Stick - dead zone by default, full range outside it") {
+        InputFixture f;
+        REQUIRE(f.input->AddBinding(f.gameplay, f.move, InputBinding::FromGamepadAxis(GamepadAxis::LeftStick)));
+
+        GamepadState pad = PadWith({});
+        pad.leftStick    = {0.1f, 0.15f}; // resting drift
+        f.Pad(pad);
+        f.Frame();
+        CHECK(f.input->Axis2D(f.move).x == 0.f);
+        CHECK(f.input->Axis2D(f.move).y == 0.f);
+
+        pad.leftStick = {0.f, 1.f};
+        f.Pad(pad);
+        f.Frame();
+        CHECK(Near(f.input->Axis2D(f.move).y, 1.f));
+
+        pad.leftStick = {0.62f, 0.f}; // (0.62 - 0.24) / (1 - 0.24) = 0.5
+        f.Pad(pad);
+        f.Frame();
+        CHECK(Near(f.input->Axis2D(f.move).x, 0.5f));
+    }
+
+    TEST_CASE("Stick and WASD on one action - the stronger one wins") {
+        InputFixture f;
+        REQUIRE(f.input->AddBinding(f.gameplay, f.move, InputBinding::FromGamepadAxis(GamepadAxis::LeftStick)));
+        GamepadState pad = PadWith({});
+        pad.leftStick    = {-0.5f, 0.f};
+        f.Pad(pad);
+        f.Frame({Down(KeyCode::W)});
+        CHECK(f.input->Axis2D(f.move).y == 1.f);
+        CHECK(f.input->Axis2D(f.move).x == 0.f);
+    }
+
+    TEST_CASE("Triggers - an axis and a button") {
+        InputFixture f;
+        const ActionId attack = f.input->DefineAction("Attack", ActionType::Button);
+        const ActionId aim    = f.input->DefineAction("Aim", ActionType::Axis1D);
+        REQUIRE(f.input->AddBinding(f.gameplay, attack, InputBinding::FromGamepadButton(GamepadButton::RightTrigger)));
+        REQUIRE(f.input->AddBinding(f.gameplay, aim, InputBinding::FromGamepadAxis(GamepadAxis::LeftTrigger)));
+
+        GamepadState pad = PadWith({});
+        pad.rightTrigger = 0.05f; // under the trigger threshold
+        pad.leftTrigger  = 0.75f;
+        f.Pad(pad);
+        f.Frame();
+        CHECK_FALSE(f.input->Held(attack));
+        CHECK(Near(f.input->Axis1D(aim), 0.75f));
+
+        pad.rightTrigger = 0.6f;
+        f.Pad(pad);
+        f.Frame();
+        CHECK(f.input->Pressed(attack));
+    }
+
+    TEST_CASE("Unplugging releases what was held") {
+        InputFixture f;
+        REQUIRE(f.input->AddBinding(f.gameplay, f.jump, InputBinding::FromGamepadButton(GamepadButton::A)));
+        f.Pad(PadWith({GamepadButton::A}));
+        f.Frame();
+        REQUIRE(f.input->Held(f.jump));
+
+        f.Pad(GamepadState{}); // connected = false
+        f.Frame();
+        CHECK_FALSE(f.input->IsGamepadConnected());
+        CHECK(f.input->Released(f.jump));
+    }
+
+    TEST_CASE("No focus, no gamepad - and a button held through it stays ignored") {
+        InputFixture f;
+        REQUIRE(f.input->AddBinding(f.gameplay, f.jump, InputBinding::FromGamepadButton(GamepadButton::A)));
+        REQUIRE(f.input->AddBinding(f.gameplay, f.move, InputBinding::FromGamepadAxis(GamepadAxis::LeftStick)));
+
+        GamepadState pad = PadWith({GamepadButton::A});
+        pad.leftStick    = {0.f, 1.f};
+        f.Pad(pad);
+        f.Frame();
+        REQUIRE(f.input->Held(f.jump));
+
+        f.Frame({FocusLost()});
+        CHECK(f.input->Released(f.jump));
+        CHECK(f.input->Axis2D(f.move).y == 0.f);
+        CHECK(f.input->IsGamepadConnected()); // still plugged in
+
+        f.Frame();
+        CHECK_FALSE(f.input->Pressed(f.jump));
+
+        f.Frame({FocusGained()}); // A still held: not a new press
+        CHECK_FALSE(f.input->Pressed(f.jump));
+        CHECK_FALSE(f.input->Held(f.jump));
+        CHECK(f.input->Axis2D(f.move).y == 1.f); // the stick reads again
+
+        f.Pad(PadWith({}));
+        f.Frame();
+        CHECK_FALSE(f.input->Released(f.jump));
+        f.Pad(PadWith({GamepadButton::A}));
+        f.Frame();
+        CHECK(f.input->Pressed(f.jump));
+    }
+
+    TEST_CASE("Disabled input ignores the pad, and a held button stays ignored after enabling") {
+        InputFixture f;
+        REQUIRE(f.input->AddBinding(f.gameplay, f.jump, InputBinding::FromGamepadButton(GamepadButton::A)));
+        f.input->SetEnabled(false);
+        f.Pad(PadWith({GamepadButton::A}));
+        f.Frame();
+        CHECK_FALSE(f.input->Held(f.jump));
+
+        f.input->SetEnabled(true);
+        f.Frame();
+        CHECK_FALSE(f.input->Pressed(f.jump));
+        f.Pad(PadWith({}));
+        f.Frame();
+        f.Pad(PadWith({GamepadButton::A}));
+        f.Frame();
+        CHECK(f.input->Pressed(f.jump));
+    }
+
+    TEST_CASE("A context on top hides the gamepad inputs it binds") {
+        InputFixture f;
+        const ActionId  confirm = f.input->DefineAction("Confirm", ActionType::Button);
+        const ContextId menu    = f.input->DefineContext("Menu");
+        REQUIRE(f.input->AddBinding(f.gameplay, f.jump, InputBinding::FromGamepadButton(GamepadButton::A)));
+        REQUIRE(f.input->AddBinding(menu, confirm, InputBinding::FromGamepadButton(GamepadButton::A)));
+        REQUIRE(f.input->PushContext(menu));
+
+        f.Pad(PadWith({GamepadButton::A}));
+        f.Frame();
+        CHECK(f.input->Pressed(confirm));
         CHECK_FALSE(f.input->Pressed(f.jump));
     }
 }

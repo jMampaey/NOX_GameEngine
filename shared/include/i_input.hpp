@@ -5,6 +5,7 @@
 #include "types.hpp"
 
 #include <cstdint>
+#include <cstring>
 
 // ── Input actions (Phase 28) ───────────────────────────────────────────────
 // Gameplay code asks about actions ("Jump", "Move"), never about keys. The
@@ -40,6 +41,83 @@ constexpr uint32_t InputHash(const char* name) {
 constexpr ActionId  InputAction(const char* name) { return InputHash(name); }
 constexpr ContextId InputContext(const char* name) { return InputHash(name); }
 
+// ── Gamepad (Phase 28, Step 3) ─────────────────────────────────────────────
+// One pad: the first connected XInput controller (Xbox pads; PlayStation pads
+// through Steam Input / DS4Windows). Names are what bindings are saved as.
+#define NOX_GAMEPAD_BUTTONS(BUTTON)                                                 \
+    BUTTON(A) BUTTON(B) BUTTON(X) BUTTON(Y)                                         \
+    BUTTON(LeftShoulder) BUTTON(RightShoulder) BUTTON(Back) BUTTON(Start)           \
+    BUTTON(LeftStickPress) BUTTON(RightStickPress)                                  \
+    BUTTON(DpadUp) BUTTON(DpadDown) BUTTON(DpadLeft) BUTTON(DpadRight)              \
+    BUTTON(LeftTrigger) BUTTON(RightTrigger)
+
+enum class GamepadButton : uint32_t {
+#define NOX_GAMEPAD_BUTTON_ENUM(name) name,
+    NOX_GAMEPAD_BUTTONS(NOX_GAMEPAD_BUTTON_ENUM)
+#undef NOX_GAMEPAD_BUTTON_ENUM
+    Count
+};
+
+// LeftStick / RightStick are 2D (-1..1, +y = pushed up); triggers are 0..1
+enum class GamepadAxis : uint32_t {
+    LeftStick, RightStick, LeftTrigger, RightTrigger,
+    Count
+};
+
+inline const char* GamepadButtonName(const GamepadButton button) {
+    static constexpr const char* kNames[] = {
+#define NOX_GAMEPAD_BUTTON_NAME(name) #name,
+        NOX_GAMEPAD_BUTTONS(NOX_GAMEPAD_BUTTON_NAME)
+#undef NOX_GAMEPAD_BUTTON_NAME
+    };
+    const auto index = static_cast<uint32_t>(button);
+    return index < static_cast<uint32_t>(GamepadButton::Count) ? kNames[index] : nullptr;
+}
+
+inline bool GamepadButtonFromName(const char* name, GamepadButton* out) {
+    if (!name || !out) return false;
+    for (uint32_t i = 0; i < static_cast<uint32_t>(GamepadButton::Count); ++i) {
+        if (std::strcmp(GamepadButtonName(static_cast<GamepadButton>(i)), name) == 0) {
+            *out = static_cast<GamepadButton>(i);
+            return true;
+        }
+    }
+    return false;
+}
+
+inline const char* GamepadAxisName(const GamepadAxis axis) {
+    switch (axis) {
+        case GamepadAxis::LeftStick:    return "LeftStick";
+        case GamepadAxis::RightStick:   return "RightStick";
+        case GamepadAxis::LeftTrigger:  return "LeftTrigger";
+        case GamepadAxis::RightTrigger: return "RightTrigger";
+        default:                        return nullptr;
+    }
+}
+
+inline bool GamepadAxisFromName(const char* name, GamepadAxis* out) {
+    if (!name || !out) return false;
+    for (uint32_t i = 0; i < static_cast<uint32_t>(GamepadAxis::Count); ++i) {
+        if (std::strcmp(GamepadAxisName(static_cast<GamepadAxis>(i)), name) == 0) {
+            *out = static_cast<GamepadAxis>(i);
+            return true;
+        }
+    }
+    return false;
+}
+
+// One reading of the pad. Raw values: dead zones belong to the bindings.
+// buttons: bit (1 << GamepadButton). The trigger "buttons" are derived by
+// engine.input from the trigger values, so a source doesn't have to set them.
+struct GamepadState {
+    bool     connected    = false;
+    uint32_t buttons      = 0;
+    vec2     leftStick;
+    vec2     rightStick;
+    float    leftTrigger  = 0.f;
+    float    rightTrigger = 0.f;
+};
+
 enum class ActionType : uint8_t {
     Button, // Pressed / Held / Released; analog bindings count as held past 0.5
     Axis1D, // a float (Axis1D); keys give -1 / 0 / +1
@@ -54,6 +132,8 @@ enum class BindingSource : uint8_t {
     KeyAxis2D,    // keys[0..3] = up, down, left, right           -> (right - left, up - down)
     MouseDelta,   // raw mouse movement this frame, in counts     -> (dx, dy), +y = mouse moved down
     MouseWheel,   // wheel notches this frame                     -> x = vertical (+ away from user), y = horizontal
+    GamepadButton, // keys[0] = GamepadButton                     -> x = 0 or 1
+    GamepadAxis,   // keys[0] = GamepadAxis                       -> stick (x, y) or trigger x = 0..1
 };
 
 enum BindingFlags : uint8_t {
@@ -117,6 +197,24 @@ struct InputBinding {
         b.source = BindingSource::MouseWheel;
         return b;
     }
+
+    static InputBinding FromGamepadButton(const GamepadButton button) {
+        InputBinding b;
+        b.source  = BindingSource::GamepadButton;
+        b.keys[0] = static_cast<uint32_t>(button);
+        return b;
+    }
+
+    // Sticks drift at rest: the default dead zone is XInput's recommended
+    // left-stick value (7849 / 32767). Triggers default to none.
+    static InputBinding FromGamepadAxis(const GamepadAxis axis, const float deadZone = -1.f) {
+        InputBinding b;
+        b.source   = BindingSource::GamepadAxis;
+        b.keys[0]  = static_cast<uint32_t>(axis);
+        const bool stick = axis == GamepadAxis::LeftStick || axis == GamepadAxis::RightStick;
+        b.deadZone = deadZone >= 0.f ? deadZone : (stick ? 0.24f : 0.f);
+        return b;
+    }
 };
 
 // ── IInput ─────────────────────────────────────────────────────────────────
@@ -155,6 +253,15 @@ struct IInput : IModule {
     // editor focus (Step 5).
     virtual void SetEnabled(bool enabled) = 0;
     virtual bool IsEnabled() const = 0;
+
+    // ── Gamepad ────────────────────────────────────────────────────────────
+    // Update polls the pad itself. Inject replaces the real pad with this
+    // state from the next Update on (tests, replays); nullptr goes back to
+    // the real pad. The pad is ignored while the window doesn't have focus
+    // (FocusLost .. FocusGained events): a game in the background must not
+    // react to a controller.
+    virtual void InjectGamepad(const GamepadState* state) = 0;
+    virtual bool IsGamepadConnected() const = 0;
 
     // ── Queries (game code) ────────────────────────────────────────────────
     // Unknown actions answer false / 0.

@@ -1,14 +1,17 @@
 # engine/input/ (Phase 28)
 #
-# Actions from platform input events. No Win32 and no device code here: the
-# platform (keyboard, mouse) and, from Step 3, XInput feed it events, so the
-# whole module is tested with hand-made events.
+# Actions from platform input events (keyboard, mouse) and the gamepad.
+# The only device code is xinput_gamepad.cpp; XInput is loaded at runtime, so
+# nothing extra is linked and a PC without it simply has no gamepad. Tests
+# drive the module with hand-made events and InjectGamepad.
 
 add_library(engine.input SHARED)
 
 target_sources(engine.input PRIVATE
         src/input_module.cpp
         src/input_module.hpp
+        src/xinput_gamepad.cpp
+        src/xinput_gamepad.hpp
 )
 
 target_include_directories(engine.input PRIVATE

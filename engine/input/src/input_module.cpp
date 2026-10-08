@@ -31,7 +31,14 @@ void InputModule::Shutdown() {
     m_stack.clear();
     for (DigitalState& key : m_keys) key = {};
     for (DigitalState& button : m_buttons) button = {};
-    m_mouseDelta = {};
+    for (DigitalState& button : m_padButtons) button = {};
+    m_pad         = {};
+    m_padConnected = false;
+    m_injected    = {};
+    m_useInjected = false;
+    m_hasFocus    = true;
+    m_padStaleOnFocus = false;
+    m_mouseDelta  = {};
     m_wheel      = {};
     m_enabled        = true;
     m_releasePending = false;
@@ -97,8 +104,18 @@ void InputModule::ClearBindings() {
     m_stack.clear();
 
     // A key held across a reload must not press the newly bound action
+    MarkHeldStale();
+}
+
+void InputModule::MarkHeldStale() {
     for (DigitalState& key : m_keys) key.stale |= key.held;
     for (DigitalState& button : m_buttons) button.stale |= button.held;
+    for (DigitalState& button : m_padButtons) button.stale |= button.held;
+}
+
+void InputModule::InjectGamepad(const GamepadState* state) {
+    m_useInjected = state != nullptr;
+    m_injected    = state ? *state : GamepadState{};
 }
 
 // ── Context stack ──────────────────────────────────────────────────────────
@@ -129,6 +146,12 @@ void InputModule::Update(const InputEvent* events, const uint32_t count) {
     if (events)
         for (uint32_t i = 0; i < count; ++i) ApplyEvent(events[i]);
 
+    // The pad after the events, so this frame's focus change applies to it
+    GamepadState pad;
+    if (m_useInjected) pad = m_injected;
+    else m_xinput.Poll(&pad);
+    ApplyGamepad(pad);
+
     if (!m_enabled) {
         // SetEnabled(false) released every held action: that Released is
         // this frame's answer (the host disables, then updates, then the game
@@ -154,14 +177,14 @@ void InputModule::SetEnabled(const bool enabled) {
         m_releasePending = false;
         // Held while disabled (e.g. the click that focused the Game view):
         // ignored until released
-        for (DigitalState& key : m_keys) key.stale |= key.held;
-        for (DigitalState& button : m_buttons) button.stale |= button.held;
+        MarkHeldStale();
     }
 }
 
 void InputModule::BeginFrame() {
     for (DigitalState& key : m_keys) key.downEvent = key.upEvent = false;
     for (DigitalState& button : m_buttons) button.downEvent = button.upEvent = false;
+    for (DigitalState& button : m_padButtons) button.downEvent = button.upEvent = false;
     m_mouseDelta = {};
     m_wheel      = {};
 }
@@ -185,8 +208,13 @@ void InputModule::ApplyEvent(const InputEvent& event) {
             m_mouseDelta.x += event.x;
             m_mouseDelta.y += event.y;
             return;
-        case InputEventType::FocusLost:   // the platform already released everything held
+        case InputEventType::FocusLost: // the platform already released keys and buttons
+            m_hasFocus = false;
+            return;
         case InputEventType::FocusGained:
+            if (!m_hasFocus) m_padStaleOnFocus = true;
+            m_hasFocus = true;
+            return;
         default:
             return;
     }
@@ -205,6 +233,43 @@ void InputModule::ApplyEvent(const InputEvent& event) {
     }
 }
 
+void InputModule::ApplyGamepad(const GamepadState& state) {
+    // Without focus the pad reads as disconnected, so whatever was held
+    // releases (Released is reported, like keys on focus loss)
+    GamepadState pad = (state.connected && m_hasFocus) ? state : GamepadState{};
+
+    // Trigger buttons come from the trigger values
+    constexpr uint32_t leftBit  = 1u << static_cast<uint32_t>(GamepadButton::LeftTrigger);
+    constexpr uint32_t rightBit = 1u << static_cast<uint32_t>(GamepadButton::RightTrigger);
+    pad.buttons &= ~(leftBit | rightBit);
+    if (pad.leftTrigger > kTriggerThreshold) pad.buttons |= leftBit;
+    if (pad.rightTrigger > kTriggerThreshold) pad.buttons |= rightBit;
+
+    for (uint32_t i = 0; i < kPadButtonCount; ++i) {
+        DigitalState& button = m_padButtons[i];
+        const bool    down   = (pad.buttons & (1u << i)) != 0;
+        if (down == button.held) continue;
+
+        if (down) {
+            button.held = true;
+            // Still held from before focus came back: ignored until released,
+            // like a key held while input was disabled
+            if (m_padStaleOnFocus) button.stale = true;
+            else {
+                button.downEvent = true;
+                button.stale     = false;
+            }
+        } else {
+            button.held = false;
+            if (button.stale) button.stale = false;
+            else button.upEvent = true;
+        }
+    }
+    m_padStaleOnFocus = false;
+    m_pad             = pad;
+    m_padConnected    = state.connected;
+}
+
 // ── Evaluation ─────────────────────────────────────────────────────────────
 
 bool InputModule::Digital(const BindingSource source, const uint32_t code, const InputMask& hidden, bool* anyDown,
@@ -213,6 +278,9 @@ bool InputModule::Digital(const BindingSource source, const uint32_t code, const
     if (source == BindingSource::MouseButton) {
         if (code >= kButtonCount || hidden.buttons[code]) return false;
         state = &m_buttons[code];
+    } else if (source == BindingSource::GamepadButton) {
+        if (code >= kPadButtonCount || hidden.padButtons[code]) return false;
+        state = &m_padButtons[code];
     } else {
         if (code >= kKeyCount || hidden.keys[code]) return false;
         state = &m_keys[code];
@@ -220,6 +288,17 @@ bool InputModule::Digital(const BindingSource source, const uint32_t code, const
     *anyDown |= state->downEvent;
     *anyUp |= state->upEvent;
     return state->held && !state->stale;
+}
+
+vec2 InputModule::PadAxis(const uint32_t axis, const InputMask& hidden) const {
+    if (axis >= kPadAxisCount || hidden.padAxes[axis]) return {};
+    switch (static_cast<GamepadAxis>(axis)) {
+        case GamepadAxis::LeftStick:    return m_pad.leftStick;
+        case GamepadAxis::RightStick:   return m_pad.rightStick;
+        case GamepadAxis::LeftTrigger:  return {m_pad.leftTrigger, 0.f};
+        case GamepadAxis::RightTrigger: return {m_pad.rightTrigger, 0.f};
+        default:                        return {};
+    }
 }
 
 vec2 InputModule::Evaluate(const InputBinding& binding, const InputMask& hidden, bool* anyDown, bool* anyUp) const {
@@ -251,6 +330,12 @@ vec2 InputModule::Evaluate(const InputBinding& binding, const InputMask& hidden,
             break;
         case BindingSource::MouseWheel:
             if (!hidden.wheel) value = m_wheel;
+            break;
+        case BindingSource::GamepadButton:
+            value.x = Digital(BindingSource::GamepadButton, binding.keys[0], hidden, anyDown, anyUp) ? 1.f : 0.f;
+            break;
+        case BindingSource::GamepadAxis:
+            value = PadAxis(binding.keys[0], hidden);
             break;
         default:
             break;
@@ -301,6 +386,12 @@ void InputModule::AddToMask(const InputBinding& binding, InputMask& mask) {
             break;
         case BindingSource::MouseWheel:
             mask.wheel = true;
+            break;
+        case BindingSource::GamepadButton:
+            if (binding.keys[0] < kPadButtonCount) mask.padButtons[binding.keys[0]] = true;
+            break;
+        case BindingSource::GamepadAxis:
+            if (binding.keys[0] < kPadAxisCount) mask.padAxes[binding.keys[0]] = true;
             break;
         default:
             break;

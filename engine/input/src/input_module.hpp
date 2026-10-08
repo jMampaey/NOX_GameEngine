@@ -1,6 +1,7 @@
 #pragma once
 
 #include "i_input.hpp"
+#include "xinput_gamepad.hpp"
 
 #include <unordered_map>
 #include <vector>
@@ -34,6 +35,9 @@ public:
     void SetEnabled(bool enabled) override;
     bool IsEnabled() const override { return m_enabled; }
 
+    void InjectGamepad(const GamepadState* state) override;
+    bool IsGamepadConnected() const override { return m_padConnected; }
+
     bool  Pressed(ActionId action) const override;
     bool  Held(ActionId action) const override;
     bool  Released(ActionId action) const override;
@@ -42,10 +46,14 @@ public:
 
     // Past this length an analog value counts as a held button
     static constexpr float kPressThreshold = 0.5f;
+    // A trigger counts as its button past this (XINPUT_GAMEPAD_TRIGGER_THRESHOLD, 30 / 255)
+    static constexpr float kTriggerThreshold = 30.f / 255.f;
 
 private:
     static constexpr uint32_t kKeyCount    = static_cast<uint32_t>(KeyCode::Count);
     static constexpr uint32_t kButtonCount = static_cast<uint32_t>(MouseButton::Count);
+    static constexpr uint32_t kPadButtonCount = static_cast<uint32_t>(GamepadButton::Count);
+    static constexpr uint32_t kPadAxisCount   = static_cast<uint32_t>(GamepadAxis::Count);
 
     // ── Raw device state ───────────────────────────────────────────────────
     // "Stale": held since before the last enable, ignored until released
@@ -58,6 +66,7 @@ private:
 
     DigitalState m_keys[kKeyCount];
     DigitalState m_buttons[kButtonCount];
+    DigitalState m_padButtons[kPadButtonCount]; // edges from comparing two polls
     vec2         m_mouseDelta;
     vec2         m_wheel; // x = vertical, y = horizontal (matches BindingSource::MouseWheel)
 
@@ -94,8 +103,10 @@ private:
     // Which raw inputs a context's bindings use — for hiding them from the
     // contexts below it
     struct InputMask {
-        bool keys[kKeyCount]       = {};
-        bool buttons[kButtonCount] = {};
+        bool keys[kKeyCount]          = {};
+        bool buttons[kButtonCount]    = {};
+        bool padButtons[kPadButtonCount] = {};
+        bool padAxes[kPadAxisCount]   = {};
         bool mouseDelta            = false;
         bool wheel                 = false;
     };
@@ -107,15 +118,27 @@ private:
     bool m_enabled        = true;
     bool m_releasePending = false; // the Released from SetEnabled(false) not yet seen by an Update
 
+    // ── Gamepad ────────────────────────────────────────────────────────────
+    XInputGamepad m_xinput;
+    GamepadState  m_pad;              // this frame's reading (zeroed without focus)
+    bool          m_padConnected = false; // plugged in, focus or not
+    GamepadState  m_injected;
+    bool          m_useInjected = false;
+    bool          m_hasFocus    = true;  // from FocusLost / FocusGained events
+    bool          m_padStaleOnFocus = false; // focus just came back: buttons already down are stale
+
     // ── Helpers ────────────────────────────────────────────────────────────
     void BeginFrame();
     void ApplyEvent(const InputEvent& event);
     void EvaluateActions();
+    void ApplyGamepad(const GamepadState& state);
+    void MarkHeldStale();
 
     // The binding's value and whether one of its keys / buttons went down or
     // up this frame. Inputs set in `hidden` read as nothing.
     vec2 Evaluate(const InputBinding& binding, const InputMask& hidden, bool* anyDown, bool* anyUp) const;
     bool Digital(BindingSource source, uint32_t code, const InputMask& hidden, bool* anyDown, bool* anyUp) const;
+    vec2 PadAxis(uint32_t axis, const InputMask& hidden) const;
     static void AddToMask(const InputBinding& binding, InputMask& mask);
 
     const Action* Find(ActionId action) const;
