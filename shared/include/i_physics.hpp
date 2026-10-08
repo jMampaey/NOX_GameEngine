@@ -47,6 +47,38 @@ struct RayHit {
     float  distance = 0.f;
 };
 
+// ── Characters (Phase 29, Step 2) ──────────────────────────────────────────
+// A kinematic capsule (Jolt CharacterVirtual) moved by velocity with
+// collide-and-slide, step climbing, a slope limit and floor snapping. It is
+// not a rigidbody: it pushes dynamic bodies but is never pushed by them.
+// Gravity and jumping are NOT applied here — the caller puts them in the
+// velocity it passes to MoveCharacter (CharacterSync, Decision 2).
+using CharacterID = uint32_t;
+constexpr CharacterID INVALID_CHARACTER = UINT32_MAX;
+
+struct CharacterDesc {
+    vec3  position;              // capsule bottom (feet), world space
+    float radius       = 0.35f;
+    float height       = 1.8f;   // total, feet to top; at least 2 x radius
+    float maxSlope     = 50.f;   // degrees; steeper ground counts as OnSteepGround
+    float stepHeight   = 0.35f;  // highest step walked up without jumping
+    float snapDistance = 0.3f;   // stick to the floor walking down slopes and steps
+    CollisionLayer layer = CollisionLayer::Character;
+};
+
+enum class GroundState : uint32_t {
+    InAir,          // nothing underneath
+    OnGround,       // standing on walkable ground
+    OnSteepGround   // touching ground steeper than maxSlope: slides off it
+};
+
+struct CharacterState {
+    vec3        position;      // feet, world space
+    vec3        velocity;      // after collisions (what the character really did)
+    GroundState ground = GroundState::InAir;
+    vec3        groundNormal;  // valid unless InAir
+};
+
 // ── DebugBodyInfo ──────────────────────────────────────────────────────────
 // Plain data about one physics body, safe to cross the DLL boundary.
 // Used by the editor to draw debug collider overlays.
@@ -113,4 +145,23 @@ struct IPhysics : IModule {
     // A sphere that already overlaps something at `from` hits at distance 0.
     virtual bool SphereCast(const vec3& from, const vec3& dir, float maxDistance, float radius, LayerMask mask,
                             RayHit* hit) = 0;
+
+    // ── Characters (Phase 29) ──────────────────────────────────────────────
+    // Characters are listed by GetDebugBodies as kinematic capsules.
+
+    // INVALID_CHARACTER on failure (before Init, bad sizes)
+    virtual CharacterID CreateCharacter(const CharacterDesc& desc) = 0;
+
+    // Safe with INVALID_CHARACTER or an id that is already gone
+    virtual void DestroyCharacter(CharacterID id) = 0;
+
+    // Move with this velocity for deltaTime: collide-and-slide, walk up
+    // steps, stick to the floor. Call from the fixed step, not per frame.
+    virtual void MoveCharacter(CharacterID id, const vec3& velocity, float deltaTime) = 0;
+
+    // Position, velocity and ground state after the last move
+    virtual void GetCharacterState(CharacterID id, CharacterState* out) = 0;
+
+    // Teleport (feet position), zeroing the velocity
+    virtual void SetCharacterPosition(CharacterID id, const vec3& position) = 0;
 };

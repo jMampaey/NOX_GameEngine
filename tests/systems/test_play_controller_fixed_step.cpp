@@ -26,6 +26,11 @@ struct CountingPhysics : IPhysics {
     uint32_t GetDebugBodies(DebugBodyInfo*, uint32_t) override { return 0; }
     bool     RayCast(const vec3&, const vec3&, float, LayerMask, RayHit*) override { return false; }
     bool     SphereCast(const vec3&, const vec3&, float, float, LayerMask, RayHit*) override { return false; }
+    CharacterID CreateCharacter(const CharacterDesc&) override { return INVALID_CHARACTER; }
+    void     DestroyCharacter(CharacterID) override {}
+    void     MoveCharacter(CharacterID, const vec3&, float) override {}
+    void     GetCharacterState(CharacterID, CharacterState*) override {}
+    void     SetCharacterPosition(CharacterID, const vec3&) override {}
 };
 
 struct CountingGame : IGameModule {

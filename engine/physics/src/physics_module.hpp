@@ -110,6 +110,24 @@ private:
     LayerMask m_mask;
 };
 
+// ── Character contacts ─────────────────────────────────────────────────────
+// Characters push dynamic bodies but are never pushed by them (Phase 29): a
+// box rolling into the player stops instead of shoving them. Jolt asks the
+// listener for each body's velocity before solving a contact; reporting a
+// dynamic body as standing still makes it act like a wall for the character,
+// while the character still applies its impulse to it (mCanReceiveImpulses).
+// OnAdjustBodyVelocity runs for every contact every update, unlike
+// OnContactAdded, which Jolt 5.3+ only calls for new contacts.
+class CharacterContactRules final : public JPH::CharacterContactListener {
+public:
+    void OnAdjustBodyVelocity(const JPH::CharacterVirtual*, const JPH::Body& body, JPH::Vec3& linear,
+                              JPH::Vec3& angular) override {
+        if (body.GetMotionType() != JPH::EMotionType::Dynamic) return;
+        linear  = JPH::Vec3::sZero();
+        angular = JPH::Vec3::sZero();
+    }
+};
+
 // ── PhysicsModule ──────────────────────────────────────────────────────────
 
 class PhysicsModule : public IPhysics {
@@ -131,6 +149,12 @@ public:
     bool RayCast(const vec3& from, const vec3& dir, float maxDistance, LayerMask mask, RayHit* hit) override;
     bool SphereCast(const vec3& from, const vec3& dir, float maxDistance, float radius, LayerMask mask,
                     RayHit* hit) override;
+
+    CharacterID CreateCharacter(const CharacterDesc& desc) override;
+    void DestroyCharacter(CharacterID id) override;
+    void MoveCharacter(CharacterID id, const vec3& velocity, float deltaTime) override;
+    void GetCharacterState(CharacterID id, CharacterState* out) override;
+    void SetCharacterPosition(CharacterID id, const vec3& position) override;
 
 private:
     // ── Jolt globals (initialized once per process) ────────────────────────
@@ -155,6 +179,19 @@ private:
     uint32_t m_nextBodyID = 0;
     std::unordered_map<BodyID, JPH::BodyID> m_bodies;
     std::unordered_map<JPH::uint32, BodyID> m_bodyByJolt; // key: JPH::BodyID::GetIndexAndSequenceNumber()
+
+    // ── Character tracking (Phase 29) ──────────────────────────────────────
+    // Each character also owns a kinematic "inner body" on its layer, so
+    // dynamic bodies and queries see it; Jolt moves it with the character and
+    // removes it when the CharacterVirtual is destroyed.
+    struct CharacterRecord {
+        JPH::Ref<JPH::CharacterVirtual> character;
+        CharacterDesc                   desc;
+        JPH::ObjectLayer                layer = 0;
+    };
+    uint32_t m_nextCharacterID = 0;
+    std::unordered_map<CharacterID, CharacterRecord> m_characters;
+    CharacterContactRules m_characterContacts;
 
     // ── Helpers ────────────────────────────────────────────────────────────
     static JPH::Vec3 ToJPH(const vec3& v) { return {v.x, v.y, v.z}; }
