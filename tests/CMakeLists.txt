@@ -30,6 +30,7 @@ target_sources(engine.tests PRIVATE
 
         # modules
         modules/test_platform_input.cpp      # Phase 28: input events, key names
+        modules/test_input.cpp               # Phase 28: actions, contexts, modifiers
         modules/test_renderer.cpp
         modules/test_scene.cpp
         modules/test_scene_components.cpp
@@ -142,6 +143,7 @@ target_link_libraries(engine.tests PRIVATE
 # function (garbage handles, crashes) instead of failing to compile.
 add_dependencies(engine.tests
         engine.platform
+        engine.input
         engine.renderer
         engine.scene
         engine.scripting
