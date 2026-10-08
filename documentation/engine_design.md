@@ -2430,7 +2430,7 @@ Implemented in `tools/cooker/src/package.cpp` (`engine.cooker.objects`, so the t
 ### Found along the way
 
 - **`D3D12Renderer::Shutdown` released the device while the debug pipeline, the mapped debug-line buffers, the upload list, the texture pool and the texture heap still referenced it.** Now every device object goes first; Debug builds end with `ReportLiveDeviceObjects` (CLion Debug console).
-- **Each D3D12 device creation keeps ~2 process handles until the process exits** — the D3D12 runtime / driver, not Nox: measured in Debug and Release (so not the debug layer), with every Nox module flat in a per-module reload/resident diagnosis, and reproduced by a bare `D3D12CreateDevice` + `Release`. Every host creates one device, so it costs 2 handles once. The soak accounts for it explicitly (below).
+- **Each D3D12 device creation keeps ~2 process handles until the process exits** — the D3D12 runtime / driver, not Nox: measured in Debug and Release (so not the debug layer), with every Nox module flat in a per-module reload/resident diagnosis, and reproduced by a bare `D3D12CreateDevice` + `Release`. Every host creates one device, so it costs 2 handles once. The soak accounts for it explicitly (below). *(Phase 28 correction: it's the GPU driver, per device + command queue on the high-performance adapter; the soak now measures it — see Phase 28, Found along the way.)*
 - doctest's `MESSAGE(x)` turns a `const char*` into a bool and mangles inline `+` / `<<` expressions: build the text first and pass a `doctest::String`.
 
 ### Tests
@@ -2506,6 +2506,7 @@ tests/
 ### Found along the way
 
 - **No audio device was fatal** (CI runner, miniaudio `-203`): `AudioModule::Init` now falls back to a silent engine (`noDevice`); `PlaySound` returns `INVALID_SOUND` there. `LoadAsset` before `Init` no longer reads an uninitialised engine.
+- **The GPU driver keeps handles per D3D12 device — corrected from Phase 22.** A per-module diagnosis plus driver-only references (2026-10-08, RTX 4080 Laptop GPU) showed: every Nox module flat except the renderer at +2 per Init/Shutdown; a bare device +0 (default *and* high-performance adapter); a device **plus a command queue** on the high-performance adapter +2; a renderer-like device (queue, swap chain, presents) +4. Phase 22's bare-device reference had picked another adapter. The EngineHost boot soak now **measures** this reference at runtime (`DriverHandlesPerDevice`, no Nox code) and allows that per boot + 1 headroom + the usual margin, so the allowance follows the machine's GPU and driver. XInput, likewise, keeps handles per load (+28..50 over 200 loads); the engine loads it once per process.
 - **Stale DLLs gave garbage, not errors:** `engine.tests` loads module DLLs at runtime, so a DLL built against an older interface header has a different vtable — `UploadMesh` returned random handles and a call crashed. `engine.tests` now `add_dependencies` on every DLL it loads.
 
 ### Tests
@@ -2515,7 +2516,8 @@ tests/
 - `systems/test_input_bindings.cpp` (17): every binding form and argument, bad text, `Format` round trip, applying to the real DLL, project settings save / load.
 - `systems/test_binding_capture.cpp` (9): press to bind.
 - `core/test_game_context.cpp`: `input` is required.
-- Soak `soak/test_input_soak.cpp`: 20,000 random frames (keys, mouse, pad, focus, rebinding, context pushes, enable toggles) checking that edges always agree with the held state; 200 load / unload cycles of `engine.input.dll` within ±10 handles.
+- Soak `soak/test_input_soak.cpp`: 20,000 random frames (keys, mouse, pad, focus, rebinding, context pushes, enable toggles) checking that edges always agree with the held state; 200 load / unload cycles of `engine.input.dll` (pad injected, so XInput isn't loaded) within ±10 handles; 50 platform window open / close cycles within ±10; a bare XInput load reference (reported).
+- Soak `soak/test_engine_host_soak.cpp`: the boot test's allowance is now the measured driver cost per device (see above).
 
 ### The test in `game.dll`
 

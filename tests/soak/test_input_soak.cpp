@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 #include "i_input.hpp"
 #include "input_bindings.hpp"
+#include "i_platform.hpp"
 #include "module_loader.hpp"
 
 #include <Windows.h>
@@ -189,5 +190,36 @@ TEST_SUITE("Soak - Input") {
         const std::string text = "bare XInput: +" + std::to_string(grown) + " handles over " +
                                  std::to_string(kLoadCycles) + " loads";
         MESSAGE(doctest::String(text.c_str()));
+    }
+
+    TEST_CASE("Opening and closing the platform window leaks no handles") {
+        // Phase 28 added raw mouse input (RegisterRawInputDevices) and mouse
+        // capture to engine.platform: every EngineHost boot opens one window.
+        // Needs a desktop: returns when the window can't open.
+        constexpr int kWindowCycles = 50;
+        DWORD warm = 0;
+        for (int cycle = 0; cycle < kWindowCycles; ++cycle) {
+            if (cycle == 3) warm = HandleCount();
+            ScopedModule<IPlatform> mod;
+            REQUIRE(mod.Load("engine.platform.dll", "CreatePlatform", "DestroyPlatform"));
+            IPlatform* platform = mod.Create();
+            REQUIRE(platform != nullptr);
+            platform->Init();
+            const bool opened = platform->OpenWindow("Nox handle soak", 160, 120);
+            if (opened)
+                for (int i = 0; i < 3; ++i) platform->PollEvents();
+            platform->Shutdown();
+            mod.Destroy(platform);
+
+            // Shutdown's WM_DESTROY posts WM_QUIT: take it off the queue
+            MSG msg = {};
+            while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {}
+            if (!opened) return; // headless
+        }
+        const long grown = static_cast<long>(HandleCount()) - static_cast<long>(warm);
+        const std::string text = "platform window: +" + std::to_string(grown) + " handles over " +
+                                 std::to_string(kWindowCycles - 3) + " open / close cycles";
+        MESSAGE(doctest::String(text.c_str()));
+        CHECK(grown <= kHandleMargin);
     }
 }
