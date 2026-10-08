@@ -1,0 +1,371 @@
+﻿// ── nox_game.exe (Phase 22, Step 3) ────────────────────────────────────────
+//
+// The standalone game: no editor, no ImGui, no asset cooking, no hot reload.
+//
+//   1. Project settings from project.noxproject (next to the exe, or --project)
+//   2. Engine modules through EngineHost, window from the project settings,
+//      input bindings from the project settings (Phase 28)
+//   3. game.dll loaded directly (Decision G) — before the scene, so its
+//      components are registered when the scene is read (F7)
+//   4. The startup scene (or --scene), then a PlaySession: the game plays
+//      from the first frame
+//   5. Each frame: input, physics + game update, the scene drawn through its
+//      primary camera into a view, the view shown in the window (PresentView)
+//
+// Every path is relative to the content root (the folder holding the project
+// file), never to the source tree or the working directory (F10):
+//   <root>/project.noxproject, <root>/scenes/..., <root>/assets/<uuid>.*
+//
+// Command line:
+//   --project <file>   project file; its folder is the content root
+//   --scene <path>     scene to open instead of the startup scene
+//                      (relative to the content root, or absolute)
+//   --frames <n>       exit after n frames, exit code 0 (CI smoke test)
+//   --debug-draw       load engine.debugdraw.dll and show its output
+//
+// Exit codes: 0 success, 1 startup failure (the reason is logged).
+
+#include "engine_host.hpp"
+#include "camera_math.hpp"
+#include "game_context.hpp"
+#include "log.hpp"
+#include "play_session.hpp"
+#include "project_settings.hpp"
+#include "render_system.hpp"
+#include "scene_assets.hpp"
+#include "scene_serializer.hpp"
+#include "settings.hpp"
+
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace {
+
+// ── Command line ───────────────────────────────────────────────────────────
+
+struct Options {
+    std::string projectFile;     // empty: <exe folder>/project.noxproject
+    std::string scene;           // empty: the project's startup scene
+    long long   frames    = -1;  // < 0: run until the window closes
+    bool        debugDraw = false;
+};
+
+bool ParseOptions(const int argc, char** argv, Options& out) {
+    for (int i = 1; i < argc; ++i) {
+        const char* arg  = argv[i];
+        const bool  last = i + 1 >= argc;
+        if (std::strcmp(arg, "--project") == 0 && !last) {
+            out.projectFile = argv[++i];
+        } else if (std::strcmp(arg, "--scene") == 0 && !last) {
+            out.scene = argv[++i];
+        } else if (std::strcmp(arg, "--frames") == 0 && !last) {
+            out.frames = std::atoll(argv[++i]);
+            if (out.frames <= 0) {
+                Log::Error("--frames needs a positive number");
+                return false;
+            }
+        } else if (std::strcmp(arg, "--debug-draw") == 0) {
+            out.debugDraw = true;
+        } else {
+            Log::Error("Unknown or incomplete argument '{}'", arg);
+            Log::Info("Usage: nox_game [--project <file>] [--scene <path>] [--frames <n>] [--debug-draw]");
+            return false;
+        }
+    }
+    return true;
+}
+
+// ── Paths ──────────────────────────────────────────────────────────────────
+
+std::filesystem::path ExecutableDirectory() {
+    char path[MAX_PATH] = {};
+    const DWORD length  = GetModuleFileNameA(nullptr, path, MAX_PATH);
+    if (length == 0 || length >= MAX_PATH) return std::filesystem::current_path();
+    return std::filesystem::path(path).parent_path();
+}
+
+// ── Window ─────────────────────────────────────────────────────────────────
+
+// Borderless full screen on the monitor the window is on. The renderer picks
+// up the new size through the normal resize path in the frame loop.
+void MakeBorderlessFullscreen(const HWND hwnd) {
+    MONITORINFO monitor = {};
+    monitor.cbSize      = sizeof(monitor);
+    if (!GetMonitorInfoA(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &monitor)) return;
+
+    SetWindowLongPtrA(hwnd, GWL_STYLE, WS_POPUP | WS_VISIBLE);
+    const RECT& r = monitor.rcMonitor;
+    SetWindowPos(hwnd, HWND_TOP, r.left, r.top, r.right - r.left, r.bottom - r.top,
+                 SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+}
+
+bool ClientSize(const HWND hwnd, uint32_t* width, uint32_t* height) {
+    RECT client;
+    if (!GetClientRect(hwnd, &client)) return false;
+    *width  = static_cast<uint32_t>(client.right - client.left);
+    *height = static_cast<uint32_t>(client.bottom - client.top);
+    return true;
+}
+
+// ── The game ───────────────────────────────────────────────────────────────
+
+struct Runtime {
+    Options               options;
+    std::filesystem::path contentRoot;
+    SettingsRegistry      settings;
+    EngineHost            host;
+    PlaySession           session;
+
+    // game.dll, loaded directly (Decision G). Held through a pointer so it
+    // can be freed at the right moment in Shutdown — after its components
+    // are unregistered, before the engine modules go.
+    std::unique_ptr<ScopedModule<IGameModule>> gameModule;
+    IGameModule*                                game = nullptr;
+
+    ViewHandle view       = INVALID_VIEW;
+    bool       warnedNoCamera = false;
+
+    // ── Startup ────────────────────────────────────────────────────────────
+
+    bool LoadProject() {
+        const std::filesystem::path projectFile = options.projectFile.empty()
+                                                      ? ExecutableDirectory() / "project.noxproject"
+                                                      : std::filesystem::absolute(options.projectFile);
+        contentRoot = projectFile.parent_path();
+
+        settings.RegisterAll();
+        const SettingsLoadResult loaded =
+            SettingsFile::Load(projectFile.string().c_str(), settings, SettingsScope::Project);
+        if (!loaded.found) {
+            Log::Error("Project file not found: {}", projectFile.string());
+            return false;
+        }
+        Log::Info("Project: {}", projectFile.string());
+        return true;
+    }
+
+    bool StartEngine() {
+        const ProjectWindowSettings& window = settings.Get<ProjectWindowSettings>();
+
+        EngineHostDesc desc;
+        desc.windowTitle   = window.title;
+        desc.width         = window.width;
+        desc.height        = window.height;
+        desc.gravity       = settings.Get<ProjectPhysicsSettings>().gravity;
+        desc.loadScripting = false; // no hot reload in the runtime (Decision G)
+        desc.loadDebugDraw = options.debugDraw;
+        if (!host.Start(desc)) return false;
+
+        if (window.fullscreen) MakeBorderlessFullscreen(static_cast<HWND>(host.Platform()->GetWindowHandle()));
+
+        if (IDebugDraw* debugDraw = host.DebugDraw()) debugDraw->GetSettings()->enabled = true;
+
+        host.InitAssetRegistries((contentRoot / "assets").string().c_str());
+
+        // The project's actions and bindings (Phase 28). A binding that can't
+        // be read is skipped with a warning; the game still starts.
+        std::vector<std::string> warnings;
+        const uint32_t actions = ProjectSettings::ApplyInputBindings(settings, host.Input(), &warnings);
+        for (const std::string& warning : warnings) Log::Warning("Input: {}", warning);
+        Log::Info("Input: {} action(s)", actions);
+
+        // The view the scene is drawn into; shown in the window by PresentView
+        view = host.Renderer()->CreateView(host.Width(), host.Height());
+        if (view == INVALID_VIEW) {
+            Log::Error("Could not create the game view");
+            return false;
+        }
+        return true;
+    }
+
+    bool LoadGame() {
+        const std::string path = (ExecutableDirectory() / "game.dll").string();
+
+        gameModule = std::make_unique<ScopedModule<IGameModule>>();
+        if (!gameModule->Load(path.c_str(), "CreateGame", "DestroyGame")) {
+            Log::Error("game.dll could not be loaded: {}", path);
+            return false;
+        }
+
+        const GameContext ctx = host.MakeGameContext();
+        if (const char* missing = ctx.FirstMissing()) {
+            Log::Error("GameContext: '{}' is not set - game.dll not started", missing);
+            return false;
+        }
+
+        game = gameModule->Create();
+        if (!game || !game->Init(ctx)) {
+            Log::Error("game.dll did not start (Init failed)");
+            // Not initialised, so not shut down: only its components (it may
+            // have registered some before failing) and the instance go
+            host.components.UnregisterAllOwnedBy(ComponentOwner::Game);
+            gameModule->Destroy(game);
+            game = nullptr;
+            return false;
+        }
+        return true;
+    }
+
+    bool OpenScene() {
+        std::filesystem::path scene;
+        if (!options.scene.empty()) {
+            scene = options.scene;
+            if (scene.is_relative()) scene = contentRoot / scene;
+        } else {
+            scene = ProjectSettings::StartupScenePath(settings, contentRoot.string());
+            if (scene.empty()) {
+                Log::Error("The project has no startup scene (Project Settings > General)");
+                return false;
+            }
+        }
+
+        SceneSerializer::LegacyMaterials legacy;
+        const SceneResult opened = SceneSerializer::LoadFromFile(scene.string().c_str(), host.Scene(), &legacy);
+        if (!opened.ok) {
+            Log::Error("Scene not loaded: {}", opened.message);
+            return false;
+        }
+        // F8: only the editor turns an old materials table into assets
+        if (!legacy.Empty()) {
+            Log::Error("{} is an old scene (materials table, before v3) - open and save it in the editor first",
+                       scene.string());
+            return false;
+        }
+
+        // game.dll registered its components before this load (F7); anything
+        // still unresolved is a component the game no longer has
+        SceneSerializer::ResolveUnresolvedComponents(host.Scene());
+        SceneAssets::EnsureLoaded(host.Scene(), &host.materials, &host.meshes, &host.textures);
+        Log::Info("Scene: {}", scene.string());
+        return true;
+    }
+
+    bool Start() {
+        if (!LoadProject()) return false;
+        if (!StartEngine()) return false;
+        if (!LoadGame()) return false;
+        if (!OpenScene()) return false;
+
+        const ProjectPhysicsSettings& physics = settings.Get<ProjectPhysicsSettings>();
+        session.SetPhysicsSettings(physics.gravity, physics.stepRate);
+        const uint32_t bodies = session.Begin(host.Scene(), host.Physics());
+        Log::Info("Playing ({} physics bodies)", bodies);
+        return true;
+    }
+
+    // ── Frame loop ─────────────────────────────────────────────────────────
+
+    void Run() {
+        IPlatform* platform = host.Platform();
+        IRenderer* renderer = host.Renderer();
+        IScene*    scene    = host.Scene();
+        const HWND hwnd     = static_cast<HWND>(platform->GetWindowHandle());
+
+        uint32_t width  = host.Width();
+        uint32_t height = host.Height();
+
+        LARGE_INTEGER frequency, previous;
+        QueryPerformanceFrequency(&frequency);
+        QueryPerformanceCounter(&previous);
+
+        long long frame = 0;
+        while (!platform->ShouldClose()) {
+            if (options.frames > 0 && frame >= options.frames) break;
+
+            LARGE_INTEGER now;
+            QueryPerformanceCounter(&now);
+            float dt = static_cast<float>(now.QuadPart - previous.QuadPart) / static_cast<float>(frequency.QuadPart);
+            if (dt > 0.1f) dt = 0.1f;
+            previous = now;
+
+            platform->PollEvents();
+            host.UpdateInput(); // this frame's input snapshot, before the game reads it
+
+            // Window resized (or made full screen): swapchain and view follow.
+            // Minimized (0 x 0): nothing to draw.
+            uint32_t newWidth = width, newHeight = height;
+            if (ClientSize(hwnd, &newWidth, &newHeight) && (newWidth == 0 || newHeight == 0)) {
+                Sleep(16);
+                continue;
+            }
+            if (newWidth != width || newHeight != height) {
+                width  = newWidth;
+                height = newHeight;
+                renderer->Resize(width, height);
+                renderer->ResizeView(view, width, height);
+            }
+
+            host.Audio()->Update();
+            host.FlushAssets(); // before BeginFrame
+
+            renderer->BeginFrame();
+            renderer->Clear(0.f, 0.f, 0.f);
+
+            // Physics steps and game.dll's Update
+            session.Tick(dt, game);
+
+            renderer->BeginView(view);
+            if (ApplyCamera(renderer, scene, width, height)) {
+                RenderSystem::Draw(scene, &host.meshes, &host.materials, &host.textures, renderer);
+                if (IDebugDraw* debugDraw = host.DebugDraw()) debugDraw->Render(dt);
+            }
+            renderer->EndView();
+
+            renderer->PresentView(view);
+            renderer->EndFrame();
+            ++frame;
+        }
+        Log::Info("Stopped after {} frame(s)", frame);
+    }
+
+    // The scene's primary camera; false (and one warning) if there is none
+    bool ApplyCamera(IRenderer* renderer, IScene* scene, const uint32_t width, const uint32_t height) {
+        const EntityID camera = scene->GetPrimaryCamera();
+        CameraDesc     desc;
+        if (camera == INVALID_ENTITY || !scene->GetCamera(camera, &desc)) {
+            if (!warnedNoCamera) Log::Warning("The scene has no primary camera - nothing is drawn");
+            warnedNoCamera = true;
+            return false;
+        }
+
+        mat4 world;
+        scene->GetWorldTransform(camera, &world);
+        const float aspect = height > 0 ? static_cast<float>(width) / static_cast<float>(height) : 1.f;
+        renderer->SetCamera(CameraMath::ViewFromWorld(world), CameraMath::Projection(desc, aspect));
+        return true;
+    }
+
+    // ── Shutdown ───────────────────────────────────────────────────────────
+
+    void Shutdown() {
+        session.End();
+
+        // game.dll: shut down, its components removed while their infos are
+        // still valid, then the DLL freed — before any engine module goes
+        if (game) {
+            game->Shutdown();
+            host.components.UnregisterAllOwnedBy(ComponentOwner::Game);
+            gameModule->Destroy(game);
+            game = nullptr;
+        }
+        gameModule.reset();
+
+        host.Shutdown();
+    }
+};
+
+} // namespace
+
+int main(const int argc, char** argv) {
+    Runtime runtime;
+    if (!ParseOptions(argc, argv, runtime.options)) return 1;
+
+    const bool started = runtime.Start();
+    if (started) runtime.Run();
+    runtime.Shutdown();
+    return started ? 0 : 1;
+}

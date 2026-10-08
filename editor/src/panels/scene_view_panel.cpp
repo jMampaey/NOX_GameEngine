@@ -1,0 +1,284 @@
+﻿#include "scene_view_panel.hpp"
+#include "panel_utils.hpp"
+#include "play_toolbar.hpp"
+#include "math.hpp"
+#include "picking.hpp"
+#include "scene_edit.hpp"
+#include "asset_drag_drop.hpp"
+#include "log.hpp"
+#include "selection_outline.hpp"
+#include "editor_theme.hpp"
+
+#include <string>
+
+void SceneViewPanel::Draw() {
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    const bool visible = ImGui::Begin(GetName(), OpenFlag());
+    ImGui::PopStyleVar(); // only the window itself needs zero padding
+
+    m_visible = visible;
+    if (!visible) {
+        // Collapsed or a hidden tab — can't be hovered
+        m_hovered = false;
+        ImGui::End();
+        return;
+    }
+
+    // Same toolbar as the Game view, plus the gizmo controls on the right
+    PlayToolbar::Draw(m_play, [this] { gizmo.DrawControls(); }, SceneGizmo::ControlsWidth());
+
+    // Fixed aspect ratio: black bars fill the rest; the render target (and the
+    // camera's aspect) use only the image's size
+    const PanelUtils::ViewRect rect = PanelUtils::BeginLetterbox();
+    const ImVec2               size = rect.size;
+    m_lastSize = size;
+
+    if (m_offscreenSrv.ptr != 0) {
+        ImGui::Image(m_offscreenSrv.ptr, size);
+        const ImVec2 imageMin     = ImGui::GetItemRectMin();
+        const ImVec2 imageMax     = ImGui::GetItemRectMax();
+        const bool   imageHovered = ImGui::IsItemHovered();
+
+        DrawDebugLabels(imageMin, size);
+        DrawGizmo(imageMin, size);          // before picking: a click on a handle isn't a pick
+        HandlePicking(imageMin, size, imageHovered);
+        HandleAssetDrop(imageMin, size);    // right after the image: the drop target is the image item
+
+        // While playing or paused: a border that can't be missed
+        if (m_play && !m_play->IsEditing()) {
+            const bool  paused = m_play->Current() == PlayController::Mode::Paused;
+            const ImU32 color  = paused ? IM_COL32(90, 160, 255, 255) : IM_COL32(255, 150, 40, 255);
+            ImGui::GetWindowDrawList()->AddRect(imageMin, imageMax, color, 0.f, 0, 3.f);
+        }
+    }
+
+    // Track hover state for camera activation
+    m_hovered = ImGui::IsWindowHovered();
+
+    ImGui::End();
+
+    // Closed with the window's X this frame: the mouse was over the window,
+    // so don't leave a stale hover behind for when it is reopened
+    if (!IsOpen()) m_hovered = false;
+}
+
+void SceneViewPanel::Update(const float deltaTime) {
+    if (!m_platform || !m_renderer) return;
+
+    void* const hwnd    = m_platform->GetWindowHandle();
+    const bool  rmbDown = m_platform->IsMouseButtonDown(MouseButton::Right);
+
+    // ── Fly mode ───────────────────────────────────────────────────────────
+    // Starts on RMB over the viewport; once started, hover no longer matters
+    // (the cursor is hidden and locked), only the button. Ends on release,
+    // on focus loss (Alt+Tab, another window) or when the panel closes, so the
+    // cursor can never get stuck hidden.
+    const bool wasFlying = m_mouseCapture.IsActive();
+    const bool flying    = rmbDown && IsOpen() && MouseCapture::HasFocus(hwnd) && (wasFlying || m_hovered);
+
+    if (flying && !wasFlying) m_mouseCapture.Begin(hwnd);
+    if (!flying && wasFlying) m_mouseCapture.End();
+
+    // ── Mouse delta for camera look ────────────────────────────────────────
+    // Measured from the lock point and warped back each frame, so there is no
+    // screen edge. Zero on the first frame (RMB just pressed), so the camera
+    // never jumps.
+    float dx = 0.f, dy = 0.f;
+    if (flying && wasFlying) m_mouseCapture.ConsumeDelta(dx, dy);
+
+    camera.Update(m_platform, deltaTime, flying, dx, dy);
+}
+
+void SceneViewPanel::HandlePicking(const ImVec2& imageMin, const ImVec2& imageSize, const bool imageHovered) {
+    // Arm on a left press over the image itself — not the toolbars, the black
+    // bars or a gizmo handle — and not while flying the camera
+    const bool overSomethingElse = ImGui::IsAnyItemHovered() || gizmo.IsCapturingMouse();
+    if (imageHovered && !overSomethingElse && ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
+        !m_mouseCapture.IsActive())
+        m_pickArmed = true;
+
+    if (!m_pickArmed || !ImGui::IsMouseReleased(ImGuiMouseButton_Left)) return;
+    m_pickArmed = false;
+
+    // A drag (later: a gizmo drag or a box select) is not a click
+    const float threshold = ImGui::GetIO().MouseDragThreshold;
+    if (ImGui::GetIO().MouseDragMaxDistanceSqr[ImGuiMouseButton_Left] > threshold * threshold) return;
+    if (!imageHovered || !m_scene || !m_meshes || !m_renderer || !onEntityPicked) return;
+
+    const Ray ray = MouseRay(imageMin, imageSize);
+
+    const auto bounds = [this](const AssetID& mesh, vec3* outMin, vec3* outMax) {
+        const MeshHandle handle = m_meshes->Get(mesh);
+        return handle != INVALID_MESH && m_renderer->GetMeshBounds(handle, outMin, outMax);
+    };
+
+    onEntityPicked(Picking::PickEntity(m_scene, ray, bounds));
+}
+
+Ray SceneViewPanel::MouseRay(const ImVec2& imageMin, const ImVec2& imageSize) const {
+    // Mouse → NDC of the image (-1..1, y up)
+    const ImVec2 mouse = ImGui::GetMousePos();
+    const float  ndcX  = (mouse.x - imageMin.x) / imageSize.x * 2.f - 1.f;
+    const float  ndcY  = 1.f - (mouse.y - imageMin.y) / imageSize.y * 2.f;
+
+    // The same matrices the Scene view was rendered with
+    const float aspect = imageSize.y > 0.f ? imageSize.x / imageSize.y : 1.f;
+    return Picking::RayFromViewport(ndcX, ndcY, camera.GetViewMatrix(), EditorCamera::GetProjMatrix(aspect));
+}
+
+EntityID SceneViewPanel::PickUnderCursor(const ImVec2& imageMin, const ImVec2& imageSize, float* outDistance) const {
+    if (!m_scene || !m_meshes || !m_renderer) return INVALID_ENTITY;
+
+    // Whatever the cursor points at, if it is a (loaded) mesh entity
+    const auto bounds = [this](const AssetID& mesh, vec3* outMin, vec3* outMax) {
+        const MeshHandle handle = m_meshes->Get(mesh);
+        return handle != INVALID_MESH && m_renderer->GetMeshBounds(handle, outMin, outMax);
+    };
+    float          distance = 0.f;
+    const EntityID hit      = Picking::PickEntity(m_scene, MouseRay(imageMin, imageSize), bounds, &distance);
+    if (hit != INVALID_ENTITY && outDistance) *outDistance = distance;
+    return hit;
+}
+
+void SceneViewPanel::HandleAssetDrop(const ImVec2& imageMin, const ImVec2& imageSize) {
+    // Edits made while playing would be thrown away by Stop
+    const bool canEdit = m_scene && (!m_play || m_play->IsEditing());
+
+    // A material is dropped ONTO an entity, so what is under the cursor decides
+    // whether the drop is accepted — found every frame of the drag, so a drop
+    // on empty space shows the red "refused" outline before the button is released
+    EntityID materialTarget = INVALID_ENTITY;
+    if (canEdit && ImGui::IsMouseHoveringRect(imageMin, {imageMin.x + imageSize.x, imageMin.y + imageSize.y}))
+        if (const AssetDragPayload* carried = PanelUtils::PeekAssetDrag();
+            carried && AssetDragDrop::AcceptsEntityMaterial(*carried, nullptr))
+            materialTarget = PickUnderCursor(imageMin, imageSize, nullptr);
+
+    AssetDragPayload drop;
+    if (!PanelUtils::AssetDropTarget(
+            [&](const AssetDragPayload& p) {
+                if (!canEdit) return false;
+                if (AssetDragDrop::AcceptsSceneView(p)) return true; // meshes: new entities
+                return AssetDragDrop::AcceptsEntityMaterial(p, nullptr) && materialTarget != INVALID_ENTITY;
+            },
+            &drop))
+        return;
+
+    // ── A material onto the entity under the cursor ────────────────────────
+    if (AssetID material; AssetDragDrop::AcceptsEntityMaterial(drop, &material)) {
+        if (materialTarget == INVALID_ENTITY) return;
+        const bool assigned = m_commands ? m_commands->AssignMaterial(materialTarget, material) // one undo step
+                                         : SceneEdit::AssignMaterial(m_scene, materialTarget, material);
+        if (!assigned) return;
+        if (m_materials) m_materials->Request(material); // loaded at the next FlushPending
+        char name[128] = {};
+        m_scene->GetEntityName(materialTarget, name, sizeof(name));
+        Log::Info("Scene: assigned a dropped material to '{}'", name);
+        if (onMaterialAssigned) onMaterialAssigned(materialTarget);
+        return;
+    }
+
+    // ── Meshes: new entities ───────────────────────────────────────────────
+    if (!AssetDragDrop::AcceptsSceneView(drop)) return; // the delivered copy, checked again (count is bounded)
+
+    const Ray ray = MouseRay(imageMin, imageSize);
+
+    // On whatever the cursor points at, if it is a (loaded) mesh entity
+    float hitDistance = -1.f;
+    float distance    = 0.f;
+    if (PickUnderCursor(imageMin, imageSize, &distance) != INVALID_ENTITY) hitDistance = distance;
+
+    constexpr float kSpacing = 2.f; // metres between meshes dropped together
+    const vec3              center    = AssetDragDrop::DropPoint(ray, hitDistance);
+    const std::vector<vec3> positions = AssetDragDrop::SpreadPositions(center, AssetDragDrop::GroundRight(ray),
+                                                                       drop.count, kSpacing);
+
+    std::vector<EntityID> created;
+    for (uint32_t i = 0; i < drop.count; ++i) {
+        const DraggedAsset& item   = drop.items[i];
+        const EntityID      entity = SceneEdit::CreateEntity(m_scene, item.name[0] ? item.name : "Mesh");
+        if (entity == INVALID_ENTITY) continue;
+        m_scene->SetLocalPosition(entity, positions[i]);
+        m_scene->SetMesh(entity, item.id);
+        if (m_meshes) m_meshes->Request(item.id); // loaded at the next FlushPending
+        created.push_back(entity);
+    }
+    // All of them are one undo step
+    if (m_commands && !created.empty()) {
+        char name[64] = {};
+        m_scene->GetEntityName(created.front(), name, sizeof(name));
+        m_commands->RecordCreated(created, created.size() == 1
+                                               ? "Drop \"" + std::string(name) + "\""
+                                               : "Drop " + std::to_string(created.size()) + " meshes");
+    }
+    Log::Info("Scene: created {} entit{} from dropped meshes", created.size(), created.size() == 1 ? "y" : "ies");
+    if (!created.empty() && onEntitiesCreated) onEntitiesCreated(created);
+}
+
+void SceneViewPanel::DrawGizmo(const ImVec2& imageMin, const ImVec2& imageSize) {
+    const bool flying = m_mouseCapture.IsActive();
+
+    // Handles for the selection, with the matrices the view was rendered with
+    if (const EntityID selected = getSelected ? getSelected() : INVALID_ENTITY; selected != INVALID_ENTITY) {
+        const float aspect = imageSize.y > 0.f ? imageSize.x / imageSize.y : 1.f;
+        gizmo.SetEnabled(!flying); // no handle grabs while flying
+
+        // The gizmo writes the transform itself; the value from before this
+        // frame lets EditorCommands record the change (Phase 20)
+        const ComponentInfo* transform = m_commands ? m_commands->FindInfo("nox.Transform") : nullptr;
+        const std::vector<unsigned char> before =
+            transform ? m_commands->CaptureComponent(selected, *transform) : std::vector<unsigned char>();
+
+        if (gizmo.Manipulate(m_scene, selected, camera.GetViewMatrix(), EditorCamera::GetProjMatrix(aspect),
+                             imageMin, imageSize)) {
+            if (transform) {
+                // A whole drag is one step. The key can't clash with the
+                // Inspector's, which are 32-bit ImGui IDs.
+                constexpr uint64_t kGizmoMergeKey = 1ull << 40;
+                if (SceneGizmo::IsUsing()) {
+                    m_commands->BeginMerge(kGizmoMergeKey);
+                    m_gizmoMerging = true;
+                }
+                const char* label = gizmo.GetOperation() == SceneGizmo::Operation::Rotate ? "Rotate"
+                                  : gizmo.GetOperation() == SceneGizmo::Operation::Scale  ? "Scale"
+                                                                                          : "Move";
+                m_commands->RecordComponentEdit(selected, *transform, before, label);
+            }
+            if (onTransformEdited) onTransformEdited(selected);
+        }
+    }
+
+    // Released: the drag's step is complete
+    if (m_gizmoMerging && !SceneGizmo::IsUsing()) {
+        if (m_commands) m_commands->EndMerge();
+        m_gizmoMerging = false;
+    }
+
+    // W also flies the camera: switch modes only when hovered and not flying
+    if (m_hovered && !flying) gizmo.HandleShortcuts();
+}
+
+void SceneViewPanel::DrawSceneOverlays() const {
+    if (!m_renderer || !m_scene || !m_meshes) return;
+
+    const EntityID selected = getSelected ? getSelected() : INVALID_ENTITY;
+    if (selected == INVALID_ENTITY) return;
+
+    OutlineStyle style = outlineStyle;
+    style.widthPixels *= nox::editor::GetDpiScale();
+
+    SelectionOutline::Draw(
+        m_scene, [this](const AssetID& mesh) { return m_meshes->Get(mesh); }, m_renderer, selected, style);
+}
+
+void SceneViewPanel::ApplyCamera() const {
+    if (!m_renderer) return;
+    // With several views, SetCamera belongs after BeginView — each view has its own camera
+    const float aspect = m_lastSize.y > 0.f ? m_lastSize.x / m_lastSize.y : 1.f;
+    m_renderer->SetCamera(camera.GetViewMatrix(), camera.GetProjMatrix(aspect));
+}
+
+void SceneViewPanel::DrawDebugLabels(const ImVec2& imageMin, const ImVec2& imageSize) const {
+    const float aspect = imageSize.y > 0.f ? imageSize.x / imageSize.y : 1.f;
+    PanelUtils::DrawDebugLabels(m_debugDraw, camera.GetViewMatrix(), EditorCamera::GetProjMatrix(aspect), imageMin,
+                                imageSize);
+}

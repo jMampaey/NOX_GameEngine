@@ -1,0 +1,162 @@
+﻿#pragma once
+
+#include "editor_panel.hpp"
+#include "i_renderer.hpp"
+#include "i_platform.hpp"
+#include "editor_camera.hpp"
+#include "mouse_capture.hpp"
+#include "scene_gizmo.hpp"
+#include "i_debug_draw.hpp"
+#include "play_controller.hpp"
+#include "i_scene.hpp"
+#include "material_registry.hpp"
+#include "mesh_registry.hpp"
+#include "picking.hpp"
+#include "editor_commands.hpp"
+#include <functional>
+#include <vector>
+#include <imgui.h>
+#include <d3d12.h>
+
+// ── SceneViewPanel ──────────────────────────────────────────────────────────
+// Displays the offscreen render target and drives the editor camera.
+// Camera flying starts when right-click is pressed over the open viewport and
+// lasts until it is released: the cursor is hidden and locked meanwhile
+// (MouseCapture), so looking around is unlimited. Losing window focus or
+// closing the panel ends it too. While closed, the offscreen target keeps its last size.
+//
+// A toolbar above the image drives Play mode (PlayController): Play, Pause /
+// Resume, Step, Stop. While playing or paused the image gets a coloured border
+// and the toolbar says so, so edits made during Play — which Stop throws away —
+// are never mistaken for real ones.
+
+class SceneViewPanel : public EditorPanel {
+public:
+    // The Scene view: the scene through the editor camera, with editor
+    // overlays (debug draw, labels; later gizmos and the selection outline).
+    // Renders into the renderer's DEFAULT_VIEW. The Game view is GameViewPanel.
+    SceneViewPanel() : EditorPanel("Scene") {}
+
+    void SetOffscreenHandles(const D3D12_CPU_DESCRIPTOR_HANDLE cpu, const D3D12_GPU_DESCRIPTOR_HANDLE gpu) {
+        m_offscreenCpu = cpu;
+        m_offscreenSrv = gpu;
+    }
+
+    void SetRenderer(IRenderer* renderer) { m_renderer = renderer; }
+    void SetPlatform(IPlatform* platform) { m_platform = platform; }
+
+    // Optional: when set, IDebugDraw labels are projected and drawn over the viewport image.
+    void SetDebugDraw(IDebugDraw* debugDraw) { m_debugDraw = debugDraw; }
+
+    // Optional: without it the Play toolbar isn't shown
+    void SetPlayController(PlayController* play) { m_play = play; }
+
+    // Picking: a left click on the image selects the entity under the mouse
+    // (closest mesh bounding box). Needs the scene and the mesh registry;
+    // onEntityPicked receives the entity, or INVALID_ENTITY for a click on
+    // empty space.
+    void SetScene(IScene* scene) { m_scene = scene; }
+    void SetMeshRegistry(MeshRegistry* meshes) { m_meshes = meshes; }
+    void SetMaterialRegistry(MaterialRegistry* materials) { m_materials = materials; } // a dropped material is requested
+    std::function<void(EntityID)> onEntityPicked;
+
+    // Drag and drop (Phase 18, Step 4): meshes dropped from the Content
+    // Browser become new entities — named after the file, nox.Mesh set, no
+    // material — where the cursor ray hits the scene, else on the ground
+    // plane y = 0, else 10 m in front of the camera; several meshes side by
+    // side. Refused while playing and for anything that isn't only meshes.
+    // onEntitiesCreated receives them (EditorUI selects one and marks the
+    // scene dirty).
+    std::function<void(const std::vector<EntityID>&)> onEntitiesCreated;
+
+    // A material dropped from the Content Browser onto the entity under the
+    // cursor (Phase 19, Step 6): assigned to it, its tint override kept. A
+    // material over empty space is refused like any wrong drop — the red
+    // outline shows before letting go. onMaterialAssigned receives the entity
+    // (EditorUI selects it and marks the scene dirty). Not while playing.
+    std::function<void(EntityID)> onMaterialAssigned;
+
+    // Gizmo: translate / rotate / scale the selected entity in the Scene view.
+    // getSelected returns the current selection; onTransformEdited is called
+    // after every gizmo change (mark the scene dirty, move the physics body
+    // while playing) — the same contract as the Inspector's transform fields.
+    std::function<EntityID()>     getSelected;
+    std::function<void(EntityID)> onTransformEdited;
+
+    // Gizmo drags, material drops and mesh drops go on the undo stack through
+    // these (Phase 20): one step per drag or drop. Without them the view still
+    // edits, but not undoably.
+    void SetCommands(EditorCommands* commands) { m_commands = commands; }
+
+    // The gizmo's settings (operation, space, snap steps) — public so a menu
+    // or saved editor settings can change them
+    SceneGizmo gizmo;
+
+    // Returns the content region size measured last frame.
+    [[nodiscard]] ImVec2 GetSize() const { return m_lastSize; }
+
+    // Public camera so editor_ui can expose it if needed
+    EditorCamera camera;
+
+    void Draw() override;
+
+    // Moves the editor camera (fly mode, mouse lock). Before BeginFrame.
+    void Update(float deltaTime);
+
+    // After BeginView(DEFAULT_VIEW): sets the editor camera's matrices
+    void ApplyCamera() const;
+
+    // Editor-only rendering into the Scene view: the selection outline (the
+    // selected entity and its children). Call between BeginView(DEFAULT_VIEW)
+    // and EndView, after the scene and before debug lines.
+    void DrawSceneOverlays() const;
+
+    // Look of the selection outline. widthPixels is at 100% scaling and is
+    // multiplied by the editor's DPI scale when drawn. Defaults: theme accent, 2 px.
+    OutlineStyle outlineStyle = {{86.f / 255.f, 156.f / 255.f, 1.f, 1.f}, 2.f, 0.35f};
+
+    // Drawn (open, not collapsed or a hidden tab) last frame
+    [[nodiscard]] bool IsVisible() const { return IsOpen() && m_visible; }
+
+private:
+    // Left click (press and release on the image without dragging): ray from
+    // the editor camera through the mouse, then Picking::PickEntity.
+    // imageHovered: the image itself was hovered (sampled right after it)
+    void HandlePicking(const ImVec2& imageMin, const ImVec2& imageSize, bool imageHovered);
+
+    // Mesh and material drops onto the image (see onEntitiesCreated, onMaterialAssigned)
+    void HandleAssetDrop(const ImVec2& imageMin, const ImVec2& imageSize);
+
+    // The (loaded) mesh entity under the mouse, or INVALID_ENTITY; *outDistance
+    // receives the ray distance of the hit
+    [[nodiscard]] EntityID PickUnderCursor(const ImVec2& imageMin, const ImVec2& imageSize, float* outDistance) const;
+
+    // World-space ray from the editor camera through the mouse, for the image
+    // at imageMin / imageSize (the matrices the view was rendered with)
+    [[nodiscard]] Ray MouseRay(const ImVec2& imageMin, const ImVec2& imageSize) const;
+
+    // The selected entity's gizmo, its toolbar and W / E / R
+    void DrawGizmo(const ImVec2& imageMin, const ImVec2& imageSize);
+
+    // Projects IDebugDraw labels with the editor camera and draws them with ImGui
+    // over the viewport image whose top-left is imageMin.
+    void DrawDebugLabels(const ImVec2& imageMin, const ImVec2& imageSize) const;
+
+    EditorCommands* m_commands     = nullptr;
+    bool            m_gizmoMerging = false; // a gizmo drag's undo merge is open
+
+    D3D12_CPU_DESCRIPTOR_HANDLE m_offscreenCpu = {};
+    D3D12_GPU_DESCRIPTOR_HANDLE m_offscreenSrv = {};
+    ImVec2 m_lastSize = {1.f, 1.f};
+    IRenderer* m_renderer = nullptr;
+    IPlatform* m_platform = nullptr;
+    IDebugDraw* m_debugDraw = nullptr;
+    PlayController* m_play = nullptr;
+    IScene*       m_scene   = nullptr;
+    MeshRegistry* m_meshes  = nullptr;
+    MaterialRegistry* m_materials = nullptr;
+    bool          m_pickArmed = false; // left button went down on the image
+    bool         m_hovered = false;
+    bool         m_visible = true;
+    MouseCapture m_mouseCapture; // active while flying; hides + locks the cursor
+};

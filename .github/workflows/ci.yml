@@ -1,0 +1,573 @@
+name: CI
+
+# Only the development branch is tested:
+#   - pushes to development
+#   - pull requests INTO development (from any branch)
+#   - the nightly run, which checks out development (GitHub only runs
+#     scheduled workflows from the default branch's copy of this file, so
+#     it must be on the default branch too — see the checkout steps)
+#   - manual runs (Actions tab → CI → Run workflow), on the branch picked there
+on:
+  push:
+    branches: ["development"]
+  pull_request:
+    branches: ["development"]
+  schedule:
+    # Nightly at 02:00 UTC — runs soak + asan + static analysis in addition to the normal suite
+    - cron: "0 2 * * *"
+  workflow_dispatch:   # manual runs (Actions tab → CI → Run workflow)
+
+jobs:
+  # ── Fast job — runs on every push and PR ──────────────────────────────────
+  build-and-test:
+    name: Build & Test (MSVC / Debug)
+    runs-on: windows-latest
+
+    env:
+      VCPKG_ROOT: C:\vcpkg
+      # The runners have no sound device: start audio silent instead of
+      # trying a device (a failed try leaks handles, which the soaks catch)
+      NOX_AUDIO_SILENT: "1"
+
+    steps:
+      # ── 1. Source ──────────────────────────────────────────────────────────
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # Nightly runs start from the default branch: test development instead
+          ref: ${{ github.event_name == 'schedule' && 'development' || '' }}
+
+      # ── 2. Test names ──────────────────────────────────────────────────────
+      # CTest gets every doctest case as its own test (doctest_discover_tests).
+      # Two kinds of names break that silently:
+      #   - non-ASCII characters (em dash, arrow): the Windows runner's legacy
+      #     code page mangles them and CTest reports BAD_COMMAND
+      #   - a semicolon: CMake treats it as a list separator and splits the
+      #     name in two, and each half matches no test case
+      # Fails fast with the offending lines instead of a confusing test failure.
+      - name: Check test names
+        id: names
+        shell: pwsh
+        run: |
+          $bad = Get-ChildItem -Path tests -Recurse -Include *.cpp |
+                 Select-String -Pattern '(TEST_CASE|TEST_SUITE)\("[^"]*([^\x00-\x7F]|;)' -Encoding utf8
+          if ($bad) {
+            Write-Host "Test names must be ASCII and must not contain ';':"
+            $bad | ForEach-Object { Write-Host "  $($_.Path):$($_.LineNumber): $($_.Line.Trim())" }
+            exit 1
+          }
+          Write-Host "All test names are ASCII and semicolon-free."
+
+      # ── 3. MSVC environment ────────────────────────────────────────────────
+      - name: Set up MSVC (x64)
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      # ── 4. vcpkg ──────────────────────────────────────────────────────────
+      - name: Bootstrap vcpkg
+        shell: pwsh
+        run: |
+          git -C C:\vcpkg fetch --depth=1
+          C:\vcpkg\bootstrap-vcpkg.bat -disableMetrics
+
+      - name: Cache vcpkg installed packages
+        uses: actions/cache@v4
+        with:
+          path: C:\vcpkg\installed
+          key: vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
+          restore-keys: vcpkg-${{ runner.os }}-
+
+      # ── 5. Ninja ───────────────────────────────────────────────────────────
+      - name: Install Ninja
+        uses: seanmiddleditch/gha-setup-ninja@v5
+
+      # ── 6. Configure ───────────────────────────────────────────────────────
+      - name: Configure (Debug)
+        shell: pwsh
+        run: |
+          cmake --preset debug `
+            -DCMAKE_TOOLCHAIN_FILE="C:/vcpkg/scripts/buildsystems/vcpkg.cmake"
+
+      # ── 7. Build ───────────────────────────────────────────────────────────
+      # The editor and the cooker are built too: nothing runs them here, but
+      # it catches compile errors in editor-only code (panels, file dialogs,
+      # the main loop) that no test target compiles. game.runtime is the
+      # standalone game (nox_game.exe, Phase 22); its configure step already
+      # fails if anything editor-only is linked into it.
+      - name: Build
+        id: build
+        shell: pwsh
+        run: |
+          cmake --build --preset debug --target `
+            engine.tests engine.soak engine.asan `
+            engine.renderer engine.physics engine.audio engine.scripting engine.scene `
+            engine.platform engine.input engine.debugdraw game `
+            editor engine.cooker game.runtime
+
+      # ── 8. Cook the game's assets ──────────────────────────────────────────
+      # The same UUID-based cook a release would use. It fails on a broken,
+      # wrong-type or newer-version .meta, and on two sources sharing a UUID
+      # (a copied .meta) — which the tests can't see, because they build their
+      # own asset folders.
+      - name: Cook game assets
+        id: cook
+        if: success()
+        shell: pwsh
+        run: |
+          .\build\Debug\bin\engine.cooker.exe --all game\assets build\Debug\bin\assets
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      # ── 9. Test ────────────────────────────────────────────────────────────
+      - name: Run tests (CTest)
+        id: ctest
+        if: success()
+        shell: pwsh
+        working-directory: build/Debug/bin
+        run: |
+          ctest --test-dir "${{ github.workspace }}\build\Debug" `
+                --output-on-failure -j1 `
+                --exclude-regex "engine\.soak" `
+                --output-junit "${{ github.workspace }}\test_results.xml"
+          $exit = $LASTEXITCODE
+
+          [xml]$xml = Get-Content "${{ github.workspace }}\test_results.xml"
+
+          Write-Host "Root element: $($xml.DocumentElement.Name)"
+          Get-Content "${{ github.workspace }}\test_results.xml" | Select-Object -First 5
+
+          $total  = 0
+          $failed = 0
+          foreach ($suite in @($xml.DocumentElement.SelectNodes("//testsuite"))) {
+            $total  += [int]$suite.GetAttribute("tests")
+            $failed += [int]$suite.GetAttribute("failures") + [int]$suite.GetAttribute("errors")
+          }
+          $passed = $total - $failed
+
+          Write-Host "Totals: $passed passed, $failed failed, $total total"
+
+          echo "total=$total"   >> $env:GITHUB_OUTPUT
+          echo "passed=$passed" >> $env:GITHUB_OUTPUT
+          echo "failed=$failed" >> $env:GITHUB_OUTPUT
+
+          if ($exit -ne 0) {
+            echo "tests_ok=false" >> $env:GITHUB_OUTPUT
+          } else {
+            echo "tests_ok=true" >> $env:GITHUB_OUTPUT
+          }
+
+      # ── 10. Package the game (Phase 22) ────────────────────────────────────
+      # engine.cooker --package: a folder that runs without the source tree.
+      # Fails on an old scene (materials table), a broken .meta, or a missing
+      # binary. Runs even when tests failed: a runtime problem is separate news.
+      - name: Package the game
+        id: package
+        if: steps.build.outcome == 'success' && steps.cook.outcome == 'success'
+        shell: pwsh
+        run: |
+          cmake --build --preset debug --target game.package
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          # Nothing editor-only may be in a package
+          $pkg = "build\Debug\package"
+          $forbidden = @("editor.exe", "engine.cooker.exe", "engine.scripting.dll", "engine.tests.exe")
+          $found = @($forbidden | Where-Object { Test-Path (Join-Path $pkg $_) })
+          if ($found.Count -gt 0) {
+            Write-Host "Editor-only files in the package: $($found -join ', ')"
+            exit 1
+          }
+          # ... and the runtime must not link ImGui or the editor
+          $deps = (dumpbin /dependents (Join-Path $pkg "nox_game.exe")) -join "`n"
+          if ($deps -match "(?i)imgui|imguizmo|editor") {
+            Write-Host "nox_game.exe links an editor library:"
+            Write-Host $deps
+            exit 1
+          }
+          Write-Host "Package OK:"
+          Get-ChildItem $pkg | Select-Object Name, Length | Format-Table -AutoSize
+
+      # ── 11. Runtime smoke test (Phase 22) ──────────────────────────────────
+      # nox_game.exe runs the startup scene from the PACKAGE (not bin/) for
+      # 120 frames and must exit 0. A runner without a D3D12 device can't run
+      # it: that is reported as skipped, never as a pass or a failure.
+      - name: Runtime smoke test
+        id: smoke
+        if: steps.package.outcome == 'success'
+        shell: pwsh
+        working-directory: build/Debug/package
+        run: |
+          .\nox_game.exe --frames 120 2>&1 | Tee-Object -FilePath runtime.log
+          $exit = $LASTEXITCODE
+          $text = (Get-Content runtime.log -Raw)
+          if ($exit -eq 0) {
+            echo "smoke=passed" >> $env:GITHUB_OUTPUT
+          } elseif ($text -match "Failed to init renderer|Failed to open window") {
+            Write-Host "::warning::No D3D12 device or desktop on this runner - runtime smoke test skipped"
+            echo "smoke=skipped" >> $env:GITHUB_OUTPUT
+          } else {
+            echo "smoke=failed" >> $env:GITHUB_OUTPUT
+            exit $exit
+          }
+
+      # ── 12. Discord notification ───────────────────────────────────────────
+      - name: Notify Discord
+        if: always()
+        shell: pwsh
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          $namesOk = "${{ steps.names.outcome }}" -eq "success"
+          $buildOk = "${{ steps.build.outcome }}" -eq "success"
+          $cookOk  = "${{ steps.cook.outcome }}"  -eq "success"
+          $testsOk = "${{ steps.ctest.outputs.tests_ok }}" -eq "true"
+          $total   = "${{ steps.ctest.outputs.total }}"
+          $passed  = "${{ steps.ctest.outputs.passed }}"
+          $failed  = "${{ steps.ctest.outputs.failed }}"
+          $packageOk = "${{ steps.package.outcome }}" -eq "success"
+          $smoke     = "${{ steps.smoke.outputs.smoke }}"
+          $runtimeOk = $packageOk -and ($smoke -eq "passed" -or $smoke -eq "skipped")
+          $runtimeLine = if (-not $packageOk) { "Runtime: :x: packaging failed" }
+                         elseif ($smoke -eq "passed") { "Runtime: :white_check_mark: nox_game.exe ran 120 frames" }
+                         elseif ($smoke -eq "skipped") { "Runtime: :grey_question: skipped (no GPU on the runner)" }
+                         else { "Runtime: :x: nox_game.exe failed" }
+
+          $branch  = "${{ github.ref_name }}"
+          $commit  = "${{ github.sha }}".Substring(0, 7)
+          $actor   = "${{ github.actor }}"
+          $runUrl  = "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+          if (-not $namesOk) {
+            $colour      = 15158332
+            $statusEmoji = ":x:"
+            $statusText  = "Invalid test names"
+            $description = "A TEST_CASE / TEST_SUITE name contains a non-ASCII character or ';' — see the logs."
+          } elseif (-not $buildOk) {
+            $colour      = 15158332
+            $statusEmoji = ":x:"
+            $statusText  = "Build failed"
+            $description = "The build did not complete — no tests were run."
+          } elseif (-not $cookOk) {
+            $colour      = 15158332
+            $statusEmoji = ":x:"
+            $statusText  = "Asset cook failed"
+            $description = "engine.cooker --all failed on game/assets (broken .meta or duplicate UUID?) — no tests were run."
+          } elseif (-not $testsOk) {
+            $colour      = 15105570
+            $statusEmoji = ":warning:"
+            $statusText  = "Tests failed"
+            $description = "$passed / $total passed — $failed failure(s).`n$runtimeLine"
+          } elseif (-not $runtimeOk) {
+            $colour      = 15158332
+            $statusEmoji = ":x:"
+            $statusText  = "Runtime failed"
+            $description = "$passed / $total tests passed, but the standalone game did not.`n$runtimeLine"
+          } else {
+            $colour      = 3066993
+            $statusEmoji = ":white_check_mark:"
+            $statusText  = "All tests passed"
+            $description = "$passed / $total passed.`n$runtimeLine"
+          }
+
+          $payload = @{
+            embeds = @(@{
+              title       = "$statusEmoji Nox CI — $statusText"
+              description = $description
+              color       = $colour
+              fields      = @(
+                @{ name = "Branch";  value = $branch;                inline = $true },
+                @{ name = "Commit";  value = $commit;                inline = $true },
+                @{ name = "Author";  value = $actor;                 inline = $true },
+                @{ name = "Run";     value = "[View logs]($runUrl)"; inline = $false }
+              )
+              footer    = @{ text = "Nox Engine CI" }
+              timestamp = (Get-Date -Format "yyyy-MM-ddTHH:mm:ssZ")
+            })
+          } | ConvertTo-Json -Depth 10
+
+          Invoke-RestMethod -Uri $env:DISCORD_WEBHOOK_URL `
+                            -Method Post `
+                            -ContentType "application/json" `
+                            -Body $payload
+
+  # ── Nightly job — soak + asan, only on schedule ───────────────────────────
+  nightly-soak:
+    name: Nightly Soak & ASan (MSVC / Debug)
+    runs-on: windows-latest
+    if: github.event_name == 'schedule'
+
+    env:
+      VCPKG_ROOT: C:\vcpkg
+      # The runners have no sound device: start audio silent instead of
+      # trying a device (a failed try leaks handles, which the soaks catch)
+      NOX_AUDIO_SILENT: "1"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # Nightly runs start from the default branch: test development instead
+          ref: ${{ github.event_name == 'schedule' && 'development' || '' }}
+
+      - name: Set up MSVC (x64)
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Bootstrap vcpkg
+        shell: pwsh
+        run: |
+          git -C C:\vcpkg fetch --depth=1
+          C:\vcpkg\bootstrap-vcpkg.bat -disableMetrics
+
+      - name: Cache vcpkg installed packages
+        uses: actions/cache@v4
+        with:
+          path: C:\vcpkg\installed
+          key: vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
+          restore-keys: vcpkg-${{ runner.os }}-
+
+      - name: Install Ninja
+        uses: seanmiddleditch/gha-setup-ninja@v5
+
+      - name: Configure (Debug)
+        shell: pwsh
+        run: |
+          cmake --preset debug `
+            -DCMAKE_TOOLCHAIN_FILE="C:/vcpkg/scripts/buildsystems/vcpkg.cmake"
+
+      # engine.physics is required: the scene soak (Phase 14) runs 1,000
+      # Play -> Stop cycles on real Jolt. engine.platform: the EngineHost
+      # soak (Phase 22) boots every module and opens a window. engine.input:
+      # loaded by every EngineHost boot and by the input soak (Phase 28). engine.soak
+      # runs WHOLE below (no --test-suite filter), so every soak test runs.
+      - name: Build soak + asan targets
+        id: build
+        shell: pwsh
+        run: |
+          cmake --build --preset debug --target `
+            engine.soak engine.asan `
+            engine.renderer engine.physics engine.audio engine.scripting engine.scene engine.platform engine.input game
+
+      - name: Run soak tests
+        id: soak
+        if: success()
+        shell: pwsh
+        working-directory: build/Debug/bin
+        run: |
+          .\engine.soak.exe --reporters=console --duration=true
+          $exit = $LASTEXITCODE
+          if ($exit -ne 0) {
+            echo "soak_ok=false" >> $env:GITHUB_OUTPUT
+          } else {
+            echo "soak_ok=true" >> $env:GITHUB_OUTPUT
+          }
+
+      - name: Run ASan allocator tests
+        id: asan
+        if: success()
+        shell: pwsh
+        working-directory: build/Debug/bin
+        run: |
+          .\engine.asan.exe --reporters=console --duration=true
+          $exit = $LASTEXITCODE
+          if ($exit -ne 0) {
+            echo "asan_ok=false" >> $env:GITHUB_OUTPUT
+          } else {
+            echo "asan_ok=true" >> $env:GITHUB_OUTPUT
+          }
+
+      - name: Notify Discord (nightly)
+        if: always()
+        shell: pwsh
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          $buildOk = "${{ steps.build.outcome }}" -eq "success"
+          $soakOk  = "${{ steps.soak.outputs.soak_ok }}"  -eq "true"
+          $asanOk  = "${{ steps.asan.outputs.asan_ok }}"  -eq "true"
+          $allOk   = $buildOk -and $soakOk -and $asanOk
+
+          $commit  = "${{ github.sha }}".Substring(0, 7)
+          $runUrl  = "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+          if (-not $buildOk) {
+            $colour      = 15158332
+            $statusEmoji = ":x:"
+            $statusText  = "Nightly build failed"
+            $description = "The nightly build did not complete."
+          } elseif (-not $allOk) {
+            $colour      = 15105570
+            $statusEmoji = ":warning:"
+            $statusText  = "Nightly soak/asan failure"
+            $soakStr     = if ($soakOk)  { ":white_check_mark: passed" } else { ":x: FAILED" }
+            $asanStr     = if ($asanOk)  { ":white_check_mark: passed" } else { ":x: FAILED" }
+            $description = "Soak: $soakStr`nASan: $asanStr"
+          } else {
+            $colour      = 3066993
+            $statusEmoji = ":white_check_mark:"
+            $statusText  = "Nightly soak + asan passed"
+            $description = "All soak and ASan tests passed."
+          }
+
+          $payload = @{
+            embeds = @(@{
+              title       = "$statusEmoji Nox Nightly — $statusText"
+              description = $description
+              color       = $colour
+              fields      = @(
+                @{ name = "Commit"; value = $commit;                inline = $true },
+                @{ name = "Run";    value = "[View logs]($runUrl)"; inline = $false }
+              )
+              footer    = @{ text = "Nox Engine CI — Nightly" }
+              timestamp = (Get-Date -Format "yyyy-MM-ddTHH:mm:ssZ")
+            })
+          } | ConvertTo-Json -Depth 10
+
+          Invoke-RestMethod -Uri $env:DISCORD_WEBHOOK_URL `
+                            -Method Post `
+                            -ContentType "application/json" `
+                            -Body $payload
+
+  # ── Nightly job — MSVC static analysis (Phase 16) ─────────────────────────
+  static-analysis:
+    name: Static analysis (MSVC /analyze)
+    runs-on: windows-latest
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    timeout-minutes: 90
+
+    env:
+      VCPKG_ROOT: C:\vcpkg
+      # The runners have no sound device: start audio silent instead of
+      # trying a device (a failed try leaks handles, which the soaks catch)
+      NOX_AUDIO_SILENT: "1"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # Nightly runs start from the default branch: test development instead
+          ref: ${{ github.event_name == 'schedule' && 'development' || '' }}
+
+      - name: Set up MSVC (x64)
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Bootstrap vcpkg
+        shell: pwsh
+        run: |
+          git -C C:\vcpkg fetch --depth=1
+          C:\vcpkg\bootstrap-vcpkg.bat -disableMetrics
+
+      - name: Cache vcpkg installed packages
+        uses: actions/cache@v4
+        with:
+          path: C:\vcpkg\installed
+          key: vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
+          restore-keys: vcpkg-${{ runner.os }}-
+
+      - name: Install Ninja
+        uses: seanmiddleditch/gha-setup-ninja@v5
+
+      - name: Configure (analyze preset)
+        id: configure
+        shell: pwsh
+        run: |
+          cmake --preset analyze `
+            -DCMAKE_TOOLCHAIN_FILE="C:/vcpkg/scripts/buildsystems/vcpkg.cmake"
+
+      # -k 0: keep building after a failed file so the report covers everything.
+      # The step's own exit code reflects compile errors (not analysis warnings,
+      # which /analyze:WX- keeps as warnings).
+      - name: Build with /analyze
+        id: build
+        shell: pwsh
+        run: |
+          cmake --build --preset analyze -- -k 0 2>&1 | Tee-Object -FilePath analyze.log
+          exit $LASTEXITCODE
+
+      - name: Summarise analysis warnings
+        id: summary
+        if: always() && steps.configure.outcome == 'success'
+        shell: pwsh
+        run: |
+          # A warning in a header repeats once per translation unit: keep unique lines.
+          $warnings = @(Select-String -Path analyze.log -Pattern 'warning C(6|26|28|33)\d{3}' |
+                        ForEach-Object { $_.Line.Trim() } | Sort-Object -Unique)
+          $count = $warnings.Count
+          "count=$count" >> $env:GITHUB_OUTPUT
+          $warnings | Set-Content analyze-warnings.txt
+
+          "## Static analysis: $count unique warning(s)" >> $env:GITHUB_STEP_SUMMARY
+          if ($count -gt 0) {
+            '```' >> $env:GITHUB_STEP_SUMMARY
+            $warnings | Select-Object -First 200 >> $env:GITHUB_STEP_SUMMARY
+            '```' >> $env:GITHUB_STEP_SUMMARY
+          }
+          # Blocking (Phase 16 Step 4): the baseline is zero, so any warning is new.
+          if ($count -gt 0) { exit 1 }
+
+      - name: Upload analysis log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: static-analysis
+          path: |
+            analyze.log
+            analyze-warnings.txt
+          if-no-files-found: ignore
+
+      - name: Notify Discord (static analysis)
+        if: always()
+        shell: pwsh
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          $configureOk = "${{ steps.configure.outcome }}" -eq "success"
+          $buildOk     = "${{ steps.build.outcome }}"     -eq "success"
+          $count       = "${{ steps.summary.outputs.count }}"
+          if (-not $count) { $count = "0" }
+
+          $commit = "${{ github.sha }}".Substring(0, 7)
+          $runUrl = "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+          if (-not $configureOk) {
+            $colour      = 15158332
+            $statusEmoji = ":x:"
+            $statusText  = "Configure failed"
+            $description = "The analyze preset did not configure — no analysis was run."
+          } elseif (-not $buildOk) {
+            $colour      = 15158332
+            $statusEmoji = ":x:"
+            $statusText  = "Build failed"
+            $description = "Compile errors under /analyze — $count analysis warning(s) in the partial report."
+          } elseif ([int]$count -gt 0) {
+            $colour      = 15105570
+            $statusEmoji = ":warning:"
+            $statusText  = "$count warning(s)"
+            $description = "$count unique analysis warning(s) — see the job summary."
+          } else {
+            $colour      = 3066993
+            $statusEmoji = ":white_check_mark:"
+            $statusText  = "Clean"
+            $description = "No analysis warnings."
+          }
+
+          $payload = @{
+            embeds = @(@{
+              title       = "$statusEmoji Nox Static Analysis — $statusText"
+              description = $description
+              color       = $colour
+              fields      = @(
+                @{ name = "Commit"; value = $commit;                inline = $true },
+                @{ name = "Run";    value = "[View logs]($runUrl)"; inline = $false }
+              )
+              footer    = @{ text = "Nox Engine CI — Static Analysis" }
+              timestamp = (Get-Date -Format "yyyy-MM-ddTHH:mm:ssZ")
+            })
+          } | ConvertTo-Json -Depth 10
+
+          Invoke-RestMethod -Uri $env:DISCORD_WEBHOOK_URL `
+                            -Method Post `
+                            -ContentType "application/json" `
+                            -Body $payload

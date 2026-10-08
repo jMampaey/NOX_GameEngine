@@ -1,0 +1,67 @@
+﻿#include "play_session.hpp"
+
+void PlaySession::SetPhysicsSettings(const vec3& gravity, const uint32_t stepRate) {
+    const bool changed = !m_hasGravity || gravity.x != m_gravity.x || gravity.y != m_gravity.y ||
+                         gravity.z != m_gravity.z;
+    m_hasGravity = true;
+    m_gravity    = gravity;
+    m_stepRate   = stepRate;
+    if (changed && m_active && m_physics) m_physics->SetGravity(gravity);
+}
+
+uint32_t PlaySession::Begin(IScene* scene, IPhysics* physics) {
+    End();
+
+    m_physics = physics;
+    if (m_hasGravity && m_physics) m_physics->SetGravity(m_gravity);
+    m_accumulator = 0.f;
+
+    const uint32_t bodies = m_physicsSync.Begin(scene, physics);
+    m_active              = true;
+    return bodies;
+}
+
+float PlaySession::FixedStep() const {
+    return m_stepRate > 0 ? 1.f / static_cast<float>(m_stepRate) : kDefaultStepTime;
+}
+
+void PlaySession::Tick(const float deltaTime, IGameModule* game) {
+    if (!m_active) return;
+
+    if (m_stepRate == 0) { // variable: one step of the frame's length
+        m_physicsSync.Step(deltaTime);
+        if (game) game->Update(deltaTime);
+        return;
+    }
+
+    const float fixedStep = FixedStep();
+    m_accumulator += deltaTime;
+    uint32_t steps = 0;
+    while (m_accumulator >= fixedStep * 0.999f && steps < kMaxStepsPerFrame) {
+        m_physicsSync.Step(fixedStep);
+        m_accumulator -= fixedStep;
+        ++steps;
+    }
+    if (steps == kMaxStepsPerFrame) m_accumulator = 0.f; // drop the backlog after a hitch
+    if (m_accumulator < 0.f) m_accumulator = 0.f;
+
+    if (game) game->Update(deltaTime); // game code runs once per frame
+}
+
+void PlaySession::StepOnce(IGameModule* game) {
+    if (!m_active) return;
+    const float fixedStep = FixedStep();
+    m_physicsSync.Step(fixedStep);
+    if (game) game->Update(fixedStep);
+}
+
+void PlaySession::OnTransformEdited(const EntityID entity) {
+    if (m_active) m_physicsSync.OnTransformEdited(entity);
+}
+
+void PlaySession::End() {
+    m_physicsSync.End();
+    m_physics     = nullptr;
+    m_active      = false;
+    m_accumulator = 0.f;
+}
