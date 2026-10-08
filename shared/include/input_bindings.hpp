@@ -67,9 +67,11 @@ namespace InputBindings {
 
 } // namespace InputBindings
 
-// The project's default bindings — what a new project starts with
+// The project's default bindings — what a new project starts with.
+// Run (Phase 29): held while moving to run instead of walk.
 #define NOX_DEFAULT_INPUT_BINDINGS                                                                   \
     "Move: Axis2D = Keys(W, S, A, D), PadAxis(LeftStick); "                                          \
     "Look: Axis2D = MouseDelta(), PadAxis(RightStick); "                                             \
     "Jump: Button = Key(Space), Pad(A); "                                                            \
+    "Run: Button = Key(Shift), Pad(LeftStickPress); "                                                \
     "Attack: Button = Mouse(Left), Pad(X)"

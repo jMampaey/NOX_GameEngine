@@ -4,18 +4,13 @@
 
 // Gameplay state that survives a game.dll hot reload (SaveState / LoadState).
 // Only real game state lives here. The scene — entities, transforms, meshes,
-// materials, rigidbodies — belongs to the editor since Phase 14 and survives a
-// hot reload on its own.
+// materials, rigidbodies, character controllers — belongs to the editor since
+// Phase 14 and survives a hot reload on its own (the character's runtime
+// fields are kept by the component snapshot, Phase 29).
 // score stays the first field: the scripting tests read it through SaveState.
 struct GameState {
     int score = 0;
     int levelIndex = 0;
-
-    // Phase 28 input test: the "Player" entity's jump, so a hot reload in
-    // mid-air carries on
-    float velocityY = 0.f;
-    float groundY   = 0.f;
-    bool  airborne  = false;
 };
 
 // ── GameModule ─────────────────────────────────────────────────────────────
@@ -24,9 +19,11 @@ struct GameState {
 // RenderSystem draws it, and PhysicsSync simulates it in Play mode. Game code
 // finds the entities it cares about by name (IScene::FindEntityByName).
 //
-// Phase 28 input test: an entity named "Player" (no RigidBody — physics would
-// move it instead) walks with the Move action and jumps with Jump. A
-// stand-in until the character controller (Phase 29).
+// Phase 29, Step 4: the entity named "Player" has a nox.CharacterController.
+// GameModule only says what the player wants — moveVelocity from Move (walk,
+// or run while Run is held) and jumpSpeed from Jump; the engine moves the
+// capsule in the fixed step, with gravity, collisions, steps and slopes.
+// Movement is along the world axes until the follow camera (Step 5).
 class GameModule : public IGameModule {
 public:
     bool Init(const GameContext& context) override;
@@ -36,9 +33,10 @@ public:
     void LoadState(const StateBlob& blob) override;
 
 private:
-    void UpdatePlayer(float deltaTime);
+    void UpdatePlayer();
 
     GameState   m_state;
     GameContext m_ctx;
-    bool        m_warnedNoPlayer = false;
+    bool        m_warnedNoPlayer     = false;
+    bool        m_warnedNoController = false;
 };
