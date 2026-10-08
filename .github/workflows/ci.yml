@@ -1,10 +1,17 @@
 name: CI
 
+# Only the development branch is tested:
+#   - pushes to development
+#   - pull requests INTO development (from any branch)
+#   - the nightly run, which checks out development (GitHub only runs
+#     scheduled workflows from the default branch's copy of this file, so
+#     it must be on the default branch too — see the checkout steps)
+#   - manual runs (Actions tab → CI → Run workflow), on the branch picked there
 on:
   push:
-    branches: ["**"]
+    branches: ["development"]
   pull_request:
-    branches: ["**"]
+    branches: ["development"]
   schedule:
     # Nightly at 02:00 UTC — runs soak + asan + static analysis in addition to the normal suite
     - cron: "0 2 * * *"
@@ -23,6 +30,9 @@ jobs:
       # ── 1. Source ──────────────────────────────────────────────────────────
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # Nightly runs start from the default branch: test development instead
+          ref: ${{ github.event_name == 'schedule' && 'development' || '' }}
 
       # ── 2. Test names ──────────────────────────────────────────────────────
       # CTest gets every doctest case as its own test (doctest_discover_tests).
@@ -89,7 +99,7 @@ jobs:
           cmake --build --preset debug --target `
             engine.tests engine.soak engine.asan `
             engine.renderer engine.physics engine.audio engine.scripting engine.scene `
-            engine.platform engine.debugdraw game `
+            engine.platform engine.input engine.debugdraw game `
             editor engine.cooker game.runtime
 
       # ── 8. Cook the game's assets ──────────────────────────────────────────
@@ -288,6 +298,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # Nightly runs start from the default branch: test development instead
+          ref: ${{ github.event_name == 'schedule' && 'development' || '' }}
 
       - name: Set up MSVC (x64)
         uses: ilammy/msvc-dev-cmd@v1
@@ -318,7 +331,8 @@ jobs:
 
       # engine.physics is required: the scene soak (Phase 14) runs 1,000
       # Play -> Stop cycles on real Jolt. engine.platform: the EngineHost
-      # soak (Phase 22) boots every module and opens a window. engine.soak
+      # soak (Phase 22) boots every module and opens a window. engine.input:
+      # loaded by every EngineHost boot and by the input soak (Phase 28). engine.soak
       # runs WHOLE below (no --test-suite filter), so every soak test runs.
       - name: Build soak + asan targets
         id: build
@@ -326,7 +340,7 @@ jobs:
         run: |
           cmake --build --preset debug --target `
             engine.soak engine.asan `
-            engine.renderer engine.physics engine.audio engine.scripting engine.scene engine.platform game
+            engine.renderer engine.physics engine.audio engine.scripting engine.scene engine.platform engine.input game
 
       - name: Run soak tests
         id: soak
@@ -421,6 +435,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # Nightly runs start from the default branch: test development instead
+          ref: ${{ github.event_name == 'schedule' && 'development' || '' }}
 
       - name: Set up MSVC (x64)
         uses: ilammy/msvc-dev-cmd@v1
