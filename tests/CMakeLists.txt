@@ -251,7 +251,9 @@ target_link_libraries(engine.asan PRIVATE
 
 target_compile_options(engine.asan PRIVATE /fsanitize=address /Zi)
 
-# Register with CTest
+# Register with CTest. The soak tests get an "engine.soak: " prefix, so CI's
+# push job can leave them to the nightly run (ctest --exclude-regex engine\.soak):
+# without it their names are just the test case names and nothing matches.
 include(doctest)
 doctest_discover_tests(engine.tests)
-doctest_discover_tests(engine.soak)
+doctest_discover_tests(engine.soak TEST_PREFIX "engine.soak: ")

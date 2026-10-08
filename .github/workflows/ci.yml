@@ -25,6 +25,9 @@ jobs:
 
     env:
       VCPKG_ROOT: C:\vcpkg
+      # The runners have no sound device: start audio silent instead of
+      # trying a device (a failed try leaks handles, which the soaks catch)
+      NOX_AUDIO_SILENT: "1"
 
     steps:
       # ── 1. Source ──────────────────────────────────────────────────────────
@@ -294,6 +297,9 @@ jobs:
 
     env:
       VCPKG_ROOT: C:\vcpkg
+      # The runners have no sound device: start audio silent instead of
+      # trying a device (a failed try leaks handles, which the soaks catch)
+      NOX_AUDIO_SILENT: "1"
 
     steps:
       - name: Checkout
@@ -431,6 +437,9 @@ jobs:
 
     env:
       VCPKG_ROOT: C:\vcpkg
+      # The runners have no sound device: start audio silent instead of
+      # trying a device (a failed try leaks handles, which the soaks catch)
+      NOX_AUDIO_SILENT: "1"
 
     steps:
       - name: Checkout
