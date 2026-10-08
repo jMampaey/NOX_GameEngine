@@ -50,10 +50,69 @@ bool GameViewPanel::ApplyCamera() const {
     return true;
 }
 
+// ── Game input focus ───────────────────────────────────────────────────────
+
+void GameViewPanel::UpdateInputFocus() {
+    // Shift+F1, as an edge: read from the platform, ImGui has no keyboard
+    // while the game has focus
+    const bool releaseDown = m_platform && m_platform->IsKeyDown(KeyCode::F1) && m_platform->IsKeyDown(KeyCode::Shift);
+    const bool releasePressed = releaseDown && !m_releaseHeld;
+    m_releaseHeld             = releaseDown;
+
+    const bool canHaveFocus = IsPlaying() && IsOpen() && m_visible && MouseCapture::HasFocus(m_hwnd);
+    if (!canHaveFocus || (m_focused && releasePressed)) {
+        ReleaseInputFocus();
+        m_focusRequested = false;
+        return;
+    }
+
+    if (m_focusRequested && !m_focused) TakeInputFocus();
+    m_focusRequested = false;
+
+    // Keep the hidden cursor where it was locked. The game's Look comes from
+    // raw mouse input (engine.input), so the delta here is not needed.
+    if (m_focused) {
+        float dx = 0.f, dy = 0.f;
+        m_capture.ConsumeDelta(dx, dy);
+    }
+}
+
+void GameViewPanel::TakeInputFocus() {
+    if (m_focused || !m_hwnd) return;
+    m_capture.Begin(m_hwnd);
+    m_focused = true;
+
+    // ImGui sees nothing while the game has focus: no hover, no clicks, no
+    // shortcuts (Ctrl+S, W / E / R gizmo modes, Delete...)
+    if (ImGui::GetCurrentContext()) {
+        ImGuiIO& io = ImGui::GetIO();
+        if (!(io.ConfigFlags & (ImGuiConfigFlags_NoMouse | ImGuiConfigFlags_NoKeyboard))) {
+            io.ConfigFlags |= ImGuiConfigFlags_NoMouse | ImGuiConfigFlags_NoKeyboard;
+            m_setImGuiFlags = true;
+        }
+    }
+}
+
+void GameViewPanel::ReleaseInputFocus() {
+    if (!m_focused) return;
+    m_focused = false;
+    m_capture.End();
+
+    if (m_setImGuiFlags && ImGui::GetCurrentContext())
+        ImGui::GetIO().ConfigFlags &= ~(ImGuiConfigFlags_NoMouse | ImGuiConfigFlags_NoKeyboard);
+    m_setImGuiFlags = false;
+}
+
+// ── Draw ───────────────────────────────────────────────────────────────────
+
 void GameViewPanel::Draw() {
-    // Pressing Play brings the Game view to the front (once, on the transition)
+    // Pressing Play brings the Game view to the front (once, on the
+    // transition) and gives it input focus
     const bool editing = !m_play || m_play->IsEditing();
-    if (m_wasEditing && !editing) ImGui::SetNextWindowFocus();
+    if (m_wasEditing && !editing) {
+        ImGui::SetNextWindowFocus();
+        m_focusRequested = true;
+    }
     m_wasEditing = editing;
 
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
@@ -113,6 +172,10 @@ void GameViewPanel::Draw() {
         const bool drawn = m_srvValid && m_srvGpu.ptr != 0;
         if (drawn) ImGui::Image(m_srvGpu.ptr, rect.size);
 
+        // Click the image while playing: the game gets input again
+        if (drawn && IsPlaying() && !m_focused && ImGui::IsItemClicked(ImGuiMouseButton_Left))
+            m_focusRequested = true;
+
         // Debug labels, projected with the game camera
         if (drawn && WantsDebugDraw()) {
             mat4 view, proj;
@@ -120,11 +183,23 @@ void GameViewPanel::Draw() {
                 PanelUtils::DrawDebugLabels(m_debugDraw, view, proj, ImGui::GetItemRectMin(), rect.size);
         }
 
-        if (drawn && m_play && !m_play->IsEditing()) {
-            const bool  paused = m_play->Current() == PlayController::Mode::Paused;
-            const ImU32 color  = paused ? IM_COL32(90, 160, 255, 255) : IM_COL32(255, 150, 40, 255);
-            ImGui::GetWindowDrawList()->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), color, 0.f, 0,
-                                                3.f);
+        if (drawn && IsPlaying()) {
+            const ImVec2 min    = ImGui::GetItemRectMin();
+            const ImVec2 max    = ImGui::GetItemRectMax();
+            const bool   paused = m_play->Current() == PlayController::Mode::Paused;
+            const ImU32  color  = paused ? IM_COL32(90, 160, 255, 255) : IM_COL32(255, 150, 40, 255);
+            ImDrawList*  draw   = ImGui::GetWindowDrawList();
+            draw->AddRect(min, max, color, 0.f, 0, 3.f);
+
+            // Where input goes, in the image's top-left corner
+            const char*  hint    = m_focused ? "Shift+F1 to release the mouse" : "Click to give the game input";
+            const ImVec2 padding = ImVec2(8.f, 6.f);
+            const ImVec2 textPos = ImVec2(min.x + 10.f, min.y + 10.f);
+            const ImVec2 text    = ImGui::CalcTextSize(hint);
+            draw->AddRectFilled(ImVec2(textPos.x - padding.x, textPos.y - padding.y),
+                                ImVec2(textPos.x + text.x + padding.x, textPos.y + text.y + padding.y),
+                                IM_COL32(0, 0, 0, 160), 4.f);
+            draw->AddText(textPos, m_focused ? IM_COL32(200, 200, 200, 255) : IM_COL32(255, 255, 255, 255), hint);
         }
     }
 

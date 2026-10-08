@@ -29,6 +29,12 @@ std::vector<std::string> SettingsWindow::Categories() const {
     return m_settings ? UserSettings::WindowCategories(*m_settings, m_scope) : std::vector<std::string>();
 }
 
+const SettingsWindow::CustomDrawer* SettingsWindow::FindCustomDrawer(const char* typeName) const {
+    for (const auto& [name, drawer] : m_customDrawers)
+        if (name == typeName) return &drawer;
+    return nullptr;
+}
+
 void SettingsWindow::Draw() {
     const float dpi = nox::editor::GetDpiScale();
     ImGui::SetNextWindowSize({720.f * dpi, 460.f * dpi}, ImGuiCond_FirstUseEver);
@@ -162,13 +168,18 @@ void SettingsWindow::DrawCategory(const std::string& category) {
         m_scratch.assign(static_cast<const unsigned char*>(entry.value),
                          static_cast<const unsigned char*>(entry.value) + info.size);
         bool changed = false;
-        const ReflectedFieldUI::FieldContext context; // settings have no asset fields yet
-        for (uint32_t f = 0; f < info.fieldCount; ++f) {
-            const FieldInfo& field = info.fields[f];
-            if ((field.flags & FieldFlags::Hidden) || !IsFieldActive(field, m_scratch.data())) continue;
-            ImGui::PushID(static_cast<int>(f));
-            changed |= ReflectedFieldUI::DrawField(field, FieldPtr(field, m_scratch.data()), context);
-            ImGui::PopID();
+        if (const CustomDrawer* drawer = FindCustomDrawer(info.name)) {
+            // A hand-written page (Phase 28: the bindings editor)
+            changed = (*drawer)(m_scratch.data());
+        } else {
+            const ReflectedFieldUI::FieldContext context; // settings have no asset fields yet
+            for (uint32_t f = 0; f < info.fieldCount; ++f) {
+                const FieldInfo& field = info.fields[f];
+                if ((field.flags & FieldFlags::Hidden) || !IsFieldActive(field, m_scratch.data())) continue;
+                ImGui::PushID(static_cast<int>(f));
+                changed |= ReflectedFieldUI::DrawField(field, FieldPtr(field, m_scratch.data()), context);
+                ImGui::PopID();
+            }
         }
 
         if (changed) {

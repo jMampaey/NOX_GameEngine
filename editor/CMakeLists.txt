@@ -57,6 +57,10 @@ target_sources(editor PRIVATE
         src/reflected_field_ui.hpp
         src/panels/settings_window.cpp
         src/panels/settings_window.hpp
+        src/panels/input_bindings_editor.cpp    # Phase 28: Project Settings > Project/Input
+        src/panels/input_bindings_editor.hpp
+        src/binding_capture.cpp                 # Phase 28: press to bind
+        src/binding_capture.hpp
         src/component_edit.cpp
         src/component_edit.hpp
         src/component_extensions.cpp

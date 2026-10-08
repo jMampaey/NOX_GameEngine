@@ -5,6 +5,7 @@
 
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 // ── SettingsWindow (Phase 21, Step 4) ──────────────────────────────────────
@@ -20,6 +21,11 @@
 // Saving is the owner's business: user settings autosave; project settings
 // show a '*' and save with the Save button or Ctrl+S (callbacks below).
 // Types whose fields are all Hidden (editor state) never appear.
+//
+// Custom pages (Phase 28): a type can get a hand-written page instead of its
+// reflected fields (settings.Project.Input: the bindings editor). The drawer
+// edits a copy of the value and returns true when it changed it; the copy
+// then goes through Validate like any field edit.
 
 class SettingsWindow : public EditorPanel {
 public:
@@ -44,6 +50,13 @@ public:
     };
     std::vector<FooterAction> footerActions;
 
+    // A hand-written page for the settings type with this name (e.g.
+    // "settings.Project.Input"). value points to a copy of the type's value.
+    using CustomDrawer = std::function<bool(void* value)>;
+    void SetCustomDrawer(const char* typeName, CustomDrawer drawer) {
+        m_customDrawers.emplace_back(typeName, std::move(drawer));
+    }
+
     // Opens the window, or brings it to the front if it is already open
     // (behind other windows, or a hidden tab after docking it)
     void Open() {
@@ -62,6 +75,7 @@ private:
     void DrawCategory(const std::string& category);
     void DrawFooterActions();
     [[nodiscard]] bool IsVisible(const SettingsEntry& entry) const;
+    [[nodiscard]] const CustomDrawer* FindCustomDrawer(const char* typeName) const;
 
     SettingsRegistry* m_settings = nullptr;
     SettingsScope     m_scope;
@@ -71,4 +85,5 @@ private:
     std::vector<unsigned char> m_scratch;
     bool                       m_focusNext = false;
     int                        m_confirming = -1; // footerActions index waiting for its confirmation
+    std::vector<std::pair<std::string, CustomDrawer>> m_customDrawers;
 };

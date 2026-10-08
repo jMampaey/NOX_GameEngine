@@ -262,6 +262,10 @@ struct IInput : IModule {
     // react to a controller.
     virtual void InjectGamepad(const GamepadState* state) = 0;
     virtual bool IsGamepadConnected() const = 0;
+    // This frame's pad reading (raw: no dead zones, all zero without focus or
+    // pad). Read even while input is disabled — the bindings editor's
+    // press-to-bind uses it in Edit mode.
+    virtual GamepadState GamepadReading() const = 0;
 
     // ── Queries (game code) ────────────────────────────────────────────────
     // Unknown actions answer false / 0.

@@ -37,6 +37,7 @@ public:
 
     void InjectGamepad(const GamepadState* state) override;
     bool IsGamepadConnected() const override { return m_padConnected; }
+    GamepadState GamepadReading() const override { return m_pad; }
 
     bool  Pressed(ActionId action) const override;
     bool  Held(ActionId action) const override;

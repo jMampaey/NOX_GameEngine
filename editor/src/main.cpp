@@ -12,6 +12,7 @@
 #include "engine_host.hpp"
 #include "log_capture.hpp"
 #include "editor_ui.hpp"
+#include "input_bindings_editor.hpp"
 #include "game_context.hpp"
 #include "asset_reloader.hpp"
 #include "scene_serializer.hpp"
@@ -107,6 +108,7 @@ struct EditorApp {
     PlayController playController; // Edit / Play / Paused
     SceneDocument  sceneDocument;  // current scene file + unsaved changes
     EditorUI       ui;
+    InputBindingsEditor bindingsEditor; // Project Settings > Project/Input (Phase 28)
     LogCapture*    logCapture = nullptr; // owned by main(), outlives the app
 
     // ── Window state ──────────────────────────────────────────────────────
@@ -214,6 +216,16 @@ struct EditorApp {
             return false;
         }
 
+        // Project Settings > Project/Input: the bindings editor instead of one
+        // line of text. Press-to-bind reads keys from the platform and the pad
+        // from engine.input.
+        bindingsEditor.SetPlatform(platform);
+        bindingsEditor.SetInput(input);
+        ui.projectSettings.SetCustomDrawer("settings.Project.Input", [this](void* value) {
+            auto* settings = static_cast<ProjectInputSettings*>(value);
+            return bindingsEditor.Draw(settings->bindings, sizeof(settings->bindings));
+        });
+
         ui.SetScene(scene);
         ui.SetMaterialRegistry(&host.materials);
         ui.SetMeshRegistry(&host.meshes);
@@ -221,6 +233,8 @@ struct EditorApp {
         ui.SetPlatform(platform);
         ui.SetOffscreenHandles(offscreen_cpu, offscreen_gpu);
         ui.gameView.SetView(game_view, game_view_cpu, game_view_gpu);
+        ui.gameView.SetPlatform(platform); // game input focus: Shift+F1 (Phase 28)
+        ui.gameView.SetWindow(g_hwnd);
         ui.SetScripting(scripting);
         ui.SetDebugDraw(debugDraw);
         ui.SetLogCapture(logCapture);
@@ -311,14 +325,16 @@ struct EditorApp {
             platform->PollEvents();
 
             // ── Game input (Phase 28) ──────────────────────────────────────
-            // Only while playing (or paused). Play starting re-applies the
-            // project's bindings, so edits made in Edit mode take effect.
-            // Updated every frame, enabled or not, so input always knows what
-            // is held. (Game view focus and mouse capture: Step 5.)
+            // Only while playing (or paused) AND the Game view has input
+            // focus (Play gives it, a click on the Game view gives it back,
+            // Shift+F1 releases it). Play starting re-applies the project's
+            // bindings, so edits made in Edit mode take effect. Updated every
+            // frame, enabled or not, so input always knows what is held.
             const bool playing = !playController.IsEditing();
             if (playing && !wasPlaying) ApplyInputBindings();
             wasPlaying = playing;
-            input->SetEnabled(playing);
+            ui.gameView.UpdateInputFocus();
+            input->SetEnabled(playing && ui.gameView.HasInputFocus());
             host.UpdateInput();
 
             // Window X / Alt+F4: ask about unsaved changes before leaving.
@@ -366,6 +382,9 @@ struct EditorApp {
 
             // Game view: resize to its panel, re-copy its SRV if recreated
             ui.gameView.ResizeView();
+
+            // A press-to-bind whose page is no longer drawn stops listening
+            bindingsEditor.Tick();
 
             // ── Move the editor camera (matrices are set per view below) ──
             ui.Update(dt);
@@ -457,6 +476,9 @@ struct EditorApp {
         // back, while physics and the registries are all still alive
         if (!playController.IsEditing()) playController.Stop();
 
+        // Cursor back and ImGui's mouse / keyboard on, while ImGui still exists
+        ui.gameView.ReleaseInputFocus();
+
         // game.dll first, while every module it may use is alive
         host.ShutdownGame();
         scripting = nullptr;
@@ -466,7 +488,9 @@ struct EditorApp {
         host.ReleaseAssets(); // registries + debug draw, renderer still alive
         debugDraw = nullptr;
 
-        // Stop the asset watcher before draining the GPU
+        // Stop the asset watcher before draining the GPU (and give ImGui its
+        // keyboard back first, in case a press-to-bind was listening)
+        bindingsEditor.StopCapture();
         ui.Shutdown();
 
         // Drains the GPU, then audio, physics, scene, renderer, input,

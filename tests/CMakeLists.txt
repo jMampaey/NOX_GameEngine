@@ -87,6 +87,7 @@ target_sources(engine.tests PRIVATE
         systems/test_play_controller_fixed_step.cpp
         systems/test_play_session.cpp
         systems/test_input_bindings.cpp      # Phase 28: bindings text, applying it to engine.input
+        systems/test_binding_capture.cpp     # Phase 28: press to bind
 
         # shared helpers (headers — listed so they show up in the IDE)
         support/stub_renderer.hpp
@@ -116,6 +117,7 @@ target_sources(engine.tests PRIVATE
         "${CMAKE_SOURCE_DIR}/editor/src/user_settings.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/editor_state.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/editor_camera.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/binding_capture.cpp"
 )
 
 target_include_directories(engine.tests PRIVATE

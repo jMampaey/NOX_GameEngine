@@ -6,6 +6,9 @@
     "settings.Project.General": {
       "startupScene": "scenes/default.noxscene"
     },
+    "settings.Project.Input": {
+      "bindings": "Move: Axis2D = Keys(W, S, A, D), PadAxis(LeftStick); Look: Axis2D = MouseDelta(), PadAxis(RightStick); Jump: Button = Key(J), Pad(A); Attack: Button = Mouse(Left), Pad(X)"
+    },
     "settings.Project.Physics": {
       "gravity": [0.0, 9.8, 0.0],
       "stepRate": 60
