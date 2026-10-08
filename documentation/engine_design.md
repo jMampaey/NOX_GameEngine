@@ -37,10 +37,11 @@ This document describes **how the engine is built**: its architecture, rules and
 22. [Phase 20 — Undo / Redo ✅](#phase-20--undo--redo-)
 23. [Phase 21 — Settings & Editor State ✅](#phase-21--settings--editor-state-)
 24. [Phase 22 — Standalone Runtime (`game.exe`) ✅](#phase-22--standalone-runtime-gameexe-)
+25. [Phase 28 — Input System with Actions ✅](#phase-28--input-system-with-actions-)
 
 **History**
 
-25. [Reviews & Fixes](#reviews--fixes)
+26. [Reviews & Fixes](#reviews--fixes)
 
 ---
 
@@ -2468,6 +2469,59 @@ tests/
 ```
 
 **Milestone (reached 2026-10-07):** `nox_game.exe` plays `default.noxscene` with physics and `game.dll`, from `bin/` and from a package outside the repo; the editor behaves as before on `EngineHost` and `PlaySession`; the soaks pass; CI packages and smoke-tests the runtime on every push.
+
+---
+
+## Phase 28 — Input System with Actions ✅
+
+**Goal:** gameplay code asks about actions (`Move`, `Look`, `Jump`, `Attack`), never keys. Bindings are project data, changed without rebuilding `game.dll`. Keyboard, mouse and gamepad, in editor Play mode and in `nox_game.exe`.
+
+**Why here:** done right after Phase 22 (2026-10-08), ahead of icons and lighting, to get a character moving sooner. Phase 29 builds on it.
+
+### Decisions
+
+- **A — A1: a new `engine.input` DLL**, `IInput` in `shared/include/i_input.hpp`. `IPlatform` stays the device layer and reports events; `engine.input` turns events + XInput into actions and has no Win32 outside `xinput_gamepad.cpp`.
+- **B — Action types:** `Button` (`Pressed` / `Held` / `Released`), `Axis1D`, `Axis2D`. Sources: key, two-key axis, four-key 2D (normalized), mouse button, raw mouse delta, wheel, gamepad button, gamepad axis. Per-binding invert X/Y, scale, radial dead zone (rescaled from its edge), normalize. Several bindings on one action: the strongest wins. An analog value counts as a held button past 0.5.
+- **C — POD interface, actions are FNV-1a hashes:** `InputAction("Jump")` is `constexpr`, never 0, the same in every DLL; nothing but PODs crosses the boundary. `GameContext::input`, checked by `FirstMissing()`.
+- **D — One snapshot per frame.** `IInput::Update(events, count)` once per frame after `PollEvents` (`EngineHost::UpdateInput`). Edges come from events, so a press and release inside one frame is exactly one `Pressed` and one `Released`. **Rule: read input in `Update`, never in a fixed physics step.** The state lives in `engine.input`, so a `game.dll` hot reload loses nothing.
+- **E — Contexts:** a stack of action maps; a key / button / axis bound in an upper context is hidden from the contexts below it while that context is active. Bindings go into one context, `Gameplay`, for now.
+- **F — Bindings in project settings** (`settings.Project.Input`, `project.noxproject`) as one line of text, because reflected settings can't hold variable-length lists — so they still save, revert, package and round-trip like every other setting. Syntax and defaults in `input_bindings.hpp`; `InputBindings::Parse / Format / Apply`. Anything that can't be read is skipped with a warning; the rest works.
+- **G — Editor focus (Unreal's PIE model):** input is enabled only while playing *and* the Game view has input focus. Play gives focus; a click on the Game view gives it back (the click itself is ignored); Shift+F1, Stop, hiding the Game view or another window becoming active release it. With focus the cursor is hidden and locked and ImGui gets `NoMouse | NoKeyboard`, so editor shortcuts never see game input. `nox_game.exe` has no focus rules.
+- **H — Gamepad: XInput, first connected pad**, loaded at runtime (`xinput1_4.dll`, else `xinput9_1_0.dll`; none = no gamepad). Disconnected slots are scanned once a second. Sticks default to XInput's 0.24 dead zone. Ignored while the window doesn't have focus.
+
+### Platform events (`IPlatform`)
+
+`KeyCode` has 92 keys, generated with `MouseButton` X1 / X2 from one X-macro list that also gives `KeyCodeName` / `KeyCodeFromName` (bindings are saved by name). `GetInputEvents` returns the events since the last `PollEvents`: `KeyDown` (first press only, no auto-repeat), `KeyUp`, `MouseDown` / `Up`, `MouseWheel`, one summed raw `MouseDelta` (`WM_INPUT`, unaccelerated), `FocusLost` (after releasing everything held — no stuck keys after Alt+Tab), `FocusGained`. Messages Windows dispatches outside `PollEvents` (window drags, modal loops) are kept for the next poll. Every input message still goes on to `DefWindowProc`, so Alt+F4 and F10 work. `IsKeyDown` / `IsMouseButtonDown` still poll the OS for the editor camera.
+
+### Enabling, rebinding and "stale" keys
+
+- `SetEnabled(false)` releases every held action once (visible to the next `Update`), then reports nothing.
+- A key or pad button already held when input is enabled, when bindings are reloaded, or when focus returns is **stale**: ignored until released, so the click that focuses the Game view never fires `Attack`.
+- The editor re-applies the project's bindings each time Play starts, so an edit in Project Settings applies on the next Play.
+
+### Bindings editor (Project Settings → Project/Input)
+
+`InputBindingsEditor` replaces the text field: actions (name, type, remove, `+ Action`), their bindings with one button per key slot, Options (scale, dead zone, invert, normalize), `+ Binding` from a menu, and **press to bind** (`BindingCapture`: waits until the starting click is released, takes the first input of the slot's kind, Escape cancels; the pad is read through `IInput::GamepadReading`). While a slot listens ImGui has no keyboard. "Edit as text" shows the raw text. `SettingsWindow::SetCustomDrawer` is the hook that lets a settings type have a hand-written page.
+
+### Found along the way
+
+- **No audio device was fatal** (CI runner, miniaudio `-203`): `AudioModule::Init` now falls back to a silent engine (`noDevice`); `PlaySound` returns `INVALID_SOUND` there. `LoadAsset` before `Init` no longer reads an uninitialised engine.
+- **Stale DLLs gave garbage, not errors:** `engine.tests` loads module DLLs at runtime, so a DLL built against an older interface header has a different vtable — `UploadMesh` returned random handles and a call crashed. `engine.tests` now `add_dependencies` on every DLL it loads.
+
+### Tests
+
+- `modules/test_platform_input.cpp` (13): key names; real-window events — press / release, a tap inside one frame, auto-repeat, release without a press, unmapped keys, delivered once, mouse buttons and wheel, focus loss releases everything, messages outside a poll, the old API.
+- `modules/test_input.cpp` (33): ids, buttons, axes, modifiers, contexts, enable / disable, rebinding, and the gamepad through `InjectGamepad` (a pad plugged into the PC never changes a result).
+- `systems/test_input_bindings.cpp` (17): every binding form and argument, bad text, `Format` round trip, applying to the real DLL, project settings save / load.
+- `systems/test_binding_capture.cpp` (9): press to bind.
+- `core/test_game_context.cpp`: `input` is required.
+- Soak `soak/test_input_soak.cpp`: 20,000 random frames (keys, mouse, pad, focus, rebinding, context pushes, enable toggles) checking that edges always agree with the held state; 200 load / unload cycles of `engine.input.dll` within ±10 handles.
+
+### The test in `game.dll`
+
+An entity named `Player` (no RigidBody) walks with `Move` and jumps with `Jump`; `Attack` logs. Stand-in until Phase 29.
+
+**Milestone (reached 2026-10-08):** the Player cube moves and jumps from keyboard and gamepad, in Play mode and in `nox_game.exe`; rebinding Jump in Project Settings works on the next Play with no rebuild.
 
 ---
 

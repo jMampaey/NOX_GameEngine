@@ -169,6 +169,7 @@ target_sources(engine.soak PRIVATE
         soak/test_undo_soak.cpp
         soak/test_settings_soak.cpp
         soak/test_engine_host_soak.cpp        # Phase 22: boot / play / shutdown, 40 rounds
+        soak/test_input_soak.cpp              # Phase 28: random input, rebinding, DLL reloads
         "${CMAKE_SOURCE_DIR}/editor/src/asset_database.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/asset_watcher.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/recycle_bin.cpp"

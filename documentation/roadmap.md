@@ -24,8 +24,7 @@ Rules that apply to every phase:
 | 25 | [Editor billboards & light gizmos](#phase-25--editor-billboards--light-gizmos) | Editor | 23, 24 |
 | 26 | [PBR materials](#phase-26--pbr-materials) | Rendering | 19, 24 |
 | 27 | [Material editor (Unreal-style)](#phase-27--material-editor-unreal-style) | Editor | 20, 26 |
-| 28 | [Input system with actions](#phase-28--input-system-with-actions) | Gameplay | 21 ✅, 22 ✅ |
-| 29 | [Character controller & third-person camera](#phase-29--character-controller--third-person-camera) | Gameplay | 28 |
+| 29 | [Character controller & third-person camera](#phase-29--character-controller--third-person-camera) | Gameplay | 28 ✅ |
 | 30 | [glTF import](#phase-30--gltf-import) *(suggested)* | Assets | 26 |
 | 31 | [Skeletal animation](#phase-31--skeletal-animation) | Animation | 29, 30 |
 | 32 | [Prefabs](#phase-32--prefabs) *(suggested)* | Editor / Scene | 20 (entity UUIDs) |
@@ -43,7 +42,7 @@ Rules that apply to every phase:
 7. **Gameplay foundation: input → character → camera** is the minimum for something playable, built and checked in both editor Play mode and `game.exe`.
 8. **Skeletal animation last of the requested features.** It is the largest, needs a file format that has skins (OBJ doesn't — hence glTF import first), and is most useful once there is a character to animate.
 
-The rendering track (24 → 26 → 27) and the gameplay track (28 → 29) don't depend on each other. If you want to see your hack-and-slash character move sooner, do 28–29 next — they only need Phases 21 and 22, both done.
+The rendering track (24 → 26 → 27) and the gameplay track (28 ✅ → 29) don't depend on each other. Phase 28 was done right after 22 to get a character moving sooner ([Phase 28](engine_design.md#phase-28--input-system-with-actions-)); Phase 29 only needs it.
 
 ---
 
@@ -146,36 +145,6 @@ Still open from [Reviews & Fixes](engine_design.md#reviews--fixes) and earlier p
 - All edits through Phase 20 commands; Phase 19 dirty tracking and save rules unchanged.
 
 **Milestone:** opening a material shows a lit, rotatable preview that updates live while dragging any parameter; Content Browser tiles show rendered thumbnails.
-
----
-
-## Phase 28 — Input System with Actions
-
-**Goal:** gameplay code asks about *actions* (`Move`, `Look`, `Jump`, `Attack`), never keys. Bindings are data in project settings, so they change without rebuilding `game.dll` — the model of Unreal's Enhanced Input and Unity's Input System. Keyboard/mouse and gamepad, in editor Play mode and in `nox_game.exe`.
-
-**Why now:** started 2026-10-07, before icons and lighting, to get a character moving sooner (Phase 29 depends on it; the rendering track doesn't).
-
-### Decisions (agreed 2026-10-07)
-
-- **A — A1: a new `engine.input` DLL**, `IInput` in `shared/include`. `IPlatform` stays the device layer: a full `KeyCode` set, key / mouse-button / wheel events from `WM_*` messages instead of polling `GetAsyncKeyState`, raw mouse delta, focus loss. `engine.input` turns platform events + XInput into actions; it is tested with a fake platform. (A2, inside `engine.platform`, rejected: mixes Win32 with mapping logic.)
-- **B — Action types:** `Button` (`Pressed` / `Held` / `Released` this frame), `Axis1D` (float), `Axis2D` (vec2). An `Axis2D` binding is four keys (WASD composite), a stick, or mouse delta. Several bindings on one action: largest magnitude wins. Per-binding modifiers: dead zone (radial for sticks), scale / sensitivity, invert X / Y, normalize (WASD diagonal).
-- **C — POD interface, actions are hashed names** (FNV, like component IDs): `ActionId jump = Input::Action("Jump"); ctx.input->Pressed(jump); ctx.input->Axis2D(move);`. No STL across the boundary. `GameContext` gets `input`; `FirstMissing()` checks it.
-- **D — One snapshot per frame.** `IInput::Update()` once per frame after `PollEvents`; every query that frame reads the same snapshot. Edges come from events, not polled state: a down + up between two frames is exactly one press. Gameplay reads input in `Update` (once per frame), not in fixed physics steps — documented rule. The snapshot lives in `engine.input`, so a `game.dll` hot reload loses nothing.
-- **E — Contexts:** a priority stack of action maps (`Gameplay`, `Menu`) with `PushContext` / `PopContext`; a key consumed by a higher context doesn't reach lower ones. One `Gameplay` context for the milestone; the stack exists so menus don't need a redesign.
-- **F — Bindings in project settings** (`settings.Project.Input`, `NOX_SETTINGS`, saved in `project.noxproject`). Project Settings gets a bindings editor: add / remove actions and bindings, "press a key to bind", undoable through the Phase 21 settings path. Defaults: `Move` WASD + left stick, `Look` mouse + right stick, `Jump` Space + A, `Attack` LMB + X.
-- **G — Editor Play mode focus.** The Game view gets input only while Play runs and the view is focused: click to capture (reuses `MouseCapture`), **Shift+F1** releases (like Unreal). While the game has focus the editor camera and shortcuts get nothing; outside Play the game gets nothing. Gamepad goes to the game only while the Game view is focused. `nox_game.exe`: no focus rules; the mouse is locked when the game asks.
-- **H — Gamepad: XInput, pad 0** (Xbox pads; PlayStation through Steam Input / DS4Windows). Hot-plug; disconnected pads polled once a second (XInput is slow there). Raw HID / GameInput → backlog.
-
-### Steps
-
-1. [ ] `IPlatform` events: full `KeyCode` set, key / button / wheel events, raw mouse delta, focus loss releases every key (no stuck keys).
-2. [ ] `engine.input`: `IInput`, snapshot + edges, `Axis2D` composites, modifiers, contexts. Tests with a fake platform.
-3. [ ] XInput gamepad: dead zones, hot-plug.
-4. [ ] `settings.Project.Input`, `GameContext.input`, `EngineHost` loads `engine.input` (the runtime gets it for free).
-5. [ ] Editor: Game view focus / capture, Shift+F1, bindings editor with press-to-bind.
-6. [ ] `game.dll` test: a cube moves with `Move` and jumps with `Jump`. Soak, CI, docs.
-
-**Milestone:** the cube moves on keyboard and gamepad, in Play mode and in `nox_game.exe`; rebind `Jump` in Project Settings, press Play again, and the new key works with no rebuild.
 
 ---
 
