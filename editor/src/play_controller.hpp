@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "i_game_module.hpp"
+#include "i_input.hpp"
 #include "i_physics.hpp"
 #include "i_scene.hpp"
 #include "material_registry.hpp"
@@ -41,8 +42,9 @@ public:
     static constexpr float    kStepDeltaTime    = PlaySession::kDefaultStepTime;
     static constexpr uint32_t kMaxStepsPerFrame = PlaySession::kMaxStepsPerFrame;
 
+    // input (Phase 29, optional): what the follow cameras read Look from
     void Init(IScene* scene, IPhysics* physics, MaterialRegistry* materials, MeshRegistry* meshes,
-              TextureRegistry* textures);
+              TextureRegistry* textures, const IInput* input = nullptr);
 
     // Project physics settings (Phase 21, Step 5) — see PlaySession
     void SetPhysicsSettings(const vec3& gravity, uint32_t stepRate);

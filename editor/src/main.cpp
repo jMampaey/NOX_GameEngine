@@ -233,7 +233,7 @@ struct EditorApp {
         ui.SetPlatform(platform);
         ui.SetOffscreenHandles(offscreen_cpu, offscreen_gpu);
         ui.gameView.SetView(game_view, game_view_cpu, game_view_gpu);
-        ui.gameView.SetPlatform(platform); // game input focus: Shift+F1 (Phase 28)
+        ui.gameView.SetPlatform(platform); // game input focus: Shift+F1 (Phase 28), Escape stops (Phase 29)
         ui.gameView.SetWindow(g_hwnd);
         ui.SetScripting(scripting);
         ui.SetDebugDraw(debugDraw);
@@ -267,8 +267,10 @@ struct EditorApp {
             sceneDocument.New();
         }
 
-        // Play mode: snapshot + PlaySession on Play, restore on Stop
-        playController.Init(scene, host.Physics(), &host.materials, &host.meshes, &host.textures);
+        // Play mode: snapshot + PlaySession on Play, restore on Stop. The
+        // follow cameras read Look from engine.input (Phase 29) — disabled
+        // without Game view focus, so they then only follow.
+        playController.Init(scene, host.Physics(), &host.materials, &host.meshes, &host.textures, input);
         ui.SetPlayController(&playController);
         ui.SetSceneDocument(&sceneDocument, NOX_SCENE_DIR);
         // An old (v1 / v2) default scene: turn its materials table into assets
@@ -330,15 +332,18 @@ struct EditorApp {
             // Shift+F1 releases it). Play starting re-applies the project's
             // bindings, so edits made in Edit mode take effect. Updated every
             // frame, enabled or not, so input always knows what is held.
+            // UpdateInputFocus may also Stop (Escape, Phase 29), so `playing`
+            // is read after it.
+            ui.gameView.UpdateInputFocus();
             const bool playing = !playController.IsEditing();
             if (playing && !wasPlaying) ApplyInputBindings();
             wasPlaying = playing;
-            ui.gameView.UpdateInputFocus();
             input->SetEnabled(playing && ui.gameView.HasInputFocus());
             host.UpdateInput();
 
             // Window X / Alt+F4: ask about unsaved changes before leaving.
-            // (Escape no longer quits — it cancels dialogs and popups now.)
+            // (Escape no longer quits — it cancels dialogs and popups, and
+            // stops Play mode.)
             if (g_closeRequested) {
                 g_closeRequested = false;
                 ui.RequestExit();

@@ -9,8 +9,9 @@
 //      components are registered when the scene is read (F7)
 //   4. The startup scene (or --scene), then a PlaySession: the game plays
 //      from the first frame
-//   5. Each frame: input, physics + game update, the scene drawn through its
-//      primary camera into a view, the view shown in the window (PresentView)
+//   5. Each frame: input, physics + game update + follow cameras, the scene
+//      drawn through its primary camera into a view, the view shown in the
+//      window (PresentView)
 //
 // Every path is relative to the content root (the folder holding the project
 // file), never to the source tree or the working directory (F10):
@@ -252,6 +253,7 @@ struct Runtime {
 
         const ProjectPhysicsSettings& physics = settings.Get<ProjectPhysicsSettings>();
         session.SetPhysicsSettings(physics.gravity, physics.stepRate);
+        session.SetInput(host.Input()); // follow cameras' Look (Phase 29)
         const uint32_t bodies = session.Begin(host.Scene(), host.Physics());
         Log::Info("Playing ({} physics bodies)", bodies);
         return true;
@@ -305,7 +307,7 @@ struct Runtime {
             renderer->BeginFrame();
             renderer->Clear(0.f, 0.f, 0.f);
 
-            // Physics steps and game.dll's Update
+            // Physics steps, game.dll's Update and the follow cameras
             session.Tick(dt, game);
 
             renderer->BeginView(view);

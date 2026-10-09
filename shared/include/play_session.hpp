@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "i_game_module.hpp"
+#include "i_input.hpp"
 #include "i_physics.hpp"
 #include "i_scene.hpp"
 #include "physics_sync.hpp"
@@ -22,8 +23,10 @@
 //                           Characters move inside the fixed steps (Phase 29):
 //                           what the game sets in Update of frame N is used by
 //                           the steps of frame N+1.
+//                           Then the follow cameras (CameraRig, Phase 29,
+//                           Step 5), every frame, after the game update.
 //   StepOnce(game)        — exactly one fixed step and one game update (the
-//                           editor's Step button while paused).
+//                           editor's Step button while paused), then the cameras.
 //   End()                 — destroys the bodies and characters. The scene is
 //                           left as it is; restoring it is the caller's business.
 //
@@ -51,6 +54,10 @@ public:
     // it changes while a session is active (bodies and characters alike).
     void SetPhysicsSettings(const vec3& gravity, uint32_t stepRate);
 
+    // The input the follow cameras read their Look actions from (Phase 29).
+    // Optional: without it (or while it is disabled) cameras only follow.
+    void SetInput(const IInput* input) { m_input = input; }
+
     // Starts the session (ends a previous one first). Returns the number of
     // physics bodies created. Works with a null physics (nothing simulates,
     // the game still updates).
@@ -73,9 +80,13 @@ public:
     [[nodiscard]] float    FixedStep() const;
 
 private:
-    IPhysics*   m_physics = nullptr;
-    PhysicsSync m_physicsSync;
-    bool        m_active = false;
+    void UpdateCameras(float deltaTime);
+
+    IScene*       m_scene   = nullptr;
+    const IInput* m_input   = nullptr;
+    IPhysics*     m_physics = nullptr;
+    PhysicsSync   m_physicsSync;
+    bool          m_active = false;
 
     bool     m_hasGravity  = false;
     vec3     m_gravity     = {};

@@ -67,8 +67,8 @@ struct InputDll {
 
 InputEvent Down(const KeyCode key) { return {InputEventType::KeyDown, Code(key)}; }
 
-// Move, Look, Jump, Run (Phase 29), Attack
-constexpr size_t kDefaultActionCount = 5;
+// Move, Look, LookStick, Jump, Run (Phase 29), Attack
+constexpr size_t kDefaultActionCount = 6;
 
 } // namespace
 
@@ -105,6 +105,7 @@ TEST_SUITE("InputBindings - parse") {
         CHECK(run->bindings[1].keys[0] == static_cast<uint32_t>(GamepadButton::LeftStickPress));
 
         CHECK(FindAction(set, "Look") != nullptr);
+        CHECK(FindAction(set, "LookStick") != nullptr); // Phase 29: stick look is per second, mouse per frame
         CHECK(FindAction(set, "Attack") != nullptr);
     }
 

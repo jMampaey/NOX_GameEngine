@@ -1,4 +1,5 @@
 ﻿#include "play_session.hpp"
+#include "camera_rig.hpp"
 
 void PlaySession::SetPhysicsSettings(const vec3& gravity, const uint32_t stepRate) {
     const bool changed = !m_hasGravity || gravity.x != m_gravity.x || gravity.y != m_gravity.y ||
@@ -13,6 +14,7 @@ void PlaySession::SetPhysicsSettings(const vec3& gravity, const uint32_t stepRat
 uint32_t PlaySession::Begin(IScene* scene, IPhysics* physics) {
     End();
 
+    m_scene   = scene;
     m_physics = physics;
     if (m_hasGravity && m_physics) m_physics->SetGravity(m_gravity);
     m_accumulator = 0.f;
@@ -32,6 +34,7 @@ void PlaySession::Tick(const float deltaTime, IGameModule* game) {
     if (m_stepRate == 0) { // variable: one step of the frame's length
         m_physicsSync.Step(deltaTime);
         if (game) game->Update(deltaTime);
+        UpdateCameras(deltaTime);
         return;
     }
 
@@ -47,6 +50,7 @@ void PlaySession::Tick(const float deltaTime, IGameModule* game) {
     if (m_accumulator < 0.f) m_accumulator = 0.f;
 
     if (game) game->Update(deltaTime); // game code runs once per frame
+    UpdateCameras(deltaTime);
 }
 
 void PlaySession::StepOnce(IGameModule* game) {
@@ -54,6 +58,13 @@ void PlaySession::StepOnce(IGameModule* game) {
     const float fixedStep = FixedStep();
     m_physicsSync.Step(fixedStep);
     if (game) game->Update(fixedStep);
+    UpdateCameras(fixedStep);
+}
+
+// After the game update, every frame (not in the fixed step): the character
+// has moved already, and the camera stays smooth at any frame rate
+void PlaySession::UpdateCameras(const float deltaTime) {
+    CameraRig::Update(m_scene, m_physics, m_input, deltaTime);
 }
 
 void PlaySession::OnTransformEdited(const EntityID entity) {
@@ -62,6 +73,7 @@ void PlaySession::OnTransformEdited(const EntityID entity) {
 
 void PlaySession::End() {
     m_physicsSync.End();
+    m_scene       = nullptr;
     m_physics     = nullptr;
     m_active      = false;
     m_accumulator = 0.f;

@@ -52,14 +52,37 @@ bool GameViewPanel::ApplyCamera() const {
 
 // ── Game input focus ───────────────────────────────────────────────────────
 
+bool GameViewPanel::EditorWantsEscape() {
+    if (!ImGui::GetCurrentContext()) return false;
+    const ImGuiIO& io = ImGui::GetIO();
+    if (io.ConfigFlags & ImGuiConfigFlags_NoKeyboard) return true; // a press-to-bind is listening
+    if (io.WantTextInput) return true;                               // a text field is being edited
+    return ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel); // popups, modals
+}
+
 void GameViewPanel::UpdateInputFocus() {
+    const bool windowActive = MouseCapture::HasFocus(m_hwnd);
+
+    // Escape stops Play mode (Phase 29). Read from the platform as an edge,
+    // like Shift+F1 — ImGui has no keyboard while the game has focus. Only
+    // while the editor is the active window: the platform polls the OS.
+    const bool escapeDown    = m_platform && windowActive && m_platform->IsKeyDown(KeyCode::Escape);
+    const bool escapePressed = escapeDown && !m_escapeHeld;
+    m_escapeHeld             = escapeDown;
+    if (escapePressed && IsPlaying() && (m_focused || !EditorWantsEscape())) {
+        ReleaseInputFocus(); // cursor and ImGui input back before the scene is restored
+        m_focusRequested = false;
+        m_play->Stop();
+        return;
+    }
+
     // Shift+F1, as an edge: read from the platform, ImGui has no keyboard
     // while the game has focus
     const bool releaseDown = m_platform && m_platform->IsKeyDown(KeyCode::F1) && m_platform->IsKeyDown(KeyCode::Shift);
     const bool releasePressed = releaseDown && !m_releaseHeld;
     m_releaseHeld             = releaseDown;
 
-    const bool canHaveFocus = IsPlaying() && IsOpen() && m_visible && MouseCapture::HasFocus(m_hwnd);
+    const bool canHaveFocus = IsPlaying() && IsOpen() && m_visible && windowActive;
     if (!canHaveFocus || (m_focused && releasePressed)) {
         ReleaseInputFocus();
         m_focusRequested = false;
@@ -192,7 +215,8 @@ void GameViewPanel::Draw() {
             draw->AddRect(min, max, color, 0.f, 0, 3.f);
 
             // Where input goes, in the image's top-left corner
-            const char*  hint    = m_focused ? "Shift+F1 to release the mouse" : "Click to give the game input";
+            const char*  hint    = m_focused ? "Shift+F1 to release the mouse - Esc to stop"
+                                             : "Click to give the game input - Esc to stop";
             const ImVec2 padding = ImVec2(8.f, 6.f);
             const ImVec2 textPos = ImVec2(min.x + 10.f, min.y + 10.f);
             const ImVec2 text    = ImGui::CalcTextSize(hint);

@@ -89,6 +89,7 @@ target_sources(engine.tests PRIVATE
         systems/test_play_session.cpp
         systems/test_input_bindings.cpp      # Phase 28: bindings text, applying it to engine.input
         systems/test_binding_capture.cpp     # Phase 28: press to bind
+        systems/test_camera_rig.cpp
 
         # shared helpers (headers — listed so they show up in the IDE)
         support/stub_renderer.hpp

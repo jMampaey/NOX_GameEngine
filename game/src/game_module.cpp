@@ -75,15 +75,39 @@ void GameModule::UpdatePlayer() {
     }
     m_warnedNoController = false;
 
-    // Move: +x right, +y forward (away from a camera looking down -Z)
+    // Move: +x right, +y forward — relative to the follow camera (Step 5), so
+    // "forward" is always into the screen. Without one: world -Z, like Step 4.
     const vec2  move  = m_ctx.input->Axis2D(kMove);
     const float speed = m_ctx.input->Held(kRun) ? kRunSpeed : kWalkSpeed;
-    controller->moveVelocity = {move.x * speed, 0.f, -move.y * speed};
+
+    const float yaw     = CameraYaw() * Math::TO_RAD;
+    const vec3  forward = {-sinf(yaw), 0.f, -cosf(yaw)}; // flat: pitch doesn't slow you down
+    const vec3  right   = {cosf(yaw), 0.f, -sinf(yaw)};
+    const vec3  dir     = right * move.x + forward * move.y;
+    controller->moveVelocity = dir * speed;
+
+    // Face where we walk (the mesh child turns with it). Only while moving,
+    // so letting go of the stick keeps the last heading.
+    if (dir.x * dir.x + dir.z * dir.z > 0.01f) {
+        vec3 p, r, s;
+        m_ctx.scene->GetLocalTransform(player, &p, &r, &s);
+        r.y = atan2f(-dir.x, -dir.z) * Math::TO_DEG; // yaw that turns -Z onto dir
+        m_ctx.scene->SetLocalRotation(player, r);
+    }
 
     // Jump: the engine only takes off if the character is on the ground
     if (m_ctx.input->Pressed(kJump)) controller->jumpSpeed = kJumpSpeed;
 
     if (m_ctx.input->Pressed(kAttack)) Log::Info("Game: Attack");
+}
+
+// Yaw of the first follow camera in the scene, in degrees; 0 (looking down
+// -Z) without one. Read every frame: it is a runtime field of the component.
+float GameModule::CameraYaw() const {
+    EntityID camera = INVALID_ENTITY;
+    if (m_ctx.scene->GetEntitiesWith(ComponentID<ThirdPersonCameraComponent>(), &camera, 1) == 0) return 0.f;
+    const ThirdPersonCameraComponent* rig = m_ctx.scene->Get<ThirdPersonCameraComponent>(camera);
+    return rig ? rig->yaw : 0.f;
 }
 
 // State

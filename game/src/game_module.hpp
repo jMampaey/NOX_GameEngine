@@ -34,6 +34,7 @@ public:
 
 private:
     void UpdatePlayer();
+    [[nodiscard]] float CameraYaw() const; // first nox.ThirdPersonCamera (Phase 29, Step 5)
 
     GameState   m_state;
     GameContext m_ctx;

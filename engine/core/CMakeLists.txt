@@ -47,6 +47,7 @@ target_sources(engine.systems.objects PRIVATE
         src/systems/render_system.cpp
         src/systems/physics_sync.cpp
         src/systems/play_session.cpp       # Phase 22: simulating a scene, shared by the editor and game.exe
+        src/systems/camera_rig.cpp         # Phase 29: nox.ThirdPersonCamera, driven by PlaySession
         src/systems/project_settings.cpp   # Phase 22: moved from editor/src
         src/systems/engine_host.cpp        # Phase 22: module lifetime, shared by every host
         src/systems/input_bindings.cpp     # Phase 28: the project's input bindings as text

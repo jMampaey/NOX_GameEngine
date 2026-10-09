@@ -382,3 +382,47 @@ using CharacterControllerComponent = CharacterControllerDesc;
 [[maybe_unused]] constexpr const char* NoxComponentName(const CharacterControllerDesc*) {
     return "nox.CharacterController";
 }
+
+// ── ThirdPersonCameraDesc (Phase 29, Step 5) ───────────────────────────────
+// A follow camera on the camera entity (nox.ThirdPersonCamera). While playing,
+// CameraRig (PlaySession, every frame after the game update) orbits it around
+// the target with the Look actions, keeps it behind the target with a little
+// lag, and pulls it in when a wall is between the target and the camera:
+//   - target: the entity followed, by name ("Player"). Looked up every frame,
+//     so it survives Stop / hot reload; a missing target leaves the camera put.
+//   - Look (mouse, per frame) turns it by mouseSensitivity degrees per count;
+//     LookStick (right stick, -1..1) by stickSpeed degrees per second.
+//   - pitch is clamped to minPitch..maxPitch; negative looks down.
+// Writes the camera entity's LOCAL transform: it must be a root entity.
+//
+// Game code reads `yaw` to move relative to the camera (Decision 11):
+//     forward = (-sin(yaw), 0, -cos(yaw)), right = (cos(yaw), 0, -sin(yaw))
+// The runtime fields are Transient: every Play starts behind the target.
+// NOTE: POD struct — safe to pass across DLL boundaries.
+struct ThirdPersonCameraDesc {
+    // Authored
+    char  target[64]       = "Player";
+    vec3  pivotOffset      = {0.f, 1.5f, 0.f}; // the point orbited, from the target's position
+    float distance         = 4.f;               // m from the pivot, when nothing is in the way
+    float minPitch         = -60.f;             // degrees
+    float maxPitch         = 70.f;
+    float mouseSensitivity = 0.15f;             // degrees per mouse count (Look)
+    float stickSpeed       = 150.f;             // degrees per second at full stick (LookStick)
+    bool  invertY          = false;
+    float followLag        = 0.08f;             // s to catch up with the target; 0 = locked to it
+    float returnSpeed      = 4.f;               // m/s easing back out after a wall
+    float collisionRadius  = 0.25f;             // m, the camera's sphere for wall checks
+
+    // Runtime (engine -> game)
+    float yaw             = 0.f;                // degrees; 0 looks down -Z
+    float pitch           = -15.f;              // degrees; every Play starts here
+    float currentDistance = 0.f;                // after collision
+    vec3  smoothedPivot;
+    bool  active          = false;              // smoothedPivot / currentDistance are set
+};
+
+using ThirdPersonCameraComponent = ThirdPersonCameraDesc;
+
+[[maybe_unused]] constexpr const char* NoxComponentName(const ThirdPersonCameraDesc*) {
+    return "nox.ThirdPersonCamera";
+}

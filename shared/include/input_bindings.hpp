@@ -69,9 +69,12 @@ namespace InputBindings {
 
 // The project's default bindings — what a new project starts with.
 // Run (Phase 29): held while moving to run instead of walk.
+// Look / LookStick (Phase 29): split, because the mouse gives a delta per
+// frame and the stick a rate (-1..1) — the follow camera scales them differently.
 #define NOX_DEFAULT_INPUT_BINDINGS                                                                   \
     "Move: Axis2D = Keys(W, S, A, D), PadAxis(LeftStick); "                                          \
-    "Look: Axis2D = MouseDelta(), PadAxis(RightStick); "                                             \
+    "Look: Axis2D = MouseDelta(); "                                                                   \
+    "LookStick: Axis2D = PadAxis(RightStick); "                                                       \
     "Jump: Button = Key(Space), Pad(A); "                                                            \
     "Run: Button = Key(Shift), Pad(LeftStickPress); "                                                \
     "Attack: Button = Mouse(Left), Pad(X)"

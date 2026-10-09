@@ -734,7 +734,7 @@ TEST_SUITE("Scene - native components") {
         SceneManager scene;
         scene.Init();
         ComponentRegistry registry;
-        CHECK(scene.RegisterComponents(registry) == 7); // + nox.CharacterController (Phase 29)
+        CHECK(scene.RegisterComponents(registry) == 8); // + nox.CharacterController, nox.ThirdPersonCamera (Phase 29)
 
         const EntityID e = scene.CreateEntity("Everything");
         const RigidBodyDesc body;
@@ -760,13 +760,14 @@ TEST_SUITE("Scene - native components") {
         // Each NOX_ENGINE_COMPONENT registers itself (components/*.hpp); the
         // order numbers, not file or link order, decide the sequence
         const std::span<const NativeComponent> natives = NativeComponents();
-        REQUIRE(natives.size() == 7);
+        REQUIRE(natives.size() == 8);
         for (size_t i = 1; i < natives.size(); ++i) CHECK(natives[i - 1].order < natives[i].order);
 
         CHECK(natives[0].id == HashComponentName("nox.Transform"));
         CHECK(natives[0].order == 10);
         CHECK(natives[4].id == HashComponentName("nox.CharacterController")); // order 45
-        CHECK(natives[6].id == HashComponentName("nox.DebugShowcase"));
+        CHECK(natives[6].id == HashComponentName("nox.ThirdPersonCamera")); // order 55
+        CHECK(natives[7].id == HashComponentName("nox.DebugShowcase"));
 
         // Required = can't be removed; the others can
         SceneManager scene;
