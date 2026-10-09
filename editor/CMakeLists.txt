@@ -2,91 +2,24 @@
 
 add_executable(editor)
 
-target_sources(editor PRIVATE
-        src/main.cpp
-        src/editor_ui.cpp
-        src/editor_camera.cpp
-        src/editor_theme.cpp
-        src/editor_theme.hpp
-        src/notifications.cpp
-        src/notifications.hpp
-        src/mouse_capture.cpp
-        src/mouse_capture.hpp
-        src/picking.cpp
-        src/picking.hpp
-        src/scene_gizmo.cpp
-        src/scene_gizmo.hpp
-        src/selection_outline.cpp
-        src/selection_outline.hpp
-        src/debug_showcase.cpp
-        src/debug_showcase.hpp
-        src/asset_database.cpp
-        src/asset_database.hpp
-        src/asset_reloader.cpp
-        src/asset_reloader.hpp
-        src/asset_watcher.cpp
-        src/recycle_bin.cpp
-        src/recycle_bin.hpp
-        src/content_browser_model.cpp
-        src/content_browser_model.hpp
-        src/asset_drag_drop.cpp
-        src/material_editor.cpp
-        src/material_editor.hpp
-        src/material_migration.cpp
-        src/material_migration.hpp
-        src/asset_drag_drop.hpp
-        src/crash_handler.cpp
-        src/crash_handler.hpp
-        src/log_capture.cpp
-        src/log_capture.hpp
-        src/play_controller.cpp
-        src/play_controller.hpp
-        src/scene_document.cpp
-        src/scene_document.hpp
-        src/scene_edit.cpp
-        src/scene_edit.hpp
-        src/undo_stack.cpp
-        src/undo_stack.hpp
-        src/editor_commands.cpp
-        src/editor_commands.hpp
-        src/user_settings.cpp
-        src/user_settings.hpp
-        src/editor_state.cpp
-        src/editor_state.hpp
-        src/reflected_field_ui.cpp
-        src/reflected_field_ui.hpp
-        src/panels/settings_window.cpp
-        src/panels/settings_window.hpp
-        src/panels/input_bindings_editor.cpp    # Phase 28: Project Settings > Project/Input
-        src/panels/input_bindings_editor.hpp
-        src/binding_capture.cpp                 # Phase 28: press to bind
-        src/binding_capture.hpp
-        src/component_edit.cpp
-        src/component_edit.hpp
-        src/component_extensions.cpp
-        src/component_extensions.hpp
-        src/panels/editor_panel.hpp
-        src/panels/panel_utils.hpp
-        src/panels/scene_tree_panel.cpp
-        src/panels/inspector_panel.cpp
-        src/panels/materials_panel.cpp
-        src/panels/materials_panel.hpp
-        src/panels/scene_view_panel.cpp
-        src/panels/game_view_panel.cpp
-        src/panels/game_view_panel.hpp
-        src/panels/play_toolbar.hpp
-        src/panels/performance_panel.cpp
-        src/panels/assets_panel.cpp
-        src/panels/content_browser_panel.cpp
-        src/panels/content_browser_panel.hpp
-        src/panels/console_panel.cpp
-        src/panels/console_panel.hpp
-)
+# Every source under src/, by folder (see the root CMakeLists.txt: headers are
+# included by name, every folder is on the include path):
+#   app/        main, EditorUI, theme, crash handler, console capture, notifications
+#   assets/     asset database, watcher, reloader, Content Browser model, materials
+#   scene/      scene document, scene edits, Play mode, picking, gizmo, outline, camera
+#   commands/   undo stack and the editor's commands
+#   settings/   user settings, editor state, press-to-bind
+#   widgets/    reflected field widgets, entity drag and drop
+#   panels/     common/ viewports/ scene/ assets/ settings/ tools/
+# CONFIGURE_DEPENDS: a new file is picked up on the next build, no CMake edit.
+file(GLOB_RECURSE NOX_EDITOR_SOURCES CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp")
+target_sources(editor PRIVATE ${NOX_EDITOR_SOURCES})
+source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}/src" FILES ${NOX_EDITOR_SOURCES})
 
-target_include_directories(editor PRIVATE
-        "${CMAKE_CURRENT_SOURCE_DIR}/src"
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/panels"
-)
+nox_header_dirs(NOX_EDITOR_INCLUDE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_include_directories(editor PRIVATE ${NOX_EDITOR_INCLUDE_DIRS})
 
 # engine.cooker.objects brings cooker.cpp, obj_parser.cpp, asset_meta.cpp,
 # asset_scanner.cpp and the stb_image implementation, plus their include directories.
