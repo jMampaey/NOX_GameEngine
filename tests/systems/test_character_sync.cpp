@@ -149,7 +149,7 @@ TEST_SUITE("CharacterMotion") {
 
 TEST_SUITE("PhysicsSync - characters") {
 
-    TEST_CASE("Begin creates one character per root controller; parented ones are skipped") {
+    TEST_CASE("Begin creates one character per root controller and skips parented ones are skipped") {
         CharacterWorld w;
         w.AddFloor();
         const EntityID player = w.AddPlayer({0.f, 0.f, 0.f});
@@ -190,7 +190,7 @@ TEST_SUITE("PhysicsSync - characters") {
         CHECK(fabsf(w.PositionOf(player).y) < 0.05f); // feet on the floor top
     }
 
-    TEST_CASE("moveVelocity walks it; the entity follows") {
+    TEST_CASE("moveVelocity walks it and the entity follows") {
         CharacterWorld w;
         w.AddFloor();
         const EntityID player = w.AddPlayer({0.f, 0.f, 0.f});
@@ -284,7 +284,7 @@ TEST_SUITE("PhysicsSync - characters") {
         CHECK(fabsf(after.y - before.y) < 0.01f);
     }
 
-    TEST_CASE("End destroys every character; Begin -> End works twice in a row") {
+    TEST_CASE("End destroys every character and Begin then End works twice in a row") {
         CharacterWorld w;
         w.AddFloor();
         w.AddPlayer({0.f, 0.f, 0.f});

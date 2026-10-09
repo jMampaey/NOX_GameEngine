@@ -16,12 +16,13 @@
     .\nox.ps1 test "*wrong magic*"  # only matching test cases
     .\nox.ps1 test -Suite MeshLoader  # only one test suite (wildcards allowed)
     .\nox.ps1 analyze               # clean /analyze build + unique warning list
+    .\nox.ps1 check                 # pre-push checks (test names), no build
     .\nox.ps1 build -Config release
 #>
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('help', 'configure', 'build', 'rebuild', 'targets', 'run', 'game', 'package', 'cook', 'test', 'ctest', 'soak', 'asan', 'analyze', 'ci', 'clean')]
+    [ValidateSet('help', 'configure', 'build', 'rebuild', 'targets', 'run', 'game', 'package', 'cook', 'test', 'ctest', 'soak', 'asan', 'analyze', 'check', 'ci', 'clean')]
     [string]$Command = 'help',
 
     [Parameter(Position = 1, ValueFromRemainingArguments = $true)]
@@ -184,6 +185,41 @@ function Invoke-Cook {
     Invoke-Native (Join-Path $BinDir 'engine.cooker.exe') @('--all', (Join-Path $Root 'game\assets'), (Join-Path $BinDir 'assets'))
 }
 
+# Pre-push checks that CI also runs, without building. Returns the number of
+# problems found (0 = ready to push).
+#   Test names: TEST_CASE / TEST_SUITE / SUBCASE / TEST_CASE_FIXTURE names must
+#   be ASCII and must not contain ';' — CTest splits its test list on ';', and
+#   the CI job rejects them.
+function Invoke-Check {
+    $problems = 0
+    $pattern  = '\b(TEST_CASE|TEST_SUITE|SUBCASE|TEST_CASE_FIXTURE)\s*\(\s*(?:[A-Za-z_]\w*\s*,\s*)?"((?:[^"\\]|\\.)*)"'
+
+    Write-Host 'Checking test names...' -ForegroundColor Cyan
+    $files = Get-ChildItem -Path (Join-Path $Root 'tests') -Recurse -Include *.cpp, *.hpp
+    foreach ($file in $files) {
+        $lineNumber = 0
+        # Read as UTF-8 so a non-ASCII character is seen as one, whatever the console code page
+        foreach ($line in [System.IO.File]::ReadAllLines($file.FullName, [System.Text.Encoding]::UTF8)) {
+            $lineNumber++
+            foreach ($match in [regex]::Matches($line, $pattern)) {
+                $name    = $match.Groups[2].Value
+                $reasons = @()
+                if ($name.Contains(';'))          { $reasons += "contains ';'" }
+                if ($name -match '[^\x00-\x7F]') { $reasons += 'not ASCII' }
+                if ($reasons.Count -eq 0) { continue }
+
+                $problems++
+                $relative = $file.FullName.Substring($Root.Length + 1)
+                Write-Host "  ${relative}:${lineNumber}: $($match.Groups[1].Value) `"$name`" - $($reasons -join ', ')" -ForegroundColor Yellow
+            }
+        }
+    }
+
+    if ($problems -eq 0) { Write-Host 'Test names: OK' -ForegroundColor Green }
+    else { Write-Host "Test names: $problems problem(s). Names must be ASCII and must not contain ';'." -ForegroundColor Red }
+    return $problems
+}
+
 function Show-Help {
     Write-Host @"
 Usage: .\nox.ps1 <command> [args] [-Config debug|release]
@@ -210,7 +246,9 @@ Usage: .\nox.ps1 <command> [args] [-Config debug|release]
   soak               Build + run the soak tests
   asan               Build + run the ASan allocator tests
   analyze            Clean /analyze build, list unique warnings (exit 1 if any)
-  ci                 Build, cook and ctest — the push/PR job, locally
+  check              Pre-push checks CI also runs, no build needed: test names
+                     must be ASCII without ';' (exit 1 if any problem)
+  ci                 Check, build, cook and ctest — the push/PR job, locally
   clean              Delete build\<Config>
 
 Default config: debug
@@ -220,7 +258,7 @@ Default config: debug
 # ── Commands ───────────────────────────────────────────────────────────────
 Push-Location $Root
 try {
-    if ($Command -ne 'help' -and $Command -ne 'clean') { Initialize-Msvc }
+    if ($Command -notin @('help', 'clean', 'check')) { Initialize-Msvc }
 
     switch ($Command) {
         'help'      { Show-Help }
@@ -312,7 +350,13 @@ try {
             if ($warnings.Count -gt 0) { exit 1 }
         }
 
+        'check' {
+            if ((Invoke-Check) -gt 0) { exit 1 }
+        }
+
         'ci' {
+            # The cheap checks first: no point building for minutes to fail on a name
+            if ((Invoke-Check) -gt 0) { throw 'Pre-push checks failed - see above.' }
             Invoke-Build @()
             Invoke-Cook
             Invoke-Native ctest @('--test-dir', $BuildDir, '--output-on-failure', '-j1', '--exclude-regex', 'engine\.soak')
