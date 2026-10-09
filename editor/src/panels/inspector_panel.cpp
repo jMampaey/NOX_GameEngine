@@ -22,14 +22,35 @@ void InspectorPanel::Draw() {
         return;
     }
 
-    const EntityID selected = m_treePanel ? m_treePanel->GetSelected() : INVALID_ENTITY;
+    const EntityID selected = Shown();
 
     if (!m_scene || selected == INVALID_ENTITY) {
         ImGui::TextDisabled("Nothing selected");
     } else {
         char name[64];
         m_scene->GetEntityName(selected, name, sizeof(name));
+        ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted(name);
+
+        // Lock, on the right of the name
+        const char* lockLabel = m_locked ? "Locked" : "Lock";
+        const float lockWidth = ImGui::CalcTextSize(lockLabel).x + ImGui::GetStyle().FramePadding.x * 2.f;
+        ImGui::SameLine();
+        if (const float room = ImGui::GetContentRegionAvail().x; room > lockWidth)
+            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + room - lockWidth);
+        // Read once: the click flips m_locked, and the pop must match the push
+        const bool wasLocked = m_locked;
+        if (wasLocked) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+        const bool toggled = ImGui::Button(lockLabel);
+        if (wasLocked) ImGui::PopStyleColor();
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip(wasLocked ? "Follow the Scene Tree's selection again"
+                                        : "Keep showing this entity while you select others\n"
+                                          "(to drag or pick one into an entity field)");
+        if (toggled) {
+            m_locked       = !wasLocked;
+            m_lockedEntity = m_locked ? m_scene->GetEntityUUID(selected) : INVALID_ENTITY_UUID;
+        }
         ImGui::Separator();
 
         // Engine components (nox.*) first, then game components — every
@@ -90,7 +111,7 @@ void InspectorPanel::DrawComponentSections(const EntityID selected, const Compon
                 if ((field.flags & FieldFlags::Hidden) || !IsFieldActive(field, m_scratch.data())) continue;
 
                 ImGui::PushID(static_cast<int>(i));
-                changed |= DrawField(field, FieldPtr(field, m_scratch.data()));
+                changed |= DrawField(field, FieldPtr(field, m_scratch.data()), selected);
                 ImGui::PopID();
             }
             ImGui::EndDisabled();
@@ -217,10 +238,30 @@ void InspectorPanel::DrawUnresolvedComponents(const EntityID selected) {
     }
 }
 
-bool InspectorPanel::DrawField(const FieldInfo& field, void* fieldData) const {
+EntityID InspectorPanel::Shown() {
+    const EntityID selection = m_treePanel ? m_treePanel->GetSelected() : INVALID_ENTITY;
+    if (!m_locked || !m_scene) return selection;
+
+    // The locked entity was deleted (or the scene changed): back to the selection
+    const EntityID locked = m_scene->FindEntityByUUID(m_lockedEntity);
+    if (locked == INVALID_ENTITY) {
+        m_locked       = false;
+        m_lockedEntity = INVALID_ENTITY_UUID;
+        return selection;
+    }
+    return locked;
+}
+
+bool InspectorPanel::DrawField(const FieldInfo& field, void* fieldData, const EntityID selected) const {
     ReflectedFieldUI::FieldContext context;
     context.assets       = m_assetDatabase;
     context.requestAsset = [this](const AssetType type, const AssetID& id) { RequestAsset(type, id); };
+    context.scene        = m_scene;   // EntityRef fields (Phase 29)
+    context.self         = selected;
+    context.selection    = m_treePanel ? m_treePanel->GetSelected() : INVALID_ENTITY;
+    context.selectEntity = [tree = m_treePanel](const EntityID entity) {
+        if (tree) tree->SetSelected(entity);
+    };
     return ReflectedFieldUI::DrawField(field, fieldData, context);
 }
 

@@ -53,7 +53,7 @@ uint32_t Update(IScene* scene, IPhysics* physics, const IInput* input, const flo
         if (!rig) continue;
         if (scene->GetParent(camera) != INVALID_ENTITY) continue; // root only: writes the local transform
 
-        const EntityID target = scene->FindEntityByName(rig->target);
+        const EntityID target = rig->target.IsValid() ? scene->FindEntityByUUID(rig->target) : INVALID_ENTITY;
         if (target == INVALID_ENTITY || target == camera) continue; // nothing to follow: stay put
 
         // 1. Orbit

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "asset_id.hpp"
+#include "entity_uuid.hpp"
 #include "types.hpp"
 
 #include <cstddef>
@@ -52,7 +53,8 @@
 //   - Components are plain data: trivially copyable, trivially destructible,
 //     default-constructible. Default member initialisers are the defaults.
 //   - Field types: bool, int32_t, uint32_t, float, vec3, vec4, AssetID,
-//     char[N] (FixedString) and enums with NOX_REFLECT_ENUM. Anything else is
+//     EntityUUID (EntityRef, Phase 29), char[N] (FixedString) and enums with
+//     NOX_REFLECT_ENUM. Anything else is
 //     a static_assert. At most kMaxComponentFields (32) fields.
 //   - The name string is the save-file key and the source of the
 //     ComponentTypeID. Never derive it from the C++ type name, never change it
@@ -99,6 +101,8 @@ enum class FieldType : uint8_t {
     AssetID,
     Enum,
     FixedString,   // char[N], always NUL-terminated; FieldInfo::size is N
+    EntityRef,     // EntityUUID: another entity of the same scene (Phase 29). Saved as its
+                   // UUID string or null; resolve with IScene::FindEntityByUUID
 };
 
 namespace FieldFlags {
@@ -246,6 +250,7 @@ NOX_REFLECTION_SIMPLE_FIELD(float,    Float)
 NOX_REFLECTION_SIMPLE_FIELD(vec3,     Vec3)
 NOX_REFLECTION_SIMPLE_FIELD(vec4,     Vec4)
 NOX_REFLECTION_SIMPLE_FIELD(::AssetID, AssetID)
+NOX_REFLECTION_SIMPLE_FIELD(::EntityUUID, EntityRef)
 
 #undef NOX_REFLECTION_SIMPLE_FIELD
 
@@ -324,7 +329,7 @@ public:
         using Traits = reflection_detail::FieldTraits<M>;
         static_assert(Traits::kSupported,
                       "NOX_COMPONENT: unsupported field type. Supported: bool, int32_t, uint32_t, float, "
-                      "vec3, vec4, AssetID, char[N], and enums with NOX_REFLECT_ENUM");
+                      "vec3, vec4, AssetID, EntityUUID, char[N], and enums with NOX_REFLECT_ENUM");
         if constexpr (Traits::kSupported) {
             if (m_count >= kMaxComponentFields) {
                 m_overflow = true;

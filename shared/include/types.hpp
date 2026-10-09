@@ -5,6 +5,7 @@
 // Permanent asset identity (Phase 13) — components and materials hold
 // AssetIDs, never runtime handles (Phase 14, Decision 2)
 #include "asset_id.hpp"
+#include "entity_uuid.hpp"
 
 // ── Primitive types ────────────────────────────────────────────────────────
 
@@ -388,8 +389,9 @@ using CharacterControllerComponent = CharacterControllerDesc;
 // CameraRig (PlaySession, every frame after the game update) orbits it around
 // the target with the Look actions, keeps it behind the target with a little
 // lag, and pulls it in when a wall is between the target and the camera:
-//   - target: the entity followed, by name ("Player"). Looked up every frame,
-//     so it survives Stop / hot reload; a missing target leaves the camera put.
+//   - target: the entity followed, by EntityUUID — renaming it doesn't break
+//     the link, and the UUID survives save, Stop and hot reload. Looked up
+//     every frame; none or a missing entity leaves the camera where it is.
 //   - Look (mouse, per frame) turns it by mouseSensitivity degrees per count;
 //     LookStick (right stick, -1..1) by stickSpeed degrees per second.
 //   - pitch is clamped to minPitch..maxPitch; negative looks down.
@@ -401,13 +403,13 @@ using CharacterControllerComponent = CharacterControllerDesc;
 // NOTE: POD struct — safe to pass across DLL boundaries.
 struct ThirdPersonCameraDesc {
     // Authored
-    char  target[64]       = "Player";
+    EntityUUID target;                          // the entity followed; none by default
     vec3  pivotOffset      = {0.f, 1.5f, 0.f}; // the point orbited, from the target's position
     float distance         = 4.f;               // m from the pivot, when nothing is in the way
     float minPitch         = -60.f;             // degrees
     float maxPitch         = 70.f;
     float mouseSensitivity = 0.15f;             // degrees per mouse count (Look)
-    float stickSpeed       = 150.f;             // degrees per second at full stick (LookStick)
+    float stickSpeed       = 360.f;             // degrees per second at full stick (LookStick)
     bool  invertY          = false;
     float followLag        = 0.08f;             // s to catch up with the target; 0 = locked to it
     float returnSpeed      = 4.f;               // m/s easing back out after a wall

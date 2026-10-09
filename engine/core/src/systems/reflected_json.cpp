@@ -131,6 +131,11 @@ OrderedJson WriteFields(const ComponentInfo& info, const void* value, const bool
                 out[field.name] = std::string(text, strnlen(text, field.size));
                 break;
             }
+            case FieldType::EntityRef: { // same text form as an asset (Phase 29)
+                const EntityUUID& id = *static_cast<const EntityUUID*>(p);
+                out[field.name] = id.IsValid() ? OrderedJson(IdText({id.hi, id.lo})) : OrderedJson(nullptr);
+                break;
+            }
         }
     }
     return out;
@@ -248,6 +253,20 @@ std::string ReadField(const FieldInfo& field, const Json& json, void* value, con
                 return "longer than " + std::to_string(field.size - 1) + " characters";
             std::memset(p, 0, field.size);
             std::memcpy(p, text.data(), text.size());
+            return {};
+        }
+
+        case FieldType::EntityRef: {
+            // Not checked against the scene: the entity may come later in
+            // the file, and a missing one simply resolves to nothing
+            if (json.is_null()) {
+                *static_cast<EntityUUID*>(p) = INVALID_ENTITY_UUID;
+                return {};
+            }
+            EntityUUID id;
+            if (!json.is_string() || !EntityUUID::FromString(json.get_ref<const std::string&>().c_str(), &id))
+                return "expected an entity UUID string or null";
+            *static_cast<EntityUUID*>(p) = id;
             return {};
         }
     }

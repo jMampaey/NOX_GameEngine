@@ -44,6 +44,19 @@
           "nearPlane": 0.1,
           "farPlane": 1000.0,
           "primary": true
+        },
+        "nox.ThirdPersonCamera": {
+          "target": "97e84a68-01a4-4e57-8179-be2c9e77d5e5",
+          "pivotOffset": [0.0, 1.5, 0.0],
+          "distance": 4.0,
+          "minPitch": -60.0,
+          "maxPitch": 70.0,
+          "mouseSensitivity": 0.15,
+          "stickSpeed": 360.0,
+          "invertY": false,
+          "followLag": 0.08,
+          "returnSpeed": 4.0,
+          "collisionRadius": 0.25
         }
       }
     },

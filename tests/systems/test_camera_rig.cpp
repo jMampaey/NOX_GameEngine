@@ -2,10 +2,11 @@
 #include "camera_rig.hpp"
 #include "physics_sync.hpp"
 #include "scene_manager.hpp"
+#include "scene_serializer.hpp"
 #include "module_loader.hpp"
 
 #include <cmath>
-#include <cstdio>
+#include <string>
 
 // ── Follow camera (Phase 29, Step 5) ───────────────────────────────────────
 // CameraRig's math on its own (orbit, clamp, distance easing), then Update on
@@ -39,6 +40,7 @@ struct RigScene {
         camera = scene.CreateEntity("Camera");
         ThirdPersonCameraComponent* rig = scene.Add<ThirdPersonCameraComponent>(camera);
         REQUIRE(rig != nullptr);
+        rig->target    = scene.GetEntityUUID(player);
         rig->followLag = followLag;
         rig->pitch     = 0.f;
         rig->yaw       = 0.f;
@@ -153,10 +155,37 @@ TEST_SUITE("CameraRig - Update") {
 
     TEST_CASE("A camera with a missing target stays where it is") {
         RigScene s;
-        std::snprintf(s.Rig().target, sizeof(s.Rig().target), "%s", "Nobody");
+        s.Rig().target = EntityUUID::Generate(); // no entity has it
         s.scene.SetLocalPosition(s.camera, {1.f, 2.f, 3.f});
         CHECK(CameraRig::Update(&s.scene, nullptr, nullptr, kFrame) == 0);
         CHECK(Near(s.PositionOf(s.camera), {1.f, 2.f, 3.f}));
+    }
+
+    TEST_CASE("No target set: the camera stays where it is") {
+        RigScene s;
+        s.Rig().target = INVALID_ENTITY_UUID;
+        s.scene.SetLocalPosition(s.camera, {1.f, 2.f, 3.f});
+        CHECK(CameraRig::Update(&s.scene, nullptr, nullptr, kFrame) == 0);
+        CHECK(Near(s.PositionOf(s.camera), {1.f, 2.f, 3.f}));
+    }
+
+    TEST_CASE("The target is a UUID: renaming the player keeps the link, and it survives save and load") {
+        RigScene s;
+        s.scene.SetEntityName(s.player, "Hero");
+        CHECK(CameraRig::Update(&s.scene, nullptr, nullptr, kFrame) == 1);
+
+        std::string text;
+        REQUIRE(SceneSerializer::SaveToString(text, &s.scene).ok);
+        SceneManager loaded;
+        REQUIRE(SceneSerializer::LoadFromString(text.data(), text.size(), &loaded).ok);
+
+        const EntityID camera = loaded.FindEntityByName("Camera");
+        const EntityID hero   = loaded.FindEntityByName("Hero");
+        REQUIRE(camera != INVALID_ENTITY);
+        const ThirdPersonCameraComponent* rig = loaded.Get<ThirdPersonCameraComponent>(camera);
+        REQUIRE(rig != nullptr);
+        CHECK(rig->target == loaded.GetEntityUUID(hero));
+        CHECK(loaded.FindEntityByUUID(rig->target) == hero);
     }
 
     TEST_CASE("A parented camera is skipped: the rig writes the local transform") {

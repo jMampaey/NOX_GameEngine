@@ -3,6 +3,7 @@
 #include "log.hpp"
 #include "editor_theme.hpp"
 #include "panel_utils.hpp"
+#include "entity_drag_drop.hpp"
 
 #include <imgui.h>
 #include <cstdio>
@@ -21,6 +22,16 @@ namespace {
     // Call while the compact style is pushed: frame height fits the rename field.
     float RowHeight() {
         return ImGui::GetFrameHeight() + ImGui::GetStyle().CellPadding.y * 2.0f;
+    }
+
+    // A press on a row that ends without a drag (Phase 29): a drag would be
+    // an entity on its way to an Inspector field, and must not change the
+    // selection — the Inspector would switch away from that field
+    bool ReleasedWithoutDrag() {
+        const ImGuiIO& io        = ImGui::GetIO();
+        const float    threshold = io.MouseDragThreshold;
+        return ImGui::IsItemDeactivated() && !ImGui::IsMouseDown(ImGuiMouseButton_Left) &&
+               io.MouseDragMaxDistanceSqr[ImGuiMouseButton_Left] < threshold * threshold;
     }
 }
 
@@ -130,7 +141,17 @@ void SceneTreePanel::DrawEntityNode(const EntityID entity) {
         m_revealSelected = false;
     }
 
-    if (ImGui::IsItemClicked() && !renaming) m_selected = entity;
+    // Selected when the click is released, not pressed (Phase 29): pressing
+    // and dragging takes the entity to an Inspector field instead
+    if (ReleasedWithoutDrag() && !renaming) m_selected = entity;
+
+    // Drag the entity onto an entity field (EntityRef) in the Inspector
+    if (!renaming && ImGui::BeginDragDropSource()) {
+        const EntityDragPayload payload{m_scene->GetEntityUUID(entity)};
+        ImGui::SetDragDropPayload(kEntityPayloadType, &payload, sizeof(payload), ImGuiCond_Once);
+        ImGui::TextUnformatted(name);
+        ImGui::EndDragDropSource();
+    }
 
     // A mesh or a material dropped from the Content Browser: assigned after the
     // tree is drawn (into a member: DrawEntityNode recurses, and the payload is ~4 KB)
