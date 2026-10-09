@@ -93,7 +93,36 @@ void SceneDocument::MarkDirty() {
 }
 
 bool SceneDocument::HasUnsavedChanges() const {
-    return m_dirty || Serialize() != m_savedText;
+    if (m_dirty) return true;
+    const std::string now = Serialize();
+    if (now == m_savedText) return false;
+
+    // Changed without anyone calling MarkDirty: say where, once per baseline,
+    // so a change that isn't an edit can be tracked down from the log
+    if (!m_differenceLogged) {
+        m_differenceLogged = true;
+        size_t line = 1, at = 0;
+        while (at < now.size() && at < m_savedText.size() && now[at] == m_savedText[at]) {
+            if (now[at] == '\n') ++line;
+            ++at;
+        }
+        auto lineAt = [](const std::string& text, size_t pos) {
+            const size_t start = text.rfind('\n', pos == 0 ? 0 : pos - 1);
+            const size_t from  = start == std::string::npos ? 0 : start + 1;
+            const size_t end   = text.find('\n', from);
+            return text.substr(from, end == std::string::npos ? std::string::npos : end - from);
+        };
+        Log::Info("Scene: unsaved change nobody marked, first difference at line {}: '{}' (saved: '{}')", line,
+                  lineAt(now, at), lineAt(m_savedText, at));
+    }
+    return true;
+}
+
+void SceneDocument::ApplyLoadChange(const std::function<void()>& change) {
+    if (!change) return;
+    const bool clean = !HasUnsavedChanges();
+    change();
+    if (clean) ResetBaseline();
 }
 
 std::string SceneDocument::DisplayName() const {
@@ -112,6 +141,7 @@ std::string SceneDocument::Serialize() const {
 }
 
 void SceneDocument::ResetBaseline() {
-    m_savedText = Serialize();
-    m_dirty     = false;
+    m_savedText        = Serialize();
+    m_dirty            = false;
+    m_differenceLogged = false;
 }

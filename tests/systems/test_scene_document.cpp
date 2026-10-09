@@ -139,6 +139,24 @@ TEST_SUITE("SceneDocument") {
         CHECK_FALSE(d.document.HasUnsavedChanges());
     }
 
+    TEST_CASE("A load-time change keeps a clean document clean") {
+        // The editor's startup: game.dll's components are resolved after the
+        // scene was opened, which can change how it serializes
+        Doc d;
+        d.SaveSample("level.noxscene");
+        d.document.ApplyLoadChange([&] { d.scene.CreateEntity("Resolved later"); });
+        CHECK_FALSE(d.document.IsMarkedDirty());
+        CHECK_FALSE(d.document.HasUnsavedChanges());
+    }
+
+    TEST_CASE("A load-time change keeps real unsaved edits unsaved") {
+        Doc d;
+        d.SaveSample("level.noxscene");
+        d.scene.SetLocalPosition(d.scene.FindEntityByName("Box"), {9.f, 9.f, 9.f}); // an edit nobody marked
+        d.document.ApplyLoadChange([&] { d.scene.CreateEntity("Resolved later"); });
+        CHECK(d.document.HasUnsavedChanges());
+    }
+
     TEST_CASE("Edits while playing don't mark the document dirty") {
         Doc d;
         d.SaveSample("level.noxscene");

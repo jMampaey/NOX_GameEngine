@@ -75,6 +75,13 @@ public:
     // Ignored while there is no file yet.
     void SetPath(std::string path);
 
+    // A change to the scene that is part of loading it, not an edit (Phase 29
+    // fix): the components game.dll registers after the startup scene was
+    // opened are resolved from JSON, which can change how the scene
+    // serializes. If nothing was unsaved before the change, nothing is after
+    // it; real unsaved edits stay unsaved.
+    void ApplyLoadChange(const std::function<void()>& change);
+
     void MarkDirty();
     [[nodiscard]] bool IsMarkedDirty() const { return m_dirty; }
     [[nodiscard]] bool HasUnsavedChanges() const;
@@ -102,4 +109,7 @@ private:
     std::string m_path;
     std::string m_savedText; // the scene as last saved / opened, serialized
     bool        m_dirty = false;
+
+    // An unmarked difference was logged for this baseline (once, not every frame)
+    mutable bool m_differenceLogged = false;
 };

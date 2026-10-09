@@ -112,7 +112,11 @@ void SceneViewPanel::HandlePicking(const ImVec2& imageMin, const ImVec2& imageSi
         return handle != INVALID_MESH && m_renderer->GetMeshBounds(handle, outMin, outMax);
     };
 
-    onEntityPicked(Picking::PickEntity(m_scene, ray, bounds));
+    // Root first, each further click one level deeper; Alt+click picks the
+    // hit itself (Picking::SelectInHierarchy)
+    const EntityID hit      = Picking::PickEntity(m_scene, ray, bounds);
+    const EntityID selected = getSelected ? getSelected() : INVALID_ENTITY;
+    onEntityPicked(Picking::SelectInHierarchy(m_scene, hit, selected, ImGui::GetIO().KeyAlt));
 }
 
 Ray SceneViewPanel::MouseRay(const ImVec2& imageMin, const ImVec2& imageSize) const {

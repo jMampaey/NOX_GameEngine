@@ -4,6 +4,7 @@ add_library(game SHARED)
 
 target_sources(game PRIVATE
         src/game_module.cpp
+        src/movement_lab.cpp     # character test level: live movement measurements (debug draw)
 )
 
 # ── Components: one header each, nothing else to register ─────────────────

@@ -52,9 +52,11 @@ public:
     void SetPlayController(PlayController* play) { m_play = play; }
 
     // Picking: a left click on the image selects the entity under the mouse
-    // (closest mesh bounding box). Needs the scene and the mesh registry;
-    // onEntityPicked receives the entity, or INVALID_ENTITY for a click on
-    // empty space.
+    // (closest mesh bounding box). In a hierarchy the first click selects the
+    // root, each further click one level deeper towards the mesh that was
+    // hit, and Alt+click the hit mesh itself (Picking::SelectInHierarchy).
+    // Needs the scene and the mesh registry; onEntityPicked receives the
+    // entity, or INVALID_ENTITY for a click on empty space.
     void SetScene(IScene* scene) { m_scene = scene; }
     void SetMeshRegistry(MeshRegistry* meshes) { m_meshes = meshes; }
     void SetMaterialRegistry(MaterialRegistry* materials) { m_materials = materials; } // a dropped material is requested
