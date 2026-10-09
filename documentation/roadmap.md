@@ -24,9 +24,8 @@ Rules that apply to every phase:
 | 25 | [Editor billboards & light gizmos](#phase-25--editor-billboards--light-gizmos) | Editor | 23, 24 |
 | 26 | [PBR materials](#phase-26--pbr-materials) | Rendering | 19, 24 |
 | 27 | [Material editor (Unreal-style)](#phase-27--material-editor-unreal-style) | Editor | 20, 26 |
-| 29 | [Character controller & third-person camera](#phase-29--character-controller--third-person-camera) — **next, design agreed** | Gameplay | 28 ✅ |
 | 30 | [glTF import](#phase-30--gltf-import) *(suggested)* | Assets | 26 |
-| 31 | [Skeletal animation](#phase-31--skeletal-animation) | Animation | 29, 30 |
+| 31 | [Skeletal animation](#phase-31--skeletal-animation) | Animation | 29 ✅, 30 |
 | 32 | [Prefabs](#phase-32--prefabs) *(suggested)* | Editor / Scene | 20 (entity UUIDs) |
 | 33 | [Shadows](#phase-33--shadows) *(suggested)* | Rendering | 24 |
 | — | [Backlog](#backlog) | — | — |
@@ -39,10 +38,10 @@ Rules that apply to every phase:
 4. **Icons before billboards** — billboards *are* icons drawn in the scene, and the toolbar / Content Browser / Scene Tree icons use the same atlas.
 5. **Lighting before billboards and PBR.** Lights are the main thing billboards exist for, and PBR is a lighting model — it needs light data to shade with. Lighting also forces the renderer groundwork (constant buffers instead of root constants, HDR target, tonemap, sRGB) that PBR then relies on.
 6. **The material editor after PBR**, so it is designed around the real parameter set instead of texture + tint.
-7. **Gameplay foundation: input → character → camera** is the minimum for something playable, built and checked in both editor Play mode and `game.exe`.
+7. **Gameplay foundation: input → character → camera** ✅ *(done: [Phase 28](engine_design.md#phase-28--input-system-with-actions-) and [Phase 29](engine_design.md#phase-29--character-controller--third-person-camera-))* is the minimum for something playable, built and checked in both editor Play mode and `game.exe`.
 8. **Skeletal animation last of the requested features.** It is the largest, needs a file format that has skins (OBJ doesn't — hence glTF import first), and is most useful once there is a character to animate.
 
-The rendering track (24 → 26 → 27) and the gameplay track (28 ✅ → 29) don't depend on each other. Phase 28 was done right after 22 to get a character moving sooner ([Phase 28](engine_design.md#phase-28--input-system-with-actions-)); Phase 29 only needs it.
+The rendering track (24 → 26 → 27) and the gameplay track (28 ✅ → 29 ✅) don't depend on each other. Phase 28 was done right after 22 to get a character moving sooner ([Phase 28](engine_design.md#phase-28--input-system-with-actions-)), followed by Phase 29.
 
 ---
 
@@ -148,146 +147,6 @@ Still open from [Reviews & Fixes](engine_design.md#reviews--fixes) and earlier p
 
 ---
 
-## Phase 29 — Character Controller & Third-Person Camera
-
-**Goal:** a playable third-person character: walk, run, jump, collide with the level, and a camera that follows behind it without clipping into walls.
-
-**Status:** design agreed (A1 — kinematic `CharacterVirtual`). Steps below.
-
-### Decisions
-
-| # | Question | Decision | Why |
-|---|---|---|---|
-| 1 | Kinematic or dynamic | **A1: Jolt `CharacterVirtual`** behind `IPhysics`. *(A2, a dynamic capsule with locked rotation, was rejected: friction on walls, bouncing on steps, slides on slopes, tuning fights the solver.)* | Precise, no jitter, built-in step climbing, slope limit and floor sticking — the standard for action games. |
-| 2 | Who owns gravity and jumping | **Engine side, in `CharacterSync`** (not in the physics DLL). The physics module only *moves* the capsule with a given velocity and reports ground state. | Testable with `RecordingPhysics`, no Jolt needed; the physics module stays a thin wrapper. |
-| 3 | How game code drives a character | Through the **component**, not a handle: game code writes `nox.CharacterController::moveVelocity` / `jumpSpeed` in `Update`, and reads `grounded` / `velocity` back. | The scene never stores physics IDs ([Decision 1](engine_design.md)); works the same in Play mode, `game.exe` and hot reload. Keeps the Phase 28 rule: input is read in `Update`, never in a fixed step. |
-| 4 | Fixed step vs. frame | The character is moved **in the fixed physics step** (with everything else). The velocity set in `Update` of frame N is used by the steps of frame N+1. | One frame of latency is invisible; mixing variable and fixed steps causes tunnelling and frame-rate-dependent jumps. Render interpolation is a later item if 60 Hz steps look stuttery at high frame rates. |
-| 5 | Physics queries | `RayCast` and `SphereCast` on `IPhysics` (closest hit only for now), with a **layer mask**. | The camera needs a sphere cast now; combat hit detection reuses both later. |
-| 6 | Collision layers | Fixed set in `types.hpp`: `World` (static), `Dynamic`, `Character`, `Enemy` (reserved), `Trigger` (reserved). A fixed collision matrix in the physics module. `RigidBodyComponent` gets a `layer` field (default by motion type, so existing scenes don't change). | Enough for player vs. world vs. enemies; an editable matrix in project settings can come with triggers (backlog). |
-| 7 | Camera: engine or game code | **Engine component `nox.ThirdPersonCamera`** on the camera entity + a `CameraRig` system run by `PlaySession`. | Reusable for every character, editable in the Inspector, identical in Play mode and `game.exe`. |
-| 8 | Camera collision | Sphere cast from the pivot (target + offset) to the wanted position, ignoring the `Character` layer; **pull in at once, ease back out** (`returnSpeed`). | Standard behaviour; never clips, never pops outward. |
-| 9 | Lock-on | Not built now. The rig has one `lookOverride` hook (a target `EntityUUID`, empty = orbit). | Designed in, built in the combat phase. |
-| 10 | Root-entity limit | **Kept**: characters and camera rigs must be root entities, like rigidbodies (warning otherwise). | Lifting it means world ↔ local decomposition everywhere; nothing needs it yet. |
-| 11 | Camera-relative movement | The rig publishes its **yaw** in the component's runtime fields; game code turns `Move` into world space with it. | Game decides feel; the engine only exposes the frame of reference. |
-
-### API sketch
-
-```cpp
-// types.hpp
-enum class CollisionLayer : uint8_t { World, Dynamic, Character, Enemy, Trigger, Count };
-using LayerMask = uint32_t;                      // bit per CollisionLayer
-constexpr LayerMask LayerBit(CollisionLayer l) { return 1u << uint32_t(l); }
-
-// i_physics.hpp
-struct RayHit { BodyID body; vec3 point; vec3 normal; float distance; };
-
-using CharacterID = uint32_t;
-constexpr CharacterID INVALID_CHARACTER = UINT32_MAX;
-
-struct CharacterDesc {
-    vec3  position;          // capsule bottom (feet), world space
-    float radius      = 0.35f;
-    float height      = 1.8f;  // total, feet to top
-    float maxSlope    = 50.f;  // degrees
-    float stepHeight  = 0.35f;
-    float snapDistance= 0.3f;  // stick to the floor walking down slopes/steps
-    CollisionLayer layer = CollisionLayer::Character;
-};
-
-enum class GroundState : uint8_t { InAir, OnGround, OnSteepGround };
-struct CharacterState { vec3 position; vec3 velocity; GroundState ground; vec3 groundNormal; };
-
-// New IPhysics methods
-virtual bool        RayCast(const vec3& from, const vec3& dir, float maxDistance, LayerMask mask, RayHit* hit) = 0;
-virtual bool        SphereCast(const vec3& from, const vec3& dir, float maxDistance, float radius, LayerMask mask, RayHit* hit) = 0;
-virtual CharacterID CreateCharacter(const CharacterDesc& desc) = 0;
-virtual void        DestroyCharacter(CharacterID id) = 0;
-virtual void        MoveCharacter(CharacterID id, const vec3& velocity, float deltaTime) = 0; // collide-and-slide, steps, snap
-virtual void        GetCharacterState(CharacterID id, CharacterState* out) = 0;
-virtual void        SetCharacterPosition(CharacterID id, const vec3& position) = 0; // teleport, zero velocity
-```
-
-`BodyDesc` gets `CollisionLayer layer`. `GetDebugBodies` also reports characters (capsule, `MotionType::Kinematic`), so the editor's collider overlay shows them without changes.
-
-```cpp
-// nox.CharacterController (engine component)
-struct CharacterControllerComponent {
-    // Authored
-    float radius = 0.35f, height = 1.8f, maxSlope = 50.f, stepHeight = 0.35f;
-    float snapDistance = 0.3f, gravityScale = 1.f;
-    // Runtime (hidden, not saved): game → engine
-    vec3  moveVelocity;   // horizontal, m/s
-    float jumpSpeed;      // > 0: jump this frame if grounded, consumed by the step
-    // Runtime (hidden, not saved): engine → game
-    vec3  velocity; bool grounded;
-};
-
-// nox.ThirdPersonCamera (engine component, on the camera entity)
-struct ThirdPersonCameraComponent {
-    EntityUUID target;  vec3 pivotOffset = {0, 1.5f, 0};
-    float distance = 4.f, minPitch = -60.f, maxPitch = 70.f;
-    float yawSpeed = 0.15f, pitchSpeed = 0.1f;          // degrees per Look unit
-    float followLag = 0.08f, returnSpeed = 4.f, collisionRadius = 0.25f;
-    char  lookAction[32] = "Look";
-    EntityUUID lookOverride;                            // lock-on hook, unused for now
-    // Runtime (hidden, not saved)
-    float yaw, pitch, currentDistance;
-};
-```
-
-Runtime fields need a reflection flag that hides them in the Inspector **and** keeps them out of `.noxscene` — add `FieldFlags::Transient` (Hidden + not serialized) if `Hidden` alone still saves them.
-
-### Frame order (PlaySession)
-
-```
-PollEvents → UpdateInput
-PlaySession::Tick:
-   fixed steps ×N:  CharacterSync::Step  (gravity, jump, MoveCharacter, write transforms)
-                    physics Step         (rigidbodies)
-   game->Update(dt)                      (reads input, writes moveVelocity / jumpSpeed)
-   CameraRig::Update(dt)                 (reads Look, follows target, collides, writes camera transform)
-Render
-```
-
-The camera runs **after** the game update and every frame (not in the fixed step), so it is smooth at any frame rate. `PlaySession` gets `SetInput(IInput*)`; with no input the rig just follows.
-
-### Steps
-
-**Step 1 — Layers and queries**
-- [ ] `CollisionLayer`, `LayerMask` in `types.hpp`; `layer` in `BodyDesc` and `RigidBodyComponent` (defaulted from the motion type, scene load unchanged for old files).
-- [ ] Jolt object layers / broad-phase layers and the collision matrix from the enum.
-- [ ] `RayCast`, `SphereCast` in the physics module.
-- [ ] Tests: ray hits the floor at the right point/normal/distance; misses return false; a mask without `World` ignores the floor; sphere cast stops a radius short of a wall; a box on the `Dynamic` layer is hit only when the mask includes it. Existing physics tests unchanged.
-
-**Step 2 — Character in the physics module**
-- [ ] `CreateCharacter` / `DestroyCharacter` / `MoveCharacter` / `GetCharacterState` / `SetCharacterPosition` with `CharacterVirtual::ExtendedUpdate` (stair walking, floor sticking); characters listed in `GetDebugBodies`.
-- [ ] Tests (real Jolt): stands on a floor (`OnGround`); stopped by a wall and slides along it; climbs a 0.3 m step, not a 0.5 m one; walks up a 30° slope, not a 60° slope (`OnSteepGround`); walking down a slope stays `OnGround`; teleport works; create/destroy 1000× doesn't leak.
-
-**Step 3 — `nox.CharacterController` + `CharacterSync`**
-- [ ] Component (one header + macro), `FieldFlags::Transient` if needed.
-- [ ] `CharacterSync` inside `PhysicsSync`: `Begin` creates a character per root entity with the component (an entity with both a rigidbody and a controller: controller wins, warning); `Step` applies gravity × scale, consumes `jumpSpeed` when grounded, calls `MoveCharacter`, writes position + runtime state back; `OnTransformEdited` teleports; `End` destroys.
-- [ ] Editor: collider overlay shows the capsule; Inspector edits in Play mode teleport it.
-- [ ] Tests (`RecordingPhysics`): created/destroyed counts; gravity accumulates while in air and resets on ground; jump only when grounded, consumed once; parented controller skipped with warning; transient fields not saved in `.noxscene`; snapshot restore after Stop.
-
-**Step 4 — Player in `game.dll`**
-- [ ] The `Player` entity gets `nox.CharacterController`; `GameModule` sets `moveVelocity` from `Move` (walk / run speed, `Run` action added to the default bindings: Left Shift / left stick click) and `jumpSpeed` from `Jump`. The hand-written `velocityY` / `groundY` code is removed (keep `score` as the first `GameState` field).
-- [ ] Default scene: floor, a ramp (30°), a steep ramp (60°), a staircase (0.25 m steps), a few walls and boxes.
-- [ ] Tests: scripting/game tests still pass; `nox package` + `nox_game.exe --frames 120` green.
-
-**Step 5 — `nox.ThirdPersonCamera` + `CameraRig`**
-- [ ] Component; `CameraRig` system in `engine.systems` (editor, tests and `game.exe`), driven by `PlaySession`.
-- [ ] Orbit from `Look` (mouse delta / right stick), pitch clamp, follow lag, sphere-cast collision ignoring `Character`, pull in at once / ease out. Writes the camera entity's local transform (root only).
-- [ ] Game code moves the player relative to the rig's yaw and turns the capsule to face the move direction.
-- [ ] Tests: orbit maths (yaw/pitch from Look, clamping); target missing → no crash, no move; a wall between pivot and camera pulls it in to `hit − radius`; after the wall is gone the distance eases back, never jumps; lag converges; works with a null `IInput`.
-
-**Step 6 — Soak, docs**
-- [ ] Soak: 10 000 random frames of move/jump input over the test level — character never ends inside geometry (ray down always finds floor), never NaN; Play/Stop 200× with a character and camera: bodies, characters and handles back to baseline.
-- [ ] `engine_design.md` *Phase 29* section, this section removed, overview updated.
-
-**Milestone:** in Play mode and in the packaged `game.exe` you control a capsule with keyboard or gamepad around the default scene — slopes, steps, jumping — with a smooth follow camera that never goes through walls.
-
----
-
 ## Phase 30 — glTF Import *(suggested)*
 
 **Goal:** import `.gltf` / `.glb` alongside `.obj`. OBJ has no skeletons, skins, animations, tangents or PBR materials, so skeletal animation needs a richer source format; glTF is the open standard, exported by Blender and most DCC tools, and its material model *is* Phase 26's.
@@ -315,7 +174,7 @@ The camera runs **after** the game update and every frame (not in the fixed step
 - **Editor:** play / scrub a clip on the selected entity in Edit mode, show the skeleton with debug draw, an animation preview in the Content Browser (reuses Phase 27's preview viewport).
 - Hot reload of game code mustn't reset animation state (animation state lives in components → already handled by Phase 17's snapshot).
 
-**Milestone:** the Phase 29 character is a skinned glTF model that blends idle/walk/run with speed and plays an attack clip whose hit frame fires an event in `game.dll`; a sword entity follows the hand joint.
+**Milestone:** the [Phase 29](engine_design.md#phase-29--character-controller--third-person-camera-) character is a skinned glTF model that blends idle/walk/run with speed and plays an attack clip whose hit frame fires an event in `game.dll`; a sword entity follows the hand joint.
 
 ---
 
@@ -351,7 +210,7 @@ Not scheduled yet; ideas that would help the engine and the hack-and-slash game.
 | Item | Why it helps | Natural slot |
 |---|---|---|
 | Frustum culling (+ bounds per entity) | Free performance as levels grow; uses mesh bounds already in the renderer | With Phase 24 or 33 |
-| Physics triggers, collision events, layers | Hitboxes / hurtboxes, pickups, damage zones | With Phase 29 (queries) or right after |
+| Physics triggers, collision events, editable layer matrix | Hitboxes / hurtboxes, pickups, damage zones; layers and queries exist since Phase 29 | Before combat |
 | Multi-select in the editor | Move/delete several entities; outline already supports it | After Phase 20 |
 | Audio components (`nox.AudioSource`, listener on the camera) | `IAudio` exists but nothing in the scene uses it | Any time after 28 |
 | Particles / VFX (CPU first) | Hit sparks, slashes, dust — core hack-and-slash feel | After 26 |
@@ -363,4 +222,7 @@ Not scheduled yet; ideas that would help the engine and the hack-and-slash game.
 | Asset reference counting and unloading | Memory stays bounded when switching scenes | Before levels get large |
 | In-game debug console / stats overlay | Tweak values and see FPS in `game.exe` | After 22 |
 | Animation state machine / graph | Combat combos, hit reactions, locomotion states | After 31 |
-| Navigation mesh + AI (Recast/Detour) | Enemies that chase the player | After 29 |
+| Navigation mesh + AI (Recast/Detour) | Enemies that chase the player | Any time (Phase 29 done) |
+| Separate pitch speed for the follow camera's stick look | `stickSpeed` turns up / down as fast as left / right | Small, any time |
+| Remap entity references inside a duplicated subtree | A duplicated camera still follows the original target | With Phase 32 |
+| Render interpolation for fixed-step bodies and characters | Smooth motion at frame rates above the physics rate | If 60 Hz steps look stuttery |

@@ -65,6 +65,7 @@ target_sources(engine.tests PRIVATE
         systems/test_render_system.cpp
         systems/test_physics_sync.cpp
         systems/test_character_sync.cpp      # Phase 29: nox.CharacterController, CharacterMotion
+        systems/test_camera_rig.cpp          # Phase 29: nox.ThirdPersonCamera, CameraRig
         systems/test_asset_reloader.cpp
         systems/test_play_controller.cpp
         systems/test_scene_document.cpp
@@ -89,7 +90,6 @@ target_sources(engine.tests PRIVATE
         systems/test_play_session.cpp
         systems/test_input_bindings.cpp      # Phase 28: bindings text, applying it to engine.input
         systems/test_binding_capture.cpp     # Phase 28: press to bind
-        systems/test_camera_rig.cpp
 
         # shared helpers (headers — listed so they show up in the IDE)
         support/stub_renderer.hpp
@@ -172,6 +172,7 @@ target_sources(engine.soak PRIVATE
         soak/test_settings_soak.cpp
         soak/test_engine_host_soak.cpp        # Phase 22: boot / play / shutdown, 40 rounds
         soak/test_input_soak.cpp              # Phase 28: random input, rebinding, DLL reloads
+        soak/test_character_soak.cpp          # Phase 29: character + follow camera, Play / Stop rounds
         "${CMAKE_SOURCE_DIR}/editor/src/asset_database.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/asset_watcher.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/recycle_bin.cpp"

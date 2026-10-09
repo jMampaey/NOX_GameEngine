@@ -38,10 +38,11 @@ This document describes **how the engine is built**: its architecture, rules and
 23. [Phase 21 — Settings & Editor State ✅](#phase-21--settings--editor-state-)
 24. [Phase 22 — Standalone Runtime (`game.exe`) ✅](#phase-22--standalone-runtime-gameexe-)
 25. [Phase 28 — Input System with Actions ✅](#phase-28--input-system-with-actions-)
+26. [Phase 29 — Character Controller & Third-Person Camera ✅](#phase-29--character-controller--third-person-camera-)
 
 **History**
 
-26. [Reviews & Fixes](#reviews--fixes)
+27. [Reviews & Fixes](#reviews--fixes)
 
 ---
 
@@ -2524,6 +2525,83 @@ tests/
 An entity named `Player` (no RigidBody) walks with `Move` and jumps with `Jump`; `Attack` logs. Stand-in until Phase 29.
 
 **Milestone (reached 2026-10-08):** the Player cube moves and jumps from keyboard and gamepad, in Play mode and in `nox_game.exe`; rebinding Jump in Project Settings works on the next Play with no rebuild.
+
+---
+
+## Phase 29 — Character Controller & Third-Person Camera ✅
+
+**Goal:** a playable third-person character — walk, run, jump, collide with the level — and a camera that follows behind it without clipping into walls, the same in editor Play mode and `nox_game.exe`.
+
+**Why here:** the gameplay track continues from Phase 28 (input); it needs nothing from the rendering track. Skeletal animation (Phase 31) animates this character.
+
+### Decisions
+
+| # | Question | Decision |
+|---|---|---|
+| 1 | Kinematic or dynamic | **Jolt `CharacterVirtual`** behind `IPhysics` (`ExtendedUpdate`: stair walking, floor sticking). A dynamic capsule was rejected: friction on walls, bouncing on steps, sliding on slopes. |
+| 2 | Who owns gravity and jumping | **Engine side**, `CharacterMotion` in `PhysicsSync`. The physics module only moves the capsule with a velocity and reports the ground state. |
+| 3 | How game code drives a character | Through the **component**: game code writes `moveVelocity` / `jumpSpeed` in `Update`, reads `grounded` / `velocity`. No physics IDs in the scene. |
+| 4 | Fixed step vs. frame | Characters move **in the fixed physics step**; what `Update` sets in frame N is used by the steps of frame N+1. |
+| 5 | Physics queries | `RayCast` / `SphereCast` on `IPhysics`, closest hit, with a `LayerMask`. |
+| 6 | Collision layers | Fixed set: `World`, `Dynamic`, `Character`, `Enemy` and `Trigger` (reserved), `Auto`; a fixed symmetric matrix in the physics module. `RigidBodyDesc::layer` defaults to `Auto` (static → `World`, otherwise `Dynamic`), so old scenes are unchanged. |
+| 7 | Camera: engine or game | Engine component **`nox.ThirdPersonCamera`** + the `CameraRig` system, run by `PlaySession`. |
+| 8 | Camera collision | Sphere cast from the pivot against the `World` and `Dynamic` layers; **in at once, out at `returnSpeed`**. |
+| 9 | Lock-on | Not built; comes with combat. |
+| 10 | Root entities only | Kept for characters and camera rigs, like rigidbodies (parented ones are skipped with a warning). |
+| 11 | Camera-relative movement | The rig publishes its **yaw**; game code turns `Move` into world space with it. |
+
+### Physics (`IPhysics`, `engine.physics`)
+
+- **Layers:** `CollisionLayer`, `LayerMask`, `LayerBit`, `LAYER_MASK_ALL` in `types.hpp`; `ResolveLayer` turns `Auto` into `World` / `Dynamic`. A moving body asked for `World` is put on `Dynamic` with a warning. Broad-phase layers stay `NON_MOVING` / `MOVING`.
+- **Queries:** `RayCast(from, dir, maxDistance, mask, hit)` and `SphereCast(from, dir, maxDistance, radius, mask, hit)`, direction normalized inside. The sphere cast collides with back faces and returns the deepest point, so a cast that starts inside a wall reports a hit at distance 0 instead of missing.
+- **Characters:** `CreateCharacter` / `DestroyCharacter` / `MoveCharacter` / `GetCharacterState` / `SetCharacterPosition`. Each character has an inner body (its capsule grown by the character padding, on the `Character` layer) so rigidbodies and queries see it. `CharacterContactRules::OnAdjustBodyVelocity` zeroes a dynamic body's velocity against the character, so thrown boxes can't shove the player. Characters are listed by `GetDebugBodies` as kinematic capsules (collider overlay unchanged).
+- **Fixed along the way:** mass overrides were ignored (`mOverrideMassProperties = CalculateInertia` — boxes weighed ~1000 kg); dynamic bodies use `LinearCast` motion quality with `mLinearCastThreshold = 0.05`, so fast boxes no longer tunnel into the character.
+
+### `nox.CharacterController` and `PhysicsSync`
+
+`CharacterControllerDesc` in `types.hpp` (engine order 45): authored `radius`, `height`, `maxSlope`, `stepHeight`, `snapDistance`, `gravityScale`; runtime `moveVelocity`, `jumpSpeed` (game → engine) and `velocity`, `grounded` (engine → game).
+
+- **`FieldFlags::Transient`** (`.Transient()`, implies Hidden): not drawn, not saved in `.noxscene`; the hot-reload snapshot keeps it (`ReflectedJson::WriteFields(allFields)`).
+- **`NOX_ENGINE_COMPONENT_FIELDS(Type, Order, ...)`**: an engine component whose struct and `NoxComponentName` live in a shared header, so game code and `engine.systems` can `Get<T>` it.
+- **`PhysicsSync`:** `Begin` creates a character per root entity with the component (an entity with a rigidbody too: the controller wins, warning); each fixed step runs `StepCharacters` (gravity × scale, jump, `MoveCharacter`) before the physics step, then reads positions and state back; `OnTransformEdited` teleports; `End` destroys.
+- **`CharacterMotion`:** `IsGrounded` = on walkable ground and not rising (≤ 0.1 m/s); `StepVelocity` — grounded: no vertical speed, a pending jump takes off; in the air or on steep ground: gravity accumulates. `jumpSpeed` is used up by the step either way.
+
+### `nox.ThirdPersonCamera` and `CameraRig`
+
+`ThirdPersonCameraDesc` in `types.hpp` (engine order 55), on a root camera entity: `target` (entity reference), `pivotOffset`, `distance`, `minPitch` / `maxPitch`, `mouseSensitivity` (degrees per count), `stickSpeed` (360 °/s at full stick), `invertY`, `followLag`, `returnSpeed`, `collisionRadius`; runtime `yaw`, `pitch` (every Play starts at −15°), `currentDistance`, `smoothedPivot`, `active`.
+
+`CameraRig::Update(scene, physics, input, dt)` runs from `PlaySession` every frame **after** the game update (and after `StepOnce`): Look → orbit (pitch clamped, yaw kept in −180..180) → exponential follow lag (first frame snaps) → sphere cast → ease the distance → write the camera's local position and rotation `{pitch, yaw, 0}`. A missing target leaves the camera where it is; without an `IInput` the camera only follows. `PlaySession::SetInput` is set by the editor's `PlayController::Init` and by `game.exe`.
+
+**Look split:** `Look` is the mouse delta (per frame), new `LookStick` the right stick (−1..1, per second) — the two need different scaling. Both are in the default bindings and `project.noxproject`.
+
+**Game code (`game.dll`):** walk 4 m/s, run 7 m/s (`Run`: Shift / left stick click, new default binding), jump 6 m/s; movement relative to the first follow camera's yaw (`forward = (-sin y, 0, -cos y)`, `right = (cos y, 0, -sin y)`); the player turns to face where it walks. The default scene has the Player with a controller, ramps of 30° and 60°, a staircase, walls and dynamic boxes, and a follow camera.
+
+### Entity references (`FieldType::EntityRef`)
+
+- A reflected `EntityUUID` field: saved as the UUID string or `null`, read back unchecked (the entity may come later in the file; a missing one simply resolves to nothing). Resolve with `IScene::FindEntityByUUID`. Renaming the target doesn't break the link.
+- **Inspector field:** the entity's name in a box. Drag an entity from the Scene Tree onto it (`kEntityPayloadType`, `entity_drag_drop.hpp`); double-click the name to select it in the Scene Tree; the × in the box clears it; the ◀ button takes the Scene Tree's selection. The component's own entity is never accepted. A reference to an entity that isn't in the scene shows a warning.
+- **Inspector lock:** the Lock button next to the entity name keeps the Inspector on that entity (by UUID — survives Play / Stop and undo) while others are selected. Unlocks itself if the entity is deleted.
+- **Scene Tree:** rows are drag sources, and a row is selected when the click is **released** without a drag — pressing to drag no longer switches the Inspector away from the field you drop on.
+
+### Editor: Escape stops Play
+
+Escape stops Play mode (playing or paused), whether or not the Game view has focus, unless the editor wants the key: a text field is being edited, a popup is open, or press-to-bind is listening. Read from the platform as an edge, since ImGui has no keyboard while the game has focus. The Game view hint shows it.
+
+### Known limits
+
+- A duplicated camera still follows the original target, not the copy inside the duplicated subtree — references inside a copied subtree are remapped with prefabs (Phase 32).
+- The right stick turns up / down as fast as left / right (`stickSpeed`).
+- Characters and camera rigs must be root entities.
+
+### Tests
+
+- `modules/test_physics.cpp`: layers and the matrix, ray / sphere casts (masks, starting inside a wall), characters on floors, walls, steps, slopes, teleports, pushing boxes, not being pushed by thrown boxes, create / destroy without leaks.
+- `systems/test_character_sync.cpp`: `CharacterMotion` rules; characters through `PhysicsSync` with the real DLL; parented controllers skipped; transient fields not saved; teleports.
+- `systems/test_camera_rig.cpp`: orbit maths, clamps, yaw wrap, distance easing; following, lag, missing / unset target, parented camera; a real wall pulling the camera in and easing back out; the target surviving a rename and save / load.
+- `systems/test_input_bindings.cpp`: the `Run` and `LookStick` defaults. `modules/test_scene_components.cpp`: eight engine components in order.
+- Soak `soak/test_character_soak.cpp`: 10,000 random frames over a walled arena (random move / run / jump, random look, frame times from 0.5 ms to 250 ms, teleports) — feet never below the floor or outside the walls, nothing NaN, `grounded` never while rising, camera inside its pitch / yaw range and never further than `distance` from the pivot, no bodies left after `End`; 200 Play / Stop rounds through `PlayController` with pause / step mixed in — the scene byte-identical after every Stop and no body or character left in the physics module.
+
+**Milestone (reached 2026-10-09):** in Play mode and `nox_game.exe` the player walks, runs and jumps around the default scene with keyboard or gamepad — slopes, steps, boxes — with a follow camera that never goes through walls; Escape stops Play.
 
 ---
 
