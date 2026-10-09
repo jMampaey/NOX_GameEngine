@@ -1,6 +1,7 @@
 #include "reflected_field_ui.hpp"
 #include "panel_utils.hpp"
 #include "asset_drag_drop.hpp"
+#include "entity_drag_drop.hpp"
 
 #include <imgui.h>
 
@@ -14,17 +15,156 @@
 
 namespace {
     const ImVec4 kWarning = {1.00f, 0.80f, 0.30f, 1.f};
-}
+
+    std::string ShortUUID(const AssetID& id) {
+        char uuid[AssetID::kStringSize];
+        id.ToString(uuid, sizeof(uuid));
+        return std::string(uuid, 8) + "...";
+    }
+
+    // The EntityRef field (Phase 29):
+    //   [ Player          x ] [<]  target
+    // The box shows the entity's name and takes an entity dropped from the
+    // Scene Tree; double-clicking it selects the entity in the Scene Tree, and
+    // the x inside it clears the field. [<] puts the Scene Tree's selection in
+    // the field (lock the Inspector to pick an entity without losing this one).
+    // True if the value changed.
+    bool DrawEntityField(const char* label, const char* tooltip, EntityUUID* id,
+                         const ReflectedFieldUI::FieldContext& context) {
+        IScene*           scene   = context.scene;
+        const std::string preview = id->IsValid() ? ReflectedFieldUI::EntityName(*id, scene) : "(none)";
+        if (!scene) {
+            ImGui::LabelText(label, "%s", preview.c_str());
+            return false;
+        }
+
+        const EntityUUID selfUUID = context.self != INVALID_ENTITY ? scene->GetEntityUUID(context.self)
+                                                                   : INVALID_ENTITY_UUID;
+        const EntityID   target   = id->IsValid() ? scene->FindEntityByUUID(*id) : INVALID_ENTITY;
+        const EntityID   selection =
+            context.selection != INVALID_ENTITY && context.selection != context.self ? context.selection
+                                                                                     : INVALID_ENTITY;
+
+        const ImGuiStyle& style   = ImGui::GetStyle();
+        const float       button  = ImGui::GetFrameHeight();
+        const float       width   = ImGui::CalcItemWidth();
+        const float       boxW    = std::max(button * 2.f, width - (button + style.ItemInnerSpacing.x));
+        bool              changed = false;
+
+        ImGui::PushID(label);
+        ImGui::BeginGroup();
+
+        // ── The box: name, drop target, clear cross ──
+        ImGui::PushStyleColor(ImGuiCol_Button, style.Colors[ImGuiCol_FrameBg]);
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, style.Colors[ImGuiCol_FrameBgHovered]);
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, style.Colors[ImGuiCol_FrameBgActive]);
+        ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0.f, 0.5f));
+        if (!id->IsValid()) ImGui::PushStyleColor(ImGuiCol_Text, style.Colors[ImGuiCol_TextDisabled]);
+        const bool boxClicked = ImGui::Button(preview.c_str(), ImVec2(boxW, 0.f));
+        if (!id->IsValid()) ImGui::PopStyleColor();
+        ImGui::PopStyleVar();
+        ImGui::PopStyleColor(3);
+
+        const ImVec2 boxMin = ImGui::GetItemRectMin();
+        const ImVec2 boxMax = ImGui::GetItemRectMax();
+        const bool   boxHovered = ImGui::IsItemHovered();
+
+        // The cross, drawn inside the box's right end (not an item of its own:
+        // ImGui items can't overlap without SetNextItemAllowOverlap)
+        bool crossHovered = false;
+        if (id->IsValid()) {
+            const float  size   = button * 0.5f;
+            const ImVec2 centre = ImVec2(boxMax.x - button * 0.5f, (boxMin.y + boxMax.y) * 0.5f);
+            const ImVec2 min    = ImVec2(centre.x - size * 0.5f, centre.y - size * 0.5f);
+            const ImVec2 max    = ImVec2(centre.x + size * 0.5f, centre.y + size * 0.5f);
+            crossHovered        = boxHovered && ImGui::IsMouseHoveringRect(ImVec2(centre.x - button * 0.5f, boxMin.y),
+                                                                           ImVec2(boxMax.x, boxMax.y));
+            const ImU32 color = ImGui::GetColorU32(crossHovered ? ImGuiCol_Text : ImGuiCol_TextDisabled);
+            ImDrawList* draw  = ImGui::GetWindowDrawList();
+            draw->AddLine(min, max, color, 1.5f);
+            draw->AddLine(ImVec2(min.x, max.y), ImVec2(max.x, min.y), color, 1.5f);
+        }
+
+        if (boxClicked) {
+            if (crossHovered) {
+                *id     = INVALID_ENTITY_UUID;
+                changed = true;
+            }
+        }
+        // Double-click the name: select the entity in the Scene Tree
+        if (boxHovered && !crossHovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) &&
+            target != INVALID_ENTITY && context.selectEntity)
+            context.selectEntity(target);
+
+        if (crossHovered) {
+            ImGui::SetTooltip("Remove %s from this field", preview.c_str());
+        } else if (boxHovered) {
+            if (target != INVALID_ENTITY)
+                ImGui::SetTooltip("Double-click to select %s in the Scene Tree\n"
+                                  "Drag another entity here from the Scene Tree to replace it",
+                                  preview.c_str());
+            else
+                ImGui::SetTooltip("Drag an entity here from the Scene Tree");
+        }
+
+        // An entity dropped from the Scene Tree
+        if (ImGui::BeginDragDropTarget()) {
+            if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(kEntityPayloadType);
+                payload && payload->DataSize == sizeof(EntityDragPayload)) {
+                EntityDragPayload drop;
+                std::memcpy(&drop, payload->Data, sizeof(drop));
+                if (drop.uuid.IsValid() && drop.uuid != selfUUID && drop.uuid != *id) {
+                    *id     = drop.uuid;
+                    changed = true;
+                }
+            }
+            ImGui::EndDragDropTarget();
+        }
+
+        // ── Use the Scene Tree's selection ──
+        ImGui::SameLine(0.f, style.ItemInnerSpacing.x);
+        const EntityUUID selectionUUID =
+            selection != INVALID_ENTITY ? scene->GetEntityUUID(selection) : INVALID_ENTITY_UUID;
+        ImGui::BeginDisabled(!selectionUUID.IsValid() || selectionUUID == *id);
+        if (ImGui::ArrowButton("##use", ImGuiDir_Left)) {
+            *id     = selectionUUID;
+            changed = true;
+        }
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            ImGui::SetTooltip("Use the entity selected in the Scene Tree\n(lock the Inspector first to keep this one)");
+
+        ImGui::SameLine(0.f, style.ItemInnerSpacing.x);
+        ImGui::TextUnformatted(label);
+        // The field's own tooltip on its label only: on the whole group it
+        // would replace the box's and the cross's tooltips
+        if (tooltip && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tooltip);
+        ImGui::EndGroup();
+        ImGui::PopID();
+
+        if (id->IsValid() && target == INVALID_ENTITY)
+            ImGui::TextColored(kWarning, "Entity %s is not in the scene", preview.c_str());
+        return changed;
+    }
+} // namespace
 
 namespace ReflectedFieldUI {
 
 std::string AssetName(const AssetID& id, const AssetDatabase* assets) {
     if (assets)
         if (const AssetRecord* record = assets->Find(id)) return AssetDatabase::DisplayName(*record);
+    return ShortUUID(id);
+}
 
-    char uuid[AssetID::kStringSize];
-    id.ToString(uuid, sizeof(uuid));
-    return std::string(uuid, 8) + "...";
+std::string EntityName(const EntityUUID& id, IScene* scene) {
+    if (scene) {
+        if (const EntityID entity = scene->FindEntityByUUID(id); entity != INVALID_ENTITY) {
+            char name[64] = {};
+            scene->GetEntityName(entity, name, sizeof(name));
+            return name;
+        }
+    }
+    return ShortUUID({id.hi, id.lo});
 }
 
 bool DrawField(const FieldInfo& field, void* fieldData, const FieldContext& context) {
@@ -163,10 +303,16 @@ bool DrawField(const FieldInfo& field, void* fieldData, const FieldContext& cont
         case FieldType::FixedString:
             changed = ImGui::InputText(label, static_cast<char*>(fieldData), field.size);
             break;
+
+        case FieldType::EntityRef:
+            changed = DrawEntityField(label, field.tooltip, static_cast<EntityUUID*>(fieldData), context);
+            break;
     }
 
     ImGui::EndDisabled();
-    if (field.tooltip && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+    // An entity field shows its tooltip itself (the last item here is its whole group)
+    if (field.tooltip && field.type != FieldType::EntityRef &&
+        ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
         ImGui::SetTooltip("%s", field.tooltip);
     return changed && !readOnly;
 }

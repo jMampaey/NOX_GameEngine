@@ -93,6 +93,10 @@ OrderedJson WriteFields(const ComponentInfo& info, const void* value, const bool
     for (uint32_t i = 0; i < info.fieldCount; ++i) {
         const FieldInfo& field = info.fields[i];
         if (!allFields && !IsFieldActive(field, value)) continue; // VisibleIf: not part of the data right now
+        // Transient (Phase 29): runtime state never goes into a file. The
+        // hot-reload snapshot (allFields) keeps it, so a character in mid-air
+        // stays in mid-air across a game.dll rebuild.
+        if (!allFields && (field.flags & FieldFlags::Transient)) continue;
         const void* p = FieldPtr(field, value);
 
         switch (field.type) {
@@ -125,6 +129,11 @@ OrderedJson WriteFields(const ComponentInfo& info, const void* value, const bool
             case FieldType::FixedString: {
                 const char* text = static_cast<const char*>(p);
                 out[field.name] = std::string(text, strnlen(text, field.size));
+                break;
+            }
+            case FieldType::EntityRef: { // same text form as an asset (Phase 29)
+                const EntityUUID& id = *static_cast<const EntityUUID*>(p);
+                out[field.name] = id.IsValid() ? OrderedJson(IdText({id.hi, id.lo})) : OrderedJson(nullptr);
                 break;
             }
         }
@@ -244,6 +253,20 @@ std::string ReadField(const FieldInfo& field, const Json& json, void* value, con
                 return "longer than " + std::to_string(field.size - 1) + " characters";
             std::memset(p, 0, field.size);
             std::memcpy(p, text.data(), text.size());
+            return {};
+        }
+
+        case FieldType::EntityRef: {
+            // Not checked against the scene: the entity may come later in
+            // the file, and a missing one simply resolves to nothing
+            if (json.is_null()) {
+                *static_cast<EntityUUID*>(p) = INVALID_ENTITY_UUID;
+                return {};
+            }
+            EntityUUID id;
+            if (!json.is_string() || !EntityUUID::FromString(json.get_ref<const std::string&>().c_str(), &id))
+                return "expected an entity UUID string or null";
+            *static_cast<EntityUUID*>(p) = id;
             return {};
         }
     }

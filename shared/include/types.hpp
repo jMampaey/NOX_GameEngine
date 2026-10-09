@@ -5,6 +5,7 @@
 // Permanent asset identity (Phase 13) — components and materials hold
 // AssetIDs, never runtime handles (Phase 14, Decision 2)
 #include "asset_id.hpp"
+#include "entity_uuid.hpp"
 
 // ── Primitive types ────────────────────────────────────────────────────────
 
@@ -84,6 +85,38 @@ enum class MotionType : uint32_t {
     Dynamic,
     Kinematic
 };
+
+// ── Collision layers (Phase 29, Decision 6) ────────────────────────────────
+// A fixed set; the collision matrix lives in the physics module.
+//   World     — static level geometry
+//   Dynamic   — moving props (dynamic and kinematic bodies)
+//   Character — character controllers
+//   Enemy     — reserved for enemies
+//   Trigger   — reserved for trigger volumes (backlog)
+//   Auto      — not a real layer: "pick from the motion type" (Static → World,
+//               anything else → Dynamic). The default, so scenes saved before
+//               Phase 29 load unchanged. Queries never see it.
+enum class CollisionLayer : uint32_t {
+    World,
+    Dynamic,
+    Character,
+    Enemy,
+    Trigger,
+    Auto
+};
+
+constexpr uint32_t COLLISION_LAYER_COUNT = 5; // real layers, Auto excluded
+
+// One bit per CollisionLayer, for queries
+using LayerMask = uint32_t;
+constexpr LayerMask LayerBit(const CollisionLayer layer) { return 1u << static_cast<uint32_t>(layer); }
+constexpr LayerMask LAYER_MASK_ALL = (1u << COLLISION_LAYER_COUNT) - 1u;
+
+// Resolves Auto; real layers are returned as they are
+constexpr CollisionLayer ResolveLayer(const CollisionLayer layer, const MotionType motion) {
+    if (layer != CollisionLayer::Auto) return layer;
+    return motion == MotionType::Static ? CollisionLayer::World : CollisionLayer::Dynamic;
+}
 
 // ── Math types ─────────────────────────────────────────────────────────────
 // Plain POD structs — safe to pass across DLL boundaries.
@@ -294,12 +327,104 @@ struct CameraDesc {
 //   Sphere  — radius
 //   Capsule — radius, halfHeight (half the cylinder part)
 // mass is ignored for static bodies.
+// layer: Auto picks World for static bodies, Dynamic for the rest (Phase 29).
 // NOTE: POD struct — safe to pass across DLL boundaries.
 struct RigidBodyDesc {
-    ShapeType  shape       = ShapeType::Box;
-    MotionType motion      = MotionType::Dynamic;
-    vec3       halfExtents = {0.5f, 0.5f, 0.5f};
-    float      radius      = 0.5f;
-    float      halfHeight  = 0.5f;
-    float      mass        = 1.f;
+    ShapeType      shape       = ShapeType::Box;
+    MotionType     motion      = MotionType::Dynamic;
+    vec3           halfExtents = {0.5f, 0.5f, 0.5f};
+    float          radius      = 0.5f;
+    float          halfHeight  = 0.5f;
+    float          mass        = 1.f;
+    CollisionLayer layer       = CollisionLayer::Auto;
 };
+
+// ── CharacterControllerDesc (Phase 29, Step 3) ─────────────────────────────
+// A kinematic character (nox.CharacterController): a capsule moved by
+// velocity that collides, slides along walls, climbs steps and sticks to the
+// floor. While playing, CharacterSync (PhysicsSync) creates one per ROOT
+// entity with the component and moves it in every fixed physics step; the
+// entity's position follows it (feet = the entity's position).
+//
+// Game code drives it through the component (Decision 3), in Update:
+//     if (auto* cc = scene->Get<CharacterControllerComponent>(player)) {
+//         cc->moveVelocity = {x, 0.f, z};          // horizontal, m/s
+//         if (jumpPressed) cc->jumpSpeed = 7.f;    // jumps on the next step if grounded
+//         bool onGround = cc->grounded;
+//     }
+// The runtime fields are Transient: hidden in the Inspector, never saved in
+// .noxscene, kept across a game.dll hot reload.
+//
+// The component name lives here, next to the struct, so game.dll and
+// engine.systems can use scene->Get<CharacterControllerComponent>() without
+// including engine.scene's headers (NOX_ENGINE_COMPONENT_FIELDS, Phase 29).
+// NOTE: POD struct — safe to pass across DLL boundaries.
+struct CharacterControllerDesc {
+    // Authored
+    float radius       = 0.35f;
+    float height       = 1.8f;   // feet to top, at least 2 x radius
+    float maxSlope     = 50.f;   // degrees
+    float stepHeight   = 0.35f;
+    float snapDistance = 0.3f;
+    float gravityScale = 1.f;
+
+    // Runtime, game -> engine
+    vec3  moveVelocity;          // m/s; only x and z are used (gravity owns y)
+    float jumpSpeed    = 0.f;    // > 0: jump with this upward speed on the next step if
+                                 // grounded; used up by that step either way
+
+    // Runtime, engine -> game
+    vec3  velocity;              // what the character really did last step
+    bool  grounded     = false;  // on walkable ground
+};
+
+using CharacterControllerComponent = CharacterControllerDesc;
+
+[[maybe_unused]] constexpr const char* NoxComponentName(const CharacterControllerDesc*) {
+    return "nox.CharacterController";
+}
+
+// ── ThirdPersonCameraDesc (Phase 29, Step 5) ───────────────────────────────
+// A follow camera on the camera entity (nox.ThirdPersonCamera). While playing,
+// CameraRig (PlaySession, every frame after the game update) orbits it around
+// the target with the Look actions, keeps it behind the target with a little
+// lag, and pulls it in when a wall is between the target and the camera:
+//   - target: the entity followed, by EntityUUID — renaming it doesn't break
+//     the link, and the UUID survives save, Stop and hot reload. Looked up
+//     every frame; none or a missing entity leaves the camera where it is.
+//   - Look (mouse, per frame) turns it by mouseSensitivity degrees per count;
+//     LookStick (right stick, -1..1) by stickSpeed degrees per second.
+//   - pitch is clamped to minPitch..maxPitch; negative looks down.
+// Writes the camera entity's LOCAL transform: it must be a root entity.
+//
+// Game code reads `yaw` to move relative to the camera (Decision 11):
+//     forward = (-sin(yaw), 0, -cos(yaw)), right = (cos(yaw), 0, -sin(yaw))
+// The runtime fields are Transient: every Play starts behind the target.
+// NOTE: POD struct — safe to pass across DLL boundaries.
+struct ThirdPersonCameraDesc {
+    // Authored
+    EntityUUID target;                          // the entity followed; none by default
+    vec3  pivotOffset      = {0.f, 1.5f, 0.f}; // the point orbited, from the target's position
+    float distance         = 4.f;               // m from the pivot, when nothing is in the way
+    float minPitch         = -60.f;             // degrees
+    float maxPitch         = 70.f;
+    float mouseSensitivity = 0.15f;             // degrees per mouse count (Look)
+    float stickSpeed       = 360.f;             // degrees per second at full stick (LookStick)
+    bool  invertY          = false;
+    float followLag        = 0.08f;             // s to catch up with the target; 0 = locked to it
+    float returnSpeed      = 4.f;               // m/s easing back out after a wall
+    float collisionRadius  = 0.25f;             // m, the camera's sphere for wall checks
+
+    // Runtime (engine -> game)
+    float yaw             = 0.f;                // degrees; 0 looks down -Z
+    float pitch           = -15.f;              // degrees; every Play starts here
+    float currentDistance = 0.f;                // after collision
+    vec3  smoothedPivot;
+    bool  active          = false;              // smoothedPivot / currentDistance are set
+};
+
+using ThirdPersonCameraComponent = ThirdPersonCameraDesc;
+
+[[maybe_unused]] constexpr const char* NoxComponentName(const ThirdPersonCameraDesc*) {
+    return "nox.ThirdPersonCamera";
+}

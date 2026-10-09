@@ -38,6 +38,13 @@
 // With focus, the cursor is hidden and locked (MouseCapture) and ImGui gets no
 // mouse or keyboard at all, so the editor's shortcuts, gizmos and camera
 // never see game input; without it, the game sees nothing.
+//
+// ── Escape stops playing (Phase 29) ────────────────────────────────────────
+// Escape while playing (or paused) stops Play mode, like Unreal: always while
+// the game has input focus, and otherwise as long as the editor isn't using
+// Escape itself — no popup or modal open, no text field being edited, no
+// press-to-bind listening (those cancel with Escape instead).
+//
 // UpdateInputFocus() runs once per frame in main.cpp, before input is enabled
 // or disabled for the frame.
 class GameViewPanel : public EditorPanel {
@@ -51,8 +58,9 @@ public:
     // Optional: coloured border while playing, and the tab comes to the front on Play
     void SetPlayController(PlayController* play) { m_play = play; }
 
-    // Input focus needs both: Shift+F1 is read from the platform (ImGui gets
-    // no keyboard while the game has focus), the cursor is locked to the window
+    // Input focus needs both: Shift+F1 and Escape are read from the platform
+    // (ImGui gets no keyboard while the game has focus), the cursor is locked
+    // to the window
     void SetPlatform(IPlatform* platform) { m_platform = platform; }
     void SetWindow(void* hwnd) { m_hwnd = hwnd; }
 
@@ -90,8 +98,8 @@ public:
 
     // ── Game input focus ───────────────────────────────────────────────────
     // Once per frame, before the frame's input is enabled / disabled:
-    // applies a requested focus, releases it when it must go, keeps the
-    // locked cursor in place
+    // stops Play on Escape, applies a requested focus, releases it when it
+    // must go, keeps the locked cursor in place
     void UpdateInputFocus();
     [[nodiscard]] bool HasInputFocus() const { return m_focused; }
     void ReleaseInputFocus(); // safe when not focused; main.cpp calls it before ImGui shuts down
@@ -101,6 +109,10 @@ public:
 private:
     void TakeInputFocus();
     [[nodiscard]] bool IsPlaying() const { return m_play && !m_play->IsEditing(); }
+
+    // Without game focus: is the editor using Escape (popup, text field,
+    // press-to-bind)? Then Escape is the editor's, not a Stop.
+    [[nodiscard]] static bool EditorWantsEscape();
 
     IScene*         m_scene    = nullptr;
     IRenderer*      m_renderer = nullptr;
@@ -123,5 +135,6 @@ private:
     bool         m_focused        = false;
     bool         m_focusRequested = false; // Play started or the image was clicked: take focus next update
     bool         m_releaseHeld    = false; // Shift+F1 was down last frame (edge detection)
+    bool         m_escapeHeld     = false; // Escape was down last frame (edge detection)
     bool         m_setImGuiFlags  = false; // we set NoMouse / NoKeyboard, so we clear them again
 };

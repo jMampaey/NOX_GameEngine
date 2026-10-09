@@ -23,7 +23,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [10.0, 0.5, 10.0]
+          "halfExtents": [10.0, 0.5, 10.0],
+          "layer": "Auto"
         }
       }
     },
@@ -34,8 +35,8 @@
       "order": 1,
       "components": {
         "nox.Transform": {
-          "position": [0.0, 0.0, 5.0],
-          "rotation": [0.0, 0.0, 0.0],
+          "position": [0.0, 4.0, 12.0],
+          "rotation": [-15.0, 0.0, 0.0],
           "scale": [1.0, 1.0, 1.0]
         },
         "nox.Camera": {
@@ -43,6 +44,19 @@
           "nearPlane": 0.1,
           "farPlane": 1000.0,
           "primary": true
+        },
+        "nox.ThirdPersonCamera": {
+          "target": "97e84a68-01a4-4e57-8179-be2c9e77d5e5",
+          "pivotOffset": [0.0, 1.5, 0.0],
+          "distance": 4.0,
+          "minPitch": -60.0,
+          "maxPitch": 70.0,
+          "mouseSensitivity": 0.15,
+          "stickSpeed": 360.0,
+          "invertY": false,
+          "followLag": 0.08,
+          "returnSpeed": 4.0,
+          "collisionRadius": 0.25
         }
       }
     },
@@ -92,7 +106,339 @@
       "order": 3,
       "components": {
         "nox.Transform": {
-          "position": [0.0, 0.0, 0.0],
+          "position": [0.0, -0.5, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.CharacterController": {
+          "radius": 0.35,
+          "height": 1.8,
+          "maxSlope": 50.0,
+          "stepHeight": 0.35,
+          "snapDistance": 0.3,
+          "gravityScale": 1.0
+        },
+        "game.Health": {
+          "current": 37.0,
+          "max": 100.0,
+          "invulnerable": false
+        }
+      }
+    },
+    {
+      "name": "PlayerMesh",
+      "uuid": "e1cb8dcd-01c6-4886-a641-8a072593f0ed",
+      "parent": 5,
+      "order": 0,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.9, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.7, 1.8, 0.7]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+        },
+        "nox.Material": {
+          "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "Ramp 30",
+      "uuid": "b5a1e207-1072-4df4-854f-5f7217b63e39",
+      "parent": -1,
+      "order": 4,
+      "components": {
+        "nox.Transform": {
+          "position": [6.0981, 0.7113, -5.0],
+          "rotation": [0.0, 0.0, 30.0],
+          "scale": [6.0, 0.5, 3.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [3.0, 0.25, 1.5],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Ramp 60",
+      "uuid": "4139eeed-23fc-475c-a608-0448b6a952ab",
+      "parent": -1,
+      "order": 5,
+      "components": {
+        "nox.Transform": {
+          "position": [4.5, 0.7321, 5.0],
+          "rotation": [0.0, 0.0, 60.0],
+          "scale": [4.0, 0.5, 3.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [2.0, 0.25, 1.5],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Step 1",
+      "uuid": "c4dbdcde-2964-4148-90a2-abad0b8f457f",
+      "parent": -1,
+      "order": 6,
+      "components": {
+        "nox.Transform": {
+          "position": [-3.2, -0.375, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.4, 0.25, 3.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [0.2, 0.125, 1.5],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Step 2",
+      "uuid": "7a2f6b3d-d7fc-4fb5-a774-2d7e08337477",
+      "parent": -1,
+      "order": 7,
+      "components": {
+        "nox.Transform": {
+          "position": [-3.6, -0.25, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.4, 0.5, 3.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [0.2, 0.25, 1.5],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Step 3",
+      "uuid": "626ab0bf-3c88-4423-aa5f-dc04996b0a4a",
+      "parent": -1,
+      "order": 8,
+      "components": {
+        "nox.Transform": {
+          "position": [-4.0, -0.125, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.4, 0.75, 3.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [0.2, 0.375, 1.5],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Step 4",
+      "uuid": "b02719ac-d6cd-456e-8544-baafe95cf135",
+      "parent": -1,
+      "order": 9,
+      "components": {
+        "nox.Transform": {
+          "position": [-4.4, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.4, 1.0, 3.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [0.2, 0.5, 1.5],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Step 5",
+      "uuid": "a2f6b7f0-0d17-4cc1-a4c5-401942a5a6cd",
+      "parent": -1,
+      "order": 10,
+      "components": {
+        "nox.Transform": {
+          "position": [-4.8, 0.125, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.4, 1.25, 3.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [0.2, 0.625, 1.5],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Step 6",
+      "uuid": "e3f7c56b-6c47-4ef6-b11d-f2b8606abc6e",
+      "parent": -1,
+      "order": 11,
+      "components": {
+        "nox.Transform": {
+          "position": [-5.2, 0.25, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.4, 1.5, 3.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [0.2, 0.75, 1.5],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Stairs Landing",
+      "uuid": "a1748cad-e0a7-488a-8ad1-e0ac79d4d477",
+      "parent": -1,
+      "order": 12,
+      "components": {
+        "nox.Transform": {
+          "position": [-6.4, 0.25, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [2.0, 1.5, 3.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [1.0, 0.75, 1.5],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Back Wall",
+      "uuid": "f5899de9-a6e3-4620-8c46-ae5517661780",
+      "parent": -1,
+      "order": 13,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.5, -9.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [20.0, 2.0, 0.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [10.0, 1.0, 0.25],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Side Wall",
+      "uuid": "a7db623e-a274-42a2-8caa-1c1a5e0ee852",
+      "parent": -1,
+      "order": 14,
+      "components": {
+        "nox.Transform": {
+          "position": [-4.0, 0.5, -5.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 2.0, 4.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [0.25, 1.0, 2.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Box 1",
+      "uuid": "e56a81e0-5910-49a2-b887-b57355368841",
+      "parent": -1,
+      "order": 15,
+      "components": {
+        "nox.Transform": {
+          "position": [1.5, 0.0, 3.0],
           "rotation": [0.0, 0.0, 0.0],
           "scale": [1.0, 1.0, 1.0]
         },
@@ -103,10 +449,66 @@
           "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
           "tintOverride": "FFFFFFFF"
         },
-        "game.Health": {
-          "current": 37.0,
-          "max": 100.0,
-          "invulnerable": false
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Dynamic",
+          "halfExtents": [0.5, 0.5, 0.5],
+          "mass": 1.0,
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Box 2",
+      "uuid": "7c0f9046-6e27-4080-9ae4-b1eb5475c002",
+      "parent": -1,
+      "order": 16,
+      "components": {
+        "nox.Transform": {
+          "position": [2.7, 0.0, 3.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+        },
+        "nox.Material": {
+          "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Dynamic",
+          "halfExtents": [0.5, 0.5, 0.5],
+          "mass": 1.0,
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Box 3",
+      "uuid": "9ccd7f36-86bc-461f-8e24-60af211e9a11",
+      "parent": -1,
+      "order": 17,
+      "components": {
+        "nox.Transform": {
+          "position": [2.1, 1.0, 3.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+        },
+        "nox.Material": {
+          "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Dynamic",
+          "halfExtents": [0.5, 0.5, 0.5],
+          "mass": 1.0,
+          "layer": "Auto"
         }
       }
     }

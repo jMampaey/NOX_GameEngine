@@ -1,6 +1,44 @@
 ﻿#include "physics_sync.hpp"
 #include "log.hpp"
 
+// ── CharacterMotion ────────────────────────────────────────────────────────
+
+namespace CharacterMotion {
+
+bool IsGrounded(const CharacterState& state) {
+    // Right after a jump the capsule can still touch the floor for a step:
+    // moving up means it is leaving it
+    return state.ground == GroundState::OnGround && state.velocity.y <= kRisingSpeed;
+}
+
+vec3 StepVelocity(CharacterControllerDesc& controller, const CharacterState& state, const vec3& gravity,
+                  const float deltaTime) {
+    const bool grounded = IsGrounded(state);
+    float      vertical = grounded ? 0.f : state.velocity.y;
+
+    const bool jump = controller.jumpSpeed > 0.f && grounded;
+    if (jump) vertical = controller.jumpSpeed;
+    controller.jumpSpeed = 0.f; // used up either way: no jump buffering in the engine
+
+    if (!grounded && !jump) vertical += gravity.y * controller.gravityScale * deltaTime;
+
+    return {controller.moveVelocity.x, vertical, controller.moveVelocity.z};
+}
+
+} // namespace CharacterMotion
+
+// ── PhysicsSync ────────────────────────────────────────────────────────────
+
+namespace {
+
+void WarnEntity(IScene* scene, const EntityID entity, const char* what) {
+    char name[64];
+    scene->GetEntityName(entity, name, sizeof(name));
+    Log::Warning("[PhysicsSync] '{}' {}", name, what);
+}
+
+} // namespace
+
 uint32_t PhysicsSync::Begin(IScene* scene, IPhysics* physics) {
     End();
     if (!scene || !physics) return 0;
@@ -25,19 +63,44 @@ uint32_t PhysicsSync::Begin(IScene* scene, IPhysics* physics) {
     for (uint32_t i = 0; i < count; ++i) {
         const EntityID entity = entities[i];
 
+        const CharacterControllerDesc* controller = scene->Get<CharacterControllerDesc>(entity);
         RigidBodyDesc rb;
-        if (!scene->GetRigidBody(entity, &rb)) continue;
+        const bool hasBody = scene->GetRigidBody(entity, &rb);
+        if (!controller && !hasBody) continue;
 
         if (!isRoot(entity)) {
-            char name[64];
-            scene->GetEntityName(entity, name, sizeof(name));
-            Log::Warning("[PhysicsSync] '{}' has a rigidbody but a parent - only root entities are simulated", name);
+            WarnEntity(scene, entity,
+                       controller ? "has a character controller but a parent - only root entities are simulated"
+                                  : "has a rigidbody but a parent - only root entities are simulated");
             continue;
         }
 
         vec3 position, rotation, scale;
         scene->GetLocalTransform(entity, &position, &rotation, &scale);
 
+        // ── Character (Phase 29) ───────────────────────────────────────────
+        if (controller) {
+            if (hasBody)
+                WarnEntity(scene, entity, "has both a rigidbody and a character controller - the controller wins");
+
+            CharacterDesc desc;
+            desc.position     = position;
+            desc.radius       = controller->radius;
+            desc.height       = controller->height;
+            desc.maxSlope     = controller->maxSlope;
+            desc.stepHeight   = controller->stepHeight;
+            desc.snapDistance = controller->snapDistance;
+
+            const CharacterID character = physics->CreateCharacter(desc);
+            if (character == INVALID_CHARACTER) {
+                WarnEntity(scene, entity, "- character creation failed");
+                continue;
+            }
+            m_characters.push_back({entity, character});
+            continue;
+        }
+
+        // ── Rigidbody ──────────────────────────────────────────────────────
         BodyDesc desc;
         desc.shape        = rb.shape;
         desc.position     = position;
@@ -48,6 +111,7 @@ uint32_t PhysicsSync::Begin(IScene* scene, IPhysics* physics) {
         desc.mass         = rb.mass;
         desc.is_static    = rb.motion == MotionType::Static;
         desc.is_kinematic = rb.motion == MotionType::Kinematic;
+        desc.layer        = rb.layer; // Auto is resolved by the physics module (Phase 29)
 
         const BodyID body = physics->CreateBody(desc);
         if (body == INVALID_BODY) {
@@ -63,6 +127,7 @@ uint32_t PhysicsSync::Begin(IScene* scene, IPhysics* physics) {
 void PhysicsSync::Step(const float deltaTime) {
     if (!m_physics) return;
 
+    StepCharacters(deltaTime);
     m_physics->Step(deltaTime);
 
     // Physics drives dynamic bodies; static and kinematic entities stay as authored
@@ -73,22 +138,61 @@ void PhysicsSync::Step(const float deltaTime) {
         m_scene->SetLocalPosition(binding.entity, position);
         m_scene->SetLocalRotation(binding.entity, rotation);
     }
+
+    ReadBackCharacters();
+}
+
+void PhysicsSync::StepCharacters(const float deltaTime) {
+    for (const CharacterBinding& binding : m_characters) {
+        // The component can be removed while playing: the character then stands still
+        CharacterControllerDesc* controller = m_scene->Get<CharacterControllerDesc>(binding.entity);
+        if (!controller) continue;
+
+        CharacterState state;
+        m_physics->GetCharacterState(binding.character, &state);
+        const vec3 velocity = CharacterMotion::StepVelocity(*controller, state, m_gravity, deltaTime);
+        m_physics->MoveCharacter(binding.character, velocity, deltaTime);
+    }
+}
+
+void PhysicsSync::ReadBackCharacters() {
+    for (const CharacterBinding& binding : m_characters) {
+        CharacterState state;
+        m_physics->GetCharacterState(binding.character, &state);
+        m_scene->SetLocalPosition(binding.entity, state.position);
+
+        if (CharacterControllerDesc* controller = m_scene->Get<CharacterControllerDesc>(binding.entity)) {
+            controller->velocity = state.velocity;
+            controller->grounded = CharacterMotion::IsGrounded(state);
+        }
+    }
 }
 
 void PhysicsSync::OnTransformEdited(const EntityID entity) {
     if (!m_physics) return;
-    const BodyID body = BodyOf(entity);
-    if (body == INVALID_BODY) return;
 
     vec3 position, rotation, scale;
     m_scene->GetLocalTransform(entity, &position, &rotation, &scale);
-    m_physics->SetTransform(body, position, rotation);
+
+    if (const CharacterID character = CharacterOf(entity); character != INVALID_CHARACTER) {
+        m_physics->SetCharacterPosition(character, position);
+        if (CharacterControllerDesc* controller = m_scene->Get<CharacterControllerDesc>(entity)) {
+            controller->velocity = {};
+            controller->grounded = false; // known again after the next step
+        }
+        return;
+    }
+
+    if (const BodyID body = BodyOf(entity); body != INVALID_BODY) m_physics->SetTransform(body, position, rotation);
 }
 
 void PhysicsSync::End() {
-    if (m_physics)
+    if (m_physics) {
         for (const Binding& binding : m_bodies) m_physics->DestroyBody(binding.body);
+        for (const CharacterBinding& binding : m_characters) m_physics->DestroyCharacter(binding.character);
+    }
     m_bodies.clear();
+    m_characters.clear();
     m_scene   = nullptr;
     m_physics = nullptr;
 }
@@ -97,4 +201,10 @@ BodyID PhysicsSync::BodyOf(const EntityID entity) const {
     for (const Binding& binding : m_bodies)
         if (binding.entity == entity) return binding.body;
     return INVALID_BODY;
+}
+
+CharacterID PhysicsSync::CharacterOf(const EntityID entity) const {
+    for (const CharacterBinding& binding : m_characters)
+        if (binding.entity == entity) return binding.character;
+    return INVALID_CHARACTER;
 }

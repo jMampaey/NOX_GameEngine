@@ -4,12 +4,13 @@
 #include "log.hpp"
 
 void PlayController::Init(IScene* scene, IPhysics* physics, MaterialRegistry* materials, MeshRegistry* meshes,
-                          TextureRegistry* textures) {
+                          TextureRegistry* textures, const IInput* input) {
     m_scene     = scene;
     m_physics   = physics;
     m_materials = materials;
     m_meshes    = meshes;
     m_textures  = textures;
+    m_session.SetInput(input); // follow cameras' Look (Phase 29)
 }
 
 void PlayController::SetPhysicsSettings(const vec3& gravity, const uint32_t stepRate) {

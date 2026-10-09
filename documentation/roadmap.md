@@ -24,9 +24,8 @@ Rules that apply to every phase:
 | 25 | [Editor billboards & light gizmos](#phase-25--editor-billboards--light-gizmos) | Editor | 23, 24 |
 | 26 | [PBR materials](#phase-26--pbr-materials) | Rendering | 19, 24 |
 | 27 | [Material editor (Unreal-style)](#phase-27--material-editor-unreal-style) | Editor | 20, 26 |
-| 29 | [Character controller & third-person camera](#phase-29--character-controller--third-person-camera) | Gameplay | 28 ✅ |
 | 30 | [glTF import](#phase-30--gltf-import) *(suggested)* | Assets | 26 |
-| 31 | [Skeletal animation](#phase-31--skeletal-animation) | Animation | 29, 30 |
+| 31 | [Skeletal animation](#phase-31--skeletal-animation) | Animation | 29 ✅, 30 |
 | 32 | [Prefabs](#phase-32--prefabs) *(suggested)* | Editor / Scene | 20 (entity UUIDs) |
 | 33 | [Shadows](#phase-33--shadows) *(suggested)* | Rendering | 24 |
 | — | [Backlog](#backlog) | — | — |
@@ -39,10 +38,10 @@ Rules that apply to every phase:
 4. **Icons before billboards** — billboards *are* icons drawn in the scene, and the toolbar / Content Browser / Scene Tree icons use the same atlas.
 5. **Lighting before billboards and PBR.** Lights are the main thing billboards exist for, and PBR is a lighting model — it needs light data to shade with. Lighting also forces the renderer groundwork (constant buffers instead of root constants, HDR target, tonemap, sRGB) that PBR then relies on.
 6. **The material editor after PBR**, so it is designed around the real parameter set instead of texture + tint.
-7. **Gameplay foundation: input → character → camera** is the minimum for something playable, built and checked in both editor Play mode and `game.exe`.
+7. **Gameplay foundation: input → character → camera** ✅ *(done: [Phase 28](engine_design.md#phase-28--input-system-with-actions-) and [Phase 29](engine_design.md#phase-29--character-controller--third-person-camera-))* is the minimum for something playable, built and checked in both editor Play mode and `game.exe`.
 8. **Skeletal animation last of the requested features.** It is the largest, needs a file format that has skins (OBJ doesn't — hence glTF import first), and is most useful once there is a character to animate.
 
-The rendering track (24 → 26 → 27) and the gameplay track (28 ✅ → 29) don't depend on each other. Phase 28 was done right after 22 to get a character moving sooner ([Phase 28](engine_design.md#phase-28--input-system-with-actions-)); Phase 29 only needs it.
+The rendering track (24 → 26 → 27) and the gameplay track (28 ✅ → 29 ✅) don't depend on each other. Phase 28 was done right after 22 to get a character moving sooner ([Phase 28](engine_design.md#phase-28--input-system-with-actions-)), followed by Phase 29.
 
 ---
 
@@ -148,27 +147,6 @@ Still open from [Reviews & Fixes](engine_design.md#reviews--fixes) and earlier p
 
 ---
 
-## Phase 29 — Character Controller & Third-Person Camera
-
-**Goal:** a playable third-person character: walk, run, jump, collide with the level, and a camera that follows behind it without clipping into walls.
-
-**Character controller — design questions:**
-- **Kinematic vs. dynamic.** A kinematic capsule controller (Jolt's `CharacterVirtual`) is the standard for action games: precise, no physics jitter, handles steps and slopes. Wrap it behind `IPhysics` (no Jolt types across the boundary).
-- **Component:** `nox.CharacterController` (capsule size, max slope, step height, gravity scale, ground snapping) — reflected, editable; movement *speed and feel* are game code, the controller only moves and reports ground state.
-- **Physics queries needed now:** ray casts and shape casts on `IPhysics` (also used by the camera and later by combat hit detection), collision layers / filtering (player vs. world vs. enemies).
-- How the controller fits `PhysicsSync` and `PlaySession` (created in `Begin`, removed in `End`).
-- Root entities only (as rigidbodies) — or lift that limit here.
-
-**Third-person camera — design questions:**
-- `nox.ThirdPersonCamera` or game-side code? Recommendation to evaluate: a reusable engine component (target entity by `EntityUUID`, distance, pitch limits, offset, lag/smoothing, collision radius) driven by the `Look` action.
-- **Collision:** sphere-cast from target to desired position; pull in when blocked, ease back out.
-- Orbit vs. lock-on: lock-on targeting is very hack-and-slash; design the camera so a target can override the look direction later.
-- The camera writes the transform of a `nox.Camera` entity, so the Game view and `game.exe` need nothing new.
-
-**Milestone:** in Play mode and in the packaged `game.exe` you control a capsule with keyboard or gamepad around the default scene — slopes, steps, jumping — with a smooth follow camera that never goes through walls.
-
----
-
 ## Phase 30 — glTF Import *(suggested)*
 
 **Goal:** import `.gltf` / `.glb` alongside `.obj`. OBJ has no skeletons, skins, animations, tangents or PBR materials, so skeletal animation needs a richer source format; glTF is the open standard, exported by Blender and most DCC tools, and its material model *is* Phase 26's.
@@ -196,7 +174,7 @@ Still open from [Reviews & Fixes](engine_design.md#reviews--fixes) and earlier p
 - **Editor:** play / scrub a clip on the selected entity in Edit mode, show the skeleton with debug draw, an animation preview in the Content Browser (reuses Phase 27's preview viewport).
 - Hot reload of game code mustn't reset animation state (animation state lives in components → already handled by Phase 17's snapshot).
 
-**Milestone:** the Phase 29 character is a skinned glTF model that blends idle/walk/run with speed and plays an attack clip whose hit frame fires an event in `game.dll`; a sword entity follows the hand joint.
+**Milestone:** the [Phase 29](engine_design.md#phase-29--character-controller--third-person-camera-) character is a skinned glTF model that blends idle/walk/run with speed and plays an attack clip whose hit frame fires an event in `game.dll`; a sword entity follows the hand joint.
 
 ---
 
@@ -232,7 +210,7 @@ Not scheduled yet; ideas that would help the engine and the hack-and-slash game.
 | Item | Why it helps | Natural slot |
 |---|---|---|
 | Frustum culling (+ bounds per entity) | Free performance as levels grow; uses mesh bounds already in the renderer | With Phase 24 or 33 |
-| Physics triggers, collision events, layers | Hitboxes / hurtboxes, pickups, damage zones | With Phase 29 (queries) or right after |
+| Physics triggers, collision events, editable layer matrix | Hitboxes / hurtboxes, pickups, damage zones; layers and queries exist since Phase 29 | Before combat |
 | Multi-select in the editor | Move/delete several entities; outline already supports it | After Phase 20 |
 | Audio components (`nox.AudioSource`, listener on the camera) | `IAudio` exists but nothing in the scene uses it | Any time after 28 |
 | Particles / VFX (CPU first) | Hit sparks, slashes, dust — core hack-and-slash feel | After 26 |
@@ -244,4 +222,7 @@ Not scheduled yet; ideas that would help the engine and the hack-and-slash game.
 | Asset reference counting and unloading | Memory stays bounded when switching scenes | Before levels get large |
 | In-game debug console / stats overlay | Tweak values and see FPS in `game.exe` | After 22 |
 | Animation state machine / graph | Combat combos, hit reactions, locomotion states | After 31 |
-| Navigation mesh + AI (Recast/Detour) | Enemies that chase the player | After 29 |
+| Navigation mesh + AI (Recast/Detour) | Enemies that chase the player | Any time (Phase 29 done) |
+| Separate pitch speed for the follow camera's stick look | `stickSpeed` turns up / down as fast as left / right | Small, any time |
+| Remap entity references inside a duplicated subtree | A duplicated camera still follows the original target | With Phase 32 |
+| Render interpolation for fixed-step bodies and characters | Smooth motion at frame rates above the physics rate | If 60 Hz steps look stuttery |

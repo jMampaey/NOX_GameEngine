@@ -1,5 +1,7 @@
 ﻿#include "physics_module.hpp"
 #include "math.hpp"
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <ranges>
 #include <thread>
@@ -12,6 +14,10 @@ bool PhysicsModule::s_joltInitialised = false;
 void PhysicsModule::Shutdown() {
     if (!m_physicsSystem) return;
 
+    // Characters first: destroying a CharacterVirtual removes its inner body,
+    // which needs the physics system to still exist
+    m_characters.clear();
+
     // Remove all bodies before destroying the system
     for (auto& jphId: m_bodies | std::views::values) {
         auto& bodyInterface = m_physicsSystem->GetBodyInterface();
@@ -19,6 +25,7 @@ void PhysicsModule::Shutdown() {
         bodyInterface.DestroyBody(jphId);
     }
     m_bodies.clear();
+    m_bodyByJolt.clear();
 
     delete m_physicsSystem;
     m_physicsSystem = nullptr;
@@ -66,6 +73,15 @@ bool PhysicsModule::Init(const vec3& gravity) {
                           m_bpLayerInterface, m_objVsBpFilter, m_objLayerFilter);
 
     m_physicsSystem->SetGravity(ToJPH(gravity));
+
+    // Continuous collision (LinearCast, see CreateBody) only kicks in once a
+    // body moves more than this fraction of its inner radius per step. Jolt's
+    // default 0.75 means a 1 m box needs 22 m/s at 60 Hz - far too late: at
+    // 8 m/s it still sank 14 cm into a character. 0.05 starts sweeping at a
+    // couple of cm per step, which is only fast-moving bodies anyway.
+    JPH::PhysicsSettings physicsSettings = m_physicsSystem->GetPhysicsSettings();
+    physicsSettings.mLinearCastThreshold = 0.05f;
+    m_physicsSystem->SetPhysicsSettings(physicsSettings);
 
     printf("Physics: initialised (gravity %.1f, %.1f, %.1f)\n", gravity.x, gravity.y, gravity.z);
 
@@ -130,15 +146,29 @@ BodyID PhysicsModule::CreateBody(const BodyDesc& desc) {
             return INVALID_BODY;
     }
 
-    // ── Build the Jolt body ────────────────────────────────────────────────
-    // is_static wins over is_kinematic. Kinematic bodies live on the DYNAMIC
-    // (moving) layer so they collide with dynamic bodies; Jolt itself skips
-    // kinematic-vs-static pairs since neither side can respond.
-    const JPH::ObjectLayer layer = desc.is_static ? Layers::STATIC : Layers::DYNAMIC;
+    // ── Motion type ────────────────────────────────────────────────────────
+    // is_static wins over is_kinematic
+    MotionType motion = MotionType::Dynamic;
+    if (desc.is_static)         motion = MotionType::Static;
+    else if (desc.is_kinematic) motion = MotionType::Kinematic;
 
-    JPH::EMotionType motion = JPH::EMotionType::Dynamic;
-    if (desc.is_static)         motion = JPH::EMotionType::Static;
-    else if (desc.is_kinematic) motion = JPH::EMotionType::Kinematic;
+    JPH::EMotionType joltMotion = JPH::EMotionType::Dynamic;
+    if (motion == MotionType::Static)         joltMotion = JPH::EMotionType::Static;
+    else if (motion == MotionType::Kinematic) joltMotion = JPH::EMotionType::Kinematic;
+
+    // ── Collision layer (Phase 29) ─────────────────────────────────────────
+    // Auto: World for static bodies, Dynamic otherwise. A moving body on World
+    // would fall through the level (World doesn't collide with World).
+    CollisionLayer layer = ResolveLayer(desc.layer, motion);
+    if (static_cast<uint32_t>(layer) >= COLLISION_LAYER_COUNT) {
+        printf("Physics: unknown CollisionLayer %u - using the default for the motion type\n",
+               static_cast<unsigned>(layer));
+        layer = ResolveLayer(CollisionLayer::Auto, motion);
+    }
+    if (layer == CollisionLayer::World && motion != MotionType::Static) {
+        printf("Physics: a moving body can't be on the World layer - using Dynamic\n");
+        layer = CollisionLayer::Dynamic;
+    }
 
     // Convert Euler degrees to a Jolt quaternion
     // Jolt uses radians; our convention is degrees
@@ -147,10 +177,26 @@ BodyID PhysicsModule::CreateBody(const BodyDesc& desc) {
                                                            desc.rotation.z * Math::TO_RAD));
 
     JPH::BodyCreationSettings settings(shape, JPH::RVec3(desc.position.x, desc.position.y, desc.position.z), rotation,
-                                       motion, layer);
+                                       joltMotion, Layers::ToJolt(layer));
 
-    // Mass only matters for dynamic bodies
-    if (motion == JPH::EMotionType::Dynamic) settings.mMassPropertiesOverride.mMass = desc.mass;
+    // Mass only matters for dynamic bodies. mOverrideMassProperties must be set
+    // or Jolt ignores mMassPropertiesOverride and uses density 1000 kg/m^3 -
+    // before Phase 29 every 1 m box weighed a tonne whatever `mass` said
+    if (joltMotion == JPH::EMotionType::Dynamic) {
+        settings.mOverrideMassProperties       = JPH::EOverrideMassProperties::CalculateInertia;
+        settings.mMassPropertiesOverride.mMass = desc.mass;
+
+        // Continuous collision for moving bodies. With the default (Discrete)
+        // a body only gets a contact once it is within 2 cm of something, so
+        // a fast body sinks into what it hits and is pushed out over several
+        // steps - or tunnels through thin walls. LinearCast sweeps the body
+        // along its velocity and stops it at the surface, once it moves more
+        // than mLinearCastThreshold per step (lowered in Init). Found when
+        // thrown boxes sank into characters (Phase 29): the character steps
+        // out of that overlap, so the box shoved it. Cost: one shape cast per
+        // fast-moving body per step - fine for a hack-and-slash's body counts.
+        settings.mMotionQuality = JPH::EMotionQuality::LinearCast;
+    }
 
     auto& bodyInterface = m_physicsSystem->GetBodyInterface();
     JPH::Body* body = bodyInterface.CreateBody(settings);
@@ -162,9 +208,10 @@ BodyID PhysicsModule::CreateBody(const BodyDesc& desc) {
 
     bodyInterface.AddBody(body->GetID(), JPH::EActivation::Activate);
 
-    // Register in our lookup table
+    // Register in our lookup tables
     const BodyID noxId = m_nextBodyID++;
     m_bodies[noxId] = body->GetID();
+    m_bodyByJolt[body->GetID().GetIndexAndSequenceNumber()] = noxId;
 
     return noxId;
 }
@@ -178,6 +225,7 @@ void PhysicsModule::DestroyBody(const BodyID id) {
     auto& bodyInterface = m_physicsSystem->GetBodyInterface();
     bodyInterface.RemoveBody(it->second);
     bodyInterface.DestroyBody(it->second);
+    m_bodyByJolt.erase(it->second.GetIndexAndSequenceNumber());
     m_bodies.erase(it);
 }
 
@@ -293,7 +341,251 @@ uint32_t PhysicsModule::GetDebugBodies(DebugBodyInfo* outBuffer, const uint32_t 
         ++count;
     }
 
+    // Characters: a kinematic capsule, centre half a height above the feet
+    for (const auto& [noxId, record] : m_characters) {
+        if (count >= maxCount) break;
+
+        const JPH::RVec3 feet = record.character->GetPosition();
+        const float      half = record.desc.height * 0.5f;
+
+        DebugBodyInfo& info = outBuffer[count];
+        info.position     = {feet.GetX(), feet.GetY() + half, feet.GetZ()};
+        info.eulerDegrees = {};
+        info.shape        = ShapeType::Capsule;
+        info.halfExtents  = {record.desc.radius, half, record.desc.radius};
+        info.motionType   = MotionType::Kinematic;
+        ++count;
+    }
+
     return count;
+}
+
+// ── Queries (Phase 29, Decision 5) ─────────────────────────────────────────
+
+BodyID PhysicsModule::ToNox(const JPH::BodyID& joltId) const {
+    const auto it = m_bodyByJolt.find(joltId.GetIndexAndSequenceNumber());
+    return it != m_bodyByJolt.end() ? it->second : INVALID_BODY;
+}
+
+bool PhysicsModule::PrepareQuery(const vec3& dir, const float maxDistance, const LayerMask mask,
+                                 JPH::Vec3& outDir) const {
+    if (!m_physicsSystem || maxDistance <= 0.f || (mask & LAYER_MASK_ALL) == 0) return false;
+
+    const float length = std::sqrt(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);
+    if (!(length > 1e-6f)) return false; // also rejects NaN
+    outDir = ToJPH(dir / length);
+    return true;
+}
+
+bool PhysicsModule::RayCast(const vec3& from, const vec3& dir, const float maxDistance, const LayerMask mask,
+                            RayHit* hit) {
+    JPH::Vec3 direction;
+    if (!PrepareQuery(dir, maxDistance, mask, direction)) return false;
+
+    // Jolt rays are origin + full-length direction; the hit fraction is
+    // relative to that length
+    const JPH::RRayCast ray{JPH::RVec3(from.x, from.y, from.z), direction * maxDistance};
+    JPH::RayCastResult  result;
+    const LayerMaskFilter layerFilter(mask);
+
+    if (!m_physicsSystem->GetNarrowPhaseQuery().CastRay(ray, result, JPH::BroadPhaseLayerFilter{}, layerFilter))
+        return false;
+    if (!hit) return true;
+
+    const JPH::RVec3 point = ray.GetPointOnRay(result.mFraction);
+    hit->body     = ToNox(result.mBodyID);
+    hit->point    = {point.GetX(), point.GetY(), point.GetZ()};
+    hit->distance = result.mFraction * maxDistance;
+    hit->normal   = FromJPH(-direction); // fallback if the body is gone
+
+    // The surface normal needs the body itself
+    const JPH::BodyLockRead lock(m_physicsSystem->GetBodyLockInterface(), result.mBodyID);
+    if (lock.Succeeded()) hit->normal = FromJPH(lock.GetBody().GetWorldSpaceSurfaceNormal(result.mSubShapeID2, point));
+
+    return true;
+}
+
+bool PhysicsModule::SphereCast(const vec3& from, const vec3& dir, const float maxDistance, const float radius,
+                               const LayerMask mask, RayHit* hit) {
+    JPH::Vec3 direction;
+    if (radius <= 0.f || !PrepareQuery(dir, maxDistance, mask, direction)) return false;
+
+    const JPH::RefConst<JPH::Shape> sphere = new JPH::SphereShape(radius);
+    const JPH::RShapeCast cast = JPH::RShapeCast::sFromWorldTransform(
+        sphere, JPH::Vec3::sReplicate(1.f), JPH::RMat44::sTranslation(JPH::RVec3(from.x, from.y, from.z)),
+        direction * maxDistance);
+
+    // A sphere that starts inside something must still report it (distance 0):
+    //  - CollideWithBackFaces: by default Jolt drops a hit whose surface faces
+    //    away from the cast direction, and from inside a box every face does —
+    //    so a camera starting in a wall would fly straight out through it
+    //  - ReturnDeepestPoint: that hit gets a usable normal (out of the deepest
+    //    penetration) instead of an arbitrary one
+    JPH::ShapeCastSettings settings;
+    settings.mBackFaceModeConvex = JPH::EBackFaceMode::CollideWithBackFaces;
+    settings.mReturnDeepestPoint = true;
+
+    JPH::ClosestHitCollisionCollector<JPH::CastShapeCollector> collector;
+    const LayerMaskFilter layerFilter(mask);
+
+    // Base offset zero: contact points come back in world space
+    m_physicsSystem->GetNarrowPhaseQuery().CastShape(cast, settings, JPH::RVec3::sZero(), collector,
+                                                     JPH::BroadPhaseLayerFilter{}, layerFilter);
+    if (!collector.HadHit()) return false;
+    if (!hit) return true;
+
+    const JPH::ShapeCastResult& result = collector.mHit;
+    hit->body     = ToNox(result.mBodyID2);
+    hit->point    = FromJPH(result.mContactPointOn2);
+    hit->distance = result.mFraction * maxDistance;
+
+    // The penetration axis points from the sphere into the surface
+    const JPH::Vec3 axis = result.mPenetrationAxis;
+    hit->normal = axis.LengthSq() > 1e-12f ? FromJPH(-axis.Normalized()) : FromJPH(-direction);
+
+    return true;
+}
+
+// ── Characters (Phase 29, Step 2) ──────────────────────────────────────────
+
+namespace {
+
+// Tuning that isn't per character (yet)
+constexpr float kCharacterMass        = 70.f;   // kg, used when pushing bodies
+constexpr float kCharacterMaxStrength = 500.f;  // N, the most force it pushes with
+constexpr float kCharacterPadding     = 0.02f;  // m, Jolt's skin between capsule and world
+
+} // namespace
+
+CharacterID PhysicsModule::CreateCharacter(const CharacterDesc& desc) {
+    if (!m_physicsSystem) {
+        printf("Physics: CreateCharacter called before Init\n");
+        return INVALID_CHARACTER;
+    }
+    if (!(desc.radius > 0.f) || !(desc.height >= 2.f * desc.radius)) {
+        printf("Physics: CreateCharacter needs radius > 0 and height >= 2 x radius\n");
+        return INVALID_CHARACTER;
+    }
+
+    CollisionLayer layer = desc.layer;
+    if (static_cast<uint32_t>(layer) >= COLLISION_LAYER_COUNT || layer == CollisionLayer::World) {
+        printf("Physics: a character can't be on that layer - using Character\n");
+        layer = CollisionLayer::Character;
+    }
+
+    // Capsule with its bottom at the origin, so the character's position is
+    // its feet. A height of exactly 2 x radius is a sphere: Jolt needs a
+    // cylinder part > 0, so use a tiny one.
+    const float halfCylinder = (std::max)(desc.height * 0.5f - desc.radius, 0.001f);
+    const JPH::RefConst<JPH::Shape> capsule = new JPH::CapsuleShape(halfCylinder, desc.radius);
+    const JPH::RotatedTranslatedShapeSettings offset(JPH::Vec3(0.f, halfCylinder + desc.radius, 0.f),
+                                                     JPH::Quat::sIdentity(), capsule);
+    const JPH::ShapeSettings::ShapeResult shapeResult = offset.Create();
+    if (shapeResult.HasError()) {
+        printf("Physics: character shape failed: %s\n", shapeResult.GetError().c_str());
+        return INVALID_CHARACTER;
+    }
+
+    JPH::CharacterVirtualSettings settings;
+    settings.mShape            = shapeResult.Get();
+    settings.mUp               = JPH::Vec3::sAxisY();
+    settings.mMaxSlopeAngle    = desc.maxSlope * Math::TO_RAD;
+    settings.mMass             = kCharacterMass;
+    settings.mMaxStrength      = kCharacterMaxStrength;
+    settings.mCharacterPadding = kCharacterPadding;
+    // Only contacts in the bottom sphere can be "ground": the lower half of
+    // the bottom hemisphere's centre plane (centre at y = radius)
+    settings.mSupportingVolume = JPH::Plane(JPH::Vec3::sAxisY(), -desc.radius);
+    // Inner body: lets dynamic bodies and queries collide with the character.
+    // The inner body is the character's capsule grown by the padding: Jolt
+    // keeps the character mCharacterPadding away from everything and steps
+    // out when something is closer. With an inner body of the same size, a
+    // box stopped by it touches the capsule - inside the padding - so the
+    // character stepped away from every box that hit it.
+    const JPH::RefConst<JPH::Shape> innerCapsule =
+        new JPH::CapsuleShape(halfCylinder, desc.radius + kCharacterPadding);
+    const JPH::ShapeSettings::ShapeResult innerResult =
+        JPH::RotatedTranslatedShapeSettings(JPH::Vec3(0.f, halfCylinder + desc.radius, 0.f), JPH::Quat::sIdentity(),
+                                            innerCapsule).Create();
+    if (innerResult.HasError()) {
+        printf("Physics: character inner shape failed: %s\n", innerResult.GetError().c_str());
+        return INVALID_CHARACTER;
+    }
+    settings.mInnerBodyShape = innerResult.Get();
+    settings.mInnerBodyLayer = Layers::ToJolt(layer);
+
+    JPH::Ref<JPH::CharacterVirtual> character = new JPH::CharacterVirtual(
+        &settings, JPH::RVec3(desc.position.x, desc.position.y, desc.position.z), JPH::Quat::sIdentity(), 0,
+        m_physicsSystem);
+    character->SetListener(&m_characterContacts);
+
+    const CharacterID id = m_nextCharacterID++;
+    CharacterRecord& record = m_characters[id];
+    record.character = character;
+    record.desc      = desc;
+    record.desc.layer = layer;
+    record.layer     = Layers::ToJolt(layer);
+    return id;
+}
+
+void PhysicsModule::DestroyCharacter(const CharacterID id) {
+    // Dropping the last Ref destroys the CharacterVirtual and its inner body
+    m_characters.erase(id);
+}
+
+void PhysicsModule::MoveCharacter(const CharacterID id, const vec3& velocity, const float deltaTime) {
+    const auto it = m_characters.find(id);
+    if (it == m_characters.end() || !(deltaTime > 0.f)) return;
+
+    CharacterRecord& record = it->second;
+    JPH::CharacterVirtual& character = *record.character;
+
+    JPH::CharacterVirtual::ExtendedUpdateSettings update;
+    update.mStickToFloorStepDown = JPH::Vec3(0.f, -record.desc.snapDistance, 0.f);
+    update.mWalkStairsStepUp     = JPH::Vec3(0.f, record.desc.stepHeight, 0.f);
+
+    character.SetLinearVelocity(ToJPH(velocity));
+
+    // The character collides by the same matrix as bodies on its layer.
+    // Gravity here is only used for pushing and floor sticking — the
+    // velocity already contains the character's own gravity (CharacterSync)
+    character.ExtendedUpdate(deltaTime, m_physicsSystem->GetGravity(), update,
+                             m_physicsSystem->GetDefaultBroadPhaseLayerFilter(record.layer),
+                             m_physicsSystem->GetDefaultLayerFilter(record.layer), JPH::BodyFilter{},
+                             JPH::ShapeFilter{}, *m_tempAllocator);
+}
+
+void PhysicsModule::GetCharacterState(const CharacterID id, CharacterState* out) {
+    if (!out) return;
+    const auto it = m_characters.find(id);
+    if (it == m_characters.end()) return;
+
+    const JPH::CharacterVirtual& character = *it->second.character;
+    const JPH::RVec3 position = character.GetPosition();
+    out->position     = {position.GetX(), position.GetY(), position.GetZ()};
+    out->velocity     = FromJPH(character.GetLinearVelocity());
+    out->groundNormal = FromJPH(character.GetGroundNormal());
+
+    switch (character.GetGroundState()) {
+        case JPH::CharacterBase::EGroundState::OnGround:      out->ground = GroundState::OnGround;      break;
+        case JPH::CharacterBase::EGroundState::OnSteepGround: out->ground = GroundState::OnSteepGround; break;
+        default:                                              out->ground = GroundState::InAir;         break;
+    }
+    if (out->ground == GroundState::InAir) out->groundNormal = {};
+}
+
+void PhysicsModule::SetCharacterPosition(const CharacterID id, const vec3& position) {
+    const auto it = m_characters.find(id);
+    if (it == m_characters.end()) return;
+
+    JPH::CharacterVirtual& character = *it->second.character;
+    character.SetPosition(JPH::RVec3(position.x, position.y, position.z));
+    character.SetLinearVelocity(JPH::Vec3::sZero());
+
+    // Ground state from the new spot right away, without waiting for a move
+    character.RefreshContacts(m_physicsSystem->GetDefaultBroadPhaseLayerFilter(it->second.layer),
+                              m_physicsSystem->GetDefaultLayerFilter(it->second.layer), JPH::BodyFilter{},
+                              JPH::ShapeFilter{}, *m_tempAllocator);
 }
 
 // ── Factory ────────────────────────────────────────────────────────────────

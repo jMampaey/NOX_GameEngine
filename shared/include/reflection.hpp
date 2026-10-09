@@ -1,6 +1,7 @@
 #pragma once
 
 #include "asset_id.hpp"
+#include "entity_uuid.hpp"
 #include "types.hpp"
 
 #include <cstddef>
@@ -40,6 +41,11 @@
 //
 // A component without fields: NOX_TAG_COMPONENT(DebugShowcase, "nox.DebugShowcase")
 //
+// A component whose name is declared elsewhere (next to the struct in a
+// shared header, so code that can't see the field list can still use
+// Get<T> — Phase 29): NOX_COMPONENT_FIELDS(Type, field, ...) after
+//     constexpr const char* NoxComponentName(const Type*) { return "nox.Name"; }
+//
 // ── Rules ──────────────────────────────────────────────────────────────────
 //   - Use the macros at namespace scope, in the SAME namespace as the type,
 //     with the type's unqualified name (the name is pasted into identifiers).
@@ -47,7 +53,8 @@
 //   - Components are plain data: trivially copyable, trivially destructible,
 //     default-constructible. Default member initialisers are the defaults.
 //   - Field types: bool, int32_t, uint32_t, float, vec3, vec4, AssetID,
-//     char[N] (FixedString) and enums with NOX_REFLECT_ENUM. Anything else is
+//     EntityUUID (EntityRef, Phase 29), char[N] (FixedString) and enums with
+//     NOX_REFLECT_ENUM. Anything else is
 //     a static_assert. At most kMaxComponentFields (32) fields.
 //   - The name string is the save-file key and the source of the
 //     ComponentTypeID. Never derive it from the C++ type name, never change it
@@ -94,16 +101,21 @@ enum class FieldType : uint8_t {
     AssetID,
     Enum,
     FixedString,   // char[N], always NUL-terminated; FieldInfo::size is N
+    EntityRef,     // EntityUUID: another entity of the same scene (Phase 29). Saved as its
+                   // UUID string or null; resolve with IScene::FindEntityByUUID
 };
 
 namespace FieldFlags {
-    constexpr uint32_t None     = 0;
-    constexpr uint32_t Hidden   = 1u << 0;  // not drawn by the Inspector, still saved
-    constexpr uint32_t ReadOnly = 1u << 1;  // drawn but not editable
-    constexpr uint32_t Angle    = 1u << 2;  // Float / Vec3, stored and shown in degrees
-    constexpr uint32_t Color    = 1u << 3;  // UInt32 as packed RGBA8, or Vec4 as RGBA
+    constexpr uint32_t None      = 0;
+    constexpr uint32_t Hidden    = 1u << 0;  // not drawn by the Inspector, still saved
+    constexpr uint32_t ReadOnly  = 1u << 1;  // drawn but not editable
+    constexpr uint32_t Angle     = 1u << 2;  // Float / Vec3, stored and shown in degrees
+    constexpr uint32_t Color     = 1u << 3;  // UInt32 as packed RGBA8, or Vec4 as RGBA
     // 1u << 4 was Material (a MaterialHandle saved as a table index) until
     // Phase 19 made materials assets: material fields are AssetID + Asset(Material)
+    constexpr uint32_t Transient = 1u << 5;  // runtime state (Phase 29): never written to scene or
+                                             // settings files, kept by the hot-reload snapshot.
+                                             // Always set together with Hidden.
 }
 
 struct EnumInfo {
@@ -238,6 +250,7 @@ NOX_REFLECTION_SIMPLE_FIELD(float,    Float)
 NOX_REFLECTION_SIMPLE_FIELD(vec3,     Vec3)
 NOX_REFLECTION_SIMPLE_FIELD(vec4,     Vec4)
 NOX_REFLECTION_SIMPLE_FIELD(::AssetID, AssetID)
+NOX_REFLECTION_SIMPLE_FIELD(::EntityUUID, EntityRef)
 
 #undef NOX_REFLECTION_SIMPLE_FIELD
 
@@ -316,7 +329,7 @@ public:
         using Traits = reflection_detail::FieldTraits<M>;
         static_assert(Traits::kSupported,
                       "NOX_COMPONENT: unsupported field type. Supported: bool, int32_t, uint32_t, float, "
-                      "vec3, vec4, AssetID, char[N], and enums with NOX_REFLECT_ENUM");
+                      "vec3, vec4, AssetID, EntityUUID, char[N], and enums with NOX_REFLECT_ENUM");
         if constexpr (Traits::kSupported) {
             if (m_count >= kMaxComponentFields) {
                 m_overflow = true;
@@ -388,6 +401,14 @@ public:
 
     FieldMeta& ReadOnly() {
         m_field->flags |= FieldFlags::ReadOnly;
+        return *this;
+    }
+
+    // Runtime state, not authored data (Phase 29): hidden in the Inspector,
+    // left out of scene and settings files, kept by the hot-reload snapshot.
+    // A loaded entity always starts with the field's default.
+    FieldMeta& Transient() {
+        m_field->flags |= FieldFlags::Hidden | FieldFlags::Transient;
         return *this;
     }
 
@@ -610,12 +631,17 @@ struct ComponentMetaAutoRegister {
 
 // ── Public macros ──────────────────────────────────────────────────────────
 
-#define NOX_COMPONENT(Type, Name, ...)                                                    \
-    [[maybe_unused]] constexpr const char* NoxComponentName(const Type*) { return Name; } \
+// The field list and registration, without the name: for a component whose
+// NoxComponentName is declared next to its struct (see the top of the file)
+#define NOX_COMPONENT_FIELDS(Type, ...)                                                   \
     inline void NoxDescribeFields(const Type*, ::ComponentFieldList<Type>& noxFields) {   \
         NOX_PP_FOR_EACH(NOX_PP_FIELD, Type, __VA_ARGS__)                                 \
     }                                                                                     \
     inline const ::ComponentAutoRegister<Type> NOX_PP_CAT(noxComponentAutoRegister_, Type){};
+
+#define NOX_COMPONENT(Type, Name, ...)                                                    \
+    [[maybe_unused]] constexpr const char* NoxComponentName(const Type*) { return Name; } \
+    NOX_COMPONENT_FIELDS(Type, __VA_ARGS__)
 
 #define NOX_TAG_COMPONENT(Type, Name)                                                     \
     [[maybe_unused]] constexpr const char* NoxComponentName(const Type*) { return Name; } \

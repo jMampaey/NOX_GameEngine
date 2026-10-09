@@ -44,6 +44,11 @@ struct ComponentExtensionContext;
 // reason is shown under the section. Editable in Play mode (Stop restores).
 // Unresolved components (type not registered) are listed read-only.
 //
+// Entity fields (EntityRef, Phase 29): drop an entity from the Scene Tree on
+// the field, or press its "use selection" button. The lock button next to the
+// entity's name keeps the Inspector on that entity while another one is
+// selected in the Scene Tree — by UUID, so it survives Play / Stop and undo.
+//
 // Undo (Phase 20, Step 3): every edit, add and remove goes through
 // EditorCommands, so it is one undo step. A drag on a field (slider, drag
 // number, typing in a text field) stays one step for as long as the widget
@@ -82,8 +87,11 @@ private:
     void DrawAddComponent(EntityID selected);
 
     // One field's widget, editing the value at `fieldData` (inside a copy of
-    // the component). True if the user changed it this frame.
-    bool DrawField(const FieldInfo& field, void* fieldData) const;
+    // the component on `selected`). True if the user changed it this frame.
+    bool DrawField(const FieldInfo& field, void* fieldData, EntityID selected) const;
+
+    // The entity shown: the Scene Tree's selection, or the locked one
+    [[nodiscard]] EntityID Shown();
 
     // What the component extensions' hooks get (component_extensions.hpp)
     [[nodiscard]] ComponentExtensionContext ExtensionContext() const;
@@ -118,6 +126,10 @@ private:
         std::string     message;
     };
     RejectedEdit m_rejected;
+
+    // Lock (Phase 29): the entity kept on screen, whatever the Scene Tree selects
+    bool       m_locked = false;
+    EntityUUID m_lockedEntity;
 
     // Scratch copy of the component being drawn (reused every frame)
     std::vector<unsigned char> m_scratch;
