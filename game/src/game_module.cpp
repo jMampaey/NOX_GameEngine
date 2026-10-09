@@ -44,10 +44,11 @@ void GameModule::Shutdown() {
     printf("Game: Shutdown\n");
 }
 
-void GameModule::Update(const float /*deltaTime*/) {
+void GameModule::Update(const float deltaTime) {
     m_state.score += 1;
     // The debug-draw demo moved to the editor (DebugShowcase, Phase 15)
     UpdatePlayer();
+    m_lab.Update(m_ctx, deltaTime); // after the player: shows what was just requested
 }
 
 // ── Player (Phase 29, Step 4) ──────────────────────────────────────────────

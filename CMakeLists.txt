@@ -11,55 +11,43 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 
+# ── Header folders ─────────────────────────────────────────────────────────
+# Sources live in subfolders (shared/include/core, editor/src/panels/scene, ...)
+# but are included by file name only: #include "math.hpp". Every folder that
+# holds a header is on the include path, so moving a file between folders
+# never touches an #include. File names must therefore stay unique within
+# shared/include and within editor/src.
+# CONFIGURE_DEPENDS: a new header or folder is picked up on the next build.
+function(nox_header_dirs out root)
+    file(GLOB_RECURSE headers CONFIGURE_DEPENDS "${root}/*.hpp" "${root}/*.h")
+    set(dirs "${root}")
+    foreach(header IN LISTS headers)
+        get_filename_component(dir "${header}" DIRECTORY)
+        list(APPEND dirs "${dir}")
+    endforeach()
+    list(REMOVE_DUPLICATES dirs)
+    set(${out} ${dirs} PARENT_SCOPE)
+endfunction()
+
 # ── Shared headers (interface-only, no DLL) ────────────────────────────────
 # engine.interfaces exposes headers that cross DLL boundaries — interfaces,
 # math types, shared resource types, and the event system.
+#   core/        types, math, log, file and module helpers
+#   interfaces/  the module interfaces (i_*.hpp) and GameContext
+#   reflection/  components: reflection, registry, layout, entity UUIDs
+#   assets/      asset IDs, .meta, cooked file formats, asset events
+#   resources/   runtime registries and loaders (meshes, textures, materials)
+#   events/      the event bus
+#   systems/     scene-wide systems shared by the editor and game.exe
+#   settings/    settings, project settings, input bindings
 # Rules:
 #   - Only headers that are genuinely cross-module belong here
-#   - Editor-private headers (i_panel.hpp) go in the editor target only
+#   - Editor-private headers go in editor/src
 #   - Source files (.cpp) must never appear here; INTERFACE libraries don't compile them
-add_library(engine.interfaces INTERFACE
-        shared/include/math.hpp
-        shared/include/i_game_module.hpp
-        shared/include/i_scripting.hpp
-        shared/include/i_physics.hpp
-        shared/include/i_audio.hpp
-        shared/include/i_platform.hpp
-        shared/include/i_input.hpp               # Phase 28: input actions
-        shared/include/input_bindings.hpp        # Phase 28: bindings as text (project settings)
-        shared/include/module_loader.hpp
-        shared/include/game_context.hpp
-        shared/include/nox_mesh.hpp
-        shared/include/mesh_loader.hpp
-        shared/include/asset_events.hpp
-        shared/include/mesh_registry.hpp
-        shared/include/nox_tex.hpp
-        shared/include/texture_loader.hpp
-        shared/include/texture_registry.hpp
-        shared/include/event_bus.hpp
-        shared/include/event_queue.hpp
-        shared/include/material_registry.hpp
-        shared/include/i_debug_draw.hpp
-        shared/include/log.hpp
-        shared/include/resource_registry.hpp
-        shared/include/asset_id.hpp
-        shared/include/asset_meta.hpp
-        shared/include/event_payload.hpp
-        shared/include/file_utils.hpp
-        shared/include/nox_scene.hpp
-        shared/include/scene_serializer.hpp
-        shared/include/scene_assets.hpp
-        shared/include/render_system.hpp
-        shared/include/physics_sync.hpp
-        shared/include/reflection.hpp            # Phase 17: component reflection
-        shared/include/component_registry.hpp
-        shared/include/component_layout.hpp
-        shared/include/play_session.hpp          # Phase 22: shared by the editor and game.exe
-        shared/include/project_settings.hpp
-        shared/include/engine_host.hpp)
-target_include_directories(engine.interfaces INTERFACE
-        "${CMAKE_SOURCE_DIR}/shared/include"
-)
+file(GLOB_RECURSE NOX_SHARED_HEADERS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/shared/include/*.hpp")
+add_library(engine.interfaces INTERFACE ${NOX_SHARED_HEADERS})
+nox_header_dirs(NOX_SHARED_INCLUDE_DIRS "${CMAKE_SOURCE_DIR}/shared/include")
+target_include_directories(engine.interfaces INTERFACE ${NOX_SHARED_INCLUDE_DIRS})
 
 # ── Third party ────────────────────────────────────────────────────────────
 find_package(EnTT CONFIG REQUIRED)

@@ -19,6 +19,12 @@
 // callback so this has no renderer dependency and is unit-testable.
 //
 // Pure functions, no state, no ImGui.
+//
+// Hierarchies (2026-10-09): what a click SELECTS is not always what the ray
+// hit. Like Unity's prefabs and Unreal's actors -> components, the first
+// click selects the top-most ancestor of the hit entity, and each further
+// click on it goes one level deeper towards the hit; Alt+click selects the
+// hit itself. SelectInHierarchy is that rule.
 
 struct Ray {
     vec3 origin;
@@ -44,5 +50,15 @@ namespace Picking {
     // Closest entity whose mesh bounds the ray hits, or INVALID_ENTITY.
     // *outDistance (optional) is the world-space distance to the hit.
     EntityID PickEntity(IScene* scene, const Ray& ray, const BoundsFn& bounds, float* outDistance = nullptr);
+
+    // Which entity a click on `hit` selects, given the current selection:
+    //   - direct (Alt+click): `hit` itself
+    //   - the selection is an ancestor of `hit`: the next entity down the
+    //     path to `hit` (drill down one level)
+    //   - otherwise, or the selection IS `hit`: the root of `hit`'s
+    //     hierarchy (the next click starts drilling again)
+    // A root entity without children always selects itself; INVALID_ENTITY
+    // (empty space) stays INVALID_ENTITY.
+    EntityID SelectInHierarchy(IScene* scene, EntityID hit, EntityID selected, bool direct);
 
 } // namespace Picking

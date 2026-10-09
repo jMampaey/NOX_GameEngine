@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "i_game_module.hpp"
+#include "movement_lab.hpp"
 
 // Gameplay state that survives a game.dll hot reload (SaveState / LoadState).
 // Only real game state lives here. The scene — entities, transforms, meshes,
@@ -40,4 +41,8 @@ private:
     GameContext m_ctx;
     bool        m_warnedNoPlayer     = false;
     bool        m_warnedNoController = false;
+
+    // Live movement measurements drawn with debug draw (character test level).
+    // Not part of GameState: a hot reload simply starts measuring again.
+    MovementLab m_lab;
 };

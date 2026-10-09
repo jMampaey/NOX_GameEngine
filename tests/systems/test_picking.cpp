@@ -174,3 +174,58 @@ TEST_SUITE("Picking - entities") {
         CHECK(Picking::PickEntity(&scene, ForwardRay(), UnitCubeBounds) == visible);
     }
 }
+
+TEST_SUITE("Picking - hierarchy") {
+    // Root > Arm > Hand, plus a second branch Root > Leg, and a lone Box
+    struct Tree {
+        SceneManager scene;
+        EntityID     root = INVALID_ENTITY, arm = INVALID_ENTITY, hand = INVALID_ENTITY, leg = INVALID_ENTITY,
+                     box = INVALID_ENTITY;
+        Tree() {
+            root = scene.CreateEntity("Root");
+            arm  = scene.CreateEntity("Arm");
+            hand = scene.CreateEntity("Hand");
+            leg  = scene.CreateEntity("Leg");
+            box  = scene.CreateEntity("Box");
+            scene.SetParent(arm, root);
+            scene.SetParent(hand, arm);
+            scene.SetParent(leg, root);
+        }
+        EntityID Click(const EntityID hit, const EntityID selected, const bool alt = false) {
+            return Picking::SelectInHierarchy(&scene, hit, selected, alt);
+        }
+    };
+
+    TEST_CASE("The first click on a child selects the root of its hierarchy") {
+        Tree t;
+        CHECK(t.Click(t.hand, INVALID_ENTITY) == t.root);
+        CHECK(t.Click(t.hand, t.box) == t.root); // something unrelated was selected
+    }
+
+    TEST_CASE("Each further click goes one level deeper, then back to the root") {
+        Tree t;
+        EntityID selected = t.Click(t.hand, INVALID_ENTITY);
+        CHECK(selected == t.root);
+        selected = t.Click(t.hand, selected);
+        CHECK(selected == t.arm);
+        selected = t.Click(t.hand, selected);
+        CHECK(selected == t.hand);
+        selected = t.Click(t.hand, selected);
+        CHECK(selected == t.root); // the hit itself was selected: start again
+    }
+
+    TEST_CASE("With the root selected, another branch drills into that branch") {
+        Tree t;
+        CHECK(t.Click(t.leg, t.root) == t.leg);
+        CHECK(t.Click(t.hand, t.leg) == t.root); // leg isn't on the path to hand
+    }
+
+    TEST_CASE("Alt selects the hit directly, a lone entity selects itself, empty space stays empty") {
+        Tree t;
+        CHECK(t.Click(t.hand, INVALID_ENTITY, true) == t.hand);
+        CHECK(t.Click(t.box, INVALID_ENTITY) == t.box);
+        CHECK(t.Click(t.box, t.box) == t.box);
+        CHECK(t.Click(INVALID_ENTITY, t.root) == INVALID_ENTITY);
+        CHECK(Picking::SelectInHierarchy(nullptr, t.hand, INVALID_ENTITY, false) == t.hand);
+    }
+}

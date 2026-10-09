@@ -12,6 +12,9 @@
 # main.cpp (the doctest entry point) stays here and is shared by every target.
 # A new test file goes into the folder that matches it and into the list below.
 
+# The editor's folders, for the editor sources and headers the tests use
+nox_header_dirs(NOX_EDITOR_TEST_INCLUDE_DIRS "${CMAKE_SOURCE_DIR}/editor/src")
+
 add_executable(engine.tests)
 
 target_sources(engine.tests PRIVATE
@@ -99,34 +102,34 @@ target_sources(engine.tests PRIVATE
         support/settings_test_utils.hpp
 
         # editor sources under test
-        "${CMAKE_SOURCE_DIR}/editor/src/log_capture.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/asset_database.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/asset_watcher.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/recycle_bin.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/asset_reloader.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/play_controller.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/scene_document.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/scene_edit.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/picking.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/selection_outline.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/component_edit.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/content_browser_model.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/asset_drag_drop.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/material_editor.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/material_migration.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/undo_stack.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/editor_commands.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/user_settings.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/editor_state.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/editor_camera.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/binding_capture.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/app/log_capture.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/assets/asset_database.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/assets/asset_watcher.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/assets/recycle_bin.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/assets/asset_reloader.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/scene/play_controller.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/scene/scene_document.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/scene/scene_edit.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/scene/picking.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/scene/selection_outline.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/commands/component_edit.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/assets/content_browser_model.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/assets/asset_drag_drop.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/assets/material_editor.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/assets/material_migration.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/commands/undo_stack.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/commands/editor_commands.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/settings/user_settings.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/settings/editor_state.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/scene/editor_camera.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/settings/binding_capture.cpp"
 )
 
 target_include_directories(engine.tests PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}"          # shared helpers: #include "support/stub_renderer.hpp"
         "${CMAKE_SOURCE_DIR}/engine/core/src"
         "${CMAKE_SOURCE_DIR}/engine/scene/src"
-        "${CMAKE_SOURCE_DIR}/editor/src"
+        ${NOX_EDITOR_TEST_INCLUDE_DIRS}        # every editor folder (root CMakeLists.txt, nox_header_dirs)
 )
 
 # engine.cooker.objects provides obj_parser/cooker and their include directory;
@@ -173,19 +176,19 @@ target_sources(engine.soak PRIVATE
         soak/test_engine_host_soak.cpp        # Phase 22: boot / play / shutdown, 40 rounds
         soak/test_input_soak.cpp              # Phase 28: random input, rebinding, DLL reloads
         soak/test_character_soak.cpp          # Phase 29: character + follow camera, Play / Stop rounds
-        "${CMAKE_SOURCE_DIR}/editor/src/asset_database.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/asset_watcher.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/recycle_bin.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/play_controller.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/scene_edit.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/component_edit.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/undo_stack.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/editor_commands.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/material_editor.cpp"  # EditorCommands' material commands call it
-        "${CMAKE_SOURCE_DIR}/editor/src/user_settings.cpp"    # the settings soak registers the editor's settings
-        "${CMAKE_SOURCE_DIR}/editor/src/editor_state.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/editor_camera.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/selection_outline.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/assets/asset_database.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/assets/asset_watcher.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/assets/recycle_bin.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/scene/play_controller.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/scene/scene_edit.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/commands/component_edit.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/commands/undo_stack.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/commands/editor_commands.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/assets/material_editor.cpp"  # EditorCommands' material commands call it
+        "${CMAKE_SOURCE_DIR}/editor/src/settings/user_settings.cpp"    # the settings soak registers the editor's settings
+        "${CMAKE_SOURCE_DIR}/editor/src/settings/editor_state.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/scene/editor_camera.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/scene/selection_outline.cpp"
 )
 
 # The EngineHost soak boots every module and loads game.dll at runtime
@@ -204,7 +207,7 @@ target_include_directories(engine.soak PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}"
         "${CMAKE_SOURCE_DIR}/engine/core/src"
         "${CMAKE_SOURCE_DIR}/engine/scene/src"
-        "${CMAKE_SOURCE_DIR}/editor/src"
+        ${NOX_EDITOR_TEST_INCLUDE_DIRS}        # every editor folder (root CMakeLists.txt, nox_header_dirs)
 )
 
 # engine.cooker.objects: the asset soak drives the real scanner, watcher and cooker;

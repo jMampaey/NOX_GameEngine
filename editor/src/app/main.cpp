@@ -292,9 +292,13 @@ struct EditorApp {
                                   std::string("engine bug: GameContext.") + missing + " is not set");
         } else if (scripting->LoadGame("game.dll", ctx)) {
             // The default scene was opened before game.dll registered its
-            // components, so they were loaded as unresolved JSON
-            if (const uint32_t resolved = SceneSerializer::ResolveUnresolvedComponents(scene); resolved > 0)
-                Log::Info("Scene: resolved {} game component(s)", resolved);
+            // components, so they were loaded as unresolved JSON. Resolving
+            // them is part of opening, not an edit: it must not leave the
+            // freshly opened scene "unsaved".
+            sceneDocument.ApplyLoadChange([&] {
+                if (const uint32_t resolved = SceneSerializer::ResolveUnresolvedComponents(scene); resolved > 0)
+                    Log::Info("Scene: resolved {} game component(s)", resolved);
+            });
             ui.notifications.Push(ToastType::Success, "Game module loaded", "game.dll");
         } else {
             printf("Warning: game.dll not loaded — hot reload unavailable\n");

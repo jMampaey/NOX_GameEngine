@@ -2,6 +2,7 @@
 
 #include "math.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -118,6 +119,19 @@ EntityID PickEntity(IScene* scene, const Ray& ray, const BoundsFn& bounds, float
 
     if (outDistance && best != INVALID_ENTITY) *outDistance = bestDist;
     return best;
+}
+
+EntityID SelectInHierarchy(IScene* scene, const EntityID hit, const EntityID selected, const bool direct) {
+    if (!scene || hit == INVALID_ENTITY || direct) return hit;
+
+    // root ... hit (bounded, in case a broken hierarchy ever has a cycle)
+    std::vector<EntityID> path;
+    for (EntityID e = hit; e != INVALID_ENTITY && path.size() < 1024; e = scene->GetParent(e)) path.push_back(e);
+    std::reverse(path.begin(), path.end());
+
+    for (size_t i = 0; i + 1 < path.size(); ++i)
+        if (path[i] == selected) return path[i + 1]; // one level deeper
+    return path.front();                             // start (again) at the root
 }
 
 } // namespace Picking
