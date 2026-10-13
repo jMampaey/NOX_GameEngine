@@ -1,15 +1,34 @@
 ﻿#include "editor_theme.hpp"
+#include "editor_icons.hpp"
+#include "log.hpp"
 
 #include <filesystem>
+#include <string>
 #include <imgui.h>
+
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <Windows.h> // GetModuleFileNameW: editor resources sit next to the exe
 
 namespace nox::editor {
 namespace {
 
-ImFont* g_titleFont   = nullptr;
-ImFont* g_largeFont   = nullptr;
-ImFont* g_headingFont = nullptr;
+ImFont* g_titleFont     = nullptr;
+ImFont* g_largeFont     = nullptr;
+ImFont* g_headingFont   = nullptr;
+ImFont* g_largeIconFont = nullptr;
+bool    g_iconsLoaded   = false;
 float   g_dpiScale  = 1.0f;
+
+// Inline icons are merged at the UI font's size; large icons are baked at
+// this size and only ever scaled down (tiles top out at 160 px, and a glyph
+// keeps a margin inside its tile)
+constexpr float kUiFontSize        = 16.0f;
+constexpr float kLargeIconFontSize = 96.0f;
 
 constexpr ImVec4 Rgb(int r, int g, int b, float a = 1.0f) {
     return ImVec4(r / 255.0f, g / 255.0f, b / 255.0f, a);
@@ -21,6 +40,57 @@ const char* FirstExisting(const char* (&paths)[N]) {
     for (const char* path : paths)
         if (std::filesystem::exists(path)) return path;
     return nullptr;
+}
+
+// Editor resources (editor/resources/, copied next to the exe by a post-build
+// step) are found relative to the exe, not the working directory: asset paths
+// are working-directory relative, editor resources aren't
+std::filesystem::path ExecutableDirectory() {
+    wchar_t buffer[MAX_PATH] = {};
+    const DWORD length = GetModuleFileNameW(nullptr, buffer, MAX_PATH);
+    if (length == 0 || length >= MAX_PATH) return {};
+    return std::filesystem::path(buffer).parent_path();
+}
+
+// The icon font's path as UTF-8 (what ImGui's file functions take), or empty
+// when it's missing
+std::string IconFontPath() {
+    const std::filesystem::path path = ExecutableDirectory() / "resources" / "fonts" / "lucide.ttf";
+    std::error_code error;
+    if (!std::filesystem::is_regular_file(path, error)) return {};
+    const std::u8string utf8 = path.u8string();
+    return {reinterpret_cast<const char*>(utf8.data()), utf8.size()};
+}
+
+// Merges the icon glyphs into the font added just before this call, so a
+// label like ICON " Play" draws from one font
+bool MergeIconFont(const std::string& path, const float dpiScale) {
+    ImFontConfig cfg;
+    cfg.MergeMode        = true;
+    cfg.PixelSnapH       = true;
+    cfg.OversampleH      = 2;
+    cfg.OversampleV      = 2;
+    cfg.GlyphMinAdvanceX = kUiFontSize * dpiScale;        // icons line up in columns (menus, tree rows)
+    cfg.GlyphOffset      = ImVec2(0.0f, 2.0f * dpiScale); // sit on Segoe UI's baseline, not above it
+    return ImGui::GetIO().Fonts->AddFontFromFileTTF(path.c_str(), kUiFontSize * dpiScale, &cfg,
+                                                    EditorIcons::GlyphRanges()) != nullptr;
+}
+
+// Icon-only font for large icons. Not needed from ImGui 1.92 on: fonts are
+// rasterised on demand at any size there, so the merged icons scale cleanly
+ImFont* AddLargeIconFont(const std::string& path, const float dpiScale) {
+#if IMGUI_VERSION_NUM >= 19200
+    (void)path;
+    (void)dpiScale;
+    return nullptr;
+#else
+    ImFontConfig cfg;
+    cfg.OversampleH = 1; // big glyphs don't need oversampling, and it would quadruple their atlas space
+    cfg.OversampleV = 1;
+    cfg.PixelSnapH  = true;
+    return ImGui::GetIO().Fonts->AddFontFromFileTTF(path.c_str(), kLargeIconFontSize * dpiScale, &cfg,
+                                                    EditorIcons::GlyphRanges());
+#endif
 }
 
 void LoadFonts(float dpiScale) {
@@ -37,9 +107,20 @@ void LoadFonts(float dpiScale) {
 
     // The first font added is ImGui's default for the whole UI
     if (const char* path = FirstExisting(regular))
-        io.Fonts->AddFontFromFileTTF(path, 16.0f * dpiScale, &cfg);
+        io.Fonts->AddFontFromFileTTF(path, kUiFontSize * dpiScale, &cfg);
     else
         io.Fonts->AddFontDefault(); // fallback: ProggyClean
+
+    // Icons merge into the default font, so they must come right after it.
+    // Without the file the editor still starts; icons fall back to text labels.
+    const std::string iconPath = IconFontPath();
+    g_iconsLoaded   = !iconPath.empty() && MergeIconFont(iconPath, dpiScale);
+    g_largeIconFont = nullptr;
+    if (!g_iconsLoaded) {
+        static bool warned = false; // once, not on every font rebuild
+        if (!warned) Log::Warning("Editor icons: resources/fonts/lucide.ttf not found next to the editor - using text labels");
+        warned = true;
+    }
 
     // Dialog body text
     if (const char* path = FirstExisting(regular))
@@ -52,6 +133,9 @@ void LoadFonts(float dpiScale) {
     // Dialog headings
     if (const char* path = FirstExisting(bold))
         g_headingFont = io.Fonts->AddFontFromFileTTF(path, 24.0f * dpiScale, &cfg);
+
+    // Content Browser tiles and the drag preview
+    if (g_iconsLoaded) g_largeIconFont = AddLargeIconFont(iconPath, dpiScale);
 }
 
 void ApplyMetrics(ImGuiStyle& s) {
@@ -186,9 +270,11 @@ void ApplyEditorTheme(float dpiScale) {
     style.ScaleAllSizes(g_dpiScale);
 }
 
-ImFont* GetTitleFont()   { return g_titleFont; }
-ImFont* GetLargeFont()   { return g_largeFont; }
-ImFont* GetHeadingFont() { return g_headingFont; }
-float   GetDpiScale()  { return g_dpiScale; }
+ImFont* GetTitleFont()     { return g_titleFont; }
+ImFont* GetLargeFont()     { return g_largeFont; }
+ImFont* GetHeadingFont()   { return g_headingFont; }
+float   GetDpiScale()      { return g_dpiScale; }
+bool    IconsLoaded()      { return g_iconsLoaded; }
+ImFont* GetLargeIconFont() { return g_largeIconFont; }
 
 } // namespace nox::editor
