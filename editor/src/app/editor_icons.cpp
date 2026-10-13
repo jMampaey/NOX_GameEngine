@@ -1,19 +1,18 @@
 #include "editor_icons.hpp"
-#include "icons_lucide.hpp"
+#include "content_browser_model.hpp" // BrowserItemKind
 
 #include <algorithm>
-#include <cstdint>
-#include <vector>
 
 namespace nox::editor::EditorIcons {
 namespace {
 
     // Every icon the editor uses: its Lucide name (what component metadata
     // like .Icon("lightbulb") refers to) and its glyph. Adding an icon here is
-    // what puts it into the font atlas.
+    // what puts it into the font atlas; the named constants in the header
+    // must be in here too (a test checks it).
     struct IconEntry {
-        const char* name;
-        const char* glyph;
+        std::string_view name;
+        const char*      glyph;
     };
 
     constexpr IconEntry kIcons[] = {
@@ -30,7 +29,7 @@ namespace {
         {"trash-2",         ICON_LC_TRASH_2},
         {"x",               ICON_LC_X},
 
-        // File and edit menus
+        // File, Edit and Settings menus
         {"file",            ICON_LC_FILE},
         {"file-plus",       ICON_LC_FILE_PLUS},
         {"folder-open",     ICON_LC_FOLDER_OPEN},
@@ -68,37 +67,41 @@ namespace {
         {"lightbulb",       ICON_LC_LIGHTBULB},
     };
 
-    // First codepoint of a UTF-8 string (the icon literals are one codepoint each)
-    uint32_t DecodeUtf8(const char* text) {
-        const auto* s = reinterpret_cast<const unsigned char*>(text);
-        if (s[0] < 0x80) return s[0];
-        if ((s[0] & 0xE0) == 0xC0) return ((s[0] & 0x1Fu) << 6) | (s[1] & 0x3Fu);
-        if ((s[0] & 0xF0) == 0xE0) return ((s[0] & 0x0Fu) << 12) | ((s[1] & 0x3Fu) << 6) | (s[2] & 0x3Fu);
-        return ((s[0] & 0x07u) << 18) | ((s[1] & 0x3Fu) << 12) | ((s[2] & 0x3Fu) << 6) | (s[3] & 0x3Fu);
-    }
-
 } // namespace
 
-const ImWchar* GlyphRanges() {
-    static const std::vector<ImWchar> ranges = [] {
-        std::vector<uint32_t> codepoints;
-        for (const IconEntry& icon : kIcons) codepoints.push_back(DecodeUtf8(icon.glyph));
-        std::sort(codepoints.begin(), codepoints.end());
-        codepoints.erase(std::unique(codepoints.begin(), codepoints.end()), codepoints.end());
+const char* ForAssetKind(const BrowserItemKind kind) {
+    switch (kind) {
+        case BrowserItemKind::Folder:   return ICON_LC_FOLDER;
+        case BrowserItemKind::Mesh:     return ICON_LC_BOX;
+        case BrowserItemKind::Texture:  return ICON_LC_IMAGE;
+        case BrowserItemKind::Scene:    return ICON_LC_MAP;
+        case BrowserItemKind::Material: return ICON_LC_PALETTE;
+    }
+    return nullptr; // not a BrowserItemKind value
+}
 
-        // One [first, last] pair per run of consecutive codepoints, then 0
-        std::vector<ImWchar> out;
-        for (size_t i = 0; i < codepoints.size();) {
-            size_t end = i;
-            while (end + 1 < codepoints.size() && codepoints[end + 1] == codepoints[end] + 1) ++end;
-            out.push_back(static_cast<ImWchar>(codepoints[i]));
-            out.push_back(static_cast<ImWchar>(codepoints[end]));
-            i = end + 1;
-        }
-        out.push_back(0);
-        return out;
-    }();
-    return ranges.data();
+const char* ByName(const std::string_view name) {
+    for (const IconEntry& icon : kIcons)
+        if (icon.name == name) return icon.glyph;
+    return nullptr;
+}
+
+std::vector<uint32_t> Codepoints() {
+    std::vector<uint32_t> codepoints;
+    codepoints.reserve(std::size(kIcons));
+    for (const IconEntry& icon : kIcons) codepoints.push_back(CodepointOf(icon.glyph));
+    std::sort(codepoints.begin(), codepoints.end());
+    codepoints.erase(std::unique(codepoints.begin(), codepoints.end()), codepoints.end());
+    return codepoints;
+}
+
+uint32_t CodepointOf(const char* glyph) {
+    if (!glyph || !glyph[0]) return 0;
+    const auto* s = reinterpret_cast<const unsigned char*>(glyph);
+    if (s[0] < 0x80) return s[0];
+    if ((s[0] & 0xE0) == 0xC0) return ((s[0] & 0x1Fu) << 6) | (s[1] & 0x3Fu);
+    if ((s[0] & 0xF0) == 0xE0) return ((s[0] & 0x0Fu) << 12) | ((s[1] & 0x3Fu) << 6) | (s[2] & 0x3Fu);
+    return ((s[0] & 0x07u) << 18) | ((s[1] & 0x3Fu) << 12) | ((s[2] & 0x3Fu) << 6) | (s[3] & 0x3Fu);
 }
 
 } // namespace nox::editor::EditorIcons

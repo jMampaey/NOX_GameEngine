@@ -4,6 +4,7 @@
 
 #include <filesystem>
 #include <string>
+#include <vector>
 #include <imgui.h>
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -62,6 +63,26 @@ std::string IconFontPath() {
     return {reinterpret_cast<const char*>(utf8.data()), utf8.size()};
 }
 
+// Zero-terminated ImGui glyph ranges covering exactly the editor's icons
+// (EditorIcons::Codepoints), so the atlas holds those glyphs and not the
+// whole font. Static: ImFontConfig keeps the pointer until the atlas is built.
+const ImWchar* IconGlyphRanges() {
+    static const std::vector<ImWchar> ranges = [] {
+        const std::vector<uint32_t> codepoints = EditorIcons::Codepoints(); // sorted, unique
+        std::vector<ImWchar> out;
+        for (size_t i = 0; i < codepoints.size();) {
+            size_t end = i; // one [first, last] pair per run of consecutive codepoints
+            while (end + 1 < codepoints.size() && codepoints[end + 1] == codepoints[end] + 1) ++end;
+            out.push_back(static_cast<ImWchar>(codepoints[i]));
+            out.push_back(static_cast<ImWchar>(codepoints[end]));
+            i = end + 1;
+        }
+        out.push_back(0);
+        return out;
+    }();
+    return ranges.data();
+}
+
 // Merges the icon glyphs into the font added just before this call, so a
 // label like ICON " Play" draws from one font
 bool MergeIconFont(const std::string& path, const float dpiScale) {
@@ -73,7 +94,7 @@ bool MergeIconFont(const std::string& path, const float dpiScale) {
     cfg.GlyphMinAdvanceX = kUiFontSize * dpiScale;        // icons line up in columns (menus, tree rows)
     cfg.GlyphOffset      = ImVec2(0.0f, 2.0f * dpiScale); // sit on Segoe UI's baseline, not above it
     return ImGui::GetIO().Fonts->AddFontFromFileTTF(path.c_str(), kUiFontSize * dpiScale, &cfg,
-                                                    EditorIcons::GlyphRanges()) != nullptr;
+                                                    IconGlyphRanges()) != nullptr;
 }
 
 // Icon-only font for large icons. Not needed from ImGui 1.92 on: fonts are
@@ -89,7 +110,7 @@ ImFont* AddLargeIconFont(const std::string& path, const float dpiScale) {
     cfg.OversampleV = 1;
     cfg.PixelSnapH  = true;
     return ImGui::GetIO().Fonts->AddFontFromFileTTF(path.c_str(), kLargeIconFontSize * dpiScale, &cfg,
-                                                    EditorIcons::GlyphRanges());
+                                                    IconGlyphRanges());
 #endif
 }
 

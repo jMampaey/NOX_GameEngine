@@ -1,23 +1,92 @@
 #pragma once
 
-#include <imgui.h> // ImWchar
+#include "icons_lucide.hpp"
+
+#include <cstdint>
+#include <string_view>
+#include <vector>
+
+enum class BrowserItemKind : uint8_t; // content_browser_model.hpp
 
 // Editor icons (roadmap: Editor icons).
 //
 // Icons are glyphs from the Lucide icon font (editor/resources/fonts/lucide.ttf),
 // merged into ImGui's default font by editor_theme.cpp. Panels never use raw
-// ICON_LC_* codepoints: they go through the names and helpers here, so the icon
-// set can be swapped by changing editor_icons.cpp and the generated header only.
+// ICON_LC_* codepoints: they use the names and lookups here, so the icon set
+// can be swapped by changing this file, editor_icons.cpp and the generated
+// header only.
 //
-// Step 1 (font loading) only needs the glyph ranges; the named icons and
-// lookups (Play, ForAssetKind, ByName, ...) come in step 2.
+// Every value is a UTF-8 string, so it goes straight into a label:
+//     ImGui::Button(std::format("{} Play", EditorIcons::Play).c_str());
+// Check nox::editor::IconsLoaded() (editor_theme.hpp) first: without the font
+// file the glyphs would draw as '?', so callers keep their text labels.
+//
+// Large icons (Content Browser tiles) use the same strings, drawn with
+// GetLargeIconFont() from editor_theme.hpp.
+//
+// No ImGui in here, so the mapping is unit-tested without an ImGui context.
 
 namespace nox::editor::EditorIcons {
 
-    // Zero-terminated ImGui glyph ranges covering exactly the icons the editor
-    // uses (every entry in editor_icons.cpp's icon table), so the font atlas
-    // only holds those glyphs instead of the whole font. Built once; the
-    // pointer stays valid for the program's lifetime, as ImFontConfig needs.
-    const ImWchar* GlyphRanges();
+    // ── Fixed UI icons ─────────────────────────────────────────────────────
+    // Each one is also in the icon table in editor_icons.cpp (a test checks
+    // it), which is what puts its glyph into the font atlas.
+
+    // Play toolbar
+    inline constexpr const char* Play  = ICON_LC_PLAY;
+    inline constexpr const char* Pause = ICON_LC_PAUSE;
+    inline constexpr const char* Stop  = ICON_LC_SQUARE;
+
+    // Gizmo toolbar
+    inline constexpr const char* Move   = ICON_LC_MOVE_3D;
+    inline constexpr const char* Rotate = ICON_LC_ROTATE_3D;
+    inline constexpr const char* Scale  = ICON_LC_SCALE_3D;
+    inline constexpr const char* World  = ICON_LC_GLOBE;
+    inline constexpr const char* Local  = ICON_LC_BOX;
+
+    // Navigation
+    inline constexpr const char* Back         = ICON_LC_ARROW_LEFT;
+    inline constexpr const char* Forward      = ICON_LC_ARROW_RIGHT;
+    inline constexpr const char* ChevronRight = ICON_LC_CHEVRON_RIGHT;
+    inline constexpr const char* ChevronDown  = ICON_LC_CHEVRON_DOWN;
+
+    // Actions
+    inline constexpr const char* Add       = ICON_LC_PLUS;
+    inline constexpr const char* Import    = ICON_LC_IMPORT;
+    inline constexpr const char* Search    = ICON_LC_SEARCH;
+    inline constexpr const char* Rename    = ICON_LC_PENCIL;
+    inline constexpr const char* Duplicate = ICON_LC_COPY;
+    inline constexpr const char* Delete    = ICON_LC_TRASH_2;
+    inline constexpr const char* Close     = ICON_LC_X;
+
+    // File, Edit and Settings menus
+    inline constexpr const char* NewFile  = ICON_LC_FILE_PLUS;
+    inline constexpr const char* Open     = ICON_LC_FOLDER_OPEN;
+    inline constexpr const char* Save     = ICON_LC_SAVE;
+    inline constexpr const char* Undo     = ICON_LC_UNDO_2;
+    inline constexpr const char* Redo     = ICON_LC_REDO_2;
+    inline constexpr const char* Settings = ICON_LC_SETTINGS;
+
+    // An entity with no component that declares an icon (Scene Tree), and
+    // the fallback for unknown component icon names
+    inline constexpr const char* Entity = ICON_LC_SQUARE_DASHED;
+
+    // ── Lookups ────────────────────────────────────────────────────────────
+
+    // The icon for a Content Browser item kind; never nullptr for a valid kind
+    const char* ForAssetKind(BrowserItemKind kind);
+
+    // The icon with this Lucide name ("lightbulb", "move-3d"), as component
+    // metadata names it (.Icon("lightbulb")), or nullptr when the editor's
+    // icon table doesn't have it. Only names in the table work: the font
+    // atlas holds only those glyphs.
+    const char* ByName(std::string_view name);
+
+    // Every icon codepoint the editor uses, sorted and without duplicates.
+    // editor_theme.cpp turns this into the font's glyph ranges.
+    std::vector<uint32_t> Codepoints();
+
+    // The codepoint of a one-glyph UTF-8 string (an icon), 0 for nullptr or ""
+    uint32_t CodepointOf(const char* glyph);
 
 } // namespace nox::editor::EditorIcons
