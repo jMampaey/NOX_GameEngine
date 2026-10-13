@@ -148,8 +148,8 @@ struct vec2 {
         };
 
         struct {
-            float u; ///< Alias of #x, for texture coordinates.
-            float v; ///< Alias of #y, for texture coordinates.
+            float u; ///< Alias of x, for texture coordinates.
+            float v; ///< Alias of y, for texture coordinates.
         };
     };
 
@@ -218,9 +218,9 @@ struct vec3 {
         };
 
         struct {
-            float r; ///< Alias of #x, for colours.
-            float g; ///< Alias of #y, for colours.
-            float b; ///< Alias of #z, for colours.
+            float r; ///< Alias of x, for colours.
+            float g; ///< Alias of y, for colours.
+            float b; ///< Alias of z, for colours.
         };
     };
 
@@ -297,10 +297,10 @@ struct vec4 {
         };
 
         struct {
-            float r; ///< Alias of #x, for colours.
-            float g; ///< Alias of #y, for colours.
-            float b; ///< Alias of #z, for colours.
-            float a; ///< Alias of #w, for colours.
+            float r; ///< Alias of x, for colours.
+            float g; ///< Alias of y, for colours.
+            float b; ///< Alias of z, for colours.
+            float a; ///< Alias of w, for colours.
         };
     };
 
@@ -387,7 +387,7 @@ struct mat4 {
 
 /// How IRenderer::DrawOutline draws a selection outline.
 ///
-/// A band of #widthPixels around the meshes' silhouette, in #color. Where the
+/// A band of widthPixels around the meshes' silhouette, in #color. Where the
 /// outline runs behind other geometry, its alpha is multiplied by #hiddenAlpha.
 struct OutlineStyle {
     vec4  color       = {0.34f, 0.61f, 1.f, 1.f}; ///< Outline colour (RGBA).
@@ -499,7 +499,7 @@ using CharacterControllerComponent = CharacterControllerDesc;
 /// It writes the camera entity's **local** transform, so the camera must be a
 /// root entity.
 ///
-/// Game code reads #yaw to move relative to the camera:
+/// Game code reads yaw to move relative to the camera:
 /// @code
 /// forward = (-sin(yaw), 0, -cos(yaw));
 /// right   = ( cos(yaw), 0, -sin(yaw));
