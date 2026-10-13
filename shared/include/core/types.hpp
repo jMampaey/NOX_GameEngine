@@ -2,194 +2,247 @@
 #pragma warning(disable: 4201) // nameless struct/union — used for vec swizzle aliases
 #include <cstdint>
 
-// Permanent asset identity (Phase 13) — components and materials hold
-// AssetIDs, never runtime handles (Phase 14, Decision 2)
+// Permanent asset identity — components and materials hold AssetIDs, never
+// runtime handles
 #include "asset_id.hpp"
 #include "entity_uuid.hpp"
 
-// ── Primitive types ────────────────────────────────────────────────────────
+/// @file
+/// Basic engine types shared across every module: IDs and handles, vectors
+/// and matrices, physics enums, and the POD descriptions stored on entities.
+///
+/// Everything here is plain data and safe to pass across DLL boundaries.
 
+/// @name Entities and errors
+/// @{
+
+/// Runtime slot of an entity in the ECS.
+///
+/// Changes whenever an entity is destroyed and recreated; use EntityUUID for a
+/// permanent identity.
 using EntityID = uint32_t;
+
+/// The invalid entity.
 constexpr auto INVALID_ENTITY = UINT32_MAX;
 
+/// General-purpose error codes.
 enum class ErrorCode : uint32_t {
-    ok = 0,
-    unknown = 1,
-    invalid_arg = 2,
-    not_found = 3,
-    out_of_memory = 4
+    ok = 0,            ///< No error.
+    unknown = 1,       ///< Unspecified failure.
+    invalid_arg = 2,   ///< An argument was invalid.
+    not_found = 3,     ///< Something that was looked up doesn't exist.
+    out_of_memory = 4  ///< An allocation failed.
 };
 
-// ── Mesh types ─────────────────────────────────────────────────────────────
-// Opaque handle returned by IRenderer::UploadMesh.
-// UINT32_MAX means invalid/unloaded.
+/// @}
 
+/// @name Renderer handles
+/// Opaque runtime handles. They change on every hot reload and are never
+/// written to disk; files store AssetIDs instead.
+/// @{
+
+/// A mesh on the GPU, returned by IRenderer::UploadMesh.
 using MeshHandle = uint32_t;
+/// The invalid / unloaded mesh.
 constexpr auto INVALID_MESH = UINT32_MAX;
 
-// ── View types ─────────────────────────────────────────────────────────────
-// Opaque handle returned by IRenderer::CreateView: one offscreen render target
-// (colour + depth) that a panel samples, e.g. the Scene view and the Game view.
-// UINT32_MAX means invalid. The renderer creates DEFAULT_VIEW itself in Init;
-// the legacy *Offscreen calls operate on it.
-
+/// An offscreen render target (colour + depth) that a panel samples, e.g. the
+/// Scene view or the Game view. Returned by IRenderer::CreateView.
 using ViewHandle = uint32_t;
+/// The invalid view.
 constexpr auto INVALID_VIEW = UINT32_MAX;
+/// The view the renderer creates itself in Init; the legacy *Offscreen calls use it.
 constexpr ViewHandle DEFAULT_VIEW = 0;
 
-// ── Texture types ──────────────────────────────────────────────────────────
-// Opaque handle returned by IRenderer::UploadTexture.
-// UINT32_MAX means invalid/unloaded.
-
+/// A texture on the GPU, returned by IRenderer::UploadTexture.
 using TextureHandle = uint32_t;
+/// The invalid / unloaded texture.
 constexpr auto INVALID_TEXTURE = UINT32_MAX;
 
-// Vertex layout: position + normal + UV + packed RGBA colour.
-// Matches the input layout declared in the D3D12 PSO.
-// NOTE: bumping this layout requires incrementing NOX_MESH_VERSION in nox_mesh.hpp.
+/// @}
+
+/// Vertex layout: position, normal, UV and packed RGBA colour.
+///
+/// Matches the input layout declared in the D3D12 PSO.
+/// @warning Changing this layout requires incrementing NOX_MESH_VERSION in nox_mesh.hpp.
 struct Vertex {
-    float position[3]; // object-space XYZ
-    float normal[3]; // object-space normal
-    float uv[2]; // texture coordinates (U, V)
-    uint32_t colour; // RGBA8 packed — use PackRGBA() from math.hpp
+    float position[3]; ///< Object-space XYZ.
+    float normal[3];   ///< Object-space normal.
+    float uv[2];       ///< Texture coordinates (U, V).
+    uint32_t colour;   ///< RGBA8 packed; use PackRGBA() from math.hpp.
 };
 
-// ── Material ───────────────────────────────────────────────────────────────
-// Passed to IRenderer::DrawMesh to control surface appearance.
-// texture — handle returned by IRenderer::UploadTexture, or INVALID_TEXTURE
-//           to use the white 1x1 fallback (mesh renders with tint colour only).
-// tint    — RGBA8 packed multiplier applied to the texture sample in the PS.
-//           0xFFFFFFFF (white) = no tint; use PackRGBA() from math.hpp.
+/// Surface appearance for IRenderer::DrawMesh.
 struct Material {
+    /// Texture from IRenderer::UploadTexture, or INVALID_TEXTURE for the white
+    /// 1x1 fallback (the mesh renders with the tint colour only).
     TextureHandle texture = INVALID_TEXTURE;
+    /// RGBA8 packed multiplier applied to the texture sample in the pixel
+    /// shader. 0xFFFFFFFF (white) is no tint; use PackRGBA() from math.hpp.
     uint32_t tint = 0xFFFFFFFF;
 };
 
-// ── Physics shape types ─────────────────────────────────────────────────────
-// Shared by IPhysics (bodies) and IScene (RigidBodyComponent), so the scene
-// interface doesn't have to include the physics interface.
+/// @name Physics
+/// Shared by IPhysics (bodies) and IScene (RigidBodyComponent), so the scene
+/// interface doesn't have to include the physics interface.
+/// @{
 
+/// Collider shape.
 enum class ShapeType : uint32_t {
-    Box,
-    Sphere,
-    Capsule
+    Box,     ///< Box with half-extents per axis.
+    Sphere,  ///< Sphere with a radius.
+    Capsule  ///< Capsule along local Y: radius plus half height of the cylinder part.
 };
 
-// How a body participates in the simulation.
-//   Static    — never moves
-//   Dynamic   — driven by forces, gravity and collisions
-//   Kinematic — moved only by SetVelocity / SetTransform, pushes dynamic
-//               bodies but is not pushed back
+/// How a body takes part in the simulation.
 enum class MotionType : uint32_t {
-    Static,
-    Dynamic,
-    Kinematic
+    Static,    ///< Never moves.
+    Dynamic,   ///< Driven by forces, gravity and collisions.
+    Kinematic  ///< Moved only by SetVelocity / SetTransform; pushes dynamic bodies but isn't pushed back.
 };
 
-// ── Collision layers (Phase 29, Decision 6) ────────────────────────────────
-// A fixed set; the collision matrix lives in the physics module.
-//   World     — static level geometry
-//   Dynamic   — moving props (dynamic and kinematic bodies)
-//   Character — character controllers
-//   Enemy     — reserved for enemies
-//   Trigger   — reserved for trigger volumes (backlog)
-//   Auto      — not a real layer: "pick from the motion type" (Static → World,
-//               anything else → Dynamic). The default, so scenes saved before
-//               Phase 29 load unchanged. Queries never see it.
+/// Collision layer. A fixed set; the collision matrix lives in the physics module.
 enum class CollisionLayer : uint32_t {
-    World,
-    Dynamic,
-    Character,
-    Enemy,
-    Trigger,
+    World,     ///< Static level geometry.
+    Dynamic,   ///< Moving props (dynamic and kinematic bodies).
+    Character, ///< Character controllers.
+    Enemy,     ///< Reserved for enemies.
+    Trigger,   ///< Reserved for trigger volumes.
+    /// Not a real layer: "pick from the motion type" (Static becomes World,
+    /// anything else Dynamic). The default, so older scenes load unchanged.
+    /// Queries never see it; see ResolveLayer().
     Auto
 };
 
-constexpr uint32_t COLLISION_LAYER_COUNT = 5; // real layers, Auto excluded
+/// Number of real collision layers (Auto excluded).
+constexpr uint32_t COLLISION_LAYER_COUNT = 5;
 
-// One bit per CollisionLayer, for queries
+/// One bit per CollisionLayer, for queries.
 using LayerMask = uint32_t;
+
+/// Returns the mask bit for a layer.
+/// @param layer A real layer (not Auto).
+/// @return `1 << layer`.
 constexpr LayerMask LayerBit(const CollisionLayer layer) { return 1u << static_cast<uint32_t>(layer); }
+
+/// A mask that includes every real layer.
 constexpr LayerMask LAYER_MASK_ALL = (1u << COLLISION_LAYER_COUNT) - 1u;
 
-// Resolves Auto; real layers are returned as they are
+/// Resolves CollisionLayer::Auto from a body's motion type.
+/// @param layer  The configured layer.
+/// @param motion The body's motion type.
+/// @return @p layer itself for a real layer; for Auto, World if static, otherwise Dynamic.
 constexpr CollisionLayer ResolveLayer(const CollisionLayer layer, const MotionType motion) {
     if (layer != CollisionLayer::Auto) return layer;
     return motion == MotionType::Static ? CollisionLayer::World : CollisionLayer::Dynamic;
 }
 
-// ── Math types ─────────────────────────────────────────────────────────────
-// Plain POD structs — safe to pass across DLL boundaries.
+/// @}
 
+/// 2D vector. Plain POD; components can also be read as `u`/`v`.
 struct vec2 {
     union {
         struct {
-            float x, y;
+            float x; ///< X component.
+            float y; ///< Y component.
         };
 
         struct {
-            float u, v;
+            float u; ///< Alias of `x`, for texture coordinates.
+            float v; ///< Alias of `y`, for texture coordinates.
         };
     };
 
+    /// Zero vector.
     vec2() : x(0.f), y(0.f) {}
+    /// @param x X component.
+    /// @param y Y component.
     vec2(const float x, const float y) : x(x), y(y) {}
 
+    /// @param o Vector to add. @return Component-wise sum.
     vec2 operator+(const vec2& o) const { return {x + o.x, y + o.y}; }
+    /// @param o Vector to subtract. @return Component-wise difference.
     vec2 operator-(const vec2& o) const { return {x - o.x, y - o.y}; }
+    /// @param s Scale factor. @return This vector scaled by @p s.
     vec2 operator*(const float s) const { return {x * s, y * s}; }
+    /// @param s Divisor. @return This vector divided by @p s.
     vec2 operator/(const float s) const { return {x / s, y / s}; }
 
+    /// @param o Vector to add. @return This vector.
     vec2& operator+=(const vec2& o) {
         x += o.x;
         y += o.y;
         return *this;
     }
 
+    /// @param o Vector to subtract. @return This vector.
     vec2& operator-=(const vec2& o) {
         x -= o.x;
         y -= o.y;
         return *this;
     }
 
+    /// @param s Scale factor. @return This vector.
     vec2& operator*=(const float s) {
         x *= s;
         y *= s;
         return *this;
     }
 
+    /// @param s Divisor. @return This vector.
     vec2& operator/=(const float s) {
         x /= s;
         y /= s;
         return *this;
     }
 
+    /// @param o Vector to compare with. @return True if all components are exactly equal.
     bool operator==(const vec2& o) const { return x == o.x && y == o.y; }
+    /// @param o Vector to compare with. @return True if any component differs.
     bool operator!=(const vec2& o) const { return !(*this == o); }
 };
 
+/// Scales a vector, with the scalar on the left.
+/// @param s Scale factor.
+/// @param v Vector.
+/// @return `v * s`.
 inline vec2 operator*(const float s, const vec2& v) { return v * s; }
 
+/// 3D vector. Plain POD; components can also be read as `r`/`g`/`b` for colours.
 struct vec3 {
     union {
         struct {
-            float x, y, z;
+            float x; ///< X component.
+            float y; ///< Y component.
+            float z; ///< Z component.
         };
 
         struct {
-            float r, g, b;
+            float r; ///< Alias of `x`, for colours.
+            float g; ///< Alias of `y`, for colours.
+            float b; ///< Alias of `z`, for colours.
         };
     };
 
+    /// Zero vector.
     vec3() : x(0.f), y(0.f), z(0.f) {}
+    /// @param x X component.
+    /// @param y Y component.
+    /// @param z Z component.
     vec3(const float x, const float y, const float z) : x(x), y(y), z(z) {}
 
+    /// @param o Vector to add. @return Component-wise sum.
     vec3 operator+(const vec3& o) const { return {x + o.x, y + o.y, z + o.z}; }
+    /// @param o Vector to subtract. @return Component-wise difference.
     vec3 operator-(const vec3& o) const { return {x - o.x, y - o.y, z - o.z}; }
+    /// @param s Scale factor. @return This vector scaled by @p s.
     vec3 operator*(const float s) const { return {x * s, y * s, z * s}; }
+    /// @param s Divisor. @return This vector divided by @p s.
     vec3 operator/(const float s) const { return {x / s, y / s, z / s}; }
+    /// @return The negated vector.
     vec3 operator-() const { return {-x, -y, -z}; }
 
+    /// @param o Vector to add. @return This vector.
     vec3& operator+=(const vec3& o) {
         x += o.x;
         y += o.y;
@@ -197,6 +250,7 @@ struct vec3 {
         return *this;
     }
 
+    /// @param o Vector to subtract. @return This vector.
     vec3& operator-=(const vec3& o) {
         x -= o.x;
         y -= o.y;
@@ -204,6 +258,7 @@ struct vec3 {
         return *this;
     }
 
+    /// @param s Scale factor. @return This vector.
     vec3& operator*=(const float s) {
         x *= s;
         y *= s;
@@ -211,6 +266,7 @@ struct vec3 {
         return *this;
     }
 
+    /// @param s Divisor. @return This vector.
     vec3& operator/=(const float s) {
         x /= s;
         y /= s;
@@ -218,32 +274,56 @@ struct vec3 {
         return *this;
     }
 
+    /// @param o Vector to compare with. @return True if all components are exactly equal.
     bool operator==(const vec3& o) const { return x == o.x && y == o.y && z == o.z; }
+    /// @param o Vector to compare with. @return True if any component differs.
     bool operator!=(const vec3& o) const { return !(*this == o); }
 };
 
+/// Scales a vector, with the scalar on the left.
+/// @param s Scale factor.
+/// @param v Vector.
+/// @return `v * s`.
 inline vec3 operator*(const float s, const vec3& v) { return v * s; }
 
+/// 4D vector. Plain POD; components can also be read as `r`/`g`/`b`/`a` for colours.
 struct vec4 {
     union {
         struct {
-            float x, y, z, w;
+            float x; ///< X component.
+            float y; ///< Y component.
+            float z; ///< Z component.
+            float w; ///< W component.
         };
 
         struct {
-            float r, g, b, a;
+            float r; ///< Alias of `x`, for colours.
+            float g; ///< Alias of `y`, for colours.
+            float b; ///< Alias of `z`, for colours.
+            float a; ///< Alias of `w`, for colours.
         };
     };
 
+    /// Zero vector.
     vec4() : x(0.f), y(0.f), z(0.f), w(0.f) {}
+    /// @param x X component.
+    /// @param y Y component.
+    /// @param z Z component.
+    /// @param w W component.
     vec4(const float x, const float y, const float z, const float w) : x(x), y(y), z(z), w(w) {}
 
+    /// @param o Vector to add. @return Component-wise sum.
     vec4 operator+(const vec4& o) const { return {x + o.x, y + o.y, z + o.z, w + o.w}; }
+    /// @param o Vector to subtract. @return Component-wise difference.
     vec4 operator-(const vec4& o) const { return {x - o.x, y - o.y, z - o.z, w - o.w}; }
+    /// @param s Scale factor. @return This vector scaled by @p s.
     vec4 operator*(const float s) const { return {x * s, y * s, z * s, w * s}; }
+    /// @param s Divisor. @return This vector divided by @p s.
     vec4 operator/(const float s) const { return {x / s, y / s, z / s, w / s}; }
+    /// @return The negated vector.
     vec4 operator-() const { return {-x, -y, -z, -w}; }
 
+    /// @param o Vector to add. @return This vector.
     vec4& operator+=(const vec4& o) {
         x += o.x;
         y += o.y;
@@ -252,6 +332,7 @@ struct vec4 {
         return *this;
     }
 
+    /// @param o Vector to subtract. @return This vector.
     vec4& operator-=(const vec4& o) {
         x -= o.x;
         y -= o.y;
@@ -260,6 +341,7 @@ struct vec4 {
         return *this;
     }
 
+    /// @param s Scale factor. @return This vector.
     vec4& operator*=(const float s) {
         x *= s;
         y *= s;
@@ -268,6 +350,7 @@ struct vec4 {
         return *this;
     }
 
+    /// @param s Divisor. @return This vector.
     vec4& operator/=(const float s) {
         x /= s;
         y /= s;
@@ -276,155 +359,183 @@ struct vec4 {
         return *this;
     }
 
+    /// @param o Vector to compare with. @return True if all components are exactly equal.
     bool operator==(const vec4& o) const { return x == o.x && y == o.y && z == o.z && w == o.w; }
+    /// @param o Vector to compare with. @return True if any component differs.
     bool operator!=(const vec4& o) const { return !(*this == o); }
 };
 
+/// Scales a vector, with the scalar on the left.
+/// @param s Scale factor.
+/// @param v Vector.
+/// @return `v * s`.
 inline vec4 operator*(const float s, const vec4& v) { return v * s; }
 
+/// 4x4 matrix, row-major (D3D convention, row vectors). Plain POD.
 struct mat4 {
-    float m[4][4];
+    float m[4][4]; ///< Elements as `m[row][column]`.
 
+    /// @param o Matrix to compare with. @return True if all 16 elements are exactly equal.
     bool operator==(const mat4& o) const {
         for (auto r = 0; r < 4; ++r) for (auto c = 0; c < 4; ++c) if (m[r][c] != o.m[r][c]) return false;
         return true;
     }
 
+    /// @param o Matrix to compare with. @return True if any element differs.
     bool operator!=(const mat4& o) const { return !(*this == o); }
 };
 
-// ── OutlineStyle ───────────────────────────────────────────────────────────
-// How IRenderer::DrawOutline draws a selection outline: a band of widthPixels
-// around the meshes' silhouette, in color. Where the outline runs behind other
-// geometry its alpha is multiplied by hiddenAlpha (0 = don't show it there).
+/// How IRenderer::DrawOutline draws a selection outline.
+///
+/// A band of #widthPixels around the meshes' silhouette, in #color. Where the
+/// outline runs behind other geometry, its alpha is multiplied by #hiddenAlpha.
 struct OutlineStyle {
-    vec4  color       = {0.34f, 0.61f, 1.f, 1.f};
-    float widthPixels = 2.f;
-    float hiddenAlpha = 0.35f;
+    vec4  color       = {0.34f, 0.61f, 1.f, 1.f}; ///< Outline colour (RGBA).
+    float widthPixels = 2.f;                      ///< Band width in pixels, constant at any distance.
+    float hiddenAlpha = 0.35f;                    ///< Alpha multiplier behind geometry; 0 hides it there.
 };
 
-// ── CameraDesc ─────────────────────────────────────────────────────────────
-// A camera's lens settings, stored on an entity (CameraComponent) and in scene
-// files. Position and orientation come from the entity's world transform: the
-// camera looks down the entity's local -Z axis with +Y up — the same as
-// EditorCamera at zero yaw/pitch (see camera_math.hpp). Scale is ignored.
-// primary: the Game view (and game.dll) uses the primary camera; with several,
-// IScene::GetPrimaryCamera returns the one with the lowest EntityID.
-// NOTE: POD struct — safe to pass across DLL boundaries.
+/// A camera's lens settings, stored on an entity (CameraComponent) and in scene files.
+///
+/// Position and orientation come from the entity's world transform: the camera
+/// looks down the entity's local -Z axis with +Y up, the same as EditorCamera
+/// at zero yaw and pitch (see camera_math.hpp). Scale is ignored.
 struct CameraDesc {
-    float fovYDegrees = 60.f;
-    float nearPlane   = 0.1f;
-    float farPlane    = 1000.f;
+    float fovYDegrees = 60.f;   ///< Vertical field of view in degrees.
+    float nearPlane   = 0.1f;   ///< Near clip distance.
+    float farPlane    = 1000.f; ///< Far clip distance.
+    /// The Game view (and game.dll) uses the primary camera. With several,
+    /// IScene::GetPrimaryCamera returns the one with the lowest EntityID.
     bool  primary     = true;
 };
 
-// ── RigidBodyDesc ──────────────────────────────────────────────────────────
-// A rigidbody's authored settings, stored on an entity (RigidBodyComponent)
-// and in scene files. No position or rotation: those come from the entity's
-// transform when the body is created (PhysicsSync, Play mode).
-// Fill only the fields relevant to the shape:
-//   Box     — halfExtents
-//   Sphere  — radius
-//   Capsule — radius, halfHeight (half the cylinder part)
-// mass is ignored for static bodies.
-// layer: Auto picks World for static bodies, Dynamic for the rest (Phase 29).
-// NOTE: POD struct — safe to pass across DLL boundaries.
+/// A rigidbody's authored settings, stored on an entity (RigidBodyComponent) and in scene files.
+///
+/// No position or rotation: those come from the entity's transform when the
+/// body is created (PhysicsSync, Play mode). Fill only the fields relevant to the shape:
+/// - Box: #halfExtents
+/// - Sphere: #radius
+/// - Capsule: #radius, #halfHeight
 struct RigidBodyDesc {
-    ShapeType      shape       = ShapeType::Box;
-    MotionType     motion      = MotionType::Dynamic;
-    vec3           halfExtents = {0.5f, 0.5f, 0.5f};
-    float          radius      = 0.5f;
-    float          halfHeight  = 0.5f;
-    float          mass        = 1.f;
-    CollisionLayer layer       = CollisionLayer::Auto;
+    ShapeType      shape       = ShapeType::Box;          ///< Collider shape.
+    MotionType     motion      = MotionType::Dynamic;     ///< How the body moves.
+    vec3           halfExtents = {0.5f, 0.5f, 0.5f};      ///< Box only: half size per axis.
+    float          radius      = 0.5f;                    ///< Sphere and Capsule.
+    float          halfHeight  = 0.5f;                    ///< Capsule only: half the cylinder part.
+    float          mass        = 1.f;                     ///< Ignored for static bodies.
+    CollisionLayer layer       = CollisionLayer::Auto;    ///< Auto picks World for static bodies, Dynamic for the rest.
 };
 
-// ── CharacterControllerDesc (Phase 29, Step 3) ─────────────────────────────
-// A kinematic character (nox.CharacterController): a capsule moved by
-// velocity that collides, slides along walls, climbs steps and sticks to the
-// floor. While playing, CharacterSync (PhysicsSync) creates one per ROOT
-// entity with the component and moves it in every fixed physics step; the
-// entity's position follows it (feet = the entity's position).
-//
-// Game code drives it through the component (Decision 3), in Update:
-//     if (auto* cc = scene->Get<CharacterControllerComponent>(player)) {
-//         cc->moveVelocity = {x, 0.f, z};          // horizontal, m/s
-//         if (jumpPressed) cc->jumpSpeed = 7.f;    // jumps on the next step if grounded
-//         bool onGround = cc->grounded;
-//     }
-// The runtime fields are Transient: hidden in the Inspector, never saved in
-// .noxscene, kept across a game.dll hot reload.
-//
-// The component name lives here, next to the struct, so game.dll and
-// engine.systems can use scene->Get<CharacterControllerComponent>() without
-// including engine.scene's headers (NOX_ENGINE_COMPONENT_FIELDS, Phase 29).
-// NOTE: POD struct — safe to pass across DLL boundaries.
+/// A kinematic character controller (nox.CharacterController).
+///
+/// A capsule moved by velocity that collides, slides along walls, climbs
+/// steps and sticks to the floor. While playing, PhysicsSync creates one per
+/// root entity with the component and moves it in every fixed physics step;
+/// the entity's position follows it (feet = the entity's position).
+///
+/// Game code drives it through the component, in Update:
+/// @code
+/// if (auto* cc = scene->Get<CharacterControllerComponent>(player)) {
+///     cc->moveVelocity = {x, 0.f, z};          // horizontal, m/s
+///     if (jumpPressed) cc->jumpSpeed = 7.f;    // jumps on the next step if grounded
+///     bool onGround = cc->grounded;
+/// }
+/// @endcode
+/// The runtime fields are Transient: hidden in the Inspector, never saved in
+/// .noxscene, and kept across a game.dll hot reload.
+///
+/// The component name is declared here, next to the struct, so game.dll and
+/// engine.systems can use `scene->Get<CharacterControllerComponent>()`
+/// without including engine.scene's headers.
 struct CharacterControllerDesc {
-    // Authored
-    float radius       = 0.35f;
-    float height       = 1.8f;   // feet to top, at least 2 x radius
-    float maxSlope     = 50.f;   // degrees
-    float stepHeight   = 0.35f;
-    float snapDistance = 0.3f;
-    float gravityScale = 1.f;
+    /// @name Authored
+    /// @{
+    float radius       = 0.35f;  ///< Capsule radius.
+    float height       = 1.8f;   ///< Feet to top; at least 2 x #radius.
+    float maxSlope     = 50.f;   ///< Steepest walkable ground, in degrees.
+    float stepHeight   = 0.35f;  ///< Highest step walked up without jumping.
+    float snapDistance = 0.3f;   ///< How far it sticks to the floor walking down slopes and steps.
+    float gravityScale = 1.f;    ///< Multiplier on world gravity.
+    /// @}
 
-    // Runtime, game -> engine
-    vec3  moveVelocity;          // m/s; only x and z are used (gravity owns y)
-    float jumpSpeed    = 0.f;    // > 0: jump with this upward speed on the next step if
-                                 // grounded; used up by that step either way
+    /// @name Runtime, game to engine
+    /// @{
+    vec3  moveVelocity;          ///< m/s; only x and z are used (gravity owns y).
+    /// Greater than 0: jump with this upward speed on the next step if
+    /// grounded. Used up by that step either way.
+    float jumpSpeed    = 0.f;
+    /// @}
 
-    // Runtime, engine -> game
-    vec3  velocity;              // what the character really did last step
-    bool  grounded     = false;  // on walkable ground
+    /// @name Runtime, engine to game
+    /// @{
+    vec3  velocity;              ///< What the character really did last step.
+    bool  grounded     = false;  ///< On walkable ground.
+    /// @}
 };
 
+/// The component type name for CharacterControllerDesc.
 using CharacterControllerComponent = CharacterControllerDesc;
 
+/// @cond INTERNAL
 [[maybe_unused]] constexpr const char* NoxComponentName(const CharacterControllerDesc*) {
     return "nox.CharacterController";
 }
+/// @endcond
 
-// ── ThirdPersonCameraDesc (Phase 29, Step 5) ───────────────────────────────
-// A follow camera on the camera entity (nox.ThirdPersonCamera). While playing,
-// CameraRig (PlaySession, every frame after the game update) orbits it around
-// the target with the Look actions, keeps it behind the target with a little
-// lag, and pulls it in when a wall is between the target and the camera:
-//   - target: the entity followed, by EntityUUID — renaming it doesn't break
-//     the link, and the UUID survives save, Stop and hot reload. Looked up
-//     every frame; none or a missing entity leaves the camera where it is.
-//   - Look (mouse, per frame) turns it by mouseSensitivity degrees per count;
-//     LookStick (right stick, -1..1) by stickSpeed degrees per second.
-//   - pitch is clamped to minPitch..maxPitch; negative looks down.
-// Writes the camera entity's LOCAL transform: it must be a root entity.
-//
-// Game code reads `yaw` to move relative to the camera (Decision 11):
-//     forward = (-sin(yaw), 0, -cos(yaw)), right = (cos(yaw), 0, -sin(yaw))
-// The runtime fields are Transient: every Play starts behind the target.
-// NOTE: POD struct — safe to pass across DLL boundaries.
+/// A follow camera, placed on the camera entity (nox.ThirdPersonCamera).
+///
+/// While playing, CameraRig (run by PlaySession every frame, after the game
+/// update) orbits it around the target with the Look actions, keeps it
+/// behind the target with a little lag, and pulls it in when a wall is
+/// between the target and the camera.
+///
+/// - The target is referenced by EntityUUID, so renaming it doesn't break the
+///   link, and the UUID survives save, Stop and hot reload. It is looked up
+///   every frame; no target, or a missing one, leaves the camera where it is.
+/// - Look (mouse, per frame) turns it by #mouseSensitivity degrees per count;
+///   LookStick (right stick, -1..1) by #stickSpeed degrees per second.
+/// - Pitch is clamped to #minPitch..#maxPitch; negative looks down.
+///
+/// It writes the camera entity's **local** transform, so the camera must be a
+/// root entity.
+///
+/// Game code reads #yaw to move relative to the camera:
+/// @code
+/// forward = (-sin(yaw), 0, -cos(yaw));
+/// right   = ( cos(yaw), 0, -sin(yaw));
+/// @endcode
+/// The runtime fields are Transient: every Play starts behind the target.
 struct ThirdPersonCameraDesc {
-    // Authored
-    EntityUUID target;                          // the entity followed; none by default
-    vec3  pivotOffset      = {0.f, 1.5f, 0.f}; // the point orbited, from the target's position
-    float distance         = 4.f;               // m from the pivot, when nothing is in the way
-    float minPitch         = -60.f;             // degrees
-    float maxPitch         = 70.f;
-    float mouseSensitivity = 0.15f;             // degrees per mouse count (Look)
-    float stickSpeed       = 360.f;             // degrees per second at full stick (LookStick)
-    bool  invertY          = false;
-    float followLag        = 0.08f;             // s to catch up with the target; 0 = locked to it
-    float returnSpeed      = 4.f;               // m/s easing back out after a wall
-    float collisionRadius  = 0.25f;             // m, the camera's sphere for wall checks
+    /// @name Authored
+    /// @{
+    EntityUUID target;                          ///< The entity followed; none by default.
+    vec3  pivotOffset      = {0.f, 1.5f, 0.f}; ///< The point orbited, relative to the target's position.
+    float distance         = 4.f;               ///< Metres from the pivot when nothing is in the way.
+    float minPitch         = -60.f;             ///< Lowest pitch, in degrees.
+    float maxPitch         = 70.f;              ///< Highest pitch, in degrees.
+    float mouseSensitivity = 0.15f;             ///< Degrees per mouse count (Look).
+    float stickSpeed       = 360.f;             ///< Degrees per second at full stick (LookStick).
+    bool  invertY          = false;             ///< Invert vertical look.
+    float followLag        = 0.08f;             ///< Seconds to catch up with the target; 0 locks it to the target.
+    float returnSpeed      = 4.f;               ///< m/s, easing back out after a wall.
+    float collisionRadius  = 0.25f;             ///< Metres; the camera's sphere for wall checks.
+    /// @}
 
-    // Runtime (engine -> game)
-    float yaw             = 0.f;                // degrees; 0 looks down -Z
-    float pitch           = -15.f;              // degrees; every Play starts here
-    float currentDistance = 0.f;                // after collision
-    vec3  smoothedPivot;
-    bool  active          = false;              // smoothedPivot / currentDistance are set
+    /// @name Runtime, engine to game
+    /// @{
+    float yaw             = 0.f;                ///< Degrees; 0 looks down -Z.
+    float pitch           = -15.f;              ///< Degrees; every Play starts here.
+    float currentDistance = 0.f;                ///< Distance after collision.
+    vec3  smoothedPivot;                        ///< The lagged pivot position.
+    bool  active          = false;              ///< True once #smoothedPivot and #currentDistance are set.
+    /// @}
 };
 
+/// The component type name for ThirdPersonCameraDesc.
 using ThirdPersonCameraComponent = ThirdPersonCameraDesc;
 
+/// @cond INTERNAL
 [[maybe_unused]] constexpr const char* NoxComponentName(const ThirdPersonCameraDesc*) {
     return "nox.ThirdPersonCamera";
 }
+/// @endcond
