@@ -148,8 +148,8 @@ struct vec2 {
         };
 
         struct {
-            float u; ///< Alias of `x`, for texture coordinates.
-            float v; ///< Alias of `y`, for texture coordinates.
+            float u; ///< Alias of #x, for texture coordinates.
+            float v; ///< Alias of #y, for texture coordinates.
         };
     };
 
@@ -218,9 +218,9 @@ struct vec3 {
         };
 
         struct {
-            float r; ///< Alias of `x`, for colours.
-            float g; ///< Alias of `y`, for colours.
-            float b; ///< Alias of `z`, for colours.
+            float r; ///< Alias of #x, for colours.
+            float g; ///< Alias of #y, for colours.
+            float b; ///< Alias of #z, for colours.
         };
     };
 
@@ -297,10 +297,10 @@ struct vec4 {
         };
 
         struct {
-            float r; ///< Alias of `x`, for colours.
-            float g; ///< Alias of `y`, for colours.
-            float b; ///< Alias of `z`, for colours.
-            float a; ///< Alias of `w`, for colours.
+            float r; ///< Alias of #x, for colours.
+            float g; ///< Alias of #y, for colours.
+            float b; ///< Alias of #z, for colours.
+            float a; ///< Alias of #w, for colours.
         };
     };
 

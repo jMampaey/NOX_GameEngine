@@ -31,22 +31,26 @@ struct ProjectGeneralSettings {
     /// scene of its own; game.exe always opens it.
     char startupScene[kProjectPathSize] = "scenes/default.noxscene";
 };
+/// @cond INTERNAL
 NOX_SETTINGS(ProjectGeneralSettings, "settings.Project.General", Project, "Project/General", startupScene)
 NOX_META(ProjectGeneralSettings) {
     r.Meta(&ProjectGeneralSettings::startupScene).Tooltip("Scene file to open first, relative to game/assets");
 }
+/// @endcond
 
 /// Physics settings ("settings.Project.Physics").
 struct ProjectPhysicsSettings {
     vec3     gravity  = {0.f, -9.8f, 0.f}; ///< m/s²; applied when Play starts and while playing.
     uint32_t stepRate = 60;                ///< Fixed physics steps per second, independent of the frame rate.
 };
+/// @cond INTERNAL
 NOX_SETTINGS(ProjectPhysicsSettings, "settings.Project.Physics", Project, "Project/Physics", gravity, stepRate)
 NOX_META(ProjectPhysicsSettings) {
     r.Meta(&ProjectPhysicsSettings::gravity).Range(-1000.f, 1000.f).Tooltip("Applied when Play starts and while playing");
     r.Meta(&ProjectPhysicsSettings::stepRate).Range(10.f, 1000.f)
         .Tooltip("Physics updates per second, independent of the frame rate");
 }
+/// @endcond
 
 /// Window settings of the standalone game ("settings.Project.Window").
 struct ProjectWindowSettings {
@@ -55,6 +59,7 @@ struct ProjectWindowSettings {
     uint32_t height     = 720;        ///< Client height in pixels (240-4320).
     bool     fullscreen = false;      ///< Borderless full screen.
 };
+/// @cond INTERNAL
 NOX_SETTINGS(ProjectWindowSettings, "settings.Project.Window", Project, "Project/Game Window", title, width, height,
              fullscreen)
 NOX_META(ProjectWindowSettings) {
@@ -63,6 +68,7 @@ NOX_META(ProjectWindowSettings) {
     r.Meta(&ProjectWindowSettings::height).Range(240.f, 4320.f);
     r.Meta(&ProjectWindowSettings::fullscreen).Tooltip("Borderless full screen in the standalone game");
 }
+/// @endcond
 
 /// Size of ProjectInputSettings::bindings, including the NUL.
 constexpr uint32_t kProjectInputBindingsSize = 4096;
@@ -74,11 +80,13 @@ struct ProjectInputSettings {
     /// The editor applies them when Play starts; game.exe at startup.
     char bindings[kProjectInputBindingsSize] = NOX_DEFAULT_INPUT_BINDINGS;
 };
+/// @cond INTERNAL
 NOX_SETTINGS(ProjectInputSettings, "settings.Project.Input", Project, "Project/Input", bindings)
 NOX_META(ProjectInputSettings) {
     r.Meta(&ProjectInputSettings::bindings)
         .Tooltip("Actions and their bindings, e.g. Jump: Button = Key(Space), Pad(A); applied when Play starts");
 }
+/// @endcond
 
 /// Helpers that turn project settings into something the engine uses.
 namespace ProjectSettings {

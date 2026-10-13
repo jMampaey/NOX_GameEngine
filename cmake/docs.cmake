@@ -32,6 +32,7 @@ set(DOXYGEN_EXCLUDE_SYMBOLS
         "NOX_KEY_NAME"
         "NOX_GAMEPAD_BUTTON_ENUM"
         "NOX_GAMEPAD_BUTTON_NAME"
+        "NOX_REFLECTION_SIMPLE_FIELD"
         "*_detail"
 )
 

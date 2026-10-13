@@ -23,7 +23,7 @@
 /// events per frame. The AssetWatcher is not one of them (its events per poll
 /// grow with the number of assets), so it uses its own unbounded queue instead.
 ///
-/// Payloads are copied into fixed #MAX_PAYLOAD-byte slots. Enqueue() refuses
+/// Payloads are copied into fixed slots of #MAX_PAYLOAD bytes. Enqueue() refuses
 /// a larger payload instead of truncating it, and refuses an event when the
 /// queue is full; both return false so the caller can react. Event headers
 /// should static_assert their payload sizes against EVENT_QUEUE_MAX_PAYLOAD.
