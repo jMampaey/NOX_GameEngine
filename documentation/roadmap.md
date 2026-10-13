@@ -35,7 +35,7 @@ Rules for everything on this list:
 | — | [Shadows](#shadows) | Lighting (slot in when needed) |
 
 **Why this order:**
-- **Icons before billboards:** billboards *are* icons drawn in the scene, and the toolbar, Content Browser and Scene Tree icons use the same atlas.
+- **Icons before billboards:** billboards *are* icons drawn in the scene, and the toolbar, Content Browser and Scene Tree icons come from the same source.
 - **Lighting before billboards and PBR:** lights are the main thing billboards exist for, and PBR needs light data to shade with. Lighting also brings the renderer groundwork (constant buffers, HDR target, tonemap, sRGB) that PBR relies on.
 - **The material editor after PBR**, so it's designed around the real parameter set instead of texture + tint.
 - **glTF before animation:** animation needs a source format with skins and clips; OBJ has neither.
@@ -60,17 +60,74 @@ Pick these up between larger items, or fold them into the item noted.
 
 ## Editor icons
 
-**Goal:** real icons everywhere the editor currently draws ImGui shapes or text: Content Browser tiles (folder, mesh, texture, material, scene), Scene Tree entity rows (by main component), component headers in the Inspector, toolbar buttons (Play/Pause/Stop, Move/Rotate/Scale, World/Local), menu items.
+**Goal:** real icons everywhere the editor currently draws ImGui shapes or plain text: Content Browser tiles and drag preview (folder, mesh, texture, material, scene), toolbar buttons (Play/Pause/Stop, Move/Rotate/Scale, World/Local, Content Browser New/Import/back/forward), Scene Tree entity rows (by main component), Inspector component headers, and menu items.
 
-**Design questions to settle:**
-- **Icon source.** Options: an icon font (e.g. a permissively licensed one merged into the ImGui font atlas — crisp at any DPI, single colour), or SVG/PNG icons rasterised into an atlas texture (multi-colour, needs a rasteriser for DPI scaling). An icon font is the quickest, sharpest start; billboards need textures in the 3D view, which argues for an atlas.
-- **Editor assets vs. game assets.** Icons are editor content, not game content: they live in `editor/resources/` (not `game/assets/`), aren't UUID assets, and `nox_game.exe` never ships them.
-- **Icon per component type** comes from reflection metadata (`.Icon("light")`) with a fallback, so game components can have icons too. The metadata must stay inert in `nox_game.exe`.
-- DPI: icons scale with `GetDpiScale()`; rebuild the atlas on DPI change.
+**Today:** `ContentBrowserPanel`'s `DrawTypeIcon()` builds all five type icons from `ImDrawList` shapes; toolbars use text labels and `ImGui::ArrowButton`; `editor_theme.cpp` loads Segoe UI at four sizes with nothing merged in.
 
-**Rough steps:** icon atlas / font loading in `editor_theme` → `EditorIcons::Get(id)` + component icon metadata → replace the ImGui-drawn shapes in the Content Browser → toolbar, Scene Tree, Inspector headers.
+### Decisions (agreed)
 
-**Done when:** no hand-drawn placeholder icons are left, and a game component with `.Icon(...)` shows its icon in the Scene Tree and Inspector without editor changes.
+**1. Hybrid icon source — icon font now, texture atlas later.**
+- *Now:* the **Lucide** icon font (ISC licence) merged into ImGui's font atlas. Crisp at any DPI, tints with text/theme colours, no D3D12 texture work, zero extra draw calls.
+- *Later:* full-colour textures (rendered thumbnails, billboards in the 3D view) come with the material editor and billboards items; they add an atlas texture next to the font, not instead of it.
+- *Why Lucide:* thin consistent outline style that matches the flat Unreal-style theme; covers the engine-specific icons this and later items need (box, image, globe, folder, camera, lightbulb, move-3d, rotate-3d, scale-3d, play/pause/square); permissive licence for a public repo; supported by IconFontCppHeaders (`ICON_LC_*`). Considered: Font Awesome Free (weaker 3D/transform icons, heavier style), Material Symbols (larger font, Google look).
+
+**2. Editor content, not game content.**
+- Files: `editor/resources/fonts/lucide.ttf` + `editor/resources/fonts/LICENSE-lucide.txt`.
+- A CMake post-build step copies `editor/resources/` next to `nox_editor.exe`. Not UUID assets, not scanned by the asset watcher, never packaged with `nox_game.exe`.
+- The font path is resolved relative to the executable, not the working directory (asset paths are working-directory relative; editor resources aren't).
+
+**3. Two icon fonts for two sizes.**
+- **Inline icons** (buttons, menus, tree rows, headers): Lucide merged into the default 16 px × DPI font (`MergeMode = true`, `GlyphMinAdvanceX` so icons align in columns, a small `GlyphOffset.y` to sit on the text baseline). `ImGui::Button(ICON_PLAY " Play")` just works.
+- **Large icons** (Content Browser tiles up to `kMaxTileSize` = 160 px, drag preview): a separate Lucide-only font baked at 96 px × DPI, drawn with `ImDrawList::AddText(font, size, ...)` at the tile size. Glyphs are scaled down from 96 px, never up past it.
+- If the vcpkg baseline's ImGui is ≥ 1.92 (dynamic font sizes), the large font is dropped and the inline font is drawn at any size — check the installed version before implementing step 2 and pick one path.
+- Glyph ranges: only the codepoints `EditorIcons` uses, not the whole font, to keep the atlas small.
+- Missing font file: icons fall back to the current behaviour (text labels / no glyph) with one log warning — the editor still starts.
+
+**4. Semantic icon API — panels never use raw codepoints.**
+- `editor/src/app/icons_lucide.hpp` — generated codepoint `#define`s (IconFontCppHeaders), never hand-edited.
+- `editor/src/app/editor_icons.hpp/.cpp`, namespace `nox::editor`:
+    - Named constants for fixed UI icons: `EditorIcons::Play`, `Pause`, `Stop`, `Move`, `Rotate`, `Scale`, `World`, `Local`, `Add`, `Import`, `Back`, `Forward`, `ChevronRight`, `Entity` (default), …
+    - `const char* EditorIcons::ForAssetKind(BrowserItemKind)`
+    - `const char* EditorIcons::ByName(std::string_view)` — `"lightbulb"` → glyph, unknown → `nullptr`.
+    - `const char* EditorIcons::ForComponent(const ComponentInfo&)` — the component's icon name through `ByName`, else the default.
+    - `ImFont* EditorIcons::LargeFont()` (nullptr on the dynamic-size path).
+- Swapping icon sets later means changing `editor_icons.cpp` and the generated header only.
+
+**5. Per-type colours from the theme.**
+Glyphs are single-colour, so the Content Browser tints by kind using existing theme colours (folder = accent, others = text / text-disabled), keeping the "palette change reaches them" rule. No new hard-coded colours.
+
+**6. Component icons through reflection.**
+- The component registration builder gets `.Icon("lightbulb")` — an **icon name string**, not a codepoint, so `game.dll` and engine components don't include an editor header.
+- Stored as a `const char*` (string literal) in the component's reflection info; empty = default icon. Inert in `nox_game.exe` (no icon code runs there, just one pointer per type).
+- Engine components get icons in the same change (Transform, Mesh, Material, Rigidbody, Camera, CharacterController, ThirdPersonCamera, …).
+- **Scene Tree row icon:** the entity's *main* component = the first registered component it has that declares an icon, by a fixed priority list (Camera > CharacterController > Mesh > Rigidbody > others); none → `EditorIcons::Entity`. The priority lives in `editor_icons.cpp` — later items (lights) add to it.
+
+**7. DPI.**
+Icons are part of `LoadFonts(dpiScale)`, so they scale with `GetDpiScale()` and are rebuilt wherever fonts are rebuilt on a DPI change.
+
+### Steps
+
+Each step leaves a working editor.
+
+1. **Resources + loading.** Add `lucide.ttf` + licence to `editor/resources/fonts/`, CMake copy step, generated `icons_lucide.hpp`. Merge into the default font, add the large icon font, glyph ranges, missing-file fallback. *Check:* editor starts with and without the font file.
+2. **`EditorIcons`.** Named constants, `ForAssetKind`, `ByName`, `LargeFont`. Unit tests (below).
+3. **Content Browser.** Replace `DrawTypeIcon()`'s shape code with large-font glyphs (tiles, rename tile, drag preview); toolbar `+ New` / `Import...` and back/forward get icons; breadcrumb chevrons use `ChevronRight`.
+4. **Reflection `.Icon()`.** Builder method + storage, icons on every engine component, `ForComponent`. Tests (below). Documented with `///` in `shared/include`.
+5. **Scene Tree + Inspector.** Main-component icon per entity row; icon in each component header.
+6. **Toolbar + menus.** Play/Pause/Stop, gizmo mode, World/Local; icons on the main menu items that have an obvious one (Save, Open, Undo, Redo, Settings). Tooltips keep the text + shortcut.
+7. **Game component check.** Add `.Icon("heart")` to `game/src/components/health.hpp`; it shows in the Scene Tree and Inspector with no editor change.
+8. **Merge into `engine_design.md`** (Editor UI section: icon source, `EditorIcons`, `.Icon()` rule) and remove this item.
+
+### Tests (`engine.tests`)
+
+- Every `BrowserItemKind` value maps to a non-null icon (catches a new kind added without an icon).
+- `EditorIcons::ByName` returns non-null for every name used by engine components, and `nullptr` for an unknown name.
+- `ForComponent` falls back to the default icon for an empty and for an unknown icon name.
+- `.Icon()` metadata round-trips through the component registry (set in the builder, read back from the registered info), for an engine and a test-only component.
+- Main-component selection: an entity with Mesh + Camera picks Camera; one with no icon-declaring component gets the default.
+- No font/ImGui context needed for any of these — the mapping is plain data, the font loading is checked by starting the editor.
+
+**Done when:** no hand-drawn placeholder icons are left, `DrawTypeIcon()`'s shape code is gone, and a game component with `.Icon(...)` shows its icon in the Scene Tree and Inspector without editor changes.
 
 ---
 
@@ -102,8 +159,8 @@ Pick these up between larger items, or fold them into the item noted.
 **Goal:** entities without a visible mesh (lights, cameras, empties with gameplay components) show a camera-facing icon in the Scene view that can be clicked to select them, plus shape gizmos for lights.
 
 **Design questions to settle:**
-- **Rendering:** screen-aligned quads using the icon atlas, constant pixel size (like the outline width), depth-tested with a faded "behind geometry" mode, Scene view only, never in `nox_game.exe`.
-- **Which icon:** from component metadata (`.Icon`), with a priority when an entity has several (light > camera > other).
+- **Rendering:** screen-aligned quads using an icon atlas texture (the texture half of the hybrid from Editor icons — Lucide glyphs rasterised into a texture, or the font atlas texture itself), constant pixel size (like the outline width), depth-tested with a faded "behind geometry" mode, Scene view only, never in `nox_game.exe`.
+- **Which icon:** from component metadata (`.Icon`), with a priority when an entity has several (light > camera > other) — extends the Scene Tree's main-component priority.
 - **Picking:** test billboard screen rects before mesh bounds, or switch picking to a GPU ID buffer, which handles billboards, meshes and the hollow-mesh case in one go (open item).
 - **Light gizmos through debug draw:** directional = arrow along its direction; point = range sphere (wireframe, only when selected or always faint). Camera = frustum.
 - User settings: billboard size, show/hide per category (Show menu in the Scene view toolbar, like Unreal's).
@@ -139,7 +196,7 @@ Pick these up between larger items, or fold them into the item noted.
 - **Preview viewport** — its own render view, preview mesh selector (sphere, cube, plane, cylinder, or any mesh asset), orbit camera, preview light / environment toggle, background options.
 - **Details panel** — parameter groups (Base Colour, Surface, Normal, Emissive, Advanced) with collapsible headers, texture slots with **thumbnails**, drag-and-drop textures onto slots (already exists for one slot), a reset-to-default arrow per parameter that differs from default (Unreal's yellow arrow).
 - **Material instances (consider):** a `.noxmat` can name a *parent* material and override only some parameters — Unreal's Material / Material Instance split. Changing the parent updates every child. Decide whether this belongs here or later.
-- **Rendered thumbnails** for materials (and meshes, textures) in the Content Browser — the preview renderer from this item, rendered into a small atlas and cached in `.nox/thumbnails/`.
+- **Rendered thumbnails** for materials (and meshes, textures) in the Content Browser — the preview renderer from this item, rendered into a small atlas and cached in `.nox/thumbnails/`. A tile shows its thumbnail when one exists and the `EditorIcons` glyph otherwise.
 - Several material editor windows open at once (one per material, as in Unreal), each with its own dirty `*`.
 - All edits through `EditorCommands`; the material dirty-tracking and save rules stay as they are.
 
