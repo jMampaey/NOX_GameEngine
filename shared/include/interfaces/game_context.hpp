@@ -1,46 +1,5 @@
 ﻿#pragma once
 
-// ── game_context.hpp ───────────────────────────────────────────────────────
-//
-// POD struct passed from engine to game.dll on Init.
-// Gives gameplay code access to engine subsystems without coupling game.dll
-// to any concrete engine types - only the pure abstract interfaces.
-//
-// DLL boundary rules:
-//   - Members are pointers to engine-owned objects: pure abstract interfaces,
-//     plus the registries (header-only / POD-based, main thread only)
-//   - The struct itself is POD - safe to pass by const reference
-//   - game.dll MAY store the context (GameModule does). The engine guarantees
-//     every pointer stays valid from Init until Shutdown returns, and passes a
-//     fresh context to Init after every hot reload. Don't keep it past Shutdown.
-//   - the engine owns all pointed-to objects
-//
-// components (Phase 17): the engine's ComponentRegistry. game.dll registers
-// its own components into it from Init with
-//     RegisterAllComponents(*ctx.components, ComponentOwner::Game);
-// Those entries point into game.dll's memory, so the ENGINE removes them
-// (UnregisterAllOwnedBy(ComponentOwner::Game)) every time it unloads the DLL
-// — on UnloadGame, before a hot reload swaps it, and when Init fails. Game
-// code never unregisters by hand. May be nullptr (tests that don't need
-// components pass GameContext{}); game code must check before registering.
-//
-// input (Phase 28): actions, never keys —
-//     if (ctx.input->Pressed(InputAction("Jump"))) ...
-// The host updates it once per frame before the game's Update; read it in
-// Update, not in a fixed physics step. In the editor it answers only while
-// playing. Game code doesn't define actions: they come from the project's
-// settings (settings.Project.Input).
-//
-// Validate (Phase 22): every host (editor, game.exe) checks the context with
-// FirstMissing() before handing it to game.dll, so a pointer a host forgot to
-// fill (the old materialRegistry bug) is an error at startup instead of a
-// crash in game code. debugDraw is optional (the module may be missing);
-// everything else is required. Tests may still pass GameContext{} directly.
-//
-// Since Phase 14 the scene belongs to the editor: game code finds the
-// entities it needs (IScene::FindEntityByName) instead of creating them, and
-// its Update only runs while the editor is in Play mode.
-
 #include "i_scene.hpp"
 #include "i_physics.hpp"
 #include "i_audio.hpp"
@@ -53,21 +12,71 @@
 #include "material_registry.hpp"
 #include "component_registry.hpp"
 
-struct GameContext {
-    IScene*            scene            = nullptr;
-    IPhysics*          physics          = nullptr;
-    IAudio*            audio            = nullptr;
-    IRenderer*         renderer         = nullptr;
-    EventBus*          eventBus         = nullptr;
-    MeshRegistry*      meshRegistry     = nullptr;
-    TextureRegistry*   textureRegistry  = nullptr;
-    MaterialRegistry*  materialRegistry = nullptr;
-    IDebugDraw*        debugDraw        = nullptr;
-    ComponentRegistry* components       = nullptr;
-    IInput*            input            = nullptr; // Phase 28
+/// @file
+/// The engine services handed to game.dll.
 
-    // Name of the first required pointer that is null, or nullptr if the
-    // context is complete. debugDraw is optional and never reported.
+/// Engine services passed to game.dll in IGameModule::Init.
+///
+/// Gives gameplay code access to engine subsystems without coupling game.dll
+/// to any concrete engine types, only the pure abstract interfaces.
+///
+/// ## DLL boundary rules
+/// - Members point to engine-owned objects: pure abstract interfaces, plus
+///   the registries (header-only / POD-based, main thread only).
+/// - The struct itself is POD, safe to pass by const reference.
+/// - game.dll may store the context. The engine guarantees every pointer stays
+///   valid from Init until Shutdown returns, and passes a fresh context to
+///   Init after every hot reload. Don't keep it past Shutdown.
+///
+/// ## Components
+/// #components is the engine's ComponentRegistry. game.dll registers its own
+/// components into it from Init:
+/// @code
+/// RegisterAllComponents(*ctx.components, ComponentOwner::Game);
+/// @endcode
+/// Those entries point into game.dll's memory, so the engine removes them
+/// (`UnregisterAllOwnedBy(ComponentOwner::Game)`) every time it unloads the
+/// DLL: on UnloadGame, before a hot reload swaps it, and when Init fails. Game
+/// code never unregisters by hand. May be nullptr in tests that pass
+/// `GameContext{}`, so check before registering.
+///
+/// ## Input
+/// #input works with actions, never keys:
+/// @code
+/// if (ctx.input->Pressed(InputAction("Jump"))) ...
+/// @endcode
+/// The host updates it once per frame before the game's Update; read it in
+/// Update, not in a fixed physics step. In the editor it only answers while
+/// playing. Game code doesn't define actions: they come from the project's
+/// settings.
+///
+/// ## Validation
+/// Every host (editor, game.exe) checks the context with FirstMissing() before
+/// handing it to game.dll, so a pointer a host forgot to fill is an error at
+/// startup instead of a crash in game code. #debugDraw is optional; everything
+/// else is required. Tests may still pass `GameContext{}` directly.
+///
+/// ## Scene ownership
+/// The scene belongs to the editor: game code finds the entities it needs
+/// (IScene::FindEntityByName) instead of creating them, and its Update only
+/// runs while the editor is in Play mode.
+struct GameContext {
+    IScene*            scene            = nullptr; ///< Entities and components.
+    IPhysics*          physics          = nullptr; ///< Physics world.
+    IAudio*            audio            = nullptr; ///< Sound playback.
+    IRenderer*         renderer         = nullptr; ///< Renderer.
+    EventBus*          eventBus         = nullptr; ///< Engine-wide events.
+    MeshRegistry*      meshRegistry     = nullptr; ///< Loaded meshes.
+    TextureRegistry*   textureRegistry  = nullptr; ///< Loaded textures.
+    MaterialRegistry*  materialRegistry = nullptr; ///< Loaded material assets.
+    IDebugDraw*        debugDraw        = nullptr; ///< Debug shapes. Optional: may be null.
+    ComponentRegistry* components       = nullptr; ///< Component descriptions; see "Components" above.
+    IInput*            input            = nullptr; ///< Input actions; see "Input" above.
+
+    /// Finds the first required pointer that is null.
+    ///
+    /// #debugDraw is optional and never reported.
+    /// @return The member's name (e.g. "physics"), or nullptr if the context is complete.
     [[nodiscard]] const char* FirstMissing() const {
         if (!scene)            return "scene";
         if (!physics)          return "physics";

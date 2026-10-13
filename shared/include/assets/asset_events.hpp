@@ -6,105 +6,126 @@
 
 #include <cstdint>
 
-// ── Asset events ───────────────────────────────────────────────────────────
-//
-// Central header for asset-pipeline EventIDs and their payload structs.
-// Include this wherever you Subscribe or Publish asset events.
-//
-// All six are produced by the AssetWatcher (on its thread, queued) and
-// published on the main thread by AssetWatcher::FlushEvents. Assets are
-// identified by AssetID only; source paths are display metadata (Phase 13).
-//
-// EventID allocation — keep in sync with other event headers:
-//   1–15  reserved for engine core events
-//   16–31 asset pipeline events (this file)
-//   32+   game-specific events
+/// @file
+/// Asset-pipeline event IDs and their payload structs.
+///
+/// Include this wherever you subscribe to or publish asset events. All of
+/// them are produced by the AssetWatcher on its own thread, queued, and
+/// published on the main thread by AssetWatcher::FlushEvents. Assets are
+/// identified by AssetID only; source paths are display metadata.
+///
+/// **EventID allocation** (keep in sync with other event headers):
+/// | Range  | Use                         |
+/// |--------|-----------------------------|
+/// | 1-15   | Reserved for engine core    |
+/// | 16-31  | Asset pipeline (this file)  |
+/// | 32+    | Game-specific events        |
 
-// Maximum source path length carried by an event — chosen so the whole
-// payload fits EVENT_QUEUE_MAX_PAYLOAD (checked below). Paths are relative to
-// the source root, so this is plenty; a longer one is logged and truncated.
+/// Maximum source path length carried by an asset event, including the NUL.
+///
+/// Chosen so the whole payload fits EVENT_QUEUE_MAX_PAYLOAD (checked by
+/// static_asserts at the end of this file). Paths are relative to the source
+/// root, so this is plenty; a longer one is logged and truncated.
 constexpr uint32_t ASSET_EVENT_PATH_SIZE = 232;
 
-// A known asset was re-cooked (its source or .meta changed, or Recook All).
-// Subscribers: mark the matching registry entry stale.
+/// A known asset was re-cooked: its source or .meta changed, or Recook All ran.
+///
+/// Payload: AssetUpdatedEvent. Subscribers mark the matching registry entry stale.
 constexpr auto EVENT_ASSET_UPDATED = EVENT_ID(16);
 
-// A new asset appeared (new source, or the newer copy of a duplicated UUID).
-// Subscribers: register it; a registry that already requested this ID before
-// it existed should retry (mark stale).
+/// A new asset appeared: a new source, or the newer copy of a duplicated UUID.
+///
+/// Payload: AssetAddedEvent. Subscribers register it; a registry that already
+/// requested this ID before it existed should retry (mark stale).
 constexpr auto EVENT_ASSET_ADDED = EVENT_ID(17);
 
-// A source disappeared. Its cooked file stays on disk (Decision 9).
+/// A source disappeared. Its cooked file stays on disk.
+///
+/// Payload: AssetRemovedEvent.
 constexpr auto EVENT_ASSET_REMOVED = EVENT_ID(18);
 
-// A source + .meta moved or was renamed. No re-cook: the cooked file is named
-// by UUID. Only the display path changes.
+/// A source and its .meta moved or were renamed.
+///
+/// No re-cook happens, because the cooked file is named by UUID; only the
+/// display path changes. Payload: AssetMovedEvent.
 constexpr auto EVENT_ASSET_MOVED = EVENT_ID(19);
 
-// A cook failed (bad source file, unsupported data, ...). The previous cooked
-// file, if any, stays in use. Sent once per failure: the watcher retries only
-// after the source or .meta changes (or on Recook All).
+/// A cook failed (bad source file, unsupported data, ...).
+///
+/// The previous cooked file, if any, stays in use. Sent once per failure: the
+/// watcher retries only after the source or .meta changes, or on Recook All.
+/// Payload: AssetCookFailedEvent.
 constexpr auto EVENT_ASSET_COOK_FAILED = EVENT_ID(20);
 
-// An editor file operation (AssetWatcher::RequestMove / RequestDelete /
-// RequestCreateFolder / RequestImport / RequestCreateScene /
-// RequestCreateMaterial / RequestWriteMaterial) finished — one event per path, success
-// or failure (Phase 18). Asset files ALSO produce the normal ADDED / MOVED /
-// REMOVED events on the same poll; folders and scene files produce only this
-// one, so the Content Browser listens to it to refresh. The editor toasts the
-// failures.
+/// An editor file operation finished, one event per path, success or failure.
+///
+/// Sent for AssetWatcher::RequestMove, RequestDelete, RequestCreateFolder,
+/// RequestImport, RequestCreateScene, RequestCreateMaterial and
+/// RequestWriteMaterial. Asset files also produce the normal ADDED / MOVED /
+/// REMOVED events on the same poll; folders and scene files produce only
+/// this one, so the Content Browser listens to it to refresh. The editor
+/// shows failures as notifications. Payload: AssetFileOpEvent.
 constexpr auto EVENT_ASSET_FILE_OP = EVENT_ID(21);
 
+/// Kind of editor file operation in an AssetFileOpEvent.
 enum class AssetFileOp : uint8_t {
-    Move,         // move or rename: a file, or a folder with everything in it
-    Delete,       // to the Recycle Bin
-    CreateFolder,
-    Import,       // copy in from outside the source tree
-    CreateScene,  // a new, empty .noxscene
-    CreateMaterial, // a new .noxmat with a caller-chosen UUID (Phase 19)
-    WriteMaterial,  // an existing .noxmat rewritten (Phase 19, Step 5)
+    Move,           ///< Move or rename: a file, or a folder with everything in it.
+    Delete,         ///< Move to the Recycle Bin.
+    CreateFolder,   ///< Create a folder.
+    Import,         ///< Copy in from outside the source tree.
+    CreateScene,    ///< Create a new, empty .noxscene.
+    CreateMaterial, ///< Create a new .noxmat with a caller-chosen UUID.
+    WriteMaterial,  ///< Rewrite an existing .noxmat.
 };
 
+/// Size of AssetFileOpEvent::path, including the NUL.
 constexpr uint32_t ASSET_FILE_OP_PATH_SIZE   = 128;
+/// Size of AssetFileOpEvent::reason, including the NUL.
 constexpr uint32_t ASSET_FILE_OP_REASON_SIZE = 120;
 
+/// Payload of EVENT_ASSET_UPDATED.
 struct AssetUpdatedEvent {
-    AssetID   id;
-    AssetType type = AssetType::Mesh;
+    AssetID   id;                      ///< The re-cooked asset.
+    AssetType type = AssetType::Mesh;  ///< Its type.
 };
 
+/// Payload of EVENT_ASSET_ADDED.
 struct AssetAddedEvent {
-    AssetID   id;
-    AssetType type = AssetType::Mesh;
-    char      sourcePath[ASSET_EVENT_PATH_SIZE] = {}; // relative to the source root, '/' separators
+    AssetID   id;                      ///< The new asset.
+    AssetType type = AssetType::Mesh;  ///< Its type.
+    char      sourcePath[ASSET_EVENT_PATH_SIZE] = {}; ///< Relative to the source root, '/' separators.
 };
 
+/// Payload of EVENT_ASSET_REMOVED.
 struct AssetRemovedEvent {
-    AssetID   id;
-    AssetType type = AssetType::Mesh;
-    char      sourcePath[ASSET_EVENT_PATH_SIZE] = {}; // last known path, relative to the source root
+    AssetID   id;                      ///< The removed asset.
+    AssetType type = AssetType::Mesh;  ///< Its type.
+    char      sourcePath[ASSET_EVENT_PATH_SIZE] = {}; ///< Last known path, relative to the source root.
 };
 
+/// Payload of EVENT_ASSET_MOVED.
 struct AssetMovedEvent {
-    AssetID   id;
-    AssetType type = AssetType::Mesh;
-    char      newSourcePath[ASSET_EVENT_PATH_SIZE] = {}; // relative to the source root, '/' separators
+    AssetID   id;                      ///< The moved asset.
+    AssetType type = AssetType::Mesh;  ///< Its type.
+    char      newSourcePath[ASSET_EVENT_PATH_SIZE] = {}; ///< Relative to the source root, '/' separators.
 };
 
+/// Payload of EVENT_ASSET_COOK_FAILED.
 struct AssetCookFailedEvent {
-    AssetID   id;
-    AssetType type = AssetType::Mesh;
-    char      sourcePath[ASSET_EVENT_PATH_SIZE] = {}; // relative to the source root, '/' separators
+    AssetID   id;                      ///< The asset that failed to cook.
+    AssetType type = AssetType::Mesh;  ///< Its type.
+    char      sourcePath[ASSET_EVENT_PATH_SIZE] = {}; ///< Relative to the source root, '/' separators.
 };
 
+/// Payload of EVENT_ASSET_FILE_OP.
 struct AssetFileOpEvent {
-    AssetFileOp op        = AssetFileOp::Move;
-    bool        succeeded = false;
-    // Relative to the source root, '/' separators. Success: the resulting path
-    // (move target, created folder, imported copy). Failure: the path the
-    // request was about (for an import, the external file name).
+    AssetFileOp op        = AssetFileOp::Move; ///< Which operation finished.
+    bool        succeeded = false;             ///< True if it succeeded.
+    /// Relative to the source root, '/' separators. On success: the resulting
+    /// path (move target, created folder, imported copy). On failure: the path
+    /// the request was about (for an import, the external file name).
     char        path[ASSET_FILE_OP_PATH_SIZE]     = {};
-    char        reason[ASSET_FILE_OP_REASON_SIZE] = {}; // empty on success
+    char        reason[ASSET_FILE_OP_REASON_SIZE] = {}; ///< Why it failed; empty on success.
 };
 
 // Every payload must fit a queue slot — EventQueue refuses anything larger

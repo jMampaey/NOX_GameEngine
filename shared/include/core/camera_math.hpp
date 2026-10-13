@@ -5,20 +5,24 @@
 
 #include <cmath>
 
-// ── Camera maths for scene cameras ─────────────────────────────────────────
-// Turns a camera entity (world transform + CameraDesc) into the row-major
-// view / projection matrices IRenderer::SetCamera expects. Header-only, so
-// the editor, game.dll and tests share one definition.
-//
-// Convention — the same as EditorCamera at zero yaw/pitch:
-//   the camera looks down the entity's local -Z axis, local +Y is up,
-//   local +X is right. Scale in the world matrix is ignored.
-//   View space is left-handed with +Z forward (depth), as the projection expects.
+/// @file
+/// View and projection matrices for scene cameras.
 
+/// Turns a camera entity (world transform + CameraDesc) into the row-major
+/// view and projection matrices that IRenderer::SetCamera expects.
+///
+/// Header-only, so the editor, game.dll and tests share one definition.
+///
+/// **Convention**, the same as EditorCamera at zero yaw and pitch: the camera
+/// looks down the entity's local -Z axis, local +Y is up, and local +X is
+/// right. Scale in the world matrix is ignored. View space is left-handed with
+/// +Z forward (depth), as the projection expects.
 namespace CameraMath {
 
-    // View matrix from a camera entity's world matrix (rows 0-2 = local X/Y/Z
-    // axes in world space, row 3 = position; vec * mat convention)
+    /// Builds a view matrix from a camera entity's world matrix.
+    /// @param world The entity's world matrix: rows 0-2 are the local X/Y/Z
+    ///              axes in world space, row 3 is the position. Scale is removed.
+    /// @return The view matrix (row-major).
     inline mat4 ViewFromWorld(const mat4& world) {
         // Remove scale first: Math::TRS scales each ROW (local axis) of the
         // upper 3x3, so normalising the rows leaves the pure rotation
@@ -51,8 +55,14 @@ namespace CameraMath {
         return view;
     }
 
-    // Row-major D3D perspective (depth range [0,1]), identical to
-    // EditorCamera::GetProjMatrix
+    /// Builds a row-major D3D perspective projection (depth range [0, 1]).
+    ///
+    /// Identical to EditorCamera::GetProjMatrix.
+    /// @param aspectRatio Width / height; 0 or less is treated as 1.
+    /// @param fovYDegrees Vertical field of view in degrees.
+    /// @param nearPlane   Near clip distance.
+    /// @param farPlane    Far clip distance.
+    /// @return The projection matrix.
     inline mat4 Perspective(const float aspectRatio, const float fovYDegrees, const float nearPlane,
                             const float farPlane) {
         const float yScale = 1.f / tanf(fovYDegrees * Math::TO_RAD * 0.5f);
@@ -68,6 +78,10 @@ namespace CameraMath {
         return proj;
     }
 
+    /// Builds the projection for a camera component.
+    /// @param desc        The camera's lens settings.
+    /// @param aspectRatio Width / height of the view.
+    /// @return Perspective() with the camera's settings.
     inline mat4 Projection(const CameraDesc& desc, const float aspectRatio) {
         return Perspective(aspectRatio, desc.fovYDegrees, desc.nearPlane, desc.farPlane);
     }
