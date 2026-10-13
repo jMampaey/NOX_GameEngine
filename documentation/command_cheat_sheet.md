@@ -11,6 +11,9 @@ Day to day, use `nox.ps1` in the repo root instead of the full commands below. I
 | `nox rebuild` | Clean, then build everything (or `nox rebuild game` for given targets) |
 | `nox targets` | List buildable targets (`nox targets engine` to filter, `-All` for object libraries) |
 | `nox run` | Build the editor and start it from `bin` |
+| `nox game` | Build the standalone runtime and start `nox_game.exe` from `bin` |
+| `nox game --frames 120` | Extra arguments go to `nox_game.exe` (`--scene <path>`, `--frames <n>`, `--debug-draw`) |
+| `nox package` | Build a shippable folder in `build\<Config>\package` (`-Run` starts the game from it) |
 | `nox test` | Build and run `engine.tests` |
 | `nox test "*wrong magic*"` | Only matching test cases |
 | `nox test -Suite MeshLoader` | Only matching test suites (wildcards allowed; combine with a case pattern) |
@@ -18,12 +21,15 @@ Day to day, use `nox.ps1` in the repo root instead of the full commands below. I
 | `nox ctest` | CTest exactly as CI runs it (soak excluded) |
 | `nox soak` / `nox asan` | The nightly suites |
 | `nox cook` | Cook all game assets into `bin\assets` |
+| `nox check` | Pre-push checks CI also runs, no build needed (test names) |
 | `nox analyze` | Clean `/analyze` build, list unique warnings, exit 1 if any |
-| `nox ci` | Build, cook and ctest, like the push/PR job |
+| `nox docs` | Generate the Doxygen API docs and report the warning count (`-Open` opens them) |
+| `nox graph` | Render the CMake module dependency graph (`-Open` opens it) |
+| `nox ci` | Check, build, cook and ctest, like the push/PR job |
 | `nox clean` | Delete `build\<Config>` |
 | `nox help` | List all commands |
 
-Add `-Config release` to any command for a Release build (default: debug). The analyze log is saved to `build\Analyze\analyze.log`.
+Add `-Config release` to any command for a Release build (default: debug). The analyze log is saved to `build\Analyze\analyze.log`, the Doxygen warnings to `build\<Config>\docs\doxygen_warnings.txt`.
 
 One-time setup so `nox` works from any folder:
 
@@ -39,7 +45,19 @@ Without the profile function, run it as `.\nox.ps1 build` from the repo root.
 
 ## Setup
 
-Open a **Developer PowerShell for VS 2022** (x64) so `cl`, `ninja` and the Windows SDK are on the path. The presets find vcpkg through `VCPKG_ROOT`.
+### Tools
+
+| Tool | Notes |
+| --- | --- |
+| Visual Studio 2022 | "Desktop development with C++" workload (MSVC `cl.exe`, Windows SDK) |
+| CMake 3.25+ | Presets in `CMakePresets.json` |
+| Ninja | `winget install Ninja-build.Ninja` |
+| vcpkg | Cloned to `C:\vcpkg`, `bootstrap-vcpkg.bat` run once |
+| CLion | Recommended IDE; reads the CMake presets directly. Put the Visual Studio toolchain above MinGW in *Settings → Build → Toolchains*. Free for students. |
+| Doxygen + Graphviz | Optional, for `nox docs` / `nox graph`: `winget install DimitriVanHeesch.Doxygen` and `winget install Graphviz.Graphviz` |
+| RenderDoc | GPU debugging; D3D12 debug layer output appears in CLion's **Debug** console, not the Run tab |
+
+Open a **Developer PowerShell for VS 2022** (x64) so `cl`, `ninja` and the Windows SDK are on the path (`nox` does this itself). The presets find vcpkg through `VCPKG_ROOT`.
 
 ```powershell
 # Once per machine: point the presets at vcpkg (new terminals pick it up)
@@ -50,6 +68,23 @@ cl
 ninja --version
 cmake --version   # 3.25 or newer
 ```
+
+### Dependencies (vcpkg)
+
+All dependencies are declared in `vcpkg.json` (manifest mode) and pinned by `vcpkg-configuration.json`. The first configure runs `vcpkg install` automatically.
+
+| Package | Used by |
+| --- | --- |
+| `entt` | `engine.core`, `engine.scene` (ECS) |
+| `imgui` (docking, DX12, Win32) | editor |
+| `imguizmo` | editor (gizmos) |
+| `joltphysics` | `engine.physics` |
+| `miniaudio` | `engine.audio` |
+| `nlohmann-json` | `.meta` files, scenes, settings (never `game.dll`) |
+| `stb` | cooker (image loading) |
+| `doctest` | tests |
+
+To add a dependency: add it to `vcpkg.json` and run `nox configure`.
 
 ## Configure and build
 
@@ -75,11 +110,14 @@ Build only what you need with `--target`:
 | --- | --- |
 | `editor` | Editor exe — also builds every DLL it loads |
 | `game` | Hot-reloadable game DLL (rebuild while the editor runs) |
+| `game.runtime` | Standalone runtime, `nox_game.exe` |
+| `game.package` | Shippable folder in `build\<Config>\package` |
 | `engine.tests` | Unit and integration tests |
 | `engine.soak` | Soak tests (slow) |
 | `engine.asan` | Allocator tests under AddressSanitizer |
-| `engine.cooker` | Asset cooker CLI |
-| `engine.renderer`, `engine.scene`, `engine.physics`, `engine.audio`, `engine.scripting`, `engine.platform`, `engine.debugdraw` | Engine module DLLs |
+| `engine.cooker` | Asset cooker and packager CLI |
+| `engine.docs` | Doxygen API docs (only when Doxygen was found at configure time) |
+| `engine.renderer`, `engine.scene`, `engine.physics`, `engine.audio`, `engine.input`, `engine.scripting`, `engine.platform`, `engine.debugdraw` | Engine module DLLs |
 
 ```powershell
 cmake --build --preset debug --target game
@@ -94,11 +132,18 @@ Everything lands in `build/<Config>/bin`; run from there so the DLLs and `assets
 # Editor
 .\build\Debug\bin\editor.exe
 
+# Standalone game (the build lays out scenes, cooked assets and the project file in bin)
+.\build\Debug\bin\nox_game.exe
+.\build\Debug\bin\nox_game.exe --scene scenes\debug_showcase.noxscene --frames 120
+
 # Cook all game assets (what CI does)
 .\build\Debug\bin\engine.cooker.exe --all game\assets build\Debug\bin\assets
 
 # Cook one source file
 .\build\Debug\bin\engine.cooker.exe game\assets\cube.obj build\Debug\bin\assets
+
+# Package the game (use the release preset for another PC)
+.\build\Release\bin\engine.cooker.exe --package game build\Release\package
 ```
 
 ### Tests
@@ -124,11 +169,11 @@ cd build\Debug\bin
 cd ..\..\..
 ```
 
-Test names must be ASCII and contain no `;` — CI rejects them otherwise.
+Test names must be ASCII and contain no `;` — CI rejects them otherwise (`nox check` finds them without a build).
 
 ## Static analysis
 
-The `analyze` preset runs MSVC `/analyze` on first-party code (Phase 16). Baseline is zero, so any warning is new.
+The `analyze` preset runs MSVC `/analyze` on first-party code. Baseline is zero, so any warning is new.
 
 ```powershell
 cmake --preset analyze
@@ -144,11 +189,20 @@ Select-String -Path analyze.log -Pattern 'warning C(6|26|28|33)\d{3}' |
 
 Fixing a false positive: suppress on the line with a reason — `#pragma warning(suppress: 6387) // reason` — never file-wide.
 
+## API docs
+
+```powershell
+nox docs -Open     # build the Doxygen site, report warnings, open it
+nox graph -Open    # module dependency graph only
+```
+
+The goal is 0 warnings: document new public API in `shared/include` with `///` in the same change. Pages for the site go in `docs/`; `documentation/` (this file, the design doc, the roadmap) is never published.
+
 ## CI
 
 | Job | When | What |
 | --- | --- | --- |
-| `build-and-test` | Every push and PR | Test-name check, Debug build, asset cook, CTest |
+| `build-and-test` | Every push and PR | Test-name check, Debug build, asset cook, CTest, packaging, `nox_game.exe --frames 120` from the package |
 | `nightly-soak` | 02:00 UTC | Soak + ASan |
 | `static-analysis` | 02:00 UTC, or manual | `/analyze` warning count |
 
@@ -162,19 +216,20 @@ gh run watch
 Reproduce the CI test run locally before pushing:
 
 ```powershell
-cmake --build --preset debug
-.\build\Debug\bin\engine.cooker.exe --all game\assets build\Debug\bin\assets
-ctest --test-dir build\Debug --output-on-failure -j1 --exclude-regex "engine\.soak"
+nox ci
 ```
 
 ## Troubleshooting
 
 | Symptom | Fix |
 | --- | --- |
-| `cl` or `ninja` not found | Use a Developer PowerShell for VS 2022 (x64) |
+| `cl` or `ninja` not found | Use `nox`, or a Developer PowerShell for VS 2022 (x64) |
 | Configure can't find a package | Check `VCPKG_ROOT`, then delete `build\<Config>` and configure again |
-| Editor fails with `LoadLibraryA` error 126 | Stale or missing DLL: `cmake --build --preset debug --target editor` |
+| Editor fails with `LoadLibraryA` error 126 | Stale or missing DLL: `nox build editor` |
+| Tests give random results or crash in a module call | A DLL built against an older interface header: `nox build` |
 | `game.dll` won't link while the editor runs | The editor holds the DLL; rebuild through hot reload or close the editor |
-| CTest reports `BAD_COMMAND` | A test name has a non-ASCII character or `;` |
+| CTest reports `BAD_COMMAND` | A test name has a non-ASCII character or `;` (`nox check`) |
 | Analyze build looks clean but isn't | Rebuild with `--clean-first` |
 | Assets missing at runtime | Re-run the cooker with `--all` into `build\<Config>\bin\assets` |
+| `nox docs`: "Target engine.docs missing" | Doxygen was installed after configuring: `nox configure` |
+| `nox.ps1` reports parse errors on strings | A non-ASCII character (e.g. an em dash) in a double-quoted string; keep the script ASCII |
