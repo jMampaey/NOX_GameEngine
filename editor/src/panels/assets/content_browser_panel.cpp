@@ -1,18 +1,21 @@
 ﻿#include "content_browser_panel.hpp"
+#include "editor_icons.hpp"
 #include "editor_theme.hpp"
 #include "panel_utils.hpp"
 #include "cooker.hpp" // AssetTypeFromSourcePath
 
 #include <imgui.h>
-#include <imgui_internal.h> // ImGui::RenderArrow (breadcrumb chevrons)
+#include <imgui_internal.h> // ImGui::RenderArrow (breadcrumb chevrons without the icon font)
 
 #include <algorithm>
 #include <cctype>
+#include <cfloat>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <format>
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -25,6 +28,7 @@
 #include <shellapi.h>
 
 namespace fs = std::filesystem;
+namespace EditorIcons = nox::editor::EditorIcons;
 
 namespace {
     constexpr const char* kDeletePopup      = "Delete###content_browser_delete";
@@ -34,6 +38,9 @@ namespace {
 
     constexpr float kMinTileSize = 48.f;
     constexpr float kMaxTileSize = 160.f;
+
+    // How much of a tile its type icon fills
+    constexpr float kTileIconFill = 0.62f;
 
     // Fallback refresh for changes that send no event (folders and scenes
     // made in Explorer)
@@ -64,6 +71,12 @@ namespace {
         if (free > 0.f) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + free);
     }
 
+    // "<icon>  text" when the icon font is loaded, plain "text" otherwise.
+    // Anything after "##" in text stays part of the ImGui ID.
+    std::string IconLabel(const char* icon, const char* text) {
+        return nox::editor::IconsLoaded() ? std::format("{}  {}", icon, text) : std::string(text);
+    }
+
     const char* KindLabel(const BrowserItemKind kind) {
         switch (kind) {
             case BrowserItemKind::Folder:  return "Folder";
@@ -75,84 +88,38 @@ namespace {
         return "";
     }
 
-    // ── Type icons, drawn with shapes (no icon assets yet) ─────────────────
-    // Theme colours only, so a palette change reaches them too.
+    // ── Type icons ─────────────────────────────────────────────────────────
+    // A Lucide glyph (EditorIcons::ForAssetKind) centred in the size x size
+    // square at min, tinted with theme colours so a palette change reaches
+    // them: folders in the accent colour, everything else in the text colour.
+    // Without the icon font: a rounded frame with the kind's first letter.
     void DrawTypeIcon(ImDrawList* draw, const BrowserItemKind kind, const ImVec2 min, const float size) {
-        const float  pad   = size * 0.18f;
-        const ImVec2 a     = {min.x + pad, min.y + pad};
-        const ImVec2 b     = {min.x + size - pad, min.y + size - pad};
-        const float  w     = b.x - a.x;
-        const float  h     = b.y - a.y;
-        const float  line  = std::max(1.f, size / 40.f);
-        const ImU32  text  = ImGui::GetColorU32(ImGuiCol_Text);
-        const ImU32  muted = ImGui::GetColorU32(ImGuiCol_TextDisabled);
-        const ImU32  acc   = ImGui::GetColorU32(ImGuiCol_CheckMark);
-        const ImU32  fill  = ImGui::GetColorU32(ImGuiCol_FrameBgHovered);
+        const ImU32 color = ImGui::GetColorU32(kind == BrowserItemKind::Folder ? ImGuiCol_CheckMark : ImGuiCol_Text);
+        const char* glyph = EditorIcons::ForAssetKind(kind);
 
-        switch (kind) {
-            case BrowserItemKind::Folder: {
-                // Tab on top-left, then the body
-                const float tabH = h * 0.16f;
-                draw->AddRectFilled({a.x, a.y + h * 0.10f}, {a.x + w * 0.42f, a.y + h * 0.10f + tabH * 2.f},
-                                    acc, size * 0.04f);
-                draw->AddRectFilled({a.x, a.y + h * 0.10f + tabH}, b, acc, size * 0.05f);
-                draw->AddRectFilled({a.x, a.y + h * 0.10f + tabH * 2.f}, b, fill, size * 0.05f);
-                draw->AddRect({a.x, a.y + h * 0.10f + tabH}, b, muted, size * 0.05f, 0, line);
-                break;
-            }
-            case BrowserItemKind::Mesh: {
-                // Wireframe cube: front face, back face, connecting edges
-                const float  d  = w * 0.28f;
-                const ImVec2 f0 = {a.x, a.y + d}, f1 = {b.x - d, b.y};
-                const ImVec2 k0 = {a.x + d, a.y}, k1 = {b.x, b.y - d};
-                draw->AddRectFilled(f0, f1, fill);
-                draw->AddRect(k0, k1, muted, 0.f, 0, line);
-                draw->AddRect(f0, f1, acc, 0.f, 0, line * 1.5f);
-                draw->AddLine(f0, k0, acc, line * 1.5f);
-                draw->AddLine({f1.x, f0.y}, {k1.x, k0.y}, acc, line * 1.5f);
-                draw->AddLine(f1, k1, acc, line * 1.5f);
-                draw->AddLine({f0.x, f1.y}, {k0.x, k1.y}, muted, line);
-                break;
-            }
-            case BrowserItemKind::Texture: {
-                // A picture frame with a mountain and a sun
-                draw->AddRectFilled(a, b, fill, size * 0.04f);
-                draw->AddRect(a, b, muted, size * 0.04f, 0, line);
-                draw->AddTriangleFilled({a.x + w * 0.08f, b.y - h * 0.10f}, {a.x + w * 0.40f, a.y + h * 0.40f},
-                                        {a.x + w * 0.70f, b.y - h * 0.10f}, acc);
-                draw->AddTriangleFilled({a.x + w * 0.45f, b.y - h * 0.10f}, {a.x + w * 0.68f, a.y + h * 0.55f},
-                                        {b.x - w * 0.08f, b.y - h * 0.10f}, text);
-                draw->AddCircleFilled({a.x + w * 0.76f, a.y + h * 0.26f}, w * 0.09f, text);
-                break;
-            }
-            case BrowserItemKind::Scene: {
-                // A globe: circle, equator, meridian ellipse
-                const ImVec2 c = {(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f};
-                const float  r = std::min(w, h) * 0.5f;
-                draw->AddCircleFilled(c, r, fill, 32);
-                draw->AddCircle(c, r, acc, 32, line * 1.5f);
-                draw->AddLine({c.x - r, c.y}, {c.x + r, c.y}, acc, line);
-                // Meridian: an ellipse as a polyline (AddEllipse needs ImGui 1.90+)
-                ImVec2 points[33];
-                for (int i = 0; i <= 32; ++i) {
-                    const float t = static_cast<float>(i) / 32.f * 6.2831853f;
-                    points[i]     = {c.x + std::cos(t) * r * 0.45f, c.y + std::sin(t) * r};
-                }
-                draw->AddPolyline(points, 33, acc, ImDrawFlags_None, line);
-                break;
-            }
-            case BrowserItemKind::Material: {
-                // A shaded sphere: base, a darker lower-right crescent, a highlight
-                const ImVec2 c = {(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f};
-                const float  r = std::min(w, h) * 0.5f;
-                draw->AddCircleFilled(c, r, acc, 40);
-                draw->AddCircleFilled({c.x + r * 0.18f, c.y + r * 0.18f}, r * 0.80f, fill, 40);
-                draw->AddCircleFilled({c.x - r * 0.08f, c.y - r * 0.08f}, r * 0.78f, acc, 40);
-                draw->AddCircleFilled({c.x - r * 0.38f, c.y - r * 0.38f}, r * 0.16f, text, 20);
-                draw->AddCircle(c, r, muted, 40, line);
-                break;
-            }
+        if (nox::editor::IconsLoaded() && glyph) {
+            // Drawn at a size the icon font was baked at (never scaled in the
+            // atlas, which blurs it), on whole pixels so it isn't resampled
+            float        glyphSize = 0.f;
+            ImFont*      font      = nox::editor::GetIconFont(size * kTileIconFill, &glyphSize);
+            const ImVec2 extent    = font->CalcTextSizeA(glyphSize, FLT_MAX, 0.f, glyph);
+            const ImVec2 pos       = {std::floor(min.x + (size - extent.x) * 0.5f),
+                                      std::floor(min.y + (size - extent.y) * 0.5f)};
+            draw->AddText(font, glyphSize, pos, color, glyph);
+            return;
         }
+
+        // Fallback: a frame with the kind's initial ("F", "M", "T", "S", "M")
+        const float  pad = size * 0.2f;
+        const ImVec2 a   = {min.x + pad, min.y + pad};
+        const ImVec2 b   = {min.x + size - pad, min.y + size - pad};
+        draw->AddRectFilled(a, b, ImGui::GetColorU32(ImGuiCol_FrameBgHovered), size * 0.08f);
+        draw->AddRect(a, b, color, size * 0.08f, 0, std::max(1.f, size / 40.f));
+        const char   letter[2]  = {KindLabel(kind)[0], '\0'};
+        const float  letterSize = size * 0.32f;
+        const ImVec2 extent     = ImGui::GetFont()->CalcTextSizeA(letterSize, FLT_MAX, 0.f, letter);
+        draw->AddText(ImGui::GetFont(), letterSize,
+                      {min.x + (size - extent.x) * 0.5f, min.y + (size - extent.y) * 0.5f}, color, letter);
     }
 
     // Keeps GetOpenFileName from changing the working directory, which asset
@@ -299,15 +266,18 @@ void ContentBrowserPanel::Draw() {
 }
 
 void ContentBrowserPanel::DrawToolbar() {
-    if (ImGui::Button("+ New")) ImGui::OpenPopup(kNewMenu);
+    if (ImGui::Button(IconLabel(EditorIcons::Add, "New").c_str())) ImGui::OpenPopup(kNewMenu);
     if (ImGui::BeginPopup(kNewMenu)) {
-        if (ImGui::MenuItem("Folder")) NewFolder(m_model.CurrentFolder());
-        if (ImGui::MenuItem("Scene")) NewScene(m_model.CurrentFolder());
-        if (ImGui::MenuItem("Material")) NewMaterial(m_model.CurrentFolder());
+        if (ImGui::MenuItem(IconLabel(EditorIcons::ForAssetKind(BrowserItemKind::Folder), "Folder").c_str()))
+            NewFolder(m_model.CurrentFolder());
+        if (ImGui::MenuItem(IconLabel(EditorIcons::ForAssetKind(BrowserItemKind::Scene), "Scene").c_str()))
+            NewScene(m_model.CurrentFolder());
+        if (ImGui::MenuItem(IconLabel(EditorIcons::ForAssetKind(BrowserItemKind::Material), "Material").c_str()))
+            NewMaterial(m_model.CurrentFolder());
         ImGui::EndPopup();
     }
     ImGui::SameLine();
-    if (ImGui::Button("Import...")) Import();
+    if (ImGui::Button(IconLabel(EditorIcons::Import, "Import...").c_str())) Import();
     ImGui::SameLine();
     ImGui::TextDisabled("|");
 
@@ -385,8 +355,21 @@ void ContentBrowserPanel::HandleHistoryInput() {
 }
 
 void ContentBrowserPanel::DrawHistoryButtons() {
+    // Square icon buttons, the size ImGui's ArrowButton had; the arrow
+    // buttons themselves without the icon font
+    const bool   icons  = nox::editor::IconsLoaded();
+    const float  side   = ImGui::GetFrameHeight();
+    const ImVec2 square = {side, side};
+    auto historyButton = [&](const char* id, const char* icon, const ImGuiDir dir) {
+        if (!icons) return ImGui::ArrowButton(id, dir);
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {0.f, ImGui::GetStyle().FramePadding.y});
+        const bool pressed = ImGui::Button(std::format("{}{}", icon, id).c_str(), square);
+        ImGui::PopStyleVar();
+        return pressed;
+    };
+
     ImGui::BeginDisabled(m_backHistory.empty());
-    if (ImGui::ArrowButton("##back", ImGuiDir_Left)) {
+    if (historyButton("##back", EditorIcons::Back, ImGuiDir_Left)) {
         Navigate(m_backHistory.back(), NavKind::Back);
         m_backHistory.pop_back();
     }
@@ -395,7 +378,7 @@ void ContentBrowserPanel::DrawHistoryButtons() {
 
     ImGui::SameLine(0.f, 2.f);
     ImGui::BeginDisabled(m_forwardHistory.empty());
-    if (ImGui::ArrowButton("##forward", ImGuiDir_Right)) {
+    if (historyButton("##forward", EditorIcons::Forward, ImGuiDir_Right)) {
         Navigate(m_forwardHistory.back(), NavKind::Forward);
         m_forwardHistory.pop_back();
     }
@@ -476,11 +459,21 @@ void ContentBrowserPanel::DrawBreadcrumb(const float width) {
                 draw->AddRectFilled(min, {min.x + chevronWidth, min.y + frameHeight},
                                     ImGui::GetColorU32(open ? ImGuiCol_ButtonActive : ImGuiCol_ButtonHovered),
                                     style.FrameRounding);
-            const float scale = 0.6f;
-            const float arrow = ImGui::GetFontSize() * scale;
-            ImGui::RenderArrow(draw, {min.x + (chevronWidth - arrow) * 0.5f, min.y + (frameHeight - arrow) * 0.5f},
-                               ImGui::GetColorU32(hovered || open ? ImGuiCol_Text : ImGuiCol_TextDisabled),
-                               open ? ImGuiDir_Down : ImGuiDir_Right, scale);
+            const ImU32 arrowColor = ImGui::GetColorU32(hovered || open ? ImGuiCol_Text : ImGuiCol_TextDisabled);
+            if (nox::editor::IconsLoaded()) {
+                // Chevron glyph at the font's own size (a scaled glyph blurs),
+                // centred on whole pixels
+                const char*  glyph  = open ? EditorIcons::ChevronDown : EditorIcons::ChevronRight;
+                const ImVec2 extent = ImGui::CalcTextSize(glyph);
+                draw->AddText({std::floor(min.x + (chevronWidth - extent.x) * 0.5f),
+                               std::floor(min.y + (frameHeight - extent.y) * 0.5f)},
+                              arrowColor, glyph);
+            } else {
+                const float scale = 0.6f;
+                const float arrow = ImGui::GetFontSize() * scale;
+                ImGui::RenderArrow(draw, {min.x + (chevronWidth - arrow) * 0.5f, min.y + (frameHeight - arrow) * 0.5f},
+                                   arrowColor, open ? ImGuiDir_Down : ImGuiDir_Right, scale);
+            }
 
             if (ImGui::BeginPopup("crumb_children")) {
                 const std::string onPath = current ? std::string() : crumbs[i + 1].path;

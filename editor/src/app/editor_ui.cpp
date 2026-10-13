@@ -7,9 +7,11 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <format>
 #include <thread>
 #include <vector>
 
+#include "editor_icons.hpp"
 #include "editor_theme.hpp"
 #include <ImGuizmo.h>
 #include "log.hpp"
@@ -26,6 +28,17 @@ namespace {
                            const char* failTitle, const std::string& name) {
         if (r.ok) n.Push(ToastType::Success, okTitle, name);
         else      n.Push(ToastType::Error, failTitle, r.message);
+    }
+}
+
+// ── Menu helpers ───────────────────────────────────────────────────────────
+namespace {
+    // "<icon>  text" for a menu item, or plain text without the icon font.
+    // `id` keeps the item's ImGui ID fixed while the text changes (Undo/Redo).
+    std::string MenuLabel(const char* icon, const std::string& text, const char* id = nullptr) {
+        std::string label = nox::editor::IconsLoaded() ? std::format("{}  {}", icon, text) : text;
+        if (id) label += std::string("###") + id;
+        return label;
     }
 }
 
@@ -319,6 +332,12 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
                                   settings.Get<EditorThemeSettings>().uiScale);
     io.Fonts->Build();
 
+    // Panel tabs get their icon in front of the title (EditorPanel::GetName);
+    // the window IDs ("###Scene Tree") are the same with or without it
+    EditorPanel::SetIconProvider([](const char* label) -> const char* {
+        return nox::editor::IconsLoaded() ? nox::editor::EditorIcons::ForPanel(label) : nullptr;
+    });
+
     if (!ImGui_ImplWin32_Init(hwnd)) return false;
     if (!ImGui_ImplDX12_Init(device, frame_count, rtv_format, srv_heap, srv_cpu, srv_gpu)) return false;
 
@@ -591,6 +610,7 @@ void EditorUI::ResetLayout() {
 //     Scene Tree=1
 //     Preferences=0
 // A panel missing from the file keeps its default; an unknown name is ignored.
+// Keyed by the plain label (GetLabel), not the window name with its icon.
 
 void EditorUI::RegisterPanelIniHandler() {
     ImGuiSettingsHandler handler;
@@ -613,13 +633,13 @@ void EditorUI::PanelIniReadLine(ImGuiContext*, ImGuiSettingsHandler*, void* entr
     if (!equals || (equals[1] != '0' && equals[1] != '1')) return;
     const std::string name(line, equals);
     for (EditorPanel* panel : ui->m_panels)
-        if (name == panel->GetName()) panel->SetOpen(equals[1] == '1');
+        if (name == panel->GetLabel()) panel->SetOpen(equals[1] == '1');
 }
 
 void EditorUI::PanelIniWriteAll(ImGuiContext*, ImGuiSettingsHandler* handler, ImGuiTextBuffer* buffer) {
     const auto* ui = static_cast<const EditorUI*>(handler->UserData);
     buffer->appendf("[%s][Open]\n", handler->TypeName);
-    for (const EditorPanel* panel : ui->m_panels) buffer->appendf("%s=%d\n", panel->GetName(), panel->IsOpen() ? 1 : 0);
+    for (const EditorPanel* panel : ui->m_panels) buffer->appendf("%s=%d\n", panel->GetLabel(), panel->IsOpen() ? 1 : 0);
     buffer->append("\n");
 }
 
@@ -636,19 +656,22 @@ void EditorUI::TrackPanelOpenState() {
 }
 
 void EditorUI::DrawMainMenuBar() {
+    namespace EditorIcons = nox::editor::EditorIcons;
     if (ImGui::BeginMenuBar()) {
         if (ImGui::BeginMenu("File")) {
             // Scene files can't change while playing: Stop restores the
             // snapshot and would silently throw a newly opened scene away
             ImGui::BeginDisabled(!m_document || !IsEditing());
-            if (ImGui::MenuItem("New Scene", "Ctrl+N"))          RequestSceneAction(SceneAction::New);
-            if (ImGui::MenuItem("Open Scene...", "Ctrl+O"))      RequestSceneAction(SceneAction::Open);
+            if (ImGui::MenuItem(MenuLabel(EditorIcons::NewFile, "New Scene").c_str(), "Ctrl+N"))
+                RequestSceneAction(SceneAction::New);
+            if (ImGui::MenuItem(MenuLabel(EditorIcons::Open, "Open Scene...").c_str(), "Ctrl+O"))
+                RequestSceneAction(SceneAction::Open);
             ImGui::Separator();
-            if (ImGui::MenuItem("Save Scene", "Ctrl+S"))         Save();
-            if (ImGui::MenuItem("Save Scene As...", "Ctrl+Shift+S")) SaveAs();
+            if (ImGui::MenuItem(MenuLabel(EditorIcons::Save, "Save Scene").c_str(), "Ctrl+S")) Save();
+            if (ImGui::MenuItem(MenuLabel(EditorIcons::Save, "Save Scene As...").c_str(), "Ctrl+Shift+S")) SaveAs();
             ImGui::EndDisabled();
             ImGui::Separator();
-            if (ImGui::MenuItem("Exit", "Alt+F4")) RequestExit();
+            if (ImGui::MenuItem(MenuLabel(EditorIcons::Exit, "Exit").c_str(), "Alt+F4")) RequestExit();
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Edit")) {
@@ -659,11 +682,15 @@ void EditorUI::DrawMainMenuBar() {
             const std::string undoItem  = undoLabel.empty() ? "Undo" : "Undo " + undoLabel;
             const std::string redoItem  = redoLabel.empty() ? "Redo" : "Redo " + redoLabel;
             // "###" keeps the item's ID fixed while its text changes
-            if (ImGui::MenuItem((undoItem + "###Undo").c_str(), "Ctrl+Z", false, undoStack.CanUndo())) UndoRedo(true);
-            if (ImGui::MenuItem((redoItem + "###Redo").c_str(), "Ctrl+Y", false, undoStack.CanRedo())) UndoRedo(false);
+            if (ImGui::MenuItem(MenuLabel(EditorIcons::Undo, undoItem, "Undo").c_str(), "Ctrl+Z", false,
+                                undoStack.CanUndo()))
+                UndoRedo(true);
+            if (ImGui::MenuItem(MenuLabel(EditorIcons::Redo, redoItem, "Redo").c_str(), "Ctrl+Y", false,
+                                undoStack.CanRedo()))
+                UndoRedo(false);
             ImGui::Separator();
-            if (ImGui::MenuItem("Preferences...")) preferences.Open();
-            if (ImGui::MenuItem("Project Settings...")) projectSettings.Open();
+            if (ImGui::MenuItem(MenuLabel(EditorIcons::Settings, "Preferences...").c_str())) preferences.Open();
+            if (ImGui::MenuItem(MenuLabel(EditorIcons::Project, "Project Settings...").c_str())) projectSettings.Open();
             if (!IsEditing()) ImGui::TextDisabled("Stop playing to undo or redo");
             ImGui::EndMenu();
         }
@@ -673,7 +700,7 @@ void EditorUI::DrawMainMenuBar() {
             for (EditorPanel* panel : m_panels)
                 ImGui::MenuItem(panel->GetName(), nullptr, panel->OpenFlag());
             ImGui::Separator();
-            if (ImGui::MenuItem("Reset Layout")) ResetLayout();
+            if (ImGui::MenuItem(MenuLabel(EditorIcons::Layout, "Reset Layout").c_str())) ResetLayout();
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Debug")) {

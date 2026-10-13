@@ -13,3 +13,6 @@ struct DebugShowcaseComponent {
 };
 
 NOX_ENGINE_TAG_COMPONENT(DebugShowcaseComponent, "nox.DebugShowcase", 60)
+NOX_META(DebugShowcaseComponent) {
+    r.Icon("bug");
+}

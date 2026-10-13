@@ -1,12 +1,16 @@
 ﻿#include "scene_tree_panel.hpp"
 #include "scene_edit.hpp"
 #include "log.hpp"
+#include "editor_icons.hpp"
 #include "editor_theme.hpp"
 #include "panel_utils.hpp"
 #include "entity_drag_drop.hpp"
+#include "component_registry.hpp"
 
 #include <imgui.h>
 #include <cstdio>
+#include <format>
+#include <string>
 #include <vector>
 
 namespace {
@@ -32,6 +36,26 @@ namespace {
         const float    threshold = io.MouseDragThreshold;
         return ImGui::IsItemDeactivated() && !ImGui::IsMouseDown(ImGuiMouseButton_Left) &&
                io.MouseDragMaxDistanceSqr[ImGuiMouseButton_Left] < threshold * threshold;
+    }
+
+    // "<icon>  text" for a menu item, or plain text without the icon font
+    std::string MenuLabel(const char* icon, const char* text) {
+        return nox::editor::IconsLoaded() ? std::format("{}  {}", icon, text) : std::string(text);
+    }
+
+    // The row icon: the entity's main component's icon (EditorIcons::ForEntity)
+    const char* EntityIcon(IScene* scene, const EntityID entity) {
+        const ComponentRegistry* registry = scene->GetComponentRegistry();
+        if (!registry) return nox::editor::EditorIcons::Entity;
+
+        const uint32_t typeCount = scene->GetComponentTypes(entity, nullptr, 0);
+        std::vector<ComponentTypeID> types(typeCount);
+        if (typeCount > 0) scene->GetComponentTypes(entity, types.data(), typeCount);
+
+        std::vector<const ComponentInfo*> infos;
+        infos.reserve(types.size());
+        for (const ComponentTypeID type : types) infos.push_back(registry->Find(type)); // null mid-reload: skipped
+        return nox::editor::EditorIcons::ForEntity(infos.data(), static_cast<uint32_t>(infos.size()));
     }
 }
 
@@ -87,7 +111,7 @@ void SceneTreePanel::Draw() {
 
     if (ImGui::BeginPopupContextWindow("tree_background", ImGuiPopupFlags_MouseButtonRight | ImGuiPopupFlags_NoOpenOverItems)) {
         ImGui::BeginDisabled(!CanEdit());
-        if (ImGui::MenuItem("Create Empty")) {
+        if (ImGui::MenuItem(MenuLabel(nox::editor::EditorIcons::Add, "Create Empty").c_str())) {
             m_pendingAction = Action::CreateRoot;
             m_pendingTarget = INVALID_ENTITY;
         }
@@ -130,10 +154,17 @@ void SceneTreePanel::DrawEntityNode(const EntityID entity) {
         SceneEdit::IsInSubtree(m_scene, entity, m_selected))
         ImGui::SetNextItemOpen(true);
 
-    const bool renaming = m_renaming == entity;
+    // Label: the main component's icon, then the name. While renaming, only
+    // the icon: the rename field sits where the name was.
+    const bool  renaming = m_renaming == entity;
+    const char* icon     = nox::editor::IconsLoaded() ? EntityIcon(m_scene, entity) : nullptr;
+    std::string label;
+    if (icon) label = renaming ? std::string(icon) : std::format("{}  {}", icon, name);
+    else      label = renaming ? std::string() : std::string(name);
+
     ImGui::AlignTextToFramePadding(); // centre the label vertically in the fixed-height row
     const bool open = ImGui::TreeNodeEx(reinterpret_cast<void*>(static_cast<uintptr_t>(entity)), flags, "%s",
-                                        renaming ? "" : name);
+                                        label.c_str());
 
     // ...and bring its row into view if it's scrolled away
     if (m_revealSelected && entity == m_selected) {
@@ -149,7 +180,7 @@ void SceneTreePanel::DrawEntityNode(const EntityID entity) {
     if (!renaming && ImGui::BeginDragDropSource()) {
         const EntityDragPayload payload{m_scene->GetEntityUUID(entity)};
         ImGui::SetDragDropPayload(kEntityPayloadType, &payload, sizeof(payload), ImGuiCond_Once);
-        ImGui::TextUnformatted(name);
+        ImGui::TextUnformatted(label.c_str());
         ImGui::EndDragDropSource();
     }
 
@@ -210,9 +241,10 @@ void SceneTreePanel::DrawRenameField(const EntityID entity) {
 }
 
 bool SceneTreePanel::DrawContextMenu(const EntityID entity) {
+    namespace EditorIcons = nox::editor::EditorIcons;
     bool chosen = false;
-    auto item = [&](const char* label, const char* shortcut, const Action action) {
-        if (ImGui::MenuItem(label, shortcut)) {
+    auto item = [&](const char* icon, const char* label, const char* shortcut, const Action action) {
+        if (ImGui::MenuItem(MenuLabel(icon, label).c_str(), shortcut)) {
             m_pendingAction = action;
             m_pendingTarget = entity;
             chosen          = true;
@@ -220,12 +252,12 @@ bool SceneTreePanel::DrawContextMenu(const EntityID entity) {
     };
 
     ImGui::BeginDisabled(!CanEdit());
-    item("Create Child", nullptr, Action::CreateChild);
+    item(EditorIcons::Add, "Create Child", nullptr, Action::CreateChild);
     ImGui::Separator();
-    item("Rename", "F2", Action::Rename);
-    item("Duplicate", "Ctrl+D", Action::Duplicate);
+    item(EditorIcons::Rename, "Rename", "F2", Action::Rename);
+    item(EditorIcons::Duplicate, "Duplicate", "Ctrl+D", Action::Duplicate);
     ImGui::Separator();
-    item("Delete", "Del", Action::Delete);
+    item(EditorIcons::Delete, "Delete", "Del", Action::Delete);
     ImGui::EndDisabled();
 
     if (!CanEdit()) ImGui::TextDisabled("Stop playing to edit the scene");

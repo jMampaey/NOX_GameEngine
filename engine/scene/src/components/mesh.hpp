@@ -14,5 +14,6 @@ struct MeshComponent {
 
 NOX_ENGINE_COMPONENT(MeshComponent, "nox.Mesh", 20, mesh)
 NOX_META(MeshComponent) {
+    r.Icon("box");
     r.Meta(&MeshComponent::mesh).Asset(AssetType::Mesh);
 }

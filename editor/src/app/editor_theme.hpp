@@ -20,4 +20,17 @@ namespace nox::editor {
 
     // The dpiScale passed to ApplyEditorTheme, for hand-sized UI (e.g. toasts)
     float GetDpiScale();
+
+    // True when the icon font (resources/fonts/lucide.ttf next to the editor
+    // exe) was found and merged into the default font. When false, callers
+    // keep their text labels instead of drawing icon glyphs.
+    bool IconsLoaded();
+
+    // The font to draw a large icon (Content Browser tiles, drag preview)
+    // about pixelSize pixels tall. Icon fonts are baked at a few sizes and
+    // drawn at exactly one of them, never scaled, so they stay sharp:
+    // *outSize receives the size to pass to ImDrawList::AddText - the
+    // largest baked size <= pixelSize (the smallest when none fits). Only
+    // meaningful when IconsLoaded().
+    ImFont* GetIconFont(float pixelSize, float* outSize);
 }

@@ -42,7 +42,7 @@ These principles run through every system:
 | **One writer per resource** | The asset source tree is changed by one thread only (the asset watcher). Shared state is drained on the main thread, never locked across a dispatch. |
 | **All-or-nothing loading** | Files are parsed and validated completely before any live state changes. A broken file never leaves half a scene. |
 | **The engine runs without the editor** | `nox_game.exe` plays the game from a package with no editor code. Anything the runtime needs lives outside `editor/`. |
-| **Nothing depends on the working directory** | Shaders, cooked assets and settings are found by absolute paths derived from the executable or the project. |
+| **Nothing depends on the working directory** | Shaders, cooked assets, settings and editor resources are found by absolute paths derived from the executable or the project. |
 | **Every system is tested** | Unit tests for behaviour, soak tests for lifetime (thousands of cycles, handle counts). A system isn't done without tests. |
 
 ---
@@ -231,6 +231,11 @@ binary files named by UUID, in the build's `bin/assets`:
 - The OBJ importer detects left-handed files and converts them, and flips V for
   D3D's top-left texture origin.
 
+**Editor resources are not assets.** The editor's own files (the icon font and its
+licence) live in `editor/resources/` and are copied next to the editor exe
+(`bin/resources/`) by a post-build step. They have no UUID or `.meta`, the watcher
+never sees them, and they are never packaged with `nox_game.exe`.
+
 ### The watcher: one writer for the source tree
 
 `AssetScanner` compares the source tree with the last known table and reports
@@ -336,6 +341,7 @@ struct Health {
 NOX_COMPONENT(Health, "game.Health", current, max, invulnerable)
 
 NOX_META(Health) {
+    r.Icon("heart");
     r.Meta(&Health::max).Range(1.f, 100000.f).Tooltip("Maximum hit points");
     r.Validate([](const Health& h, ValidationError& e) {
         if (h.current > h.max) { e.Set("current must not exceed max"); return false; }
@@ -357,6 +363,11 @@ NOX_META(Health) {
 - Field metadata: `Range`, `Angle`, `Color`, `Asset(type)`, `Tooltip`, `Hidden`,
   `ReadOnly`, `VisibleIf`, and `Transient` (runtime state: not saved, not shown,
   kept across hot reload).
+- Component metadata: `Validate` (cross-field rules) and `Icon("name")`, the editor
+  icon by its Lucide name ([Editor icons](#editor-icons)). The name is a string, so
+  `game.dll` needs no editor header; a malformed name (anything but a-z, 0-9 and `-`)
+  fails registration, and a name the editor doesn't have shows the default icon. Only
+  the editor reads it. Every engine component has one.
 
 **Adding a component is one header.** Headers in `game/src/components/` (game) and
 `engine/scene/src/components/` (engine) are picked up by a generated source file, so
@@ -473,7 +484,14 @@ with a warning. Collider sizes come from the component, not the entity's scale.
 The editor's `main.cpp` is "host + UI": module lifetime comes from `EngineHost`, and
 everything else is panels and editor systems. Editor logic that can be tested without
 ImGui lives in plain classes (`SceneEdit`, `ComponentEdit`, `ContentBrowserModel`,
-`Picking`, `MaterialEditor`, `UndoStack`, ...); panels only draw and forward actions.
+`Picking`, `MaterialEditor`, `UndoStack`, `EditorIcons`, ...); panels only draw and
+forward actions.
+
+Every panel derives from `EditorPanel`, which has two names: `GetLabel()` is the plain
+name ("Scene Tree"), used for saved state such as the open panels in `imgui.ini`;
+`GetName()` is the ImGui window name, `"<icon>  Scene Tree###Scene Tree"`. The part
+after `###` is the window ID, so the icon never changes the docking layout. Without an
+icon provider (tests, before the theme loads) `GetName()` is the plain name.
 
 ### Scene document
 
@@ -565,6 +583,8 @@ returns false when its target is gone.
   UUID.
 - **Navigation:** breadcrumb (with subfolder menus), Back / Forward (also Alt+arrows
   and the mouse side buttons), double-click folders. Selection with click, Ctrl and Shift.
+- **Tiles** show the asset kind's icon, tinted with theme colours (folders in the
+  accent colour), drawn at a baked icon size ([Editor icons](#editor-icons)).
 - **Drag and drop** (payload `NOX_ASSETS`, assets by `AssetID` and type):
 
 | Drop target | Accepts | Result |
@@ -620,11 +640,73 @@ Three kinds of persistent settings, each with its own owner and file:
   default docking.
 - Settings are engine and editor only for now; `game.dll` declares none.
 
+### Editor icons
+
+Icons are glyphs from the **Lucide** icon font (ISC licence), in
+`editor/resources/fonts/lucide.ttf` next to its licence. They are used for Content
+Browser tiles, panel tabs, Scene Tree rows, Inspector component headers, the Play and
+gizmo toolbars, and menu items.
+
+| Decision | Choice |
+|---|---|
+| Font or textures | An icon font: crisp at any DPI, tinted like text, no D3D12 texture work. Full-colour images (rendered thumbnails, billboards in the 3D view) will be textures *next to* the font, not instead of it. |
+| Icon set | Lucide: a thin outline style that fits the flat theme, with the engine icons later work needs (cameras, lights, 3D transform tools). Considered: Font Awesome Free (weaker 3D icons), Material Symbols (much larger font). |
+| Where the file lives | Editor resource, not an asset: copied to `bin/resources/` and found relative to the editor exe. |
+| Atlas size | Only the icons in `editor_icons.cpp`'s table are baked into the atlas, not the whole font. Adding an icon is one line in that table. |
+
+**Two uses, two fonts.**
+
+- **Inline icons** (buttons, menus, tree rows, headers, tabs): Lucide is merged into the
+  default 16 px UI font (`MergeMode`, `GlyphMinAdvanceX` so icons line up in columns,
+  `GlyphOffset.y` = 2 px × DPI to sit on Segoe UI's baseline). A label is just the icon
+  string and the text: `std::format("{}  Play", EditorIcons::Play)`.
+- **Large icons** (Content Browser tiles, drag preview): Lucide is baked separately at
+  24, 32, 40, 48, 64, 80 and 96 px × DPI, and `GetIconFont(size, &bakedSize)` returns the
+  largest size that fits. **Rule: an icon is always drawn at a size it was baked at,
+  on whole pixels.** A glyph scaled in the atlas is resampled bilinearly with no
+  mipmaps and comes out visibly blurred, both scaled down (96 px drawn at 50 px) and
+  scaled up (16 px drawn at 96 px). The icon therefore grows in steps as the tile
+  size slider moves.
+
+This applies to any ImGui version: ImGui 1.92 rasterises at the drawn size only when
+the renderer backend supports dynamic font textures, and otherwise falls back to
+scaling, so the sizes are always baked.
+
+**`EditorIcons` (`editor/src/app/editor_icons.hpp`).** Panels never use raw `ICON_LC_*`
+codepoints; they use this API, so the icon set can be swapped by changing
+`editor_icons.cpp` and the generated `icons_lucide.hpp` only. It has no ImGui
+dependency, so it is unit-tested.
+
+- Named icons for fixed UI: `Play`, `Pause`, `Stop`, `Step`, `Move`, `Rotate`, `Scale`,
+  `World`, `Local`, `Save`, `Undo`, `Entity` (default), ...
+- `ForAssetKind(kind)`: folder, box, image, map, palette.
+- `ForPanel(label)`: the icon for a panel tab.
+- `ByName("lightbulb")`: icons by Lucide name, for component metadata; `nullptr` for a
+  name that isn't in the table (it isn't in the atlas either).
+- `ForComponent(info)`: the component's `Icon(...)`, or `Entity`.
+- `ForEntity(components)`: a Scene Tree row shows the icon of the entity's **main**
+  component: the first match in `kMainComponentPriority` (Camera, CharacterController,
+  Mesh, RigidBody), else the first component with an icon, never `nox.Transform` (every
+  entity has one), else `Entity`. New engine components that should win (lights) are
+  added to that list.
+
+**Without the font file** the editor still starts: one warning in the Console,
+`IconsLoaded()` is false, and every place that shows an icon falls back to its text
+label (Content Browser tiles show the kind's initial in a frame).
+
+`icons_lucide.hpp` is generated from Lucide's `font/codepoints.json` and never edited
+by hand; regenerate it whenever `lucide.ttf` is updated.
+
 ### Editor UI rules
 
 **Theme.** Colours come from the style (`ImGui::GetStyleColorVec4`), never hard-coded
 in panels; the only exceptions are the status colours, which match the toasts.
 Hand-picked pixel sizes are multiplied by `GetDpiScale()`.
+
+**Icons.** Use `EditorIcons`, never a raw codepoint; check `IconsLoaded()` and keep a
+text label as the fallback; keep the text in tooltips (with the shortcut) when a button
+shows only an icon; draw large icons only at baked sizes. Labels whose icon may come
+and go keep a fixed ImGui ID with `###`.
 
 **Notifications.** Toasts (Info, Success, Warning, Error) stack bottom-right; identical
 toasts merge with a counter; hover pauses, click dismisses. Main thread only: work on
@@ -642,8 +724,8 @@ Toasts are for outcomes the user **can't see otherwise**:
 
 **Checklist for every new feature:** list its failure modes and toast the invisible
 ones; toast background results unless they come in bursts; report from other threads
-through events; add a look-alike to *Debug > Test Toasts*; use theme colours and
-`GetDpiScale()`.
+through events; add a look-alike to *Debug > Test Toasts*; use theme colours,
+`GetDpiScale()` and `EditorIcons`.
 
 ---
 
@@ -840,8 +922,8 @@ builds a folder that runs on another PC:
   failure stops before anything is written.
 - Every cooked asset, every scene at its relative path, the project file, `nox_game.exe`,
   the engine DLLs and `game.dll`, and the shader.
-- Never: `engine.scripting.dll`, other executables, `.pdb` / `.lib` / `.ilk`, sources or
-  `.meta` files. `engine.debugdraw.dll` only with `--debug-draw`.
+- Never: `engine.scripting.dll`, other executables, `.pdb` / `.lib` / `.ilk`, sources,
+  `.meta` files or editor resources. `engine.debugdraw.dll` only with `--debug-draw`.
 - The output folder must be missing, empty or a previous package (`.noxpackage`
   marker): packaging never deletes a folder it didn't create.
 - Use the release preset for another PC; a Debug package needs the MSVC debug runtime.
@@ -877,6 +959,10 @@ directly; tests of a module load its real DLL, the same way the hosts do.
 - **Soak tests check resources:** process handle counts stay within a margin. The GPU
   driver keeps a few handles per D3D12 device and command queue for the life of the
   process; the boot soak measures that cost on the machine it runs on and allows for it.
+- **Exactly two broken test components:** `engine.tests`' `RegisterAllComponents` test
+  expects the two components in `test_reflection.cpp` that are invalid on purpose. A
+  test of an invalid description builds it directly (`ComponentMetaBuilder`,
+  `FieldMeta`) instead of declaring another broken `NOX_COMPONENT`.
 - doctest's `MESSAGE` with an inline expression mangles it: build the text first.
 
 ### Static analysis

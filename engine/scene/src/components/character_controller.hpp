@@ -18,6 +18,7 @@
 NOX_ENGINE_COMPONENT_FIELDS(CharacterControllerComponent, 45, radius, height, maxSlope, stepHeight, snapDistance,
                             gravityScale, moveVelocity, jumpSpeed, velocity, grounded)
 NOX_META(CharacterControllerComponent) {
+    r.Icon("person-standing");
     r.Meta(&CharacterControllerComponent::radius).Range(0.05f, 5.f).Tooltip("Capsule radius (m)");
     r.Meta(&CharacterControllerComponent::height).Range(0.1f, 10.f).Tooltip("Feet to top (m)");
     r.Meta(&CharacterControllerComponent::maxSlope).Range(0.f, 89.f).Angle()

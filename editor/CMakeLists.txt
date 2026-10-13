@@ -4,7 +4,7 @@ add_executable(editor)
 
 # Every source under src/, by folder (see the root CMakeLists.txt: headers are
 # included by name, every folder is on the include path):
-#   app/        main, EditorUI, theme, crash handler, console capture, notifications
+#   app/        main, EditorUI, theme, icons, crash handler, console capture, notifications
 #   assets/     asset database, watcher, reloader, Content Browser model, materials
 #   scene/      scene document, scene edits, Play mode, picking, gizmo, outline, camera
 #   commands/   undo stack and the editor's commands
@@ -67,6 +67,16 @@ target_link_options(editor PRIVATE /SUBSYSTEM:CONSOLE)
 add_custom_command(TARGET editor POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E make_directory
         "$<TARGET_FILE_DIR:editor>/assets"
+)
+
+# Editor resources (icon font and its licence) go next to the editor exe, in
+# bin/resources. They are editor content, not game content: no UUIDs, not seen
+# by the asset watcher, never packaged with nox_game.exe. The editor finds them
+# relative to its exe (editor_theme.cpp), not the working directory.
+add_custom_command(TARGET editor POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_CURRENT_SOURCE_DIR}/resources"
+        "$<TARGET_FILE_DIR:editor>/resources"
 )
 
 # Source assets belong to the game, not the editor: game/assets holds the

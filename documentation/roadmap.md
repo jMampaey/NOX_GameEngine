@@ -24,18 +24,17 @@ Rules for everything on this list:
 
 | | What | Needs first |
 |---|---|---|
-| 1 | [Editor icons](#editor-icons) | — |
-| 2 | [Lighting: directional & point](#lighting-directional--point) | — |
-| 3 | [Editor billboards & light gizmos](#editor-billboards--light-gizmos) | Editor icons, Lighting |
-| 4 | [PBR materials](#pbr-materials) | Lighting |
-| 5 | [Material editor (Unreal-style)](#material-editor-unreal-style) | PBR materials |
-| 6 | [glTF import](#gltf-import) | PBR materials |
-| 7 | [Skeletal animation](#skeletal-animation) | glTF import |
+| 1 | [Lighting: directional & point](#lighting-directional--point) | — |
+| 2 | [Editor billboards & light gizmos](#editor-billboards--light-gizmos) | Lighting |
+| 3 | [PBR materials](#pbr-materials) | Lighting |
+| 4 | [Material editor (Unreal-style)](#material-editor-unreal-style) | PBR materials |
+| 5 | [glTF import](#gltf-import) | PBR materials |
+| 6 | [Skeletal animation](#skeletal-animation) | glTF import |
 | — | [Prefabs](#prefabs) | — (slot in when needed) |
 | — | [Shadows](#shadows) | Lighting (slot in when needed) |
 
 **Why this order:**
-- **Icons before billboards:** billboards *are* icons drawn in the scene, and the toolbar, Content Browser and Scene Tree icons use the same atlas.
+- **Billboards reuse the editor icons:** they are the same Lucide icons, drawn in the scene ([Editor icons](engine_design.md#editor-icons)).
 - **Lighting before billboards and PBR:** lights are the main thing billboards exist for, and PBR needs light data to shade with. Lighting also brings the renderer groundwork (constant buffers, HDR target, tonemap, sRGB) that PBR relies on.
 - **The material editor after PBR**, so it's designed around the real parameter set instead of texture + tint.
 - **glTF before animation:** animation needs a source format with skins and clips; OBJ has neither.
@@ -55,22 +54,6 @@ Pick these up between larger items, or fold them into the item noted.
 - [ ] Ray-vs-triangle or GPU ID-buffer picking for overlapping / hollow meshes — useful once levels get dense; an ID buffer also picks billboards for free (see Editor billboards).
 - [ ] Doxygen `@todo confirm` items (the generated Todo List page): texture upload rule in `IRenderer` and the loaders, three `IScene` buffer questions, `DropMismatchedComponentTypes` after the hot-reload snapshot.
 - *Known limit, no action:* gizmo on a child of a rotated, non-uniformly scaled parent loses shear. `PhysicsModule::Shutdown` global state (revisit only for a "restart simulation" feature).
-
----
-
-## Editor icons
-
-**Goal:** real icons everywhere the editor currently draws ImGui shapes or text: Content Browser tiles (folder, mesh, texture, material, scene), Scene Tree entity rows (by main component), component headers in the Inspector, toolbar buttons (Play/Pause/Stop, Move/Rotate/Scale, World/Local), menu items.
-
-**Design questions to settle:**
-- **Icon source.** Options: an icon font (e.g. a permissively licensed one merged into the ImGui font atlas — crisp at any DPI, single colour), or SVG/PNG icons rasterised into an atlas texture (multi-colour, needs a rasteriser for DPI scaling). An icon font is the quickest, sharpest start; billboards need textures in the 3D view, which argues for an atlas.
-- **Editor assets vs. game assets.** Icons are editor content, not game content: they live in `editor/resources/` (not `game/assets/`), aren't UUID assets, and `nox_game.exe` never ships them.
-- **Icon per component type** comes from reflection metadata (`.Icon("light")`) with a fallback, so game components can have icons too. The metadata must stay inert in `nox_game.exe`.
-- DPI: icons scale with `GetDpiScale()`; rebuild the atlas on DPI change.
-
-**Rough steps:** icon atlas / font loading in `editor_theme` → `EditorIcons::Get(id)` + component icon metadata → replace the ImGui-drawn shapes in the Content Browser → toolbar, Scene Tree, Inspector headers.
-
-**Done when:** no hand-drawn placeholder icons are left, and a game component with `.Icon(...)` shows its icon in the Scene Tree and Inspector without editor changes.
 
 ---
 
@@ -102,8 +85,8 @@ Pick these up between larger items, or fold them into the item noted.
 **Goal:** entities without a visible mesh (lights, cameras, empties with gameplay components) show a camera-facing icon in the Scene view that can be clicked to select them, plus shape gizmos for lights.
 
 **Design questions to settle:**
-- **Rendering:** screen-aligned quads using the icon atlas, constant pixel size (like the outline width), depth-tested with a faded "behind geometry" mode, Scene view only, never in `nox_game.exe`.
-- **Which icon:** from component metadata (`.Icon`), with a priority when an entity has several (light > camera > other).
+- **Rendering:** screen-aligned quads using an icon atlas texture (the texture half of the hybrid in [Editor icons](engine_design.md#editor-icons): Lucide glyphs rasterised into a texture, or the font atlas texture itself), constant pixel size (like the outline width), depth-tested with a faded "behind geometry" mode, Scene view only, never in `nox_game.exe`.
+- **Which icon:** from component metadata (`r.Icon`), with a priority when an entity has several (light > camera > other): extends `EditorIcons::kMainComponentPriority`.
 - **Picking:** test billboard screen rects before mesh bounds, or switch picking to a GPU ID buffer, which handles billboards, meshes and the hollow-mesh case in one go (open item).
 - **Light gizmos through debug draw:** directional = arrow along its direction; point = range sphere (wireframe, only when selected or always faint). Camera = frustum.
 - User settings: billboard size, show/hide per category (Show menu in the Scene view toolbar, like Unreal's).
@@ -139,7 +122,7 @@ Pick these up between larger items, or fold them into the item noted.
 - **Preview viewport** — its own render view, preview mesh selector (sphere, cube, plane, cylinder, or any mesh asset), orbit camera, preview light / environment toggle, background options.
 - **Details panel** — parameter groups (Base Colour, Surface, Normal, Emissive, Advanced) with collapsible headers, texture slots with **thumbnails**, drag-and-drop textures onto slots (already exists for one slot), a reset-to-default arrow per parameter that differs from default (Unreal's yellow arrow).
 - **Material instances (consider):** a `.noxmat` can name a *parent* material and override only some parameters — Unreal's Material / Material Instance split. Changing the parent updates every child. Decide whether this belongs here or later.
-- **Rendered thumbnails** for materials (and meshes, textures) in the Content Browser — the preview renderer from this item, rendered into a small atlas and cached in `.nox/thumbnails/`.
+- **Rendered thumbnails** for materials (and meshes, textures) in the Content Browser — the preview renderer from this item, rendered into a small atlas and cached in `.nox/thumbnails/`. A tile shows its thumbnail when one exists and the `EditorIcons` glyph otherwise.
 - Several material editor windows open at once (one per material, as in Unreal), each with its own dirty `*`.
 - All edits through `EditorCommands`; the material dirty-tracking and save rules stay as they are.
 

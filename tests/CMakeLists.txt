@@ -30,6 +30,7 @@ target_sources(engine.tests PRIVATE
         core/test_file_utils.cpp
         core/test_reflection.cpp
         core/test_game_context.cpp
+        core/test_component_icons.cpp        # Editor icons: r.Icon() metadata on components
 
         # modules
         modules/test_platform_input.cpp      # Phase 28: input events, key names
@@ -93,6 +94,7 @@ target_sources(engine.tests PRIVATE
         systems/test_play_session.cpp
         systems/test_input_bindings.cpp      # Phase 28: bindings text, applying it to engine.input
         systems/test_binding_capture.cpp     # Phase 28: press to bind
+        systems/test_editor_icons.cpp        # Editor icons: named icons, asset kinds, ByName, atlas codepoints
 
         # shared helpers (headers — listed so they show up in the IDE)
         support/stub_renderer.hpp
@@ -103,6 +105,7 @@ target_sources(engine.tests PRIVATE
 
         # editor sources under test
         "${CMAKE_SOURCE_DIR}/editor/src/app/log_capture.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/app/editor_icons.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/assets/asset_database.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/assets/asset_watcher.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/assets/recycle_bin.cpp"
