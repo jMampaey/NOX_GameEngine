@@ -24,16 +24,18 @@ Rules for everything on this list:
 
 | | What | Needs first |
 |---|---|---|
-| 1 | [Lighting: directional & point](#lighting-directional--point) | — |
-| 2 | [Editor billboards & light gizmos](#editor-billboards--light-gizmos) | Lighting |
-| 3 | [PBR materials](#pbr-materials) | Lighting |
-| 4 | [Material editor (Unreal-style)](#material-editor-unreal-style) | PBR materials |
-| 5 | [glTF import](#gltf-import) | PBR materials |
-| 6 | [Skeletal animation](#skeletal-animation) | glTF import |
+| 1 | [Debug labels in the 3D view](#debug-labels-in-the-3d-view) | — |
+| 2 | [Lighting: directional & point](#lighting-directional--point) | — |
+| 3 | [Editor billboards & light gizmos](#editor-billboards--light-gizmos) | Lighting |
+| 4 | [PBR materials](#pbr-materials) | Lighting |
+| 5 | [Material editor (Unreal-style)](#material-editor-unreal-style) | PBR materials |
+| 6 | [glTF import](#gltf-import) | PBR materials |
+| 7 | [Skeletal animation](#skeletal-animation) | glTF import |
 | — | [Prefabs](#prefabs) | — (slot in when needed) |
 | — | [Shadows](#shadows) | Lighting (slot in when needed) |
 
 **Why this order:**
+- **Debug labels first:** small, and it fixes two real problems now (labels missing in `nox_game.exe --debug-draw`, labels drawn through walls). Its text pipeline is also what an in-game stats overlay (backlog) would build on.
 - **Billboards reuse the editor icons:** they are the same Lucide icons, drawn in the scene ([Editor icons](engine_design.md#editor-icons)).
 - **Lighting before billboards and PBR:** lights are the main thing billboards exist for, and PBR needs light data to shade with. Lighting also brings the renderer groundwork (constant buffers, HDR target, tonemap, sRGB) that PBR relies on.
 - **The material editor after PBR**, so it's designed around the real parameter set instead of texture + tint.
@@ -54,6 +56,60 @@ Pick these up between larger items, or fold them into the item noted.
 - [ ] Ray-vs-triangle or GPU ID-buffer picking for overlapping / hollow meshes — useful once levels get dense; an ID buffer also picks billboards for free (see Editor billboards).
 - [ ] Doxygen `@todo confirm` items (the generated Todo List page): texture upload rule in `IRenderer` and the loaders, three `IScene` buffer questions, `DropMismatchedComponentTypes` after the hot-reload snapshot.
 - *Known limit, no action:* gizmo on a child of a rotated, non-uniformly scaled parent loses shear. `PhysicsModule::Shutdown` global state (revisit only for a "restart simulation" feature).
+
+---
+
+## Debug labels in the 3D view
+
+**Goal:** `IDebugDraw::DrawLabel` text is rendered by the engine, inside each view, like every other debug shape. Labels then show up in `nox_game.exe --debug-draw`, and a label with `depthTest = true` is hidden behind meshes.
+
+**Today:** `engine.debugdraw` only collects labels. The editor draws them afterwards as ImGui text over the view image (`PanelUtils::DrawDebugLabels`), so the runtime (no ImGui) never shows them, and they can't be depth-tested because ImGui draws after the 3D image is finished. `DebugDrawOptions::depthTest` is documented as ignored for labels.
+
+### Decisions (proposed)
+
+**1. Textured glyph quads in the renderer (option B).** A font atlas baked once with `stb_truetype` (stb is already a dependency) and one new draw call. Chosen over stroke-font text through `DrawDebugLines` (option A): it reads like the current editor labels (filled glyphs, drop shadow), and the same pipeline can later draw an in-game stats overlay.
+
+**2. The font is a runtime file.** A permissively licensed monospace TTF (**JetBrains Mono Regular**, OFL), monospace so numbers in debug readouts (the movement lab) don't jitter. It lives in `engine/renderer/resources/` with its licence, is copied next to `engine.renderer.dll` like the shader, found by absolute path from the DLL, and **packaged** with `nox_game.exe` (unlike the editor's icon font). Missing font: one warning, labels are skipped, nothing else changes.
+
+**3. Atlas.** ASCII 32–126 baked into one R8 texture at Init, at `16 px × text scale`, with the glyph metrics (UVs, offsets, advance) kept in the renderer. Characters outside the range draw as `?`. The atlas SRV takes a reserved slot in the texture heap.
+
+**4. API.** One new `IRenderer` call, between `BeginView` / `EndView` like `DrawDebugLines`:
+```cpp
+void DrawDebugText(const vec3& anchor, const char* text, const vec3& color, bool depthTest);
+```
+- The text is centred on the anchor's screen position, at a **constant pixel size** at any distance (like the outline width).
+- `void SetDebugTextScale(float scale)` (outside a frame, rebakes the atlas): the editor passes its DPI scale, `nox_game.exe` 1.0. Glyphs are only ever drawn at the size they were baked at, so they stay sharp (the editor-icons rule).
+- Budget: a per-frame glyph limit shared by all views (like `MAX_DEBUG_LINE_VERTS`); past it, text is dropped silently.
+
+**5. Rendering.**
+- Per glyph, one instance: anchor (world), pixel offset, UV rect, colour. The vertex shader projects the anchor, then adds the glyph's pixel offset in clip space (scaled by `w` and the view size), so every pixel of a label has the **anchor's depth**: the whole label is hidden or shown by what lies between the camera and its anchor, never half-cut by a nearby surface. A small bias towards the camera keeps a label anchored on a surface from z-fighting with it.
+- A 1 px black drop shadow (each glyph drawn twice), matching today's editor labels.
+- Two PSOs, like debug lines: depth off, and depth test without depth write. Alpha-blended, drawn after debug lines.
+- Instances go into a persistently mapped UPLOAD buffer per frame in flight, like the debug-line buffer.
+
+**6. Debug draw.** `DrawLabel` stores `options.depthTest`; `Draw()` passes each visible label to `DrawDebugText` with `depthTest && !customXRay` (X-ray shows them through walls, as for shapes). The `labels` and `enabled` toggles work as now. `GetLabels()` stays for tools but nothing needs it for drawing.
+
+**7. Default depth.** `depthTest` stays `false` by default for labels, as for every other shape, so nothing changes until a call asks for it. Labels that belong to an object (the movement lab's readouts) pass `.depthTest = true`. *(To confirm.)*
+
+**8. Editor.** `PanelUtils::DrawDebugLabels` and its calls in the Scene and Game views are removed: one rendering path in every host.
+
+### Steps
+
+1. **Font + atlas.** Font and licence in `engine/renderer/resources/`, CMake copy next to the renderer DLL, packaging includes them. Bake the atlas at Init (`SetDebugTextScale` rebakes). Pure layout code (text → glyph quads) in its own file so it is testable without a GPU.
+2. **Pipeline + `DrawDebugText`.** Instance buffer, shader, two PSOs, the call, the budget. `RecordingRenderer` records the calls.
+3. **Debug draw.** `DrawLabel` honours `depthTest`; `Draw()` emits `DrawDebugText`; interface docs updated (`///`).
+4. **Hosts.** Editor: remove the ImGui label path, call `SetDebugTextScale(dpi)`. Runtime: works through `Render()` with no change.
+5. **Use it.** Movement lab labels get `.depthTest = true`.
+6. **Merge into `engine_design.md`** (Rendering: debug text; Debug drawing; Packaging) and remove this item.
+
+### Tests
+
+- **Layout (`engine.tests`, no GPU):** glyph count and order; centred on the anchor; advance and line height from the metrics; characters outside 32–126 become `?`; empty text gives nothing; text past `DebugLabel::MAX_TEXT` is truncated; the glyph budget drops whole labels, never half a label.
+- **Debug draw (`RecordingRenderer`):** a label becomes one `DrawDebugText` with its text, colour and depth flag; X-ray forces depth off; `labels = false` or `enabled = false` emits none; a timed label is drawn in every view of a frame and ages once.
+- **Font loading:** a missing font file is a warning and no crash; labels are then skipped.
+- **Runtime smoke:** CI's 120-frame `nox_game.exe` run with `--debug-draw` from the package, so a missing font in the package shows up.
+
+**Done when:** labels show in `nox_game.exe --debug-draw`, look the same as in the editor, and a `depthTest = true` label disappears behind a wall in the Scene view, the Game view and the runtime.
 
 ---
 
