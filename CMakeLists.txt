@@ -77,6 +77,11 @@ if(NOX_STATIC_ANALYSIS)
     message(STATUS "Nox: MSVC static analysis enabled")
 endif()
 
+# ── Documentation (Doxygen) ────────────────────────────────────────────────
+# Adds the engine.docs target (not part of ALL, so normal builds stay fast).
+# Skipped with a status message when Doxygen isn't installed. Run: nox docs
+include(cmake/docs.cmake)
+
 # ── Engine modules ─────────────────────────────────────────────────────────
 add_subdirectory(engine/platform)
 add_subdirectory(engine/input)

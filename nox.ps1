@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Nox build helper — short commands for building, running, testing and analysing.
+    Nox build helper - short commands for building, running, testing and analysing.
 
 .EXAMPLE
     .\nox.ps1 build                 # configure if needed, build everything (Debug)
@@ -17,12 +17,14 @@
     .\nox.ps1 test -Suite MeshLoader  # only one test suite (wildcards allowed)
     .\nox.ps1 analyze               # clean /analyze build + unique warning list
     .\nox.ps1 check                 # pre-push checks (test names), no build
+    .\nox.ps1 docs -Open            # generate the Doxygen API docs and open them
+    .\nox.ps1 graph -Open           # render the CMake module dependency graph
     .\nox.ps1 build -Config release
 #>
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('help', 'configure', 'build', 'rebuild', 'targets', 'run', 'game', 'package', 'cook', 'test', 'ctest', 'soak', 'asan', 'analyze', 'check', 'ci', 'clean')]
+    [ValidateSet('help', 'configure', 'build', 'rebuild', 'targets', 'run', 'game', 'package', 'cook', 'test', 'ctest', 'soak', 'asan', 'analyze', 'check', 'docs', 'graph', 'ci', 'clean')]
     [string]$Command = 'help',
 
     [Parameter(Position = 1, ValueFromRemainingArguments = $true)]
@@ -41,7 +43,10 @@ param(
     [switch]$ListSuites,
 
     # package: start nox_game.exe from the package folder afterwards
-    [switch]$Run
+    [switch]$Run,
+
+    # docs / graph: open the result in the default browser/viewer afterwards
+    [switch]$Open
 )
 
 $ErrorActionPreference = 'Stop'
@@ -52,6 +57,16 @@ $Folder    = if ($Config -eq 'release') { 'Release' } else { 'Debug' }
 $BuildDir  = Join-Path $Root "build\$Folder"
 $BinDir    = Join-Path $BuildDir 'bin'
 $PackageDir = Join-Path $BuildDir 'package'
+$DocsDir   = Join-Path $BuildDir 'docs'
+$GraphDir  = Join-Path $BuildDir 'graph'
+$DotFile   = Join-Path $GraphDir 'nox.dot'
+$SvgFile   = Join-Path $GraphDir 'nox_modules.svg'
+
+# Default Graphviz install folders, used when dot.exe isn't on PATH
+$DotFallbacks = @(
+    (Join-Path $env:ProgramFiles 'Graphviz\bin\dot.exe'),
+    (Join-Path ${env:ProgramFiles(x86)} 'Graphviz\bin\dot.exe')
+)
 
 # ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -69,7 +84,7 @@ function Initialize-Msvc {
     if (Get-Command cl.exe -ErrorAction SilentlyContinue) { return }
 
     $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
-    if (-not (Test-Path $vswhere)) { throw 'vswhere.exe not found — is Visual Studio installed?' }
+    if (-not (Test-Path $vswhere)) { throw 'vswhere.exe not found - is Visual Studio installed?' }
 
     $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
     if (-not $vsPath) { throw 'No Visual Studio install with the C++ x64 tools found.' }
@@ -88,6 +103,19 @@ function Invoke-Configure([string]$Preset) {
 # itself on build when a CMakeLists.txt changes.
 function Initialize-Build([string]$Preset, [string]$Dir) {
     if (-not (Test-Path (Join-Path $Dir 'CMakeCache.txt'))) { Invoke-Configure $Preset }
+}
+
+# Finds an external tool on the path or in its default install folder.
+# Installers like Doxygen's and Graphviz's don't always add themselves to PATH.
+# -Optional returns $null instead of throwing when the tool isn't found.
+function Find-Tool([string]$Exe, [string[]]$Fallbacks, [string]$InstallHint, [switch]$Optional) {
+    $cmd = Get-Command $Exe -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    foreach ($path in $Fallbacks) {
+        if (Test-Path $path) { return $path }
+    }
+    if ($Optional) { return $null }
+    throw "$Exe not found. Install with: $InstallHint (then open a new terminal)."
 }
 
 # The project's own targets. Ninja knows every target CMake generated; the
@@ -152,6 +180,17 @@ function Invoke-Build([string[]]$Targets, [switch]$Clean) {
     Invoke-Native cmake $buildArgs
 }
 
+# Writes the CMake target graph to $DotFile and renders it to $SvgFile.
+# Re-runs configure on the existing build folder with --graphviz; the cache
+# is reused, so this is fast and doesn't touch the build itself.
+# Filtering lives in CMakeGraphVizOptions.cmake (project root).
+function Invoke-Graph([string]$Dot) {
+    Initialize-Build $Config $BuildDir
+    New-Item -ItemType Directory -Force -Path $GraphDir | Out-Null
+    Invoke-Native cmake @('-S', $Root, '-B', $BuildDir, "--graphviz=$DotFile")
+    Invoke-Native $Dot @('-Tsvg', $DotFile, '-o', $SvgFile)
+}
+
 # doctest filter arguments shared by test, soak and asan:
 #   [pattern]    -> --test-case=<pattern>
 #   -Suite <s>   -> --test-suite=<s>
@@ -188,7 +227,7 @@ function Invoke-Cook {
 # Pre-push checks that CI also runs, without building. Returns the number of
 # problems found (0 = ready to push).
 #   Test names: TEST_CASE / TEST_SUITE / SUBCASE / TEST_CASE_FIXTURE names must
-#   be ASCII and must not contain ';' — CTest splits its test list on ';', and
+#   be ASCII and must not contain ';' - CTest splits its test list on ';', and
 #   the CI job rejects them.
 function Invoke-Check {
     $problems = 0
@@ -248,7 +287,12 @@ Usage: .\nox.ps1 <command> [args] [-Config debug|release]
   analyze            Clean /analyze build, list unique warnings (exit 1 if any)
   check              Pre-push checks CI also runs, no build needed: test names
                      must be ASCII without ';' (exit 1 if any problem)
-  ci                 Check, build, cook and ctest — the push/PR job, locally
+  docs [-Open]       Generate the Doxygen API docs into build\<Config>\docs,
+                     including the module graph page, and report the warning
+                     count; -Open opens them in the browser
+  graph [-Open]      Render the CMake target dependency graph to
+                     build\<Config>\graph\nox_modules.svg; -Open opens it
+  ci                 Check, build, cook and ctest - the push/PR job, locally
   clean              Delete build\<Config>
 
 Default config: debug
@@ -333,7 +377,7 @@ try {
             $buildExit = $LASTEXITCODE
             $ErrorActionPreference = 'Stop'
 
-            # A header warning repeats once per .cpp — keep unique lines
+            # A header warning repeats once per .cpp - keep unique lines
             $warnings = @(Select-String -Path $log -Pattern 'warning C(6|26|28|33)\d{3}' |
                           ForEach-Object { $_.Line.Trim() } | Sort-Object -Unique)
 
@@ -352,6 +396,54 @@ try {
 
         'check' {
             if ((Invoke-Check) -gt 0) { exit 1 }
+        }
+
+        # engine.docs only exists when Doxygen was found at configure time
+        # (cmake/docs.cmake), and CMake calls doxygen by its full path, so no
+        # PATH check is needed here. The module graph is regenerated first so
+        # docs/modules.md embeds the current nox.dot; without Graphviz that
+        # page is skipped. Warnings are reported but don't fail the command
+        # yet - same path as analyze: warn first, block at zero.
+        'docs' {
+            if ('engine.docs' -notin (Get-Targets -IncludeInternal)) {
+                throw "Target engine.docs missing - Doxygen wasn't found when CMake configured. Install it (winget install DimitriVanHeesch.Doxygen), run 'nox configure', then 'nox docs' again."
+            }
+
+            $dot = Find-Tool 'dot' $DotFallbacks '' -Optional
+            if ($dot) {
+                Invoke-Graph $dot
+            } else {
+                Write-Host 'Graphviz not found - module graph page skipped (winget install Graphviz.Graphviz)' -ForegroundColor Yellow
+            }
+
+            Invoke-Build @('engine.docs')
+
+            $log   = Join-Path $DocsDir 'doxygen_warnings.txt'
+            $index = Join-Path $DocsDir 'html\index.html'
+
+            $warnings = @()
+            if (Test-Path $log) {
+                $warnings = @(Get-Content $log | Where-Object { $_ -match 'warning:' })
+            }
+
+            Write-Host ''
+            if ($warnings.Count -eq 0) {
+                Write-Host 'Doxygen: 0 warnings' -ForegroundColor Green
+            } else {
+                Write-Host "Doxygen: $($warnings.Count) warning(s)" -ForegroundColor Yellow
+                Write-Host "Full log: $log" -ForegroundColor DarkGray
+            }
+            Write-Host "Docs: $index" -ForegroundColor Green
+
+            if ($Open) { Start-Process $index }
+        }
+
+        'graph' {
+            $dot = Find-Tool 'dot' $DotFallbacks 'winget install Graphviz.Graphviz'
+            Invoke-Graph $dot
+
+            Write-Host "Module graph: $SvgFile" -ForegroundColor Green
+            if ($Open) { Start-Process $SvgFile }
         }
 
         'ci' {
