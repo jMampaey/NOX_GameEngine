@@ -3,84 +3,139 @@
 #include "types.hpp"
 #include <cmath>
 
-namespace Math {
-    // ── Constants ──────────────────────────────────────────────────────────
-    inline constexpr auto PI = 3.14159265358979323846f;
-    inline constexpr float TO_RAD = PI / 180.f;
-    inline constexpr float TO_DEG = 180.f / PI;
+/// @file
+/// Math helpers for vec2/vec3/vec4/mat4: products, interpolation, colour packing and transforms.
 
-    // ── Scalar utilities ───────────────────────────────────────────────────
+/// Math helpers. All matrices follow the engine's row-vector convention
+/// (`p' = p * M`, as in the shaders: `mul(float4(p, 1), World)`).
+namespace Math {
+    /// @name Constants
+    /// @{
+    inline constexpr auto PI = 3.14159265358979323846f; ///< Pi.
+    inline constexpr float TO_RAD = PI / 180.f;         ///< Multiply degrees by this to get radians.
+    inline constexpr float TO_DEG = 180.f / PI;         ///< Multiply radians by this to get degrees.
+    /// @}
+
+    /// @name Scalars
+    /// @{
+
+    /// @param v Value. @param min Lower bound. @param max Upper bound.
+    /// @return @p v limited to [@p min, @p max].
     inline float Clamp(const float v, const float min, const float max) {
         if (v < min) return min;
         if (v > max) return max;
         return v;
     }
 
+    /// @param a Start. @param b End. @param t Blend factor; 0 gives @p a, 1 gives @p b.
+    /// @return `a + (b - a) * t`.
     inline float Lerp(const float a, const float b, const float t) { return a + (b - a) * t; }
+    /// @param v Value. @return @p v limited to [0, 1].
     inline float Saturate(const float v) { return Clamp(v, 0.f, 1.f); }
 
-    // ── vec2 ───────────────────────────────────────────────────────────────
+    /// @}
+
+    /// @name vec2
+    /// @{
+
+    /// @param a First vector. @param b Second vector. @return Dot product.
     inline float Dot(const vec2& a, const vec2& b) { return a.x * b.x + a.y * b.y; }
+    /// @param v Vector. @return Squared length (cheaper than Length()).
     inline float LengthSquared(const vec2& v) { return Dot(v, v); }
+    /// @param v Vector. @return Length.
     inline float Length(const vec2& v) { return sqrtf(LengthSquared(v)); }
 
+    /// @param v Vector. @return Unit vector in the same direction, or zero for a (near-)zero vector.
     inline vec2 Normalize(const vec2& v) {
         const float len = Length(v);
         if (len < 1e-6f) return {0.f, 0.f};
         return v / len;
     }
 
+    /// @param a Start. @param b End. @param t Blend factor. @return Component-wise lerp.
     inline vec2 Lerp(const vec2& a, const vec2& b, const float t) { return a + (b - a) * t; }
 
+    /// @param v Vector. @param min Lower bound. @param max Upper bound. @return Each component clamped.
     inline vec2 Clamp(const vec2& v, const float min, const float max) {
         return {Clamp(v.x, min, max), Clamp(v.y, min, max)};
     }
 
+    /// @param v Vector. @return Each component limited to [0, 1].
     inline vec2 Saturate(const vec2& v) { return Clamp(v, 0.f, 1.f); }
 
-    // ── vec3 ───────────────────────────────────────────────────────────────
+    /// @}
+
+    /// @name vec3
+    /// @{
+
+    /// @param a First vector. @param b Second vector. @return Dot product.
     inline float Dot(const vec3& a, const vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+    /// @param v Vector. @return Squared length (cheaper than Length()).
     inline float LengthSquared(const vec3& v) { return Dot(v, v); }
+    /// @param v Vector. @return Length.
     inline float Length(const vec3& v) { return sqrtf(LengthSquared(v)); }
 
+    /// @param v Vector. @return Unit vector in the same direction, or zero for a (near-)zero vector.
     inline vec3 Normalize(const vec3& v) {
         const float len = Length(v);
         if (len < 1e-6f) return {0.f, 0.f, 0.f};
         return v / len;
     }
 
+    /// @param a First vector. @param b Second vector. @return Cross product `a x b`.
     inline vec3 Cross(const vec3& a, const vec3& b) {
         return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
     }
 
+    /// @param a Start. @param b End. @param t Blend factor. @return Component-wise lerp.
     inline vec3 Lerp(const vec3& a, const vec3& b, const float t) { return a + (b - a) * t; }
 
+    /// @param v Vector. @param min Lower bound. @param max Upper bound. @return Each component clamped.
     inline vec3 Clamp(const vec3& v, const float min, const float max) {
         return {Clamp(v.x, min, max), Clamp(v.y, min, max), Clamp(v.z, min, max)};
     }
 
+    /// @param v Vector. @return Each component limited to [0, 1].
     inline vec3 Saturate(const vec3& v) { return Clamp(v, 0.f, 1.f); }
 
-    // ── vec4 ───────────────────────────────────────────────────────────────
+    /// @}
+
+    /// @name vec4
+    /// @{
+
+    /// @param a First vector. @param b Second vector. @return Dot product.
     inline float Dot(const vec4& a, const vec4& b) { return a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w; }
+    /// @param v Vector. @return Squared length (cheaper than Length()).
     inline float LengthSquared(const vec4& v) { return Dot(v, v); }
+    /// @param v Vector. @return Length.
     inline float Length(const vec4& v) { return sqrtf(LengthSquared(v)); }
 
+    /// @param v Vector. @return Unit vector in the same direction, or zero for a (near-)zero vector.
     inline vec4 Normalize(const vec4& v) {
         const float len = Length(v);
         if (len < 1e-6f) return {0.f, 0.f, 0.f, 0.f};
         return v / len;
     }
 
+    /// @param a Start. @param b End. @param t Blend factor. @return Component-wise lerp.
     inline vec4 Lerp(const vec4& a, const vec4& b, const float t) { return a + (b - a) * t; }
 
+    /// @param v Vector. @param min Lower bound. @param max Upper bound. @return Each component clamped.
     inline vec4 Clamp(const vec4& v, const float min, const float max) {
         return {Clamp(v.x, min, max), Clamp(v.y, min, max), Clamp(v.z, min, max), Clamp(v.w, min, max)};
     }
 
+    /// @param v Vector. @return Each component limited to [0, 1].
     inline vec4 Saturate(const vec4& v) { return Clamp(v, 0.f, 1.f); }
 
-    // Pack a vec4 RGBA color into a 32-bit integer — matches ImGui's color format
+    /// @}
+
+    /// @name Colours
+    /// @{
+
+    /// Packs an RGBA colour into 32 bits, matching ImGui's colour format (R in the low byte).
+    /// @param c Colour; each channel is clamped to [0, 1].
+    /// @return Packed RGBA8.
     inline uint32_t PackRGBA(const vec4& c) {
         const auto r = static_cast<uint8_t>(Saturate(c.r) * 255.f);
         const auto g = static_cast<uint8_t>(Saturate(c.g) * 255.f);
@@ -90,10 +145,14 @@ namespace Math {
                static_cast<uint32_t>(r);
     }
 
-    // Multiply two packed RGBA8 tints channel-by-channel.
-    // Each byte is treated as a value in [0, 255] representing [0.0, 1.0].
-    // White (0xFFFFFFFF) is the multiplicative identity — CombineTint(x, white) == x.
-    // Used to merge a material's base tint with a per-entity tint override.
+    /// Multiplies two packed RGBA8 tints channel by channel.
+    ///
+    /// Each byte is treated as a value in [0, 255] representing [0.0, 1.0].
+    /// White (0xFFFFFFFF) is the identity: `CombineTint(x, white) == x`. Used to
+    /// merge a material's base tint with a per-entity tint override.
+    /// @param a First tint.
+    /// @param b Second tint.
+    /// @return The combined tint.
     inline uint32_t CombineTint(const uint32_t a, const uint32_t b) {
         const uint32_t r = ((a & 0x000000FF)       * ((b & 0x000000FF)       + 1)) >> 8;
         const uint32_t g = (((a & 0x0000FF00) >> 8) * (((b & 0x0000FF00) >> 8) + 1)) >> 8;
@@ -102,22 +161,30 @@ namespace Math {
         return (al << 24) | (bl << 16) | (g << 8) | r;
     }
 
-    // ── mat4 ───────────────────────────────────────────────────────────────
+    /// @}
+
+    /// @name mat4
+    /// @{
+
+    /// @return The identity matrix.
     inline mat4 Identity() {
         mat4 m = {};
         m.m[0][0] = m.m[1][1] = m.m[2][2] = m.m[3][3] = 1.f;
         return m;
     }
 
+    /// @param a Matrix. @return Its transpose.
     inline mat4 Transpose(const mat4& a) {
         mat4 result = {};
         for (auto r = 0; r < 4; ++r) for (auto c = 0; c < 4; ++c) result.m[r][c] = a.m[c][r];
         return result;
     }
 
-    // Inverse of a 4x4 matrix using cofactor expansion.
-    // Returns the identity on failure (degenerate matrix).
-    // Used for computing the inverse-transpose world matrix for normal transforms.
+    /// Inverts a 4x4 matrix using cofactor expansion.
+    ///
+    /// Used e.g. for the inverse-transpose world matrix that transforms normals.
+    /// @param a Matrix to invert.
+    /// @return The inverse, or the identity for a degenerate matrix (determinant 0).
     inline mat4 Inverse(const mat4& a) {
         const float* m = &a.m[0][0];
         float inv[16];
@@ -148,7 +215,10 @@ namespace Math {
         return result;
     }
 
-    // Row-major matrix multiplication: result = a * b
+    /// Multiplies two row-major matrices.
+    /// @param a Left matrix (applied first to a row vector).
+    /// @param b Right matrix.
+    /// @return `a * b`.
     inline mat4 MatMul(const mat4& a, const mat4& b) {
         mat4 result = {};
         for (auto r = 0; r < 4; ++r)
@@ -156,7 +226,12 @@ namespace Math {
         return result;
     }
 
-    // ── Transform matrices ─────────────────────────────────────────────────
+    /// @}
+
+    /// @name Transforms
+    /// @{
+
+    /// @param pos Translation. @return A translation matrix (translation in row 3).
     inline mat4 Translate(const vec3& pos) {
         mat4 m = Identity();
         m.m[3][0] = pos.x;
@@ -165,6 +240,7 @@ namespace Math {
         return m;
     }
 
+    /// @param scale Scale per axis. @return A scale matrix.
     inline mat4 Scale(const vec3& scale) {
         mat4 m = Identity();
         m.m[0][0] = scale.x;
@@ -173,17 +249,21 @@ namespace Math {
         return m;
     }
 
-    // Combined TRS matrix for the engine's row-vector convention (p' = p * M,
-    // as in the shaders: mul(float4(p, 1), World)). M = S * R * T:
-    // scale along the LOCAL axes first, then rotate, then translate.
-    //   Row i of the upper 3x3 = local axis i in world space, times scale[i]
-    //   Row 3 = translation
-    //
-    // Rotation: Euler angles in degrees, applied X first, then Y, then Z
-    // (R = Rz * Ry * Rx for column vectors) — the same order as Jolt's
-    // Quat::sEulerAngles / GetEulerAngles, so rendered and simulated bodies agree.
-    // A positive angle rotates counter-clockwise looking down the axis toward
-    // the origin, e.g. +90 degrees about Z turns +X into +Y.
+    /// Builds a combined scale-rotate-translate matrix: `M = S * R * T`.
+    ///
+    /// Scales along the local axes first, then rotates, then translates.
+    /// Row i of the upper 3x3 is local axis i in world space, times scale[i];
+    /// row 3 is the translation.
+    ///
+    /// **Rotation:** Euler angles in degrees, applied X first, then Y, then Z
+    /// (`R = Rz * Ry * Rx` for column vectors). That's the same order as Jolt's
+    /// `Quat::sEulerAngles` / `GetEulerAngles`, so rendered and simulated
+    /// bodies agree. A positive angle rotates counter-clockwise looking down
+    /// the axis toward the origin, e.g. +90 degrees about Z turns +X into +Y.
+    /// @param pos           Translation.
+    /// @param euler_degrees Rotation, Euler degrees (X, then Y, then Z).
+    /// @param scale         Scale per local axis.
+    /// @return The world matrix.
     inline mat4 TRS(const vec3& pos, const vec3& euler_degrees, const vec3& scale) {
         const float cx = cosf(euler_degrees.x * TO_RAD);
         const float sx = sinf(euler_degrees.x * TO_RAD);
@@ -209,12 +289,18 @@ namespace Math {
         return m;
     }
 
-    // Inverse of TRS: splits a transform built by Math::TRS (or a product of
-    // them, e.g. after a gizmo edit) back into position, Euler degrees (same
-    // convention as TRS: X, then Y, then Z) and scale. Scale is always
-    // positive: a mirrored matrix comes back as a rotation plus positive scale.
-    // At the gimbal-lock pole (Y rotation of +-90 degrees) Z is set to 0 and
-    // X absorbs the combined roll, so TRS(decomposed) still equals the input.
+    /// Splits a transform back into position, rotation and scale: the inverse of TRS().
+    ///
+    /// Works for a matrix built by TRS() or a product of them (e.g. after a
+    /// gizmo edit). Euler angles use the same convention as TRS(). Scale is
+    /// always positive: a mirrored matrix comes back as a rotation plus
+    /// positive scale. At the gimbal-lock pole (Y rotation of ±90 degrees) Z
+    /// is set to 0 and X absorbs the combined roll, so `TRS(decomposed)` still
+    /// equals the input.
+    /// @param m                    The transform.
+    /// @param[out] outPos          Receives the translation; may be null.
+    /// @param[out] outEulerDegrees Receives the rotation; may be null.
+    /// @param[out] outScale        Receives the scale; may be null.
     inline void DecomposeTRS(const mat4& m, vec3* outPos, vec3* outEulerDegrees, vec3* outScale) {
         const vec3 row0 = {m.m[0][0], m.m[0][1], m.m[0][2]};
         const vec3 row1 = {m.m[1][0], m.m[1][1], m.m[1][2]};
@@ -247,4 +333,6 @@ namespace Math {
         }
         *outEulerDegrees = {x * TO_DEG, y * TO_DEG, z * TO_DEG};
     }
+
+    /// @}
 }
