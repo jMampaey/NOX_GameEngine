@@ -3,171 +3,297 @@
 #include "i_module.hpp"
 #include "types.hpp"
 
-struct IRenderer : IModule {
-    // ── Call-sequence contract ─────────────────────────────────────────────
-    // Each frame must follow this exact order. Violations produce undefined
-    // GPU behaviour; debug asserts fire on state-transition errors.
-    //
-    //   BeginFrame()
-    //     Clear(r, g, b)
-    //     BeginView(view)                // once per view per frame, any number of views
-    //       SetCamera(view, proj)        // after BeginView, before any DrawMesh
-    //       DrawMesh(...)                // zero or more
-    //       DrawDebugLines(...)
-    //     EndView()
-    //     ...                            // next view
-    //     SubmitCommandList(imguiList)   // optional, e.g. ImGui
-    //     PresentView(view)              // optional: show a view in the window (game.exe)
-    //   EndFrame()
-    //
-    // BeginOffscreen / EndOffscreen are BeginView(DEFAULT_VIEW) / EndView().
-    // The debug-line budget (MAX_DEBUG_LINE_VERTS) is shared by all views in a frame.
-    //
-    // UploadMesh / UploadTexture:
-    //   Allowed at any time. Each upload executes on the queue and is waited
-    //   for before it returns, so it's complete before this frame's lists are
-    //   submitted.
-    //
-    // DestroyMesh / DestroyTexture:
-    //   Allowed at any time. Between BeginFrame and EndFrame they are deferred
-    //   to the end of EndFrame (lists recorded this frame may still use the
-    //   resource); later draws this frame skip it.
-    //
-    // Resize / ResizeOffscreen / CreateView / ResizeView / DestroyView:
-    //   Must be called OUTSIDE BeginFrame/EndFrame.
-    //   Resize triggers a full GPU flush internally.
-    // ──────────────────────────────────────────────────────────────────────
+/// @file
+/// Renderer module interface (engine.renderer, Direct3D 12).
 
-    // Lifecycle
+/// The Direct3D 12 renderer.
+///
+/// Implemented by engine.renderer. D3D12 types never cross this interface;
+/// native objects and descriptor handles are passed as `void*`.
+///
+/// ## Call-sequence contract
+///
+/// Each frame must follow this exact order. Violations produce undefined GPU
+/// behaviour; debug asserts fire on state-transition errors.
+/// @code
+/// BeginFrame()
+///   Clear(r, g, b)
+///   BeginView(view)                // once per view per frame, any number of views
+///     SetCamera(view, proj)        // after BeginView, before any DrawMesh
+///     DrawMesh(...)                // zero or more
+///     DrawDebugLines(...)
+///   EndView()
+///   ...                            // next view
+///   SubmitCommandList(imguiList)   // optional, e.g. ImGui
+///   PresentView(view)              // optional: show a view in the window (game.exe)
+/// EndFrame()
+/// @endcode
+///
+/// - BeginOffscreen() / EndOffscreen() are BeginView(DEFAULT_VIEW) / EndView().
+/// - The debug-line budget (MAX_DEBUG_LINE_VERTS) is shared by all views in a frame.
+/// - **UploadMesh / UploadTexture:** allowed at any time. Each upload executes
+///   on the queue and is waited for before it returns, so it's complete before
+///   this frame's command lists are submitted.
+/// - **DestroyMesh / DestroyTexture:** allowed at any time. Between BeginFrame
+///   and EndFrame they are deferred to the end of EndFrame (lists recorded
+///   this frame may still use the resource); later draws this frame skip it.
+/// - **Resize / ResizeOffscreen / CreateView / ResizeView / DestroyView:** must
+///   be called outside BeginFrame/EndFrame. Resize triggers a full GPU flush.
+///
+/// All matrices are row-major (D3D convention).
+struct IRenderer : IModule {
+    /// @name Lifecycle
+    /// @{
+
+    /// Creates the device, swap chain and DEFAULT_VIEW.
+    /// @param windowHandle Native window (HWND) to render into.
+    /// @param width        Back buffer width in pixels.
+    /// @param height       Back buffer height in pixels.
+    /// @return False if initialisation failed.
     virtual bool Init(void* windowHandle, uint32_t width, uint32_t height) = 0;
+
     void Shutdown() override = 0;
 
-    // Frame
+    /// @}
+
+    /// @name Frame
+    /// @{
+
+    /// Starts a new frame. See the call-sequence contract above.
     virtual void BeginFrame() = 0;
+
+    /// Clears the back buffer.
+    /// @param r Red, 0-1.
+    /// @param g Green, 0-1.
+    /// @param b Blue, 0-1.
     virtual void Clear(float r, float g, float b) = 0;
+
+    /// Returns the index of the frame-in-flight currently being recorded.
+    /// @return Frame index.
     [[nodiscard]] virtual uint32_t GetFrameIndex() const = 0;
 
-    // ── Views ──────────────────────────────────────────────────────────────
-    // Each view is its own offscreen render target (colour + depth) with its
-    // own size; ImGui panels sample them. The renderer creates DEFAULT_VIEW in
-    // Init; more (e.g. a Game view) come from CreateView.
-
-    // New view of the given size (clamped to at least 1x1). INVALID_VIEW on failure.
-    virtual ViewHandle CreateView(uint32_t width, uint32_t height) = 0;
-    // Frees the view's GPU resources (waits for the GPU). Safe with INVALID_VIEW.
-    // DEFAULT_VIEW can't be destroyed.
-    virtual void DestroyView(ViewHandle view) = 0;
-    // Recreates the target at the new size; no-op if unchanged. On a real resize
-    // the view's SRV changes — call CopyViewSRVTo again (returns true either way on success).
-    virtual bool ResizeView(ViewHandle view, uint32_t width, uint32_t height) = 0;
-    // True if ResizeView(view, width, height) would recreate the target
-    [[nodiscard]] virtual bool ViewNeedsResize(ViewHandle view, uint32_t width, uint32_t height) const = 0;
-
-    // Start recording into a view: clears it and sets its viewport. Each view
-    // at most once per frame. SetCamera must follow before any draw.
-    virtual void BeginView(ViewHandle view) = 0;
-    virtual void EndView() = 0;
-
-    // Copies the view's SRV (CPU descriptor) into a slot of the caller's
-    // shader-visible heap, e.g. the ImGui SRV heap.
-    virtual void CopyViewSRVTo(ViewHandle view, void* outCpuHandle) const = 0;
-
-    // Shows a view in the window: at the end of this frame (in EndFrame, after
-    // every submitted list) the view's colour target is copied over the back
-    // buffer. Between BeginFrame and EndFrame, after the view's EndView; one
-    // view per frame (a second call replaces the first). The view must be the
-    // window's size (ResizeView it after Resize) — a mismatched view is
-    // skipped with a log line. It replaces whatever else is in the back
-    // buffer, so it is for hosts without an ImGui overlay (game.exe, Phase 22).
-    virtual void PresentView(ViewHandle view) = 0;
-
-    // Legacy single-target API: all of these operate on DEFAULT_VIEW
-    virtual void BeginOffscreen() = 0;
-    virtual void EndOffscreen() = 0;
-    virtual bool ResizeOffscreen(uint32_t width, uint32_t height) = 0;
-
-    // Inject additional command lists before Present (e.g. ImGui)
+    /// Submits an extra command list before present, e.g. ImGui's.
+    /// @param commandList An `ID3D12GraphicsCommandList*`.
     virtual void SubmitCommandList(void* commandList) = 0;
 
+    /// Ends the frame: submits all lists, applies PresentView() and deferred destroys, and presents.
     virtual void EndFrame() = 0;
 
-    // Swap chain
-    virtual void Resize(uint32_t width, uint32_t height) = 0;
-
-    // Accessors — return void* to avoid leaking D3D12 types across the boundary
-    [[nodiscard]] virtual void* GetDevice() const = 0;
-    virtual void GetCurrentRTV(void* outCpuHandle) const = 0;
-    virtual void GetOffscreenSRV(void* outCpuHandle, void* outGpuHandle) const = 0;
-    virtual void CopyOffscreenSRVTo(void* outCpuHandle) const = 0;
-
-    // GPU frame time measured last frame (milliseconds). Returns 0 on first frame.
+    /// Returns the GPU time of the previous frame.
+    /// @return Milliseconds, or 0 on the first frame.
     [[nodiscard]] virtual float GetLastGPUFrameTimeMs() const = 0;
 
-    // Set the view and projection matrices used by DrawMesh / DrawDebugLines
-    // until the next SetCamera. Call after each BeginView. Both matrices are row-major.
+    /// @}
+
+    /// @name Views
+    /// Each view is its own offscreen render target (colour + depth) with its
+    /// own size; ImGui panels sample them. The renderer creates DEFAULT_VIEW
+    /// in Init(); more views (e.g. a Game view) come from CreateView().
+    /// @{
+
+    /// Creates a new view. Must be called outside BeginFrame/EndFrame.
+    /// @param width  Width in pixels (clamped to at least 1).
+    /// @param height Height in pixels (clamped to at least 1).
+    /// @return The new view, or INVALID_VIEW on failure.
+    virtual ViewHandle CreateView(uint32_t width, uint32_t height) = 0;
+
+    /// Frees a view's GPU resources, waiting for the GPU first.
+    ///
+    /// Must be called outside BeginFrame/EndFrame. Safe with INVALID_VIEW.
+    /// DEFAULT_VIEW can't be destroyed.
+    /// @param view View to destroy.
+    virtual void DestroyView(ViewHandle view) = 0;
+
+    /// Recreates a view's target at a new size; no-op if the size is unchanged.
+    ///
+    /// Must be called outside BeginFrame/EndFrame. On a real resize the view's
+    /// SRV changes, so call CopyViewSRVTo() again.
+    /// @param view   View to resize.
+    /// @param width  New width in pixels.
+    /// @param height New height in pixels.
+    /// @return True on success, whether or not the target was recreated.
+    virtual bool ResizeView(ViewHandle view, uint32_t width, uint32_t height) = 0;
+
+    /// Returns whether ResizeView() with this size would recreate the target.
+    /// @param view   View to check.
+    /// @param width  Proposed width.
+    /// @param height Proposed height.
+    /// @return True if the size differs from the current one.
+    [[nodiscard]] virtual bool ViewNeedsResize(ViewHandle view, uint32_t width, uint32_t height) const = 0;
+
+    /// Starts recording into a view: clears it and sets its viewport.
+    ///
+    /// Each view at most once per frame. SetCamera() must follow before any draw.
+    /// @param view View to record into.
+    virtual void BeginView(ViewHandle view) = 0;
+
+    /// Ends recording into the current view.
+    virtual void EndView() = 0;
+
+    /// Copies a view's SRV into a slot of the caller's shader-visible heap, e.g. ImGui's SRV heap.
+    /// @param view         View whose colour target to expose.
+    /// @param outCpuHandle Pointer to the destination `D3D12_CPU_DESCRIPTOR_HANDLE`.
+    virtual void CopyViewSRVTo(ViewHandle view, void* outCpuHandle) const = 0;
+
+    /// Shows a view in the window.
+    ///
+    /// At the end of this frame (in EndFrame(), after every submitted list)
+    /// the view's colour target is copied over the back buffer. Call between
+    /// BeginFrame and EndFrame, after the view's EndView(); one view per frame
+    /// (a second call replaces the first). The view must be the window's size
+    /// (ResizeView() it after Resize()); a mismatched view is skipped with a
+    /// log line. It replaces whatever else is in the back buffer, so it is for
+    /// hosts without an ImGui overlay (game.exe).
+    /// @param view View to present.
+    virtual void PresentView(ViewHandle view) = 0;
+
+    /// @}
+
+    /// @name Legacy single-target API
+    /// These all operate on DEFAULT_VIEW.
+    /// @{
+
+    /// Same as BeginView(DEFAULT_VIEW).
+    virtual void BeginOffscreen() = 0;
+
+    /// Same as EndView().
+    virtual void EndOffscreen() = 0;
+
+    /// Resizes DEFAULT_VIEW. Must be called outside BeginFrame/EndFrame.
+    /// @param width  New width in pixels.
+    /// @param height New height in pixels.
+    /// @return False if the resize failed.
+    virtual bool ResizeOffscreen(uint32_t width, uint32_t height) = 0;
+
+    /// Returns DEFAULT_VIEW's SRV descriptor handles.
+    /// @param outCpuHandle Receives the `D3D12_CPU_DESCRIPTOR_HANDLE`.
+    /// @param outGpuHandle Receives the `D3D12_GPU_DESCRIPTOR_HANDLE`.
+    virtual void GetOffscreenSRV(void* outCpuHandle, void* outGpuHandle) const = 0;
+
+    /// Same as CopyViewSRVTo(DEFAULT_VIEW, outCpuHandle).
+    /// @param outCpuHandle Pointer to the destination `D3D12_CPU_DESCRIPTOR_HANDLE`.
+    virtual void CopyOffscreenSRVTo(void* outCpuHandle) const = 0;
+
+    /// @}
+
+    /// @name Swap chain and native access
+    /// @{
+
+    /// Resizes the swap chain. Must be called outside BeginFrame/EndFrame; flushes the GPU.
+    /// @param width  New back buffer width.
+    /// @param height New back buffer height.
+    virtual void Resize(uint32_t width, uint32_t height) = 0;
+
+    /// Returns the native device.
+    /// @return An `ID3D12Device*`.
+    [[nodiscard]] virtual void* GetDevice() const = 0;
+
+    /// Returns the current back buffer's render target view.
+    /// @param outCpuHandle Receives the `D3D12_CPU_DESCRIPTOR_HANDLE`.
+    virtual void GetCurrentRTV(void* outCpuHandle) const = 0;
+
+    /// @}
+
+    /// @name Drawing
+    /// Only between BeginView() and EndView().
+    /// @{
+
+    /// Sets the camera used by DrawMesh() and DrawDebugLines() until the next SetCamera().
+    ///
+    /// Call after each BeginView().
+    /// @param view View matrix (row-major).
+    /// @param proj Projection matrix (row-major).
     virtual void SetCamera(const mat4& view, const mat4& proj) = 0;
 
-    // ── Mesh API ───────────────────────────────────────────────────────────
-    // Upload vertex + index data to GPU memory. Returns INVALID_MESH on failure.
-    // vertices and indices must remain valid until the call returns — the renderer
-    // copies them into GPU buffers immediately via a dedicated upload command list.
-    //
-    // Frame-safety contract:
-    //   Safe at any time, including between BeginFrame and EndFrame: the upload
-    //   executes on the queue and completes before the call returns, so it is
-    //   finished before the frame's own command lists are even submitted.
-    //   Typical call sites: registry Load() and FlushPending() before the frame,
-    //   and editor actions (open a scene, pick a mesh) during ImGui mid-frame.
-    virtual MeshHandle UploadMesh(const Vertex* vertices, uint32_t vertexCount, const uint32_t* indices,
-                                  uint32_t indexCount) = 0;
-
-    // Free GPU buffers associated with a mesh. Safe to call with INVALID_MESH.
-    // Between BeginFrame and EndFrame the mesh stays alive until the end of
-    // EndFrame (command lists recorded this frame may still draw it) and is
-    // skipped by any later DrawMesh; outside a frame it is freed immediately.
-    virtual void DestroyMesh(MeshHandle mesh) = 0;
-
-    // Object-space axis-aligned bounds of a live mesh (min/max vertex
-    // position), computed at upload. False for an invalid or destroyed handle.
-    // Either out-pointer may be null.
-    virtual bool GetMeshBounds(MeshHandle mesh, vec3* outMin, vec3* outMax) const = 0;
-
-    // Outline around a group of meshes (e.g. the selected entity and its
-    // children), drawn into the open view on top of what's already there.
-    // Call between BeginView and EndView, after the scene has been drawn (the
-    // outline is dimmed where the scene's depth hides the meshes) and before
-    // anything that should stay on top of it, such as debug lines. The
-    // outline has a constant pixel width at any distance.
-    virtual void DrawOutline(const MeshHandle* meshes, const mat4* worldMatrices, uint32_t count,
-                             const OutlineStyle& style) = 0;
-
-    // Submit a draw call for mesh inside BeginOffscreen/EndOffscreen.
-    // worldMatrix is row-major (D3D convention).
-    // material   — surface appearance; defaults to white fallback texture, no tint.
-    // Must only be called between BeginOffscreen and EndOffscreen.
+    /// Draws a mesh.
+    /// @param mesh        Mesh to draw.
+    /// @param worldMatrix World transform (row-major).
+    /// @param material    Surface appearance; defaults to the white fallback texture, no tint.
     virtual void DrawMesh(MeshHandle mesh, const mat4& worldMatrix,
                           const Material& material = {}) = 0;
 
-    // Draw world-space line segments as a line list: points[0]-points[1],
-    // points[2]-points[3], ... pointCount must be even (a trailing odd point is
-    // ignored). Points are copied immediately, so the array only needs to live
-    // for the duration of the call. Silently drops lines once the per-frame line
-    // budget is exhausted.
-    // depthTest = false: always visible, drawn through geometry (e.g. physics colliders).
-    // depthTest = true:  hidden behind scene geometry; does not write depth.
-    // Must be called between BeginOffscreen and EndOffscreen.
+    /// Draws an outline around a group of meshes, e.g. the selected entity and its children.
+    ///
+    /// Drawn on top of what's already in the view. Call after the scene has
+    /// been drawn (the outline is dimmed where the scene's depth hides the
+    /// meshes) and before anything that should stay on top of it, such as
+    /// debug lines. The outline has a constant pixel width at any distance.
+    /// @param meshes        Array of @p count meshes.
+    /// @param worldMatrices Array of @p count world transforms, matching @p meshes.
+    /// @param count         Number of meshes.
+    /// @param style         Outline colour and width.
+    virtual void DrawOutline(const MeshHandle* meshes, const mat4* worldMatrices, uint32_t count,
+                             const OutlineStyle& style) = 0;
+
+    /// Draws world-space line segments as a line list.
+    ///
+    /// Segments are points[0]-points[1], points[2]-points[3], and so on. Points
+    /// are copied immediately. Lines past the per-frame budget are dropped silently.
+    /// @param points     Array of @p pointCount points.
+    /// @param pointCount Number of points; should be even (a trailing odd point is ignored).
+    /// @param color      Line colour.
+    /// @param depthTest  False: always visible, drawn through geometry (e.g. physics
+    ///                   colliders). True: hidden behind scene geometry; does not write depth.
     virtual void DrawDebugLines(const vec3* points, uint32_t pointCount, const vec3& color,
                                 bool depthTest) = 0;
 
-    // ── Texture API ────────────────────────────────────────────────────────
-    // Upload an RGBA8 image to GPU memory. Returns INVALID_TEXTURE on failure.
-    // rgba must point to width * height * 4 bytes of RGBA8 data.
-    // Data must remain valid until the call returns.
-    //
-    // Frame-safety contract: same as UploadMesh — must NOT be called between
-    // BeginFrame and EndFrame. A debug assert fires on violation.
+    /// @}
+
+    /// @name Meshes
+    /// @{
+
+    /// Uploads vertex and index data to GPU memory.
+    ///
+    /// Safe at any time, including between BeginFrame and EndFrame: the upload
+    /// executes on the queue and completes before the call returns. Typical
+    /// call sites are registry Load() and FlushPending() before the frame, and
+    /// editor actions (open a scene, pick a mesh) during ImGui mid-frame.
+    /// @param vertices    Array of @p vertexCount vertices; copied, only needs to live for the call.
+    /// @param vertexCount Number of vertices.
+    /// @param indices     Array of @p indexCount indices; copied, only needs to live for the call.
+    /// @param indexCount  Number of indices.
+    /// @return The new mesh, or INVALID_MESH on failure.
+    virtual MeshHandle UploadMesh(const Vertex* vertices, uint32_t vertexCount, const uint32_t* indices,
+                                  uint32_t indexCount) = 0;
+
+    /// Frees a mesh's GPU buffers. Safe with INVALID_MESH.
+    ///
+    /// Between BeginFrame and EndFrame the mesh stays alive until the end of
+    /// EndFrame (lists recorded this frame may still draw it) and later
+    /// DrawMesh() calls skip it. Outside a frame it is freed immediately.
+    /// @param mesh Mesh to destroy.
+    virtual void DestroyMesh(MeshHandle mesh) = 0;
+
+    /// Returns a mesh's object-space axis-aligned bounds, computed at upload.
+    /// @param mesh        Mesh to query.
+    /// @param[out] outMin Receives the minimum corner; may be null.
+    /// @param[out] outMax Receives the maximum corner; may be null.
+    /// @return False for an invalid or destroyed handle.
+    virtual bool GetMeshBounds(MeshHandle mesh, vec3* outMin, vec3* outMax) const = 0;
+
+    /// @}
+
+    /// @name Textures
+    /// @{
+
+    /// Uploads an RGBA8 image to GPU memory.
+    ///
+    /// @todo confirm: the call-sequence contract says uploads are allowed at
+    /// any time, but an older comment here said this must NOT be called
+    /// between BeginFrame and EndFrame (with a debug assert). Check
+    /// d3d12_renderer.cpp and keep the one that is true.
+    /// @param rgba   `width * height * 4` bytes of RGBA8 data; only needs to live for the call.
+    /// @param width  Image width in pixels.
+    /// @param height Image height in pixels.
+    /// @return The new texture, or INVALID_TEXTURE on failure.
     virtual TextureHandle UploadTexture(const uint8_t* rgba, uint32_t width, uint32_t height) = 0;
 
-    // Free GPU resources associated with a texture. Safe to call with INVALID_TEXTURE.
+    /// Frees a texture's GPU resources. Safe with INVALID_TEXTURE.
+    ///
+    /// @todo confirm: deferred to the end of EndFrame when called mid-frame,
+    /// like DestroyMesh() (per the call-sequence contract).
+    /// @param texture Texture to destroy.
     virtual void DestroyTexture(TextureHandle texture) = 0;
+
+    /// @}
 };

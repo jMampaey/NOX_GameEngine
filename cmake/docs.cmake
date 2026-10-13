@@ -1,5 +1,8 @@
 # cmake/docs.cmake
 # Doxygen API documentation for Nox. Optional: skipped if Doxygen isn't installed.
+#
+# Only docs/ and shared/include/ are published. documentation/ holds private
+# working notes (design doc, roadmap, cheat sheet) and is deliberately left out.
 
 find_package(Doxygen OPTIONAL_COMPONENTS dot)
 
@@ -14,12 +17,23 @@ set(DOXYGEN_PROJECT_BRIEF       "Modular C++ / D3D12 game engine")
 set(DOXYGEN_OUTPUT_DIRECTORY    "${CMAKE_BINARY_DIR}/docs")
 
 # --- Input ---
-set(DOXYGEN_USE_MDFILE_AS_MAINPAGE "${CMAKE_SOURCE_DIR}/engine_design.md")
+set(DOXYGEN_USE_MDFILE_AS_MAINPAGE "${CMAKE_SOURCE_DIR}/docs/mainpage.md")
 set(DOXYGEN_FILE_PATTERNS       "*.hpp" "*.h" "*.md")
 set(DOXYGEN_RECURSIVE           YES)
 set(DOXYGEN_EXCLUDE_PATTERNS    "*/vcpkg_installed/*" "*/build/*" "*/out/*")
 set(DOXYGEN_STRIP_FROM_PATH     "${CMAKE_SOURCE_DIR}")
 set(DOXYGEN_STRIP_FROM_INC_PATH "${CMAKE_SOURCE_DIR}/shared/include")
+
+# --- Internals kept off the site ---
+# X-macro helpers that only live for one line before #undef, and
+# implementation namespaces (*_detail) that aren't part of the API.
+set(DOXYGEN_EXCLUDE_SYMBOLS
+        "NOX_KEY_ENUM"
+        "NOX_KEY_NAME"
+        "NOX_GAMEPAD_BUTTON_ENUM"
+        "NOX_GAMEPAD_BUTTON_NAME"
+        "*_detail"
+)
 
 # --- What to extract ---
 set(DOXYGEN_EXTRACT_ALL         NO)   # only documented members, so warnings mean something
@@ -59,7 +73,6 @@ set(DOXYGEN_DOTFILE_DIRS        "${CMAKE_BINARY_DIR}/graph")
 
 doxygen_add_docs(engine.docs
         "${CMAKE_SOURCE_DIR}/shared/include"
-        "${CMAKE_SOURCE_DIR}/engine_design.md"
         "${CMAKE_SOURCE_DIR}/docs"
         COMMENT "Generating Nox API documentation"
 )
