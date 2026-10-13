@@ -1,12 +1,13 @@
 #include <doctest/doctest.h>
 #include "editor_icons.hpp"
 #include "content_browser_model.hpp" // BrowserItemKind
+#include "component_registry.hpp"     // engine components and their .Icon()
 
 #include <algorithm>
 #include <cstring>
 #include <string>
 
-// ── Editor icons (roadmap: Editor icons, step 2) ───────────────────────────
+// ── Editor icons (roadmap: Editor icons, steps 2 and 4) ────────────────────
 // The icon mapping without ImGui: named icons, asset kinds, lookups by name,
 // and the codepoint list the font atlas is built from. A glyph that isn't in
 // Codepoints() isn't in the atlas and would draw as '?'.
@@ -34,6 +35,19 @@ namespace {
 
     // BrowserItemKind values in order - extend when a kind is appended
     constexpr BrowserItemKind kLastKind = BrowserItemKind::Material;
+
+    // A hand-built description: only the name and icon matter here
+    ComponentInfo Info(const char* name, const char* icon) {
+        ComponentInfo info;
+        info.name = name;
+        info.id   = HashComponentName(name);
+        info.icon = icon;
+        return info;
+    }
+
+    bool Same(const char* a, const char* b) {
+        return a && b && std::strcmp(a, b) == 0;
+    }
 }
 
 TEST_SUITE("EditorIcons") {
@@ -106,6 +120,74 @@ TEST_SUITE("EditorIcons") {
             const char* icon = EditorIcons::ByName(name);
             REQUIRE(icon != nullptr);
             CHECK(InAtlas(icon));
+        }
+    }
+
+    // ── Component icons (step 4) ───────────────────────────────────────────
+
+    TEST_CASE("ForComponent uses the component's icon or falls back to Entity") {
+        const ComponentInfo light   = Info("test.Light", "lightbulb");
+        const ComponentInfo none    = Info("test.None", nullptr);
+        const ComponentInfo unknown = Info("test.Unknown", "anchor"); // well-formed, not in the table
+
+        CHECK(Same(EditorIcons::ForComponent(&light), EditorIcons::ByName("lightbulb")));
+        CHECK(Same(EditorIcons::ForComponent(&none), EditorIcons::Entity));
+        CHECK(Same(EditorIcons::ForComponent(&unknown), EditorIcons::Entity));
+        CHECK(Same(EditorIcons::ForComponent(nullptr), EditorIcons::Entity));
+    }
+
+    TEST_CASE("ForEntity picks the main component by priority") {
+        const ComponentInfo transform = Info("nox.Transform", "move-3d");
+        const ComponentInfo mesh      = Info("nox.Mesh", "box");
+        const ComponentInfo body      = Info("nox.RigidBody", "weight");
+        const ComponentInfo camera    = Info("nox.Camera", "video");
+        const ComponentInfo health    = Info("game.Health", "heart");
+        const ComponentInfo plain     = Info("game.Plain", nullptr);
+
+        // Camera wins over mesh, whatever the order
+        const ComponentInfo* cameraEntity[] = {&transform, &mesh, &camera};
+        CHECK(Same(EditorIcons::ForEntity(cameraEntity, 3), EditorIcons::ByName("video")));
+
+        // Mesh wins over rigid body
+        const ComponentInfo* crate[] = {&transform, &body, &mesh};
+        CHECK(Same(EditorIcons::ForEntity(crate, 3), EditorIcons::ByName("box")));
+
+        // No priority component: the first one with an icon, never the transform
+        const ComponentInfo* gameplay[] = {&transform, &plain, &health};
+        CHECK(Same(EditorIcons::ForEntity(gameplay, 3), EditorIcons::ByName("heart")));
+
+        // Only a transform, or nothing: the default
+        const ComponentInfo* empty[] = {&transform};
+        CHECK(Same(EditorIcons::ForEntity(empty, 1), EditorIcons::Entity));
+        CHECK(Same(EditorIcons::ForEntity(nullptr, 0), EditorIcons::Entity));
+        const ComponentInfo* withNull[] = {nullptr, &plain};
+        CHECK(Same(EditorIcons::ForEntity(withNull, 2), EditorIcons::Entity));
+    }
+
+    TEST_CASE("Every engine component has an icon the editor can draw") {
+        ComponentRegistry registry;
+        RegisterAllComponents(registry, ComponentOwner::Engine);
+
+        uint32_t engineComponents = 0;
+        for (uint32_t i = 0; i < registry.Count(); ++i) {
+            const ComponentInfo* info = registry.At(i);
+            if (std::strncmp(info->name, "nox.", 4) != 0) continue;
+            ++engineComponents;
+            CAPTURE(std::string(info->name));
+            REQUIRE(info->icon != nullptr);
+            const char* glyph = EditorIcons::ByName(info->icon);
+            REQUIRE(glyph != nullptr);
+            CHECK(InAtlas(glyph));
+        }
+        CHECK(engineComponents >= 8); // Transform, Mesh, Material, RigidBody, CharacterController, Camera, ThirdPersonCamera, DebugShowcase
+    }
+
+    TEST_CASE("Every priority component name is an engine component") {
+        ComponentRegistry registry;
+        RegisterAllComponents(registry, ComponentOwner::Engine);
+        for (const char* name : EditorIcons::kMainComponentPriority) {
+            CAPTURE(std::string(name));
+            CHECK(registry.Find(name) != nullptr);
         }
     }
 }

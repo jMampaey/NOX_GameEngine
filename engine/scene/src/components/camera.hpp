@@ -12,6 +12,7 @@ using CameraComponent = CameraDesc;
 
 NOX_ENGINE_COMPONENT(CameraComponent, "nox.Camera", 50, fovYDegrees, nearPlane, farPlane, primary)
 NOX_META(CameraComponent) {
+    r.Icon("video");
     r.Meta(&CameraComponent::fovYDegrees).Range(1.f, 179.f).Angle().Tooltip("Vertical field of view");
     r.Meta(&CameraComponent::nearPlane).Range(0.001f, 1000000.f);
     r.Meta(&CameraComponent::farPlane).Range(0.01f, 10000000.f);

@@ -23,6 +23,7 @@ NOX_REFLECT_ENUM(CollisionLayer, "World", "Dynamic", "Character", "Enemy", "Trig
 NOX_ENGINE_COMPONENT(RigidBodyComponent, "nox.RigidBody", 40, shape, motion, halfExtents, radius, halfHeight, mass,
                      layer)
 NOX_META(RigidBodyComponent) {
+    r.Icon("weight");
     r.Meta(&RigidBodyComponent::halfExtents).Range(0.001f, 1000.f).VisibleIf([](const RigidBodyDesc& b) {
         return b.shape == ShapeType::Box;
     });

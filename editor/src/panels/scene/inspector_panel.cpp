@@ -3,17 +3,27 @@
 #include "math.hpp"
 #include "component_edit.hpp"
 #include "component_extensions.hpp"
+#include "editor_icons.hpp"
+#include "editor_theme.hpp"
 #include "reflected_field_ui.hpp"
 #include <imgui.h>
 #include <imgui_internal.h> // ImGui::GetActiveID: one undo step per widget drag
 
 #include <algorithm>
 #include <cstring>
+#include <format>
 #include <vector>
 
 namespace {
     const ImVec4 kWarning = {1.00f, 0.80f, 0.30f, 1.f};
     const ImVec4 kError   = {1.00f, 0.40f, 0.40f, 1.f};
+
+    // "<icon>  text", or plain text without the icon font. The ID after "###"
+    // stays the same either way, so a header keeps its open/closed state.
+    std::string IconLabel(const char* icon, const char* text, const char* id) {
+        if (nox::editor::IconsLoaded()) return std::format("{}  {}###{}", icon, text, id);
+        return std::format("{}###{}", text, id);
+    }
 }
 
 void InspectorPanel::Draw() {
@@ -96,10 +106,12 @@ void InspectorPanel::DrawComponentSections(const EntityID selected, const Compon
         ImGui::Spacing();
         ImGui::PushID(info->name);
 
-        // A null p_visible draws no close button: required components can't be removed
+        // A null p_visible draws no close button: required components can't be removed.
+        // The header shows the component's icon (.Icon() in its NOX_META).
         bool keep = true;
         bool* closable = extension && extension->required ? nullptr : &keep;
-        if (ImGui::CollapsingHeader(info->name, closable, ImGuiTreeNodeFlags_DefaultOpen)) {
+        const std::string header = IconLabel(nox::editor::EditorIcons::ForComponent(info), info->name, "header");
+        if (ImGui::CollapsingHeader(header.c_str(), closable, ImGuiTreeNodeFlags_DefaultOpen)) {
             // Widgets edit a copy; Commit validates it before it reaches the scene
             m_scratch.assign(static_cast<const unsigned char*>(live),
                              static_cast<const unsigned char*>(live) + info->size);
@@ -175,14 +187,16 @@ void InspectorPanel::DrawAddComponent(const EntityID selected) {
         return extension && (extension->required || (playing && !extension->editableWhilePlaying));
     });
     ImGui::BeginDisabled(addable.empty());
-    if (ImGui::Button("Add Component")) ImGui::OpenPopup("AddComponentPopup");
+    if (ImGui::Button(IconLabel(nox::editor::EditorIcons::Add, "Add Component", "add_component").c_str()))
+        ImGui::OpenPopup("AddComponentPopup");
     ImGui::EndDisabled();
     if (addable.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
         ImGui::SetTooltip("The entity already has every registered component");
 
     if (ImGui::BeginPopup("AddComponentPopup")) {
         for (const ComponentInfo* info : addable) {
-            if (ImGui::Selectable(info->name)) {
+            const std::string item = IconLabel(nox::editor::EditorIcons::ForComponent(info), info->name, info->name);
+            if (ImGui::Selectable(item.c_str())) {
                 const bool added = m_commands ? m_commands->AddComponent(selected, *info)
                                               : m_scene->AddComponent(selected, *info) != nullptr;
                 if (added) {

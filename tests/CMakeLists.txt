@@ -30,6 +30,7 @@ target_sources(engine.tests PRIVATE
         core/test_file_utils.cpp
         core/test_reflection.cpp
         core/test_game_context.cpp
+        core/test_component_icons.cpp        # Editor icons: r.Icon() metadata on components
 
         # modules
         modules/test_platform_input.cpp      # Phase 28: input events, key names

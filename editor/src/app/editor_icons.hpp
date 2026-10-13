@@ -7,6 +7,7 @@
 #include <vector>
 
 enum class BrowserItemKind : uint8_t; // content_browser_model.hpp
+struct ComponentInfo;                 // reflection.hpp
 
 // Editor icons (roadmap: Editor icons).
 //
@@ -81,6 +82,28 @@ namespace nox::editor::EditorIcons {
     // icon table doesn't have it. Only names in the table work: the font
     // atlas holds only those glyphs.
     const char* ByName(std::string_view name);
+
+    // The icon for a component type: its .Icon("...") name through ByName,
+    // or Entity when it has none, the name isn't in the editor's table, or
+    // info is nullptr. Never nullptr.
+    const char* ForComponent(const ComponentInfo* info);
+
+    // The icon for an entity row in the Scene Tree: the icon of its "main"
+    // component. Components in kMainComponentPriority win in that order
+    // (a camera entity shows the camera even when it also has a mesh);
+    // otherwise the first component, in the order given, that declares an
+    // icon. nox.Transform never counts (every entity has one). Entity when
+    // nothing qualifies. Never nullptr.
+    const char* ForEntity(const ComponentInfo* const* components, uint32_t count);
+
+    // Component names that decide an entity's icon first, highest priority
+    // first. New engine components that should win (lights) go here.
+    inline constexpr const char* kMainComponentPriority[] = {
+        "nox.Camera",
+        "nox.CharacterController",
+        "nox.Mesh",
+        "nox.RigidBody",
+    };
 
     // Every icon codepoint the editor uses, sorted and without duplicates.
     // editor_theme.cpp turns this into the font's glyph ranges.

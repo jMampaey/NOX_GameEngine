@@ -14,6 +14,7 @@ NOX_ENGINE_COMPONENT_FIELDS(ThirdPersonCameraComponent, 55, target, pivotOffset,
                             mouseSensitivity, stickSpeed, invertY, followLag, returnSpeed, collisionRadius, yaw,
                             pitch, currentDistance, smoothedPivot, active)
 NOX_META(ThirdPersonCameraComponent) {
+    r.Icon("camera");
     r.Meta(&ThirdPersonCameraComponent::target).Tooltip("The entity the camera follows");
     r.Meta(&ThirdPersonCameraComponent::pivotOffset).Range(-10.f, 10.f)
         .Tooltip("The point orbited, from the target's position (m)");

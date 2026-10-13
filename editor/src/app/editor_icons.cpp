@@ -1,7 +1,9 @@
 #include "editor_icons.hpp"
 #include "content_browser_model.hpp" // BrowserItemKind
+#include "reflection.hpp"            // ComponentInfo
 
 #include <algorithm>
+#include <cstring>
 
 namespace nox::editor::EditorIcons {
 namespace {
@@ -84,6 +86,31 @@ const char* ByName(const std::string_view name) {
     for (const IconEntry& icon : kIcons)
         if (icon.name == name) return icon.glyph;
     return nullptr;
+}
+
+const char* ForComponent(const ComponentInfo* info) {
+    if (info && info->icon)
+        if (const char* glyph = ByName(info->icon)) return glyph;
+    return Entity;
+}
+
+const char* ForEntity(const ComponentInfo* const* components, const uint32_t count) {
+    if (!components) return Entity;
+
+    // Highest-priority component the entity has
+    for (const char* wanted : kMainComponentPriority)
+        for (uint32_t i = 0; i < count; ++i)
+            if (components[i] && components[i]->name && std::strcmp(components[i]->name, wanted) == 0)
+                return ForComponent(components[i]);
+
+    // Otherwise the first one that declares an icon the editor has
+    for (uint32_t i = 0; i < count; ++i) {
+        const ComponentInfo* info = components[i];
+        if (!info || !info->icon) continue;
+        if (info->name && std::strcmp(info->name, "nox.Transform") == 0) continue;
+        if (const char* glyph = ByName(info->icon)) return glyph;
+    }
+    return Entity;
 }
 
 std::vector<uint32_t> Codepoints() {

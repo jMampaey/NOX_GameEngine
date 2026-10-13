@@ -29,6 +29,7 @@
 /// by member pointer, never listed a second time:
 /// @code
 /// NOX_META(Health) {
+///     r.Icon("heart");
 ///     r.Meta(&Health::current).Range(0.f, 100000.f);
 ///     r.Meta(&Health::max).Range(1.f, 100000.f).Tooltip("Maximum hit points");
 ///     r.Validate([](const Health& h, ValidationError& e) {
@@ -229,6 +230,9 @@ inline const void* FieldPtr(const FieldInfo& field, const void* component) {
 /// Maximum number of reflected fields per component.
 constexpr uint32_t kMaxComponentFields = 32;
 
+/// Longest icon name ComponentMetaBuilder::Icon accepts, in characters.
+constexpr uint32_t kMaxComponentIconName = 63;
+
 /// Runtime description of a component type.
 ///
 /// Lives in the DLL that declared the component; registries only borrow it.
@@ -246,6 +250,12 @@ struct ComponentInfo {
     /// Calls #validateFn with the right type; set by ComponentMetaBuilder::Validate. Use ValidateComponent().
     bool (*validateThunk)(RawFn fn, const void* component, ValidationError& error) = nullptr;
     RawFn validateFn = nullptr; ///< The Validate callback, type-erased.
+
+    /// Editor icon name (a Lucide icon name such as "lightbulb"), set by
+    /// ComponentMetaBuilder::Icon; null for none. Only the editor reads it:
+    /// the Scene Tree and Inspector show the icon, and an unknown name falls
+    /// back to the default icon. Inert everywhere else (one pointer).
+    const char* icon = nullptr;
 };
 
 /// Runs a component's Validate callback, if it has one.
@@ -267,6 +277,23 @@ inline const FieldInfo* FindField(const ComponentInfo& info, const char* name) {
         if (std::strcmp(info.fields[i].name, name) == 0) return &info.fields[i];
     }
     return nullptr;
+}
+
+/// Returns whether a string is a well-formed icon name: 1 to
+/// kMaxComponentIconName characters, each a-z, 0-9 or '-'.
+///
+/// Says nothing about whether the editor has that icon; an unknown name
+/// shows the default icon.
+/// @param name The icon name, e.g. "move-3d".
+/// @return True if well-formed.
+inline bool IsValidIconName(const char* name) {
+    if (name == nullptr || name[0] == '\0') return false;
+    uint32_t length = 0;
+    for (const char* c = name; *c != '\0'; ++c, ++length) {
+        const bool ok = (*c >= 'a' && *c <= 'z') || (*c >= '0' && *c <= '9') || *c == '-';
+        if (!ok || length >= kMaxComponentIconName) return false;
+    }
+    return true;
 }
 
 /// @}
@@ -598,6 +625,22 @@ public:
         m_info->validateFn    = reinterpret_cast<RawFn>(validate);
     }
 
+    /// Sets the component's editor icon, shown in the Scene Tree and the Inspector.
+    ///
+    /// The name is a Lucide icon name (https://lucide.dev/icons), such as
+    /// "lightbulb" or "move-3d". A malformed name (see IsValidIconName) records
+    /// an error and the component fails to register; a well-formed name the
+    /// editor doesn't have shows the default icon. Only the editor uses it.
+    /// @param name Icon name; must outlive the registration (a string literal).
+    void Icon(const char* name) {
+        if (!IsValidIconName(name)) {
+            if (!m_error->HasError())
+                m_error->Set("Icon() needs an icon name of a-z, 0-9 and '-', like \"lightbulb\"");
+            return;
+        }
+        m_info->icon = name;
+    }
+
 private:
     FieldInfo*       m_fields;
     uint32_t         m_count;
@@ -799,6 +842,7 @@ struct ComponentMetaAutoRegister {
 /// which the ComponentMetaBuilder is named `r`.
 /// @code
 /// NOX_META(Health) {
+///     r.Icon("heart");
 ///     r.Meta(&Health::max).Range(1.f, 100000.f);
 /// }
 /// @endcode
