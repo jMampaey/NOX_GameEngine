@@ -4,20 +4,31 @@
 #include "component_registry.hpp"
 #include "log.hpp"
 
-// ── component_layout.hpp ───────────────────────────────────────────────────
-//
-// After a game.dll hot reload (Phase 17, Step 3) the scene still holds every
-// game component as plain bytes. If the new DLL changed a component's struct,
-// those bytes no longer match it. This removes such types from the scene —
-// every registered type whose scene pool has a different size or alignment.
-//
-// Values are lost for now; Step 6 replaces this with a save/restore that
-// matches fields by name. Types that are no longer registered at all are kept
-// untouched (nothing can read them, and a later build may bring them back).
-//
-// Returns the number of component TYPES removed. Called by ScriptingModule
-// after the new game.dll's Init has registered its components.
+/// @file
+/// Removes component types whose layout changed after a game.dll hot reload.
 
+/// Removes every component type whose scene pool no longer matches its registered layout.
+///
+/// After a game.dll hot reload the scene still holds every game component as
+/// plain bytes. If the new DLL changed a component's struct, those bytes no
+/// longer match it. This removes such types from the scene: every registered
+/// type whose pool has a different size or alignment. Each removal is logged
+/// as a warning.
+///
+/// Types that are no longer registered at all are kept untouched: nothing can
+/// read them, and a later build may bring them back.
+///
+/// Called by the scripting module after the new game.dll's Init has
+/// registered its components.
+///
+/// @todo confirm: the old comment said values are lost here "for now" and
+/// that Step 6 would replace this with a save/restore that matches fields by
+/// name. IScripting's BeforeUnloadCallback suggests Step 6 is done. Update or
+/// drop this note.
+///
+/// @param scene    Scene to clean up.
+/// @param registry Registry holding the new layouts.
+/// @return Number of component types removed.
 inline uint32_t DropMismatchedComponentTypes(IScene& scene, const ComponentRegistry& registry) {
     uint32_t dropped = 0;
     for (uint32_t i = 0; i < registry.Count(); ++i) {

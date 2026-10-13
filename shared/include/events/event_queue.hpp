@@ -8,45 +8,54 @@
 #include <cstdint>
 #include <cstring>
 
-// ── EventQueue ────────────────────────────────────────────────────────────
-//
-// Thread-safe fixed-capacity ring buffer for cross-thread event delivery.
-// Enqueue from any thread; FlushTo from the main thread, which publishes the
-// events onto the (not thread-safe) EventBus.
-//
-// Drain (or FlushTo) once per frame. EventBus::Publish is never called
-// under the lock — the lock is held only long enough to copy one entry.
-//
-// Capacity is a template parameter so each site can size appropriately
-// without heap allocation. A fixed ring suits producers with a known upper
-// bound on events per frame. The AssetWatcher is NOT one of them (its events
-// per poll grow with the number of assets), so it uses its own unbounded
-// queue instead.
-//
-// Payloads are copied into fixed EVENT_QUEUE_MAX_PAYLOAD-byte slots. Enqueue
-// refuses a larger payload instead of truncating it, and refuses an event
-// when the queue is full — both return false so the caller can react.
-// Event headers should static_assert their payload sizes against
-// EVENT_QUEUE_MAX_PAYLOAD.
-//
-// Threading contract:
-//   Enqueue  — safe to call from any thread
-//   FlushTo  — must be called from one thread only (the main thread)
+/// @file
+/// EventQueue: thread-safe hand-off of events to the main thread's EventBus.
 
+/// Thread-safe, fixed-capacity ring buffer for cross-thread event delivery.
+///
+/// Enqueue() from any thread; FlushTo() from the main thread, which publishes
+/// the events onto the (not thread-safe) EventBus. Flush once per frame.
+/// EventBus::Publish is never called under the lock: the lock is held only
+/// long enough to copy the entries out.
+///
+/// Capacity is a template parameter, so each site can size its queue without
+/// heap allocation. A fixed ring suits producers with a known upper bound on
+/// events per frame. The AssetWatcher is not one of them (its events per poll
+/// grow with the number of assets), so it uses its own unbounded queue instead.
+///
+/// Payloads are copied into fixed #MAX_PAYLOAD-byte slots. Enqueue() refuses
+/// a larger payload instead of truncating it, and refuses an event when the
+/// queue is full; both return false so the caller can react. Event headers
+/// should static_assert their payload sizes against EVENT_QUEUE_MAX_PAYLOAD.
+///
+/// | Method    | Threads                    |
+/// |-----------|----------------------------|
+/// | Enqueue() | Any thread                 |
+/// | FlushTo() | One thread only (main)     |
+/// | Count()   | Any thread (approximate)   |
+///
+/// @tparam Capacity Maximum number of queued events.
 template<uint32_t Capacity = 32>
 class EventQueue {
 public:
+    /// Largest payload, in bytes, one event can carry.
     static constexpr uint32_t MAX_PAYLOAD = EVENT_QUEUE_MAX_PAYLOAD;
 
+    /// Creates an empty queue.
     EventQueue()  { InitializeCriticalSection(&m_cs); }
+    /// Destroys the queue; pending events are dropped.
     ~EventQueue() { DeleteCriticalSection(&m_cs); }
 
     // Non-copyable — owns a CRITICAL_SECTION
     EventQueue(const EventQueue&)            = delete;
     EventQueue& operator=(const EventQueue&) = delete;
 
-    // Enqueue one event. Returns false — and queues nothing — if the queue is
-    // full or dataSize exceeds MAX_PAYLOAD. Safe to call from any thread.
+    /// Queues one event. Safe to call from any thread.
+    /// @param id       Event type.
+    /// @param data     Payload to copy; may be null when @p dataSize is 0.
+    /// @param dataSize Payload size in bytes; at most #MAX_PAYLOAD.
+    /// @return False, and nothing queued, if the queue is full, @p dataSize
+    ///         exceeds #MAX_PAYLOAD, or @p data is null with a non-zero size.
     bool Enqueue(EventID id, const void* data, uint32_t dataSize) {
         if (dataSize > MAX_PAYLOAD || (dataSize > 0 && !data)) return false;
 
@@ -64,10 +73,10 @@ public:
         return hasRoom;
     }
 
-    // Drain all pending events and publish them onto bus.
-    // Holds the lock only during the drain step; Publish runs lock-free.
-    // A null bus drains and discards the events.
-    // Must be called from the main thread only.
+    /// Drains every pending event and publishes them onto a bus. Main thread only.
+    ///
+    /// The lock is held only while copying the events out; Publish runs lock-free.
+    /// @param bus Bus to publish on, or null to drain and discard the events.
     void FlushTo(EventBus* bus) {
         // Snapshot under the lock — never call Publish while holding it
         Entry batch[Capacity];
@@ -86,8 +95,8 @@ public:
             if (bus) bus->Publish(batch[i].id, batch[i].payload);
     }
 
-    // Returns the number of events currently in the queue.
-    // Approximate — may be stale by the time the caller acts on it.
+    /// Returns the number of queued events.
+    /// @return The count; approximate, since it may be stale by the time the caller acts on it.
     uint32_t Count() const {
         EnterCriticalSection(&m_cs);
         const uint32_t c = m_count;
