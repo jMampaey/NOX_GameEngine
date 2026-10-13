@@ -11,7 +11,22 @@
 namespace {
     bool MoveOverExisting(const char* from, const char* to) {
 #ifdef _WIN32
-        return MoveFileExA(from, to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+        // A file that was just written is often opened for a moment by
+        // something else: Windows Defender scanning it, the search indexer,
+        // a file watcher. While that handle is open, replacing the file fails
+        // with a sharing violation or access denied. That's transient, so
+        // retry for a short while (about 0.5 s in total) before giving up;
+        // any other error fails at once.
+        constexpr int   kAttempts = 10;
+        constexpr DWORD kBaseWait = 10; // ms, grows each attempt: 10, 20, ... 90
+        for (int attempt = 0; attempt < kAttempts; ++attempt) {
+            if (MoveFileExA(from, to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0) return true;
+            const DWORD error = GetLastError();
+            if (error != ERROR_SHARING_VIOLATION && error != ERROR_ACCESS_DENIED && error != ERROR_LOCK_VIOLATION)
+                return false;
+            if (attempt + 1 < kAttempts) Sleep(kBaseWait * static_cast<DWORD>(attempt + 1));
+        }
+        return false;
 #else
         return std::rename(from, to) == 0;
 #endif
