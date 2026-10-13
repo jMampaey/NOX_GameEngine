@@ -62,6 +62,15 @@ namespace {
         {"map",             ICON_LC_MAP},
         {"palette",         ICON_LC_PALETTE},
 
+        // Panels (window tabs)
+        {"list-tree",       ICON_LC_LIST_TREE},
+        {"info",            ICON_LC_INFO},
+        {"clapperboard",    ICON_LC_CLAPPERBOARD},
+        {"gamepad-2",       ICON_LC_GAMEPAD_2},
+        {"activity",        ICON_LC_ACTIVITY},
+        {"package",         ICON_LC_PACKAGE},
+        {"terminal",        ICON_LC_TERMINAL},
+
         // Components and entities
         {"square-dashed",   ICON_LC_SQUARE_DASHED},
         {"camera",          ICON_LC_CAMERA},
@@ -89,6 +98,29 @@ const char* ForAssetKind(const BrowserItemKind kind) {
 const char* ByName(const std::string_view name) {
     for (const IconEntry& icon : kIcons)
         if (icon.name == name) return icon.glyph;
+    return nullptr;
+}
+
+const char* ForPanel(const std::string_view label) {
+    struct PanelIcon {
+        std::string_view label;
+        const char*      glyph;
+    };
+    static constexpr PanelIcon kPanels[] = {
+        {"Scene Tree",       ICON_LC_LIST_TREE},
+        {"Inspector",        ICON_LC_INFO},
+        {"Materials",        ICON_LC_PALETTE},
+        {"Scene",            ICON_LC_CLAPPERBOARD},
+        {"Game",             ICON_LC_GAMEPAD_2},
+        {"Performance",      ICON_LC_ACTIVITY},
+        {"Assets",           ICON_LC_PACKAGE},
+        {"Content Browser",  ICON_LC_FOLDER_OPEN},
+        {"Console",          ICON_LC_TERMINAL},
+        {"Preferences",      ICON_LC_SETTINGS},
+        {"Project Settings", ICON_LC_SLIDERS_HORIZONTAL},
+    };
+    for (const PanelIcon& panel : kPanels)
+        if (panel.label == label) return panel.glyph;
     return nullptr;
 }
 

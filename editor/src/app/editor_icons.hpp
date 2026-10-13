@@ -87,6 +87,11 @@ namespace nox::editor::EditorIcons {
     // atlas holds only those glyphs.
     const char* ByName(std::string_view name);
 
+    // The icon for an editor panel's window tab, by the panel's name
+    // ("Scene Tree", "Console", ...), or nullptr for a panel without one.
+    // EditorPanel::GetName() puts it in front of the title.
+    const char* ForPanel(std::string_view label);
+
     // The icon for a component type: its .Icon("...") name through ByName,
     // or Entity when it has none, the name isn't in the editor's table, or
     // info is nullptr. Never nullptr.

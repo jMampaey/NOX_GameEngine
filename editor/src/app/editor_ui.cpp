@@ -332,6 +332,12 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
                                   settings.Get<EditorThemeSettings>().uiScale);
     io.Fonts->Build();
 
+    // Panel tabs get their icon in front of the title (EditorPanel::GetName);
+    // the window IDs ("###Scene Tree") are the same with or without it
+    EditorPanel::SetIconProvider([](const char* label) -> const char* {
+        return nox::editor::IconsLoaded() ? nox::editor::EditorIcons::ForPanel(label) : nullptr;
+    });
+
     if (!ImGui_ImplWin32_Init(hwnd)) return false;
     if (!ImGui_ImplDX12_Init(device, frame_count, rtv_format, srv_heap, srv_cpu, srv_gpu)) return false;
 
@@ -604,6 +610,7 @@ void EditorUI::ResetLayout() {
 //     Scene Tree=1
 //     Preferences=0
 // A panel missing from the file keeps its default; an unknown name is ignored.
+// Keyed by the plain label (GetLabel), not the window name with its icon.
 
 void EditorUI::RegisterPanelIniHandler() {
     ImGuiSettingsHandler handler;
@@ -626,13 +633,13 @@ void EditorUI::PanelIniReadLine(ImGuiContext*, ImGuiSettingsHandler*, void* entr
     if (!equals || (equals[1] != '0' && equals[1] != '1')) return;
     const std::string name(line, equals);
     for (EditorPanel* panel : ui->m_panels)
-        if (name == panel->GetName()) panel->SetOpen(equals[1] == '1');
+        if (name == panel->GetLabel()) panel->SetOpen(equals[1] == '1');
 }
 
 void EditorUI::PanelIniWriteAll(ImGuiContext*, ImGuiSettingsHandler* handler, ImGuiTextBuffer* buffer) {
     const auto* ui = static_cast<const EditorUI*>(handler->UserData);
     buffer->appendf("[%s][Open]\n", handler->TypeName);
-    for (const EditorPanel* panel : ui->m_panels) buffer->appendf("%s=%d\n", panel->GetName(), panel->IsOpen() ? 1 : 0);
+    for (const EditorPanel* panel : ui->m_panels) buffer->appendf("%s=%d\n", panel->GetLabel(), panel->IsOpen() ? 1 : 0);
     buffer->append("\n");
 }
 

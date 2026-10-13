@@ -2,6 +2,7 @@
 #include "editor_icons.hpp"
 #include "content_browser_model.hpp" // BrowserItemKind
 #include "component_registry.hpp"     // engine components and their .Icon()
+#include "editor_panel.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -189,5 +190,42 @@ TEST_SUITE("EditorIcons") {
             CAPTURE(std::string(name));
             CHECK(registry.Find(name) != nullptr);
         }
+    }
+
+    // ── Panel tabs ─────────────────────────────────────────────────────────
+
+    TEST_CASE("Every editor panel has a tab icon in the atlas") {
+        const char* panels[] = {"Scene Tree", "Inspector", "Materials", "Scene", "Game", "Performance",
+                                "Assets", "Content Browser", "Console", "Preferences", "Project Settings"};
+        for (const char* panel : panels) {
+            CAPTURE(std::string(panel));
+            const char* icon = EditorIcons::ForPanel(panel);
+            REQUIRE(icon != nullptr);
+            CHECK(InAtlas(icon));
+        }
+        CHECK(EditorIcons::ForPanel("Not A Panel") == nullptr);
+        CHECK(EditorIcons::ForPanel("") == nullptr);
+    }
+
+    TEST_CASE("A panel's window name carries its icon, its ID never changes") {
+        struct TestPanel : EditorPanel {
+            TestPanel() : EditorPanel("Console") {}
+            void Draw() override {}
+        } panel;
+
+        // No provider (tests, before the theme): the plain name
+        CHECK(std::string(panel.GetName()) == "Console");
+        CHECK(std::string(panel.GetLabel()) == "Console");
+
+        // With icons: "<icon>  Console###Console"
+        EditorPanel::SetIconProvider([](const char* label) { return EditorIcons::ForPanel(label); });
+        CHECK(std::string(panel.GetName()) == std::string(EditorIcons::ForPanel("Console")) + "  Console###Console");
+        CHECK(std::string(panel.GetLabel()) == "Console");
+
+        // Provider without an icon (font missing): same ID, no icon
+        EditorPanel::SetIconProvider([](const char*) -> const char* { return nullptr; });
+        CHECK(std::string(panel.GetName()) == "Console###Console");
+
+        EditorPanel::SetIconProvider(nullptr); // other tests see plain names
     }
 }
