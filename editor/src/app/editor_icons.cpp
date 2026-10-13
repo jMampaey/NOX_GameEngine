@@ -39,11 +39,15 @@ namespace {
         {"undo-2",          ICON_LC_UNDO_2},
         {"redo-2",          ICON_LC_REDO_2},
         {"settings",        ICON_LC_SETTINGS},
+        {"sliders-horizontal", ICON_LC_SLIDERS_HORIZONTAL},
+        {"layout-dashboard", ICON_LC_LAYOUT_DASHBOARD},
+        {"log-out",         ICON_LC_LOG_OUT},
 
         // Play toolbar
         {"play",            ICON_LC_PLAY},
         {"pause",           ICON_LC_PAUSE},
         {"square",          ICON_LC_SQUARE},
+        {"step-forward",    ICON_LC_STEP_FORWARD},
 
         // Gizmo toolbar
         {"move-3d",         ICON_LC_MOVE_3D},

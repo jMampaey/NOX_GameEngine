@@ -37,6 +37,7 @@ namespace nox::editor::EditorIcons {
     inline constexpr const char* Play  = ICON_LC_PLAY;
     inline constexpr const char* Pause = ICON_LC_PAUSE;
     inline constexpr const char* Stop  = ICON_LC_SQUARE;
+    inline constexpr const char* Step  = ICON_LC_STEP_FORWARD;
 
     // Gizmo toolbar
     inline constexpr const char* Move   = ICON_LC_MOVE_3D;
@@ -67,6 +68,9 @@ namespace nox::editor::EditorIcons {
     inline constexpr const char* Undo     = ICON_LC_UNDO_2;
     inline constexpr const char* Redo     = ICON_LC_REDO_2;
     inline constexpr const char* Settings = ICON_LC_SETTINGS;
+    inline constexpr const char* Project  = ICON_LC_SLIDERS_HORIZONTAL;
+    inline constexpr const char* Layout   = ICON_LC_LAYOUT_DASHBOARD;
+    inline constexpr const char* Exit     = ICON_LC_LOG_OUT;
 
     // An entity with no component that declares an icon (Scene Tree), and
     // the fallback for unknown component icon names

@@ -22,14 +22,14 @@ namespace {
 
     // Every named constant in editor_icons.hpp - add new ones here too
     const char* const kNamedIcons[] = {
-        EditorIcons::Play,  EditorIcons::Pause,   EditorIcons::Stop,
+        EditorIcons::Play,  EditorIcons::Pause,   EditorIcons::Stop,   EditorIcons::Step,
         EditorIcons::Move,  EditorIcons::Rotate,  EditorIcons::Scale,
         EditorIcons::World, EditorIcons::Local,
         EditorIcons::Back,  EditorIcons::Forward, EditorIcons::ChevronRight, EditorIcons::ChevronDown,
         EditorIcons::Add,   EditorIcons::Import,  EditorIcons::Search,       EditorIcons::Rename,
         EditorIcons::Duplicate, EditorIcons::Delete, EditorIcons::Close,
         EditorIcons::NewFile, EditorIcons::Open, EditorIcons::Save, EditorIcons::Undo, EditorIcons::Redo,
-        EditorIcons::Settings,
+        EditorIcons::Settings, EditorIcons::Project, EditorIcons::Layout, EditorIcons::Exit,
         EditorIcons::Entity,
     };
 

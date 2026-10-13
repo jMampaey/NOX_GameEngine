@@ -1,8 +1,12 @@
 ﻿#pragma once
 
 #include <imgui.h>
+#include <format>
 #include <functional>
+#include <string>
 
+#include "editor_icons.hpp"
+#include "editor_theme.hpp"
 #include "play_controller.hpp"
 
 // ── play_toolbar.hpp ───────────────────────────────────────────────────────
@@ -16,10 +20,30 @@
 // A view can add its own controls to the same row, right-aligned: pass them as
 // `trailing` with their width (e.g. the Scene view's gizmo controls). If the
 // panel is too narrow they follow the play controls instead of overlapping.
+//
+// Buttons are square icon buttons with the action in the tooltip (Unreal's
+// toolbar); without the icon font they fall back to text buttons.
 
 namespace PlayToolbar {
 
+    // One toolbar button: the icon in a frame-height square, or the text
+    inline bool Button(const char* icon, const char* text, const char* tooltip) {
+        bool pressed = false;
+        if (nox::editor::IconsLoaded()) {
+            const float side = ImGui::GetFrameHeight();
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {0.f, ImGui::GetStyle().FramePadding.y});
+            pressed = ImGui::Button(std::format("{}##{}", icon, text).c_str(), {side, side});
+            ImGui::PopStyleVar();
+        } else {
+            pressed = ImGui::Button(text);
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tooltip);
+        return pressed;
+    }
+
     inline void Draw(PlayController* play, const std::function<void()>& trailing = {}, const float trailingWidth = 0.f) {
+        namespace EditorIcons = nox::editor::EditorIcons;
+
         // No controller: still reserve the row, so both views keep the same layout
         const float top = ImGui::GetCursorPosY();
 
@@ -31,24 +55,26 @@ namespace PlayToolbar {
         } else {
             switch (play->Current()) {
                 case PlayController::Mode::Edit:
-                    if (ImGui::Button("Play")) play->Play();
+                    if (Button(EditorIcons::Play, "Play", "Play")) play->Play();
                     break;
 
                 case PlayController::Mode::Play:
-                    if (ImGui::Button("Pause")) play->Pause();
+                    if (Button(EditorIcons::Pause, "Pause", "Pause")) play->Pause();
                     ImGui::SameLine();
-                    if (ImGui::Button("Stop")) play->Stop();
+                    if (Button(EditorIcons::Stop, "Stop", "Stop - back to the scene as it was")) play->Stop();
                     ImGui::SameLine();
+                    ImGui::AlignTextToFramePadding();
                     ImGui::TextColored(ImVec4(1.f, 0.6f, 0.15f, 1.f), "PLAYING - changes are discarded on Stop");
                     break;
 
                 case PlayController::Mode::Paused:
-                    if (ImGui::Button("Resume")) play->Resume();
+                    if (Button(EditorIcons::Play, "Resume", "Resume")) play->Resume();
                     ImGui::SameLine();
-                    if (ImGui::Button("Step")) play->StepOnce();
+                    if (Button(EditorIcons::Step, "Step", "Step one frame")) play->StepOnce();
                     ImGui::SameLine();
-                    if (ImGui::Button("Stop")) play->Stop();
+                    if (Button(EditorIcons::Stop, "Stop", "Stop - back to the scene as it was")) play->Stop();
                     ImGui::SameLine();
+                    ImGui::AlignTextToFramePadding();
                     ImGui::TextColored(ImVec4(0.35f, 0.65f, 1.f, 1.f), "PAUSED - changes are discarded on Stop");
                     break;
             }

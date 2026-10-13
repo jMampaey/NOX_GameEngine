@@ -1,8 +1,12 @@
 ﻿#include "scene_gizmo.hpp"
 
+#include "editor_icons.hpp"
+#include "editor_theme.hpp"
 #include "math.hpp"
 
 #include <ImGuizmo.h>
+
+#include <format>
 
 bool SceneGizmo::Manipulate(IScene* scene, const EntityID entity, const mat4& view, const mat4& proj,
                             const ImVec2& imageMin, const ImVec2& imageSize) {
@@ -77,43 +81,68 @@ namespace {
     constexpr const char* kSpaceLabels[] = {"World", "Local"};
     constexpr float       kButtonGap     = 2.f;  // between the three mode buttons
     constexpr float       kGroupGap      = 10.f; // before the World / Local toggle
+
+    // With the icon font every control is a frame-height square holding one
+    // icon (Unreal's viewport toolbar); without it, text buttons
+    bool UseIcons() { return nox::editor::IconsLoaded(); }
+
+    float TextButtonWidth(const char* label) {
+        return ImGui::CalcTextSize(label).x + ImGui::GetStyle().FramePadding.x * 2.f;
+    }
+
+    // A square icon button, or a text button of `width` (0 = fit the text)
+    bool ControlButton(const char* icon, const char* text, const float width = 0.f) {
+        if (UseIcons()) {
+            const float side = ImGui::GetFrameHeight();
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {0.f, ImGui::GetStyle().FramePadding.y});
+            const bool pressed = ImGui::Button(std::format("{}##{}", icon, text).c_str(), {side, side});
+            ImGui::PopStyleVar();
+            return pressed;
+        }
+        return ImGui::Button(text, {width, 0.f});
+    }
 }
 
 float SceneGizmo::ControlsWidth() {
-    const ImGuiStyle& style  = ImGui::GetStyle();
-    auto              button = [&](const char* label) { return ImGui::CalcTextSize(label).x + style.FramePadding.x * 2.f; };
+    if (UseIcons()) return ImGui::GetFrameHeight() * 4.f + kButtonGap * 2.f + kGroupGap;
 
     // The toggle is sized for its wider label, so the row doesn't shift when it flips
-    const float toggle = button(kSpaceLabels[0]) > button(kSpaceLabels[1]) ? button(kSpaceLabels[0])
-                                                                            : button(kSpaceLabels[1]);
-    return button("Move") + button("Rotate") + button("Scale") + kButtonGap * 2.f + kGroupGap + toggle;
+    const float toggle = TextButtonWidth(kSpaceLabels[0]) > TextButtonWidth(kSpaceLabels[1])
+                             ? TextButtonWidth(kSpaceLabels[0])
+                             : TextButtonWidth(kSpaceLabels[1]);
+    return TextButtonWidth("Move") + TextButtonWidth("Rotate") + TextButtonWidth("Scale") + kButtonGap * 2.f +
+           kGroupGap + toggle;
 }
 
 void SceneGizmo::DrawControls() {
+    namespace EditorIcons = nox::editor::EditorIcons;
     ImGui::PushID(this);
 
-    auto modeButton = [this](const char* label, const Operation op, const char* tooltip) {
+    auto modeButton = [this](const char* icon, const char* label, const Operation op, const char* tooltip) {
         const bool active = m_operation == op;
         if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
-        if (ImGui::Button(label)) m_operation = op;
+        if (ControlButton(icon, label)) m_operation = op;
         if (active) ImGui::PopStyleColor();
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tooltip);
     };
 
-    modeButton("Move", Operation::Translate, "Translate (W)");
+    modeButton(EditorIcons::Move, "Move", Operation::Translate, "Move (W)");
     ImGui::SameLine(0.f, kButtonGap);
-    modeButton("Rotate", Operation::Rotate, "Rotate (E)");
+    modeButton(EditorIcons::Rotate, "Rotate", Operation::Rotate, "Rotate (E)");
     ImGui::SameLine(0.f, kButtonGap);
-    modeButton("Scale", Operation::Scale, "Scale (R) - always local");
+    modeButton(EditorIcons::Scale, "Scale", Operation::Scale, "Scale (R) - always local");
     ImGui::SameLine(0.f, kGroupGap);
 
-    const ImGuiStyle& style = ImGui::GetStyle();
-    const float toggleWidth = ImGui::CalcTextSize(kSpaceLabels[0]).x > ImGui::CalcTextSize(kSpaceLabels[1]).x
-                                  ? ImGui::CalcTextSize(kSpaceLabels[0]).x
-                                  : ImGui::CalcTextSize(kSpaceLabels[1]).x;
-    if (ImGui::Button(kSpaceLabels[m_space == Space::World ? 0 : 1], ImVec2(toggleWidth + style.FramePadding.x * 2.f, 0.f)))
-        m_space = m_space == Space::World ? Space::Local : Space::World;
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Gizmo axes: world or the entity's own. Hold Ctrl to snap");
+    // World / Local: globe or box, sized for the wider text label without icons
+    const bool  world       = m_space == Space::World;
+    const float toggleWidth = TextButtonWidth(kSpaceLabels[0]) > TextButtonWidth(kSpaceLabels[1])
+                                  ? TextButtonWidth(kSpaceLabels[0])
+                                  : TextButtonWidth(kSpaceLabels[1]);
+    if (ControlButton(world ? EditorIcons::World : EditorIcons::Local, kSpaceLabels[world ? 0 : 1], toggleWidth))
+        m_space = world ? Space::Local : Space::World;
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s axes - click for %s. Hold Ctrl to snap", world ? "World" : "Local",
+                          world ? "the entity's own" : "world");
 
     ImGui::PopID();
 }
