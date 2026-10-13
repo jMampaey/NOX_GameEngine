@@ -26,10 +26,11 @@ namespace nox::editor {
     // keep their text labels instead of drawing icon glyphs.
     bool IconsLoaded();
 
-    // Icon-only font baked at 96 px x DPI, for large icons (Content Browser
-    // tiles, drag preview), drawn with ImDrawList::AddText(font, size, ...)
-    // and scaled down to the size needed. nullptr when the icon font is
-    // missing, and on ImGui 1.92+, where fonts are sized dynamically and the
-    // default font draws icons at any size.
-    ImFont* GetLargeIconFont();
+    // The font to draw a large icon (Content Browser tiles, drag preview)
+    // about pixelSize pixels tall. Icon fonts are baked at a few sizes and
+    // drawn at exactly one of them, never scaled, so they stay sharp:
+    // *outSize receives the size to pass to ImDrawList::AddText - the
+    // largest baked size <= pixelSize (the smallest when none fits). Only
+    // meaningful when IconsLoaded().
+    ImFont* GetIconFont(float pixelSize, float* outSize);
 }

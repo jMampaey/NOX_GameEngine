@@ -2,6 +2,7 @@
 #include "editor_icons.hpp"
 #include "log.hpp"
 
+#include <cmath>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -21,15 +22,21 @@ namespace {
 ImFont* g_titleFont     = nullptr;
 ImFont* g_largeFont     = nullptr;
 ImFont* g_headingFont   = nullptr;
-ImFont* g_largeIconFont = nullptr;
+// Icon-only fonts for large icons, one per size in kIconFontSizes
+ImFont* g_iconFonts[8]  = {};
+float   g_iconFontSizes[8] = {};
+int     g_iconFontCount = 0;
 bool    g_iconsLoaded   = false;
 float   g_dpiScale  = 1.0f;
 
-// Inline icons are merged at the UI font's size; large icons are baked at
-// this size and only ever scaled down (tiles top out at 160 px, and a glyph
-// keeps a margin inside its tile)
-constexpr float kUiFontSize        = 16.0f;
-constexpr float kLargeIconFontSize = 96.0f;
+// Inline icons are merged at the UI font's size. Large icons (Content
+// Browser tiles, drag preview) are baked at several sizes and drawn at
+// exactly one of them: a glyph scaled in the atlas is resampled bilinearly
+// without mipmaps and comes out soft, so snapping the size is what keeps it
+// sharp. Sizes at 100% scaling; DPI applies on top. Tiles are 48..160 px
+// with the icon at ~62%, so 24..96 covers them.
+constexpr float kUiFontSize      = 16.0f;
+constexpr float kIconFontSizes[] = {24.0f, 32.0f, 40.0f, 48.0f, 64.0f, 80.0f, 96.0f};
 
 constexpr ImVec4 Rgb(int r, int g, int b, float a = 1.0f) {
     return ImVec4(r / 255.0f, g / 255.0f, b / 255.0f, a);
@@ -97,21 +104,25 @@ bool MergeIconFont(const std::string& path, const float dpiScale) {
                                                     IconGlyphRanges()) != nullptr;
 }
 
-// Icon-only font for large icons. Not needed from ImGui 1.92 on: fonts are
-// rasterised on demand at any size there, so the merged icons scale cleanly
-ImFont* AddLargeIconFont(const std::string& path, const float dpiScale) {
-#if IMGUI_VERSION_NUM >= 19200
-    (void)path;
-    (void)dpiScale;
-    return nullptr;
-#else
-    ImFontConfig cfg;
-    cfg.OversampleH = 1; // big glyphs don't need oversampling, and it would quadruple their atlas space
-    cfg.OversampleV = 1;
-    cfg.PixelSnapH  = true;
-    return ImGui::GetIO().Fonts->AddFontFromFileTTF(path.c_str(), kLargeIconFontSize * dpiScale, &cfg,
-                                                    IconGlyphRanges());
-#endif
+// Icon-only fonts for large icons, baked at every size in kIconFontSizes.
+// Always baked, whatever the ImGui version: ImGui 1.92 only rasterises at
+// the size drawn when the renderer backend supports dynamic textures
+// (ImGuiBackendFlags_RendererHasTextures); otherwise it falls back to
+// scaling the baked glyphs, which is exactly the blur this avoids.
+void AddLargeIconFonts(const std::string& path, const float dpiScale) {
+    g_iconFontCount = 0;
+    for (const float size : kIconFontSizes) {
+        ImFontConfig cfg;
+        cfg.OversampleH = 1; // drawn at exactly this size, so no sub-pixel oversampling needed
+        cfg.OversampleV = 1;
+        cfg.PixelSnapH  = true;
+        const float pixels = std::round(size * dpiScale);
+        if (ImFont* font = ImGui::GetIO().Fonts->AddFontFromFileTTF(path.c_str(), pixels, &cfg, IconGlyphRanges())) {
+            g_iconFonts[g_iconFontCount]     = font;
+            g_iconFontSizes[g_iconFontCount] = pixels;
+            ++g_iconFontCount;
+        }
+    }
 }
 
 void LoadFonts(float dpiScale) {
@@ -136,7 +147,7 @@ void LoadFonts(float dpiScale) {
     // Without the file the editor still starts; icons fall back to text labels.
     const std::string iconPath = IconFontPath();
     g_iconsLoaded   = !iconPath.empty() && MergeIconFont(iconPath, dpiScale);
-    g_largeIconFont = nullptr;
+    g_iconFontCount = 0;
     if (!g_iconsLoaded) {
         static bool warned = false; // once, not on every font rebuild
         if (!warned) Log::Warning("Editor icons: resources/fonts/lucide.ttf not found next to the editor - using text labels");
@@ -156,7 +167,10 @@ void LoadFonts(float dpiScale) {
         g_headingFont = io.Fonts->AddFontFromFileTTF(path, 24.0f * dpiScale, &cfg);
 
     // Content Browser tiles and the drag preview
-    if (g_iconsLoaded) g_largeIconFont = AddLargeIconFont(iconPath, dpiScale);
+    if (g_iconsLoaded) {
+        AddLargeIconFonts(iconPath, dpiScale);
+        Log::Info("Editor icons: ImGui {}, icon font baked at {} sizes", IMGUI_VERSION, g_iconFontCount);
+    }
 }
 
 void ApplyMetrics(ImGuiStyle& s) {
@@ -296,6 +310,18 @@ ImFont* GetLargeFont()     { return g_largeFont; }
 ImFont* GetHeadingFont()   { return g_headingFont; }
 float   GetDpiScale()      { return g_dpiScale; }
 bool    IconsLoaded()      { return g_iconsLoaded; }
-ImFont* GetLargeIconFont() { return g_largeIconFont; }
+ImFont* GetIconFont(const float pixelSize, float* outSize) {
+    // No baked sizes (the icon font failed to load): the default font
+    if (g_iconFontCount == 0) {
+        if (outSize) *outSize = pixelSize;
+        return ImGui::GetFont();
+    }
+    // The largest baked size that fits, or the smallest one
+    int best = 0;
+    for (int i = 0; i < g_iconFontCount; ++i)
+        if (g_iconFontSizes[i] <= pixelSize) best = i;
+    if (outSize) *outSize = g_iconFontSizes[best];
+    return g_iconFonts[best];
+}
 
 } // namespace nox::editor
