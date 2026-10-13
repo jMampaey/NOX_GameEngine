@@ -1,42 +1,43 @@
 ﻿#pragma once
 
-// ── module_loader.hpp ──────────────────────────────────────────────────────
-//
-// RAII wrapper for runtime DLL loading via LoadLibraryA / GetProcAddress.
-//
-// Usage:
-//
-//   ScopedModule<IRenderer> m;
-//   m.Load("engine.renderer.dll", "CreateRenderer", "DestroyRenderer");
-//
-//   if (!m.Valid()) { /* DLL or symbols not found */ }
-//
-//   IRenderer* r = m.Create();
-//   // ... use r ...
-//   m.Destroy(r);
-//
-// The DLL is freed and the instance destroyed automatically when ScopedModule
-// goes out of scope. Destroy() must still be called explicitly for any
-// instances created via Create() — ScopedModule only owns the library handle,
-// not the objects it produces.
-//
-// DLL boundary rules:
-//   - No STL types cross the boundary
-//   - Factory symbols are resolved as plain extern "C" function pointers
-//   - No exceptions thrown; check Valid() after Load()
+/// @file
+/// RAII loading of module DLLs (LoadLibraryA / GetProcAddress).
 
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
 #include <cstdio>
 
+/// RAII wrapper for loading a module DLL at runtime.
+///
+/// @code
+/// ScopedModule<IRenderer> m;
+/// m.Load("engine.renderer.dll", "CreateRenderer", "DestroyRenderer");
+///
+/// if (!m.Valid()) { /* DLL or symbols not found */ }
+///
+/// IRenderer* r = m.Create();
+/// // ... use r ...
+/// m.Destroy(r);
+/// @endcode
+///
+/// The DLL is freed automatically when the ScopedModule goes out of scope.
+/// It only owns the library handle, not the objects it produces: call
+/// Destroy() for every instance from Create() before that happens.
+///
+/// ## DLL boundary rules
+/// - No STL types cross the boundary.
+/// - Factory symbols are resolved as plain `extern "C"` function pointers.
+/// - No exceptions are thrown; check Valid() after Load().
+///
+/// @tparam T The module interface, e.g. IRenderer.
 template<typename T>
 struct ScopedModule {
-    using FnCreate = T*(*)();
-    using FnDestroy = void(*)(T*);
+    using FnCreate = T*(*)();      ///< Signature of the DLL's create function.
+    using FnDestroy = void(*)(T*); ///< Signature of the DLL's destroy function.
 
-    HMODULE lib = nullptr;
-    FnCreate create = nullptr;
-    FnDestroy destroy = nullptr;
+    HMODULE lib = nullptr;         ///< The loaded library, or null.
+    FnCreate create = nullptr;     ///< Resolved create function, or null.
+    FnDestroy destroy = nullptr;   ///< Resolved destroy function, or null.
 
     ScopedModule() = default;
 
@@ -44,6 +45,7 @@ struct ScopedModule {
     ScopedModule(const ScopedModule&) = delete;
     ScopedModule& operator=(const ScopedModule&) = delete;
 
+    /// Frees the library. Instances from Create() are not destroyed.
     ~ScopedModule() {
         if (lib) {
             FreeLibrary(lib);
@@ -51,8 +53,13 @@ struct ScopedModule {
         }
     }
 
-    // Load the DLL and resolve the two factory symbols
-    // Returns true on success, false if the DLL or either symbol is missing
+    /// Loads the DLL and resolves its two factory symbols.
+    ///
+    /// Prints the Windows error code on failure.
+    /// @param dllPath    Path to the DLL.
+    /// @param createSym  Name of the create function, e.g. "CreateRenderer".
+    /// @param destroySym Name of the destroy function, e.g. "DestroyRenderer".
+    /// @return False if the DLL or either symbol is missing; nothing stays loaded then.
     bool Load(const char* dllPath, const char* createSym, const char* destroySym) {
         lib = LoadLibraryA(dllPath);
         if (!lib) {
@@ -76,17 +83,18 @@ struct ScopedModule {
         return true;
     }
 
-    // Returns true if the DLL is loaded and both symbols are resolved
+    /// Returns whether the DLL is loaded and both symbols are resolved.
+    /// @return True after a successful Load().
     [[nodiscard]] bool Valid() const { return lib && create && destroy; }
 
-    // Create a new instance via the factory function
-    // Returns nullptr if not valid
+    /// Creates a new instance through the DLL's create function.
+    /// @return The new instance, or nullptr if not valid.
     T* Create() const {
         if (!create) return nullptr;
         return create();
     }
 
-    // Destroy an instance vai the factory function
-    // Safe to call with nullptr
+    /// Destroys an instance through the DLL's destroy function.
+    /// @param instance Instance from Create(); nullptr is ignored.
     void Destroy(T* instance) const { if (destroy && instance) destroy(instance); }
 };
