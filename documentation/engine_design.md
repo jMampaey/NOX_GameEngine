@@ -843,6 +843,7 @@ BeginFrame
     DrawMesh ...
     DrawOutline        after the scene, before debug lines
     DrawDebugLines
+    DrawDebugText      labels, last: on top of the lines
   EndView
   SubmitCommandList    e.g. ImGui
   PresentView(view)    optional, hosts without ImGui
@@ -855,7 +856,7 @@ EndFrame
 |---|---|
 | `UploadMesh` / `UploadTexture` | Any time. Each upload executes and is waited for before it returns. |
 | `DestroyMesh` / `DestroyTexture` | Any time. Mid-frame they're deferred to the end of `EndFrame`, because lists recorded this frame may still use them; later draws skip them. |
-| `Resize`, `CreateView`, `ResizeView`, `DestroyView` | Outside `BeginFrame` / `EndFrame` only. |
+| `Resize`, `CreateView`, `ResizeView`, `DestroyView`, `SetDebugTextScale` | Outside `BeginFrame` / `EndFrame` only. |
 
 ### Meshes and materials
 
@@ -877,13 +878,46 @@ A mask-and-edge technique with a constant pixel width at any distance:
 2. **Edge pass:** a full-screen triangle; every pixel outside the silhouette searches a
    disc for it and draws the outline, dimmed where the selection is hidden.
 
+### Debug text
+
+`IRenderer::DrawDebugText(anchor, text, color, depthTest)` draws one line of text at a
+world-space point, inside the view, in every host (Scene view, Game view, `nox_game.exe`).
+
+- **Font:** JetBrains Mono Regular (OFL), monospace so changing numbers don't jitter.
+  It lives in `engine/renderer/resources/fonts/` with its licence, is copied next to
+  `engine.renderer.dll` and found there by absolute path, and is packaged. Missing font:
+  one warning, debug text is off, nothing else changes.
+- **Atlas:** ASCII 32-126 baked with `stb_truetype` into one R8 texture at
+  16 px × `SetDebugTextScale` (the editor passes its DPI scale, the runtime keeps 1).
+  A new scale rebakes it, so text is only ever drawn at the size it was baked at and
+  stays sharp. The atlas SRV has a fixed slot after the outline masks in the texture
+  heap. Other characters draw as `?`; text is cut at 63 characters.
+- **Layout** is pure CPU code (`debug_text.cpp`, tested in `engine.tests` without a GPU):
+  centred on the anchor, every quad on whole pixels.
+- **Drawing:** one instance per glyph plus one for its 1 px black shadow; the vertex
+  shader projects the anchor, snaps it to a pixel and adds the glyph's pixel offset, so
+  the size is constant at any distance and **every pixel has the anchor's depth**: a
+  label is hidden or shown whole, never cut by a nearby surface. The anchor is pulled
+  5 cm towards the camera so a label on a surface doesn't z-fight with it. Two PSOs like
+  debug lines (depth off; depth test without write), alpha-blended, point sampling.
+- **Budget:** `MAX_DEBUG_TEXT_GLYPHS` per frame, shared by all views; a label that
+  doesn't fit is dropped whole.
+
 ### Debug drawing
 
 `engine.debugdraw` owns everything debug-visual: shapes queued from anywhere during the
 frame (lines, boxes, spheres, capsules, sweeps, frustums, labels, timed shapes) and the
-physics collider overlay. It draws through `IRenderer::DrawDebugLines`; the physics
-module only exposes data (`GetDebugBodies`). With several views, `Draw()` runs per view
-and `Advance(dt)` once per frame, so timed shapes age once.
+physics collider overlay. It draws through `IRenderer::DrawDebugLines` and, for labels,
+`IRenderer::DrawDebugText`; the physics module only exposes data (`GetDebugBodies`).
+With several views, `Draw()` runs per view and `Advance(dt)` once per frame, so timed
+shapes age once.
+
+- Labels honour `DebugDrawOptions::depthTest` like every shape (default off: always
+  visible); X-ray turns it off for labels too. Labels that belong to a place in the
+  level (signs, gates, markers) pass `.depthTest = true`; read-outs that follow the
+  player don't.
+- The editor draws no labels of its own: what the views show is what the renderer drew.
+  `GetLabels()` stays for tools that want to list them.
 
 ### Debugging
 
@@ -921,7 +955,8 @@ builds a folder that runs on another PC:
 - Every scene is checked first (version 3 or newer, no legacy materials table); a
   failure stops before anything is written.
 - Every cooked asset, every scene at its relative path, the project file, `nox_game.exe`,
-  the engine DLLs and `game.dll`, and the shader.
+  the engine DLLs and `game.dll`, the shader, and the debug-text font with its licence
+  (`.ttf` and `LICENSE-*.txt` at the bin root).
 - Never: `engine.scripting.dll`, other executables, `.pdb` / `.lib` / `.ilk`, sources,
   `.meta` files or editor resources. `engine.debugdraw.dll` only with `--debug-draw`.
 - The output folder must be missing, empty or a previous package (`.noxpackage`
