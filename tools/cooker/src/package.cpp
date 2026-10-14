@@ -29,6 +29,10 @@ bool EndsWith(const std::string& text, const char* suffix) {
     return text.size() >= length && text.compare(text.size() - length, length, suffix) == 0;
 }
 
+bool StartsWith(const std::string& text, const char* prefix) {
+    return text.rfind(prefix, 0) == 0;
+}
+
 void Fail(PackageResult& result, std::string message) {
     Log::Error("[package] {}", message);
     result.errors.push_back(std::move(message));
@@ -109,6 +113,8 @@ bool IsPackagedBinary(const std::string& fileName, const PackageOptions& options
     const std::string name = Lower(fileName);
     if (name == kRuntimeExe) return true;
     if (EndsWith(name, ".hlsl")) return true; // the renderer compiles them at startup
+    if (EndsWith(name, ".ttf")) return true;  // the renderer's debug-text font
+    if (StartsWith(name, "license-") && EndsWith(name, ".txt")) return true; // licences of shipped files (the font)
     if (!EndsWith(name, ".dll")) return false; // no other .exe, no .pdb / .ilk / .lib
 
     if (name == "engine.scripting.dll") return false;                           // Decision G
