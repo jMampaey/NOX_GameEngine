@@ -51,6 +51,10 @@ struct RecordingRenderer : IRenderer {
     Vertex   firstVertex     = {};
     uint32_t firstIndex      = UINT32_MAX;
 
+    // Colour space of every accepted UploadTexture, in call order (Lighting
+    // step 3: the loader passes the cooked file's sRGB flag)
+    std::vector<bool> textureSrgb;
+
     // ── Resources ──────────────────────────────────────────────────────────
     MeshHandle UploadMesh(const Vertex* vertices, const uint32_t vertexCount, const uint32_t* indices,
                           const uint32_t indexCount) override {
@@ -63,9 +67,11 @@ struct RecordingRenderer : IRenderer {
         return nextMesh++;
     }
 
-    TextureHandle UploadTexture(const uint8_t* pixels, const uint32_t width, const uint32_t height) override {
+    TextureHandle UploadTexture(const uint8_t* pixels, const uint32_t width, const uint32_t height,
+                                const bool srgb = true) override {
         if (!pixels || width == 0 || height == 0) return INVALID_TEXTURE;
         ++textureUploads;
+        textureSrgb.push_back(srgb);
         return nextTexture++;
     }
 

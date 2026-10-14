@@ -30,16 +30,30 @@ static constexpr uint32_t MAX_VIEWS = 4; // Scene view, Game view, room to spare
 // a frame. Past it, draws are skipped and logged once per frame.
 static constexpr uint64_t CONSTANT_RING_BYTES_PER_FRAME = 4ull * 1024 * 1024;
 
+// Scene colour format: meshes render linear light into it; the tonemap pass
+// turns it into the view's display target (VIEW_FORMAT)
+static constexpr DXGI_FORMAT HDR_FORMAT  = DXGI_FORMAT_R16G16B16A16_FLOAT;
+static constexpr DXGI_FORMAT VIEW_FORMAT = DXGI_FORMAT_R8G8B8A8_UNORM;
+
 // ── Offscreen view ─────────────────────────────────────────────────────────
 // One render target (colour + depth) with its own command list. Panels sample
 // the colour target through a copy of srvHeap's descriptor.
+//
+// A frame of a view: meshes draw into `hdr` (linear, HDR_FORMAT) and depth;
+// the tonemap pass then writes `target` (display colour, VIEW_FORMAT) from
+// `hdr`, and the overlays (outline, debug lines, debug text) draw on top of
+// `target`, still testing against the same depth buffer.
 struct RenderView {
     ComPtr<ID3D12Resource>            target;
     ComPtr<ID3D12DescriptorHeap>      rtvHeap;
     ComPtr<ID3D12DescriptorHeap>      srvHeap; // CPU-only: copy source for the caller's shader-visible heap
+    // Scene colour before tonemapping. SRV in the shared texture heap at
+    // HDR_SRV_SLOT_BASE + view index
+    ComPtr<ID3D12Resource>            hdr;
+    ComPtr<ID3D12DescriptorHeap>      hdrRtvHeap;
     ComPtr<ID3D12Resource>            depth;
     // Selection mask for DrawOutline (R8G8: R = selection visible, G = covered
-    // at all). SRV lives in the shared texture heap at MAX_TEXTURES + view index
+    // at all). SRV lives in the shared texture heap at OUTLINE_MASK_SLOT_BASE + view index
     ComPtr<ID3D12Resource>            mask;
     ComPtr<ID3D12DescriptorHeap>      maskRtvHeap;
     ComPtr<ID3D12DescriptorHeap>      dsvHeap;
@@ -68,9 +82,12 @@ struct GPUMesh {
 static constexpr uint32_t MAX_TEXTURES = 256;
 
 // Fixed slots in the shader-visible texture heap after the texture pool:
-// one outline-mask SRV per view, then the debug font atlas
-static constexpr uint32_t DEBUG_TEXT_ATLAS_SLOT = MAX_TEXTURES + MAX_VIEWS;
-static constexpr uint32_t TEXTURE_HEAP_SIZE     = DEBUG_TEXT_ATLAS_SLOT + 1;
+// one outline-mask SRV per view, one HDR scene-colour SRV per view, then the
+// debug font atlas
+static constexpr uint32_t OUTLINE_MASK_SLOT_BASE = MAX_TEXTURES;
+static constexpr uint32_t HDR_SRV_SLOT_BASE      = OUTLINE_MASK_SLOT_BASE + MAX_VIEWS;
+static constexpr uint32_t DEBUG_TEXT_ATLAS_SLOT  = HDR_SRV_SLOT_BASE + MAX_VIEWS;
+static constexpr uint32_t TEXTURE_HEAP_SIZE      = DEBUG_TEXT_ATLAS_SLOT + 1;
 
 struct GPUTexture {
     ComPtr<ID3D12Resource>      resource;
@@ -135,7 +152,7 @@ public:
     void DrawDebugText(const vec3& anchor, const char* text, const vec3& color, bool depthTest) override;
     void SetDebugTextScale(float scale) override;
 
-    TextureHandle UploadTexture(const uint8_t* rgba, uint32_t width, uint32_t height) override;
+    TextureHandle UploadTexture(const uint8_t* rgba, uint32_t width, uint32_t height, bool srgb = true) override;
     void DestroyTexture(TextureHandle texture) override;
 
 private:
@@ -164,6 +181,12 @@ private:
     RenderView                 m_views[MAX_VIEWS];
     ID3D12GraphicsCommandList* m_currentList = nullptr;
     ViewHandle                 m_currentView = INVALID_VIEW;
+
+    // The current view's phase: false while meshes draw into its HDR target,
+    // true once TonemapCurrentView has run (overlays draw into the display
+    // target). DrawMesh after that is dropped with one warning per frame.
+    bool m_viewTonemapped = false;
+    bool m_lateMeshWarned = false;
 
     // PresentView: copied over the back buffer in EndFrame (Phase 22)
     ViewHandle m_presentView          = INVALID_VIEW;
@@ -212,6 +235,13 @@ private:
     ComPtr<ID3D12RootSignature> m_outlineEdgeRootSig;
     ComPtr<ID3D12PipelineState> m_outlineEdgePSO;
     GPUMesh m_meshes[MAX_MESHES];
+
+    // ── Tonemap pipeline ───────────────────────────────────────────────────
+    // Full-screen triangle, HDR SRV in, display colour out (tonemap.hlsl).
+    // m_exposureEV: fixed at 0 until Lighting step 4 feeds it from nox.Environment
+    ComPtr<ID3D12RootSignature> m_tonemapRootSig;
+    ComPtr<ID3D12PipelineState> m_tonemapPSO;
+    float                       m_exposureEV = 0.f;
 
     // ── Debug draw pipeline ────────────────────────────────────────────────
     // Solid-colour line-list pipeline used by DrawDebugLines. Two PSOs share
@@ -303,7 +333,14 @@ private:
     bool CreateMeshPipeline();
     bool CreateDebugPipeline();
     bool CreateOutlinePipeline();
+    bool CreateTonemapPipeline();
     bool CreateDebugTextPipeline();
+
+    // Ends the current view's scene phase: tonemaps its HDR target into the
+    // display target and leaves that (plus depth) bound for the overlays.
+    // Once per view; later calls do nothing. Called by the first overlay
+    // draw, or by EndView when there is none.
+    void TonemapCurrentView();
 
     // Reads the debug font next to the DLL (once) and bakes it at
     // 16 px * m_debugTextScale into m_debugTextAtlas. False leaves debug text off.
@@ -330,8 +367,9 @@ private:
     ComPtr<ID3D12Resource> UploadToGPU(const void* data, uint64_t byteSize, D3D12_RESOURCE_STATES finalState);
 
     // Creates a 2D texture (one mip) and uploads tightly packed pixels into
-    // it; it ends in PIXEL_SHADER_RESOURCE. Used by UploadTexture (RGBA8) and
-    // the debug font atlas (R8). Waits for the GPU like every upload.
+    // it; it ends in PIXEL_SHADER_RESOURCE. Used by UploadTexture (RGBA8,
+    // UNORM or UNORM_SRGB: same bytes, the format decides how they're read)
+    // and the debug font atlas (R8). Waits for the GPU like every upload.
     ComPtr<ID3D12Resource> UploadTexture2D(const uint8_t* pixels, uint32_t width, uint32_t height,
                                            DXGI_FORMAT format, uint32_t bytesPerPixel);
 

@@ -45,7 +45,10 @@ namespace TextureLoader {
         fclose(f);
 
         // ── Upload to GPU ──────────────────────────────────────────────────────
-        const TextureHandle handle = renderer->UploadTexture(pixels, header.width, header.height);
+        // The colour space travels with the file: sRGB colour is sampled
+        // through an sRGB view (shaders see linear values), data as stored
+        const bool          srgb   = (header.flags & NOX_TEX_FLAG_SRGB) != 0;
+        const TextureHandle handle = renderer->UploadTexture(pixels, header.width, header.height, srgb);
         free(pixels);
         return handle;
     }

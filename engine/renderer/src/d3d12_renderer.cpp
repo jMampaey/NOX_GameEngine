@@ -1,5 +1,6 @@
 #include "d3d12_renderer.hpp"
 
+#include "color_math.hpp"
 #include "math.hpp"
 
 #include <cmath>
@@ -32,6 +33,11 @@ namespace {
     constexpr UINT kMeshSlotFrame   = 0; // root CBV b0: FrameConstants
     constexpr UINT kMeshSlotTexture = 1; // descriptor table t0
     constexpr UINT kMeshSlotDraw    = 2; // root CBV b1: DrawConstants
+
+    // The background of every view, as linear scene colour: sRGB (0.1, 0.1,
+    // 0.15), the old display clear colour, decoded. It goes through the
+    // tonemap like everything else, so on screen it is a little darker.
+    constexpr float kHdrClearColor[4] = {0.010023f, 0.010023f, 0.019608f, 1.0f};
 
     // The debug font next to the DLL: nox::debugtext::kFontFileName, wide
     constexpr const wchar_t* kDebugFontFileName = L"JetBrainsMono-Regular.ttf";
@@ -73,6 +79,68 @@ namespace {
 
         if (ok) out = std::move(bytes);
         return ok;
+    }
+
+    // #include handler for the renderer's shader files. Replaces the standard
+    // file include handler, which passes an included file to the compiler
+    // byte for byte: a UTF-8 byte-order mark (added by some editors and
+    // Windows tools, invisible when you look at the file) then fails as
+    // "X3000: Illegal character" at line 1, column 1 of the include. The
+    // main file has the same problem: CompileShaderFile below strips it there.
+    // Includes are looked up next to this DLL, like the shaders themselves.
+    class ShaderIncludeHandler final : public ID3DInclude {
+    public:
+        HRESULT __stdcall Open(D3D_INCLUDE_TYPE, LPCSTR fileName, LPCVOID, LPCVOID* outData,
+                               UINT* outBytes) override {
+            if (!fileName || !outData || !outBytes) return E_INVALIDARG;
+
+            // Shader file names are ASCII: widen them byte by byte
+            std::wstring wideName;
+            for (const char* c = fileName; *c; ++c) wideName.push_back(static_cast<wchar_t>(static_cast<unsigned char>(*c)));
+
+            std::vector<uint8_t> bytes;
+            if (!ReadFileW(PathNextToRenderer(wideName.c_str()), bytes)) {
+                printf("Renderer: shader include '%s' not found next to the renderer DLL\n", fileName);
+                return E_FAIL;
+            }
+
+            const size_t bom  = (bytes.size() >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF) ? 3 : 0;
+            const size_t size = bytes.size() - bom;
+            char*        data = new char[size > 0 ? size : 1];
+            if (size > 0) memcpy(data, bytes.data() + bom, size);
+
+            *outData  = data;
+            *outBytes = static_cast<UINT>(size);
+            return S_OK;
+        }
+
+        HRESULT __stdcall Close(LPCVOID data) override {
+            delete[] static_cast<const char*>(data);
+            return S_OK;
+        }
+    };
+
+    // Compiles a shader file that lives next to this DLL. The file is read
+    // here, any UTF-8 byte-order mark stripped, and compiled from memory:
+    // neither D3DCompileFromFile nor the standard include handler skips a
+    // BOM ("X3000: Illegal character" at 1,1), and editors on Windows add
+    // one easily. Errors name the full path, like D3DCompileFromFile did.
+    // A missing file returns ERROR_FILE_NOT_FOUND with no error blob.
+    HRESULT CompileShaderFile(const wchar_t* fileName, const char* entryPoint, const char* target,
+                              ID3DBlob** outCode, ID3DBlob** outErrors) {
+        const std::wstring path = PathNextToRenderer(fileName);
+
+        std::vector<uint8_t> bytes;
+        if (!ReadFileW(path, bytes)) return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
+        const size_t bom = (bytes.size() >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF) ? 3 : 0;
+
+        // The path as the compiler's "file name" in error messages
+        char sourceName[MAX_PATH * 2] = {};
+        WideCharToMultiByte(CP_ACP, 0, path.c_str(), -1, sourceName, sizeof(sourceName), nullptr, nullptr);
+
+        ShaderIncludeHandler includes;
+        return D3DCompile(bytes.data() + bom, bytes.size() - bom, sourceName, nullptr, &includes, entryPoint,
+                          target, kShaderCompileFlags, 0, outCode, outErrors);
     }
 }
 
@@ -116,6 +184,11 @@ bool D3D12Renderer::Init(void* windowHandle, const uint32_t width, const uint32_
 
     if (!CreateMeshPipeline()) {
         printf("Renderer: CreateMeshPipeline failed\n");
+        return false;
+    }
+    // Fatal: without it no view would ever show its scene
+    if (!CreateTonemapPipeline()) {
+        printf("Renderer: CreateTonemapPipeline failed\n");
         return false;
     }
     if (!CreateDebugPipeline()) {
@@ -186,6 +259,7 @@ void D3D12Renderer::BeginFrame() {
     m_constantRings[m_frameIndex].Reset();
     m_constantOverflowWarned = false;
     m_frameConstantsAddress  = 0;
+    m_lateMeshWarned         = false;
 
     m_commandAllocators[m_frameIndex]->Reset();
     m_commandList->Reset(m_commandAllocators[m_frameIndex].Get(), nullptr);
@@ -276,6 +350,8 @@ bool D3D12Renderer::ResizeView(const ViewHandle view, uint32_t width, uint32_t h
     v.target.Reset();
     v.rtvHeap.Reset();
     v.srvHeap.Reset();
+    v.hdr.Reset();
+    v.hdrRtvHeap.Reset();
     v.depth.Reset();
     v.dsvHeap.Reset();
     v.mask.Reset();
@@ -303,15 +379,19 @@ void D3D12Renderer::BeginView(const ViewHandle view) {
     v.allocators[m_frameIndex]->Reset();
     v.list->Reset(v.allocators[m_frameIndex].Get(), nullptr);
 
+    // Both colour targets become render targets: the HDR one now, the display
+    // one when TonemapCurrentView writes it (every pixel, so no clear needed)
     TransitionBarrier(v.list.Get(), v.target.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
                       D3D12_RESOURCE_STATE_RENDER_TARGET);
+    TransitionBarrier(v.list.Get(), v.hdr.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+                      D3D12_RESOURCE_STATE_RENDER_TARGET);
 
-    D3D12_CPU_DESCRIPTOR_HANDLE rtv = v.rtvHeap->GetCPUDescriptorHandleForHeapStart();
-    D3D12_CPU_DESCRIPTOR_HANDLE dsv = v.dsvHeap->GetCPUDescriptorHandleForHeapStart();
+    // The scene phase: meshes draw into the HDR target
+    D3D12_CPU_DESCRIPTOR_HANDLE hdrRtv = v.hdrRtvHeap->GetCPUDescriptorHandleForHeapStart();
+    D3D12_CPU_DESCRIPTOR_HANDLE dsv    = v.dsvHeap->GetCPUDescriptorHandleForHeapStart();
 
-    const float clear_color[4] = {0.1f, 0.1f, 0.15f, 1.0f};
-    v.list->OMSetRenderTargets(1, &rtv, FALSE, &dsv);
-    v.list->ClearRenderTargetView(rtv, clear_color, 0, nullptr);
+    v.list->OMSetRenderTargets(1, &hdrRtv, FALSE, &dsv);
+    v.list->ClearRenderTargetView(hdrRtv, kHdrClearColor, 0, nullptr);
     v.list->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
 
     D3D12_VIEWPORT vp = {0, 0, (float) v.width, (float) v.height, 0, 1};
@@ -321,6 +401,7 @@ void D3D12Renderer::BeginView(const ViewHandle view) {
 
     m_currentList = v.list.Get();
     m_currentView = view;
+    m_viewTonemapped = false;
 
     // Each view writes its own FrameConstants (its camera follows in SetCamera)
     m_frameConstantsAddress = 0;
@@ -329,6 +410,9 @@ void D3D12Renderer::BeginView(const ViewHandle view) {
 void D3D12Renderer::EndView() {
     if (!m_currentList) return;
     RenderView& v = m_views[m_currentView];
+
+    // A view without overlays still needs its scene in the display target
+    TonemapCurrentView();
 
     TransitionBarrier(m_currentList, v.target.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET,
                       D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
@@ -340,6 +424,7 @@ void D3D12Renderer::EndView() {
 
     m_currentList = nullptr;
     m_currentView = INVALID_VIEW;
+    m_viewTonemapped = false;
     m_frameConstantsAddress = 0;
 }
 
@@ -564,6 +649,8 @@ void D3D12Renderer::Shutdown() {
     m_debugTextPSODepth.Reset();
     m_debugTextPSO.Reset();
     m_debugTextRootSig.Reset();
+    m_tonemapPSO.Reset();
+    m_tonemapRootSig.Reset();
     m_outlineEdgePSO.Reset();
     m_outlineEdgeRootSig.Reset();
     m_outlineMaskCoveredPSO.Reset();
@@ -768,6 +855,31 @@ bool D3D12Renderer::CreateViewTargets(RenderView& view, const uint32_t width, co
     m_device->CreateShaderResourceView(view.target.Get(), nullptr,
                                        view.srvHeap->GetCPUDescriptorHandleForHeapStart());
 
+    // ── HDR scene colour (same size) ───────────────────────────────────────
+    // Starts in PIXEL_SHADER_RESOURCE like the display target: BeginView
+    // moves both to RENDER_TARGET, the tonemap pass moves this one back
+    D3D12_RESOURCE_DESC hdr_desc = desc;
+    hdr_desc.Format = HDR_FORMAT;
+
+    D3D12_CLEAR_VALUE hdr_clear = {};
+    hdr_clear.Format = HDR_FORMAT;
+    for (int c = 0; c < 4; ++c) hdr_clear.Color[c] = kHdrClearColor[c];
+
+    hr = m_device->CreateCommittedResource(&heap_props, D3D12_HEAP_FLAG_NONE, &hdr_desc,
+                                           D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &hdr_clear,
+                                           IID_PPV_ARGS(&view.hdr));
+    if (FAILED(hr)) {
+        printf("CreateViewTargets: HDR target creation failed 0x%08lX\n", hr);
+        return false;
+    }
+    view.hdr->SetName(L"ViewHDR");
+
+    D3D12_DESCRIPTOR_HEAP_DESC hdr_rtv_desc = {};
+    hdr_rtv_desc.Type           = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
+    hdr_rtv_desc.NumDescriptors = 1;
+    if (FAILED(m_device->CreateDescriptorHeap(&hdr_rtv_desc, IID_PPV_ARGS(&view.hdrRtvHeap)))) return false;
+    m_device->CreateRenderTargetView(view.hdr.Get(), nullptr, view.hdrRtvHeap->GetCPUDescriptorHandleForHeapStart());
+
     // ── Depth buffer ───────────────────────────────────────────────────────
     D3D12_RESOURCE_DESC depth_desc = {};
     depth_desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
@@ -826,12 +938,24 @@ bool D3D12Renderer::CreateViewTargets(RenderView& view, const uint32_t width, co
     if (FAILED(m_device->CreateDescriptorHeap(&mask_rtv_desc, IID_PPV_ARGS(&view.maskRtvHeap)))) return false;
     m_device->CreateRenderTargetView(view.mask.Get(), nullptr, view.maskRtvHeap->GetCPUDescriptorHandleForHeapStart());
 
-    // SRV in the shader-visible texture heap, one fixed slot per view
+    // SRVs in the shader-visible texture heap, fixed slots per view: the
+    // outline mask and the HDR scene colour
     if (m_srvHeap) {
         const auto viewIndex = static_cast<uint32_t>(&view - m_views);
-        D3D12_CPU_DESCRIPTOR_HANDLE srv = m_srvHeap->GetCPUDescriptorHandleForHeapStart();
-        srv.ptr += static_cast<SIZE_T>(MAX_TEXTURES + viewIndex) * m_srvDescriptorSize;
-        m_device->CreateShaderResourceView(view.mask.Get(), nullptr, srv);
+        const D3D12_CPU_DESCRIPTOR_HANDLE heapStart = m_srvHeap->GetCPUDescriptorHandleForHeapStart();
+
+        D3D12_CPU_DESCRIPTOR_HANDLE maskSrv = heapStart;
+        maskSrv.ptr += static_cast<SIZE_T>(OUTLINE_MASK_SLOT_BASE + viewIndex) * m_srvDescriptorSize;
+        m_device->CreateShaderResourceView(view.mask.Get(), nullptr, maskSrv);
+
+        D3D12_CPU_DESCRIPTOR_HANDLE hdrSrv = heapStart;
+        hdrSrv.ptr += static_cast<SIZE_T>(HDR_SRV_SLOT_BASE + viewIndex) * m_srvDescriptorSize;
+        m_device->CreateShaderResourceView(view.hdr.Get(), nullptr, hdrSrv);
+    } else {
+        // Views are created after the texture heap (Init); without it the
+        // tonemap pass would sample an empty descriptor
+        printf("CreateViewTargets: no texture heap yet - view SRVs not created\n");
+        return false;
     }
 
     return true;
@@ -1086,18 +1210,17 @@ bool D3D12Renderer::CreateMeshPipeline() {
     // ── Compile shaders from file ──────────────────────────────────────────
     // mesh_shader.hlsl lives next to the renderer DLL in the bin directory,
     // and is looked up there by absolute path (not via the working directory).
-    // D3DCompileFromFile allows editing the shader without recompiling the DLL.
-    const std::wstring shaderPath = PathNextToRenderer(L"mesh_shader.hlsl");
+    // Compiled at runtime, so the shader can be edited without rebuilding the
+    // DLL. Its #include "color_common.hlsl" resolves next to the DLL too
+    // (CMake copies every .hlsl there); CompileShaderFile strips any BOM.
     ComPtr<ID3DBlob> vs_blob, ps_blob, err_blob;
 
-    if (FAILED(D3DCompileFromFile(shaderPath.c_str(), nullptr, nullptr,
-        "VSMain", "vs_5_0", kShaderCompileFlags, 0, &vs_blob, &err_blob))) {
+    if (FAILED(CompileShaderFile(L"mesh_shader.hlsl", "VSMain", "vs_5_0", &vs_blob, &err_blob))) {
         if (err_blob) printf("Renderer: VS compile error: %s\n", static_cast<char*>(err_blob->GetBufferPointer()));
-        else printf("Renderer: %ls not found\n", shaderPath.c_str());
+        else printf("Renderer: %ls not found\n", PathNextToRenderer(L"mesh_shader.hlsl").c_str());
         return false;
     }
-    if (FAILED(D3DCompileFromFile(shaderPath.c_str(), nullptr, nullptr,
-        "PSMain", "ps_5_0", kShaderCompileFlags, 0, &ps_blob, &err_blob))) {
+    if (FAILED(CompileShaderFile(L"mesh_shader.hlsl", "PSMain", "ps_5_0", &ps_blob, &err_blob))) {
         if (err_blob) printf("Renderer: PS compile error: %s\n", static_cast<char*>(err_blob->GetBufferPointer()));
         return false;
     }
@@ -1120,7 +1243,7 @@ bool D3D12Renderer::CreateMeshPipeline() {
     m_meshVS = vs_blob; // the outline mask PSOs reuse it
     pso_desc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
     pso_desc.NumRenderTargets = 1;
-    pso_desc.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
+    pso_desc.RTVFormats[0] = HDR_FORMAT; // linear scene colour; the tonemap pass makes it displayable
     pso_desc.DSVFormat = DXGI_FORMAT_D32_FLOAT;
     pso_desc.SampleMask = UINT_MAX;
     pso_desc.SampleDesc = {1, 0};
@@ -1302,7 +1425,19 @@ void D3D12Renderer::SetCamera(const mat4& view, const mat4& proj) {
 void D3D12Renderer::DrawMesh(MeshHandle mesh, const mat4& worldMatrix, const Material& material) {
     if (mesh == INVALID_MESH || mesh >= MAX_MESHES || !m_meshes[mesh].alive || m_meshes[mesh].pendingDestroy) return;
     if (!m_rootSignature || !m_meshPSO || !m_currentList) return; // outside BeginView/EndView
-    if (!EnsureFrameConstants()) return;                           // ring full (logged)
+
+    // The scene phase is over once an overlay was drawn: the HDR target has
+    // already been tonemapped, so a mesh drawn now would never be seen
+    if (m_viewTonemapped) {
+        if (!m_lateMeshWarned) {
+            printf("Renderer: DrawMesh after an overlay in view %u - dropped (draw meshes before "
+                   "DrawOutline / DrawDebugLines / DrawDebugText)\n", m_currentView);
+            m_lateMeshWarned = true;
+        }
+        return;
+    }
+
+    if (!EnsureFrameConstants()) return; // ring full (logged)
 
     const D3D12_GPU_VIRTUAL_ADDRESS drawConstants = PushDrawConstants(worldMatrix, material.tint);
     if (drawConstants == 0) return; // ring full (logged)
@@ -1507,6 +1642,7 @@ void D3D12Renderer::DrawOutline(const MeshHandle* meshes, const mat4* worldMatri
                                 const OutlineStyle& style) {
     if (!m_currentList || !meshes || !worldMatrices || count == 0) return;
     if (!m_outlineMaskVisiblePSO || !m_outlineMaskCoveredPSO || !m_outlineEdgePSO) return;
+    TonemapCurrentView(); // an overlay: the scene phase ends here
     if (!EnsureFrameConstants()) return; // ring full (logged)
 
     RenderView& v = m_views[m_currentView];
@@ -1565,7 +1701,7 @@ void D3D12Renderer::DrawOutline(const MeshHandle* meshes, const mat4* worldMatri
     list->SetGraphicsRootSignature(m_outlineEdgeRootSig.Get());
 
     D3D12_GPU_DESCRIPTOR_HANDLE maskSrv = m_srvHeap->GetGPUDescriptorHandleForHeapStart();
-    maskSrv.ptr += static_cast<UINT64>(MAX_TEXTURES + m_currentView) * m_srvDescriptorSize;
+    maskSrv.ptr += static_cast<UINT64>(OUTLINE_MASK_SLOT_BASE + m_currentView) * m_srvDescriptorSize;
     list->SetGraphicsRootDescriptorTable(1, maskSrv);
 
     const float constants[8] = {style.color.x, style.color.y, style.color.z, style.color.w,
@@ -1575,7 +1711,111 @@ void D3D12Renderer::DrawOutline(const MeshHandle* meshes, const mat4* worldMatri
     list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     list->DrawInstanced(3, 1, 0, 0);
 
-    // Leave the view as BeginView set it, for anything drawn after (debug lines)
+    // Leave the view as TonemapCurrentView set it, for anything drawn after (debug lines)
+    list->OMSetRenderTargets(1, &viewRtv, FALSE, &dsv);
+}
+
+// ── Tonemap ────────────────────────────────────────────────────────────────
+
+bool D3D12Renderer::CreateTonemapPipeline() {
+    // Slot 0: 4 root constants — exposure scale + pad (b0), pixel
+    // Slot 1: descriptor table — the view's HDR SRV (t0), pixel
+    // No sampler: the pass Loads exact pixels (HDR target and view are the same size)
+    D3D12_DESCRIPTOR_RANGE range = {};
+    range.RangeType          = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+    range.NumDescriptors     = 1;
+    range.BaseShaderRegister = 0;
+
+    D3D12_ROOT_PARAMETER params[2] = {};
+    params[0].ParameterType            = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+    params[0].Constants.ShaderRegister = 0;
+    params[0].Constants.Num32BitValues = 4;
+    params[0].ShaderVisibility         = D3D12_SHADER_VISIBILITY_PIXEL;
+    params[1].ParameterType                       = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+    params[1].DescriptorTable.NumDescriptorRanges = 1;
+    params[1].DescriptorTable.pDescriptorRanges   = &range;
+    params[1].ShaderVisibility                    = D3D12_SHADER_VISIBILITY_PIXEL;
+
+    D3D12_ROOT_SIGNATURE_DESC rs = {};
+    rs.NumParameters = 2;
+    rs.pParameters   = params;
+
+    ComPtr<ID3DBlob> rs_blob, err;
+    if (FAILED(D3D12SerializeRootSignature(&rs, D3D_ROOT_SIGNATURE_VERSION_1, &rs_blob, &err))) {
+        if (err) printf("Renderer: tonemap RS error: %s\n", static_cast<char*>(err->GetBufferPointer()));
+        return false;
+    }
+    if (FAILED(m_device->CreateRootSignature(0, rs_blob->GetBufferPointer(), rs_blob->GetBufferSize(),
+                                             IID_PPV_ARGS(&m_tonemapRootSig))))
+        return false;
+
+    // From file, like the mesh shader: it shares color_common.hlsl with it
+    ComPtr<ID3DBlob> vs, ps;
+    if (FAILED(CompileShaderFile(L"tonemap.hlsl", "VSTonemap", "vs_5_0", &vs, &err))) {
+        if (err) printf("Renderer: tonemap VS error: %s\n", static_cast<char*>(err->GetBufferPointer()));
+        else printf("Renderer: %ls not found\n", PathNextToRenderer(L"tonemap.hlsl").c_str());
+        return false;
+    }
+    if (FAILED(CompileShaderFile(L"tonemap.hlsl", "PSTonemap", "ps_5_0", &ps, &err))) {
+        if (err) printf("Renderer: tonemap PS error: %s\n", static_cast<char*>(err->GetBufferPointer()));
+        return false;
+    }
+
+    D3D12_GRAPHICS_PIPELINE_STATE_DESC pso = {};
+    pso.pRootSignature        = m_tonemapRootSig.Get();
+    pso.VS                    = {vs->GetBufferPointer(), vs->GetBufferSize()};
+    pso.PS                    = {ps->GetBufferPointer(), ps->GetBufferSize()};
+    pso.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+    pso.NumRenderTargets      = 1;
+    pso.RTVFormats[0]         = VIEW_FORMAT;
+    pso.DSVFormat             = DXGI_FORMAT_UNKNOWN; // no depth: it covers every pixel
+    pso.SampleMask            = UINT_MAX;
+    pso.SampleDesc            = {1, 0};
+    pso.RasterizerState.FillMode        = D3D12_FILL_MODE_SOLID;
+    pso.RasterizerState.CullMode        = D3D12_CULL_MODE_NONE;
+    pso.RasterizerState.DepthClipEnable = TRUE;
+    pso.BlendState.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL; // opaque
+
+    if (FAILED(m_device->CreateGraphicsPipelineState(&pso, IID_PPV_ARGS(&m_tonemapPSO)))) {
+        printf("Renderer: tonemap PSO creation failed\n");
+        return false;
+    }
+
+    printf("Renderer: tonemap pipeline ready\n");
+    return true;
+}
+
+void D3D12Renderer::TonemapCurrentView() {
+    if (!m_currentList || m_viewTonemapped) return;
+    m_viewTonemapped = true;
+
+    RenderView&                v    = m_views[m_currentView];
+    ID3D12GraphicsCommandList* list = m_currentList;
+
+    // The scene is done: its HDR colour becomes the pass's input
+    TransitionBarrier(list, v.hdr.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET,
+                      D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+
+    const D3D12_CPU_DESCRIPTOR_HANDLE viewRtv = v.rtvHeap->GetCPUDescriptorHandleForHeapStart();
+    const D3D12_CPU_DESCRIPTOR_HANDLE dsv     = v.dsvHeap->GetCPUDescriptorHandleForHeapStart();
+    list->OMSetRenderTargets(1, &viewRtv, FALSE, nullptr);
+
+    D3D12_GPU_DESCRIPTOR_HANDLE hdrSrv = m_srvHeap->GetGPUDescriptorHandleForHeapStart();
+    hdrSrv.ptr += static_cast<UINT64>(HDR_SRV_SLOT_BASE + m_currentView) * m_srvDescriptorSize;
+
+    const float constants[4] = {nox::render::ExposureScale(m_exposureEV), 0.f, 0.f, 0.f};
+
+    list->SetPipelineState(m_tonemapPSO.Get());
+    list->SetGraphicsRootSignature(m_tonemapRootSig.Get());
+    ID3D12DescriptorHeap* heaps[] = {m_srvHeap.Get()};
+    list->SetDescriptorHeaps(1, heaps);
+    list->SetGraphicsRoot32BitConstants(0, 4, constants, 0);
+    list->SetGraphicsRootDescriptorTable(1, hdrSrv);
+    list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    list->DrawInstanced(3, 1, 0, 0);
+
+    // The overlay phase: the display target, with the scene's depth for the
+    // depth-tested overlays
     list->OMSetRenderTargets(1, &viewRtv, FALSE, &dsv);
 }
 
@@ -1593,8 +1833,9 @@ bool D3D12Renderer::CreateTextureHeap() {
 }
 
 bool D3D12Renderer::CreateWhiteTexture() {
+    // 1.0 is 1.0 in either colour space; linear skips the decode
     const uint8_t white[4] = {255, 255, 255, 255};
-    m_whiteTexture = UploadTexture(white, 1, 1);
+    m_whiteTexture = UploadTexture(white, 1, 1, false);
     return m_whiteTexture != INVALID_TEXTURE;
 }
 
@@ -1696,7 +1937,7 @@ ComPtr<ID3D12Resource> D3D12Renderer::UploadTexture2D(const uint8_t* pixels, con
     return texResource;
 }
 
-TextureHandle D3D12Renderer::UploadTexture(const uint8_t* rgba, uint32_t width, uint32_t height) {
+TextureHandle D3D12Renderer::UploadTexture(const uint8_t* rgba, uint32_t width, uint32_t height, const bool srgb) {
     if (!rgba || width == 0 || height == 0) return INVALID_TEXTURE;
 
     uint32_t slot = INVALID_TEXTURE;
@@ -1708,7 +1949,12 @@ TextureHandle D3D12Renderer::UploadTexture(const uint8_t* rgba, uint32_t width, 
         return INVALID_TEXTURE;
     }
 
-    ComPtr<ID3D12Resource> texResource = UploadTexture2D(rgba, width, height, DXGI_FORMAT_R8G8B8A8_UNORM, 4);
+    // sRGB colour: the _SRGB format makes the sampler decode to linear (and
+    // filter in linear, which a decode in the shader can't do correctly).
+    // The bytes are identical; only how they are read differs
+    const DXGI_FORMAT format = srgb ? DXGI_FORMAT_R8G8B8A8_UNORM_SRGB : DXGI_FORMAT_R8G8B8A8_UNORM;
+
+    ComPtr<ID3D12Resource> texResource = UploadTexture2D(rgba, width, height, format, 4);
     if (!texResource) {
         printf("Renderer: UploadTexture failed\n");
         return INVALID_TEXTURE;
@@ -1720,7 +1966,7 @@ TextureHandle D3D12Renderer::UploadTexture(const uint8_t* rgba, uint32_t width, 
     gpuHandle.ptr += static_cast<uint64_t>(slot) * m_srvDescriptorSize;
 
     D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc = {};
-    srvDesc.Format                    = DXGI_FORMAT_R8G8B8A8_UNORM;
+    srvDesc.Format                    = format;
     srvDesc.ViewDimension             = D3D12_SRV_DIMENSION_TEXTURE2D;
     srvDesc.Shader4ComponentMapping   = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
     srvDesc.Texture2D.MipLevels       = 1;
@@ -1732,7 +1978,7 @@ TextureHandle D3D12Renderer::UploadTexture(const uint8_t* rgba, uint32_t width, 
     t.gpuHandle = gpuHandle;
     t.alive     = true;
 
-    printf("Renderer: UploadTexture slot=%u %ux%u\n", slot, width, height);
+    printf("Renderer: UploadTexture slot=%u %ux%u %s\n", slot, width, height, srgb ? "sRGB" : "linear");
     return slot;
 }
 
@@ -1896,6 +2142,7 @@ void D3D12Renderer::DrawDebugLines(const vec3* points, uint32_t pointCount, cons
                                    const bool depthTest) {
     ID3D12PipelineState* pso = depthTest ? m_debugPSODepth.Get() : m_debugPSO.Get();
     if (!m_currentList || !pso || !points) return; // outside BeginView/EndView
+    TonemapCurrentView(); // an overlay: the scene phase ends here
     vec3* dst = m_debugLineMapped[m_frameIndex];
     if (!dst) return;
 
@@ -2204,6 +2451,7 @@ void D3D12Renderer::DrawDebugText(const vec3& anchor, const char* text, const ve
     namespace dt = nox::debugtext;
     ID3D12PipelineState* pso = depthTest ? m_debugTextPSODepth.Get() : m_debugTextPSO.Get();
     if (!m_currentList || !pso || !text || !m_debugFont.IsValid() || !m_debugTextAtlas) return;
+    TonemapCurrentView(); // an overlay: the scene phase ends here
     DebugTextInstance* dst = m_debugTextMapped[m_frameIndex];
     if (!dst) return;
 

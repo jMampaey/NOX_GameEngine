@@ -103,7 +103,15 @@ MetaReadResult ReadMeta(const char* metaPath, AssetMeta* out) {
     const auto type = json.find("type");
     if (type == json.end() || !type->is_string()) return malformed("missing or non-string \"type\"");
     if (!AssetTypeFromName(type->get_ref<const std::string&>().c_str(), &meta.type))
-        return malformed("unknown \"type\" (expected \"mesh\" or \"texture\")");
+        return malformed("unknown \"type\" (expected \"mesh\", \"texture\" or \"material\")");
+
+    // ── Import settings (optional) ─────────────────────────────────────────
+    // Missing: the default. Present with the wrong JSON type: malformed, so a
+    // hand-edit like "srgb": "false" can't silently mean true.
+    if (const auto srgb = json.find("srgb"); srgb != json.end()) {
+        if (!srgb->is_boolean()) return malformed("\"srgb\" must be true or false");
+        if (meta.type == AssetType::Texture) meta.srgb = srgb->get<bool>();
+    }
 
     *out = meta;
     return MetaReadResult::Ok;
@@ -121,10 +129,11 @@ bool WriteMeta(const char* metaPath, const AssetMeta& meta) {
     meta.id.ToString(uuid, sizeof(uuid));
 
     // ordered_json keeps insertion order, so the file always reads
-    // uuid, type, metaVersion — same bytes every time
+    // uuid, type, [import settings], metaVersion — same bytes every time
     nlohmann::ordered_json json;
-    json["uuid"]        = uuid;
-    json["type"]        = typeName;
+    json["uuid"] = uuid;
+    json["type"] = typeName;
+    if (meta.type == AssetType::Texture) json["srgb"] = meta.srgb; // always written: visible, so it can be edited
     json["metaVersion"] = ASSET_META_VERSION;
     const std::string text = json.dump(2) + "\n";
 

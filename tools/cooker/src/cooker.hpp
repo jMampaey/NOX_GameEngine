@@ -26,7 +26,13 @@
 bool CookMesh(const char* src, AssetID id, const char* dst);
 
 // Cook a single image file (.png / .jpg / .jpeg / .tga) to a .noxtex binary.
+// The import settings come from "<src>.meta" (AssetMeta::srgb); without a
+// readable texture meta the defaults are used (sRGB colour).
 bool CookTexture(const char* src, AssetID id, const char* dst);
+
+// Same, with the colour space given explicitly: srgb = true for colour data
+// (NOX_TEX_FLAG_SRGB is set), false for linear data such as normal maps.
+bool CookTexture(const char* src, AssetID id, const char* dst, bool srgb);
 
 // Cook a single .noxmat material source to a .noxmtl binary (Phase 19).
 bool CookMaterial(const char* src, AssetID id, const char* dst);

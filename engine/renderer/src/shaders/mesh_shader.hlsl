@@ -1,11 +1,18 @@
-// ── Bindings ───────────────────────────────────────────────────────────────
-// b0 (slot 0): root CBV — FrameConstants, once per view (gpu_constants.hpp)
-// t0 (slot 1): mesh texture SRV — white 1x1 fallback when not bound
-// b1 (slot 2): root CBV — DrawConstants, once per draw (gpu_constants.hpp)
+// -- Bindings ---------------------------------------------------------------
+// b0 (slot 0): root CBV - FrameConstants, once per view (gpu_constants.hpp)
+// t0 (slot 1): mesh texture SRV - white 1x1 fallback when not bound
+// b1 (slot 2): root CBV - DrawConstants, once per draw (gpu_constants.hpp)
 // s0          : linear wrap sampler (static)
 //
 // Both constant buffers live in the renderer's per-frame upload ring. Their
 // layout must match gpu_constants.hpp field for field.
+//
+// Output is LINEAR scene colour into the view's HDR target; the tonemap pass
+// (tonemap.hlsl) turns it into display colour. Every colour input is authored
+// in sRGB and must be linear before any lighting maths: vertex colours and
+// tints (colour pickers) are decoded here, colour textures by their _SRGB view.
+
+#include "color_common.hlsl"
 
 cbuffer Frame : register(b0) {
     row_major float4x4 gView;
@@ -38,7 +45,7 @@ struct VSIn {
 struct VSOut {
     float4 pos   : SV_POSITION;
     float2 uv    : TEXCOORD0;
-    float4 col   : COLOR;       // vertex colour * diffuse light
+    float4 col   : COLOR;       // linear vertex colour * diffuse light
 };
 
 VSOut VSMain(VSIn v) {
@@ -53,18 +60,22 @@ VSOut VSMain(VSIn v) {
     VSOut o;
     o.pos = mul(world, gViewProj);
     o.uv  = v.uv;
-    o.col = float4(v.colour.rgb * light, v.colour.a);
+    o.col = float4(SrgbToLinear(v.colour.rgb) * light, v.colour.a);
     return o;
 }
 
 float4 PSMain(VSOut v) : SV_TARGET {
-    // Unpack RGBA8 tint — shift and normalise each channel
+    // Unpack RGBA8 tint - shift and normalise each channel
     float4 tint;
     tint.r = ((gTintPacked >> 0)  & 0xFF) / 255.0f;
     tint.g = ((gTintPacked >> 8)  & 0xFF) / 255.0f;
     tint.b = ((gTintPacked >> 16) & 0xFF) / 255.0f;
     tint.a = ((gTintPacked >> 24) & 0xFF) / 255.0f;
+    tint.rgb = SrgbToLinear(tint.rgb);
 
-    float4 texSample = gTexture.Sample(gSampler, v.uv);
+    // Already linear: colour textures have _SRGB views, so the sampler decodes
+    // (and filters in linear space); data textures are stored linear
+    const float4 texSample = gTexture.Sample(gSampler, v.uv);
+
     return texSample * v.col * tint;
 }

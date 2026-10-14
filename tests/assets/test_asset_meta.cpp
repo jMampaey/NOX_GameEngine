@@ -105,6 +105,7 @@ TEST_SUITE("AssetMeta") {
             REQUIRE(ReadMeta(path, &read) == MetaReadResult::Ok);
             CHECK(read.id == written.id);
             CHECK(read.type == written.type);
+            CHECK(read.srgb == written.srgb);
         }
         remove(path);
     }
@@ -114,16 +115,27 @@ TEST_SUITE("AssetMeta") {
         REQUIRE(WriteMeta(path, SampleMeta(AssetType::Texture)));
         const std::string first = ReadTextFile(path);
 
+        // A texture's import settings sit between "type" and "metaVersion"
         CHECK(first ==
               "{\n"
               "  \"uuid\": \"3f2a9c1e-7b4d-4e21-9a0f-5c8d2e6b1a47\",\n"
               "  \"type\": \"texture\",\n"
+              "  \"srgb\": true,\n"
               "  \"metaVersion\": 1\n"
               "}\n");
 
         // Re-writing the same meta must not change a single byte (no Git diff)
         REQUIRE(WriteMeta(path, SampleMeta(AssetType::Texture)));
         CHECK(ReadTextFile(path) == first);
+
+        // Other types have no import settings
+        REQUIRE(WriteMeta(path, SampleMeta(AssetType::Mesh)));
+        CHECK(ReadTextFile(path) ==
+              "{\n"
+              "  \"uuid\": \"3f2a9c1e-7b4d-4e21-9a0f-5c8d2e6b1a47\",\n"
+              "  \"type\": \"mesh\",\n"
+              "  \"metaVersion\": 1\n"
+              "}\n");
         remove(path);
     }
 
@@ -212,5 +224,60 @@ TEST_SUITE("AssetMeta") {
         // Even if the newer version renamed or removed the other fields
         CHECK(ReadText("{ \"metaVersion\": 7, \"id\": \"something else\" }", &out) ==
               MetaReadResult::UnsupportedVersion);
+    }
+
+    // ── Import settings (Lighting step 3) ──────────────────────────────────
+
+    TEST_CASE("A texture's srgb setting round-trips") {
+        const char* path = "meta_srgb.meta";
+        for (const bool srgb : {true, false}) {
+            CAPTURE(srgb);
+            AssetMeta written = SampleMeta(AssetType::Texture);
+            written.srgb      = srgb;
+            REQUIRE(WriteMeta(path, written));
+
+            AssetMeta read;
+            read.srgb = !srgb; // must be overwritten
+            REQUIRE(ReadMeta(path, &read) == MetaReadResult::Ok);
+            CHECK(read.srgb == srgb);
+        }
+        remove(path);
+    }
+
+    TEST_CASE("A texture meta without srgb reads as sRGB colour") {
+        // Every .meta written before the setting existed looks like this
+        AssetMeta out;
+        out.srgb = false;
+        REQUIRE(ReadText("{ \"uuid\": \"3f2a9c1e-7b4d-4e21-9a0f-5c8d2e6b1a47\", \"type\": \"texture\", "
+                         "\"metaVersion\": 1 }",
+                         &out) == MetaReadResult::Ok);
+        CHECK(out.srgb);
+    }
+
+    TEST_CASE("An srgb setting that is not a bool is malformed, not ignored") {
+        // "false" as a string must not silently mean true
+        const char* cases[] = {
+            "{ \"uuid\": \"3f2a9c1e-7b4d-4e21-9a0f-5c8d2e6b1a47\", \"type\": \"texture\", \"srgb\": \"false\", "
+            "\"metaVersion\": 1 }",
+            "{ \"uuid\": \"3f2a9c1e-7b4d-4e21-9a0f-5c8d2e6b1a47\", \"type\": \"texture\", \"srgb\": 0, "
+            "\"metaVersion\": 1 }",
+            "{ \"uuid\": \"3f2a9c1e-7b4d-4e21-9a0f-5c8d2e6b1a47\", \"type\": \"texture\", \"srgb\": null, "
+            "\"metaVersion\": 1 }",
+        };
+        for (const char* json : cases) {
+            CAPTURE(json);
+            AssetMeta out = SampleMeta(AssetType::Mesh);
+            CHECK(ReadText(json, &out) == MetaReadResult::Malformed);
+            CHECK(out.type == AssetType::Mesh); // untouched
+        }
+    }
+
+    TEST_CASE("srgb on a mesh meta is ignored") {
+        AssetMeta out;
+        REQUIRE(ReadText("{ \"uuid\": \"3f2a9c1e-7b4d-4e21-9a0f-5c8d2e6b1a47\", \"type\": \"mesh\", "
+                         "\"srgb\": false, \"metaVersion\": 1 }",
+                         &out) == MetaReadResult::Ok);
+        CHECK(out.type == AssetType::Mesh);
+        CHECK(out.srgb); // the default: meshes have no colour space
     }
 }
