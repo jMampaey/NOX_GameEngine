@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "i_module.hpp"
+#include "lighting.hpp"
 #include "types.hpp"
 
 /// @file
@@ -20,6 +21,7 @@
 ///   Clear(r, g, b)
 ///   BeginView(view)                // once per view per frame, any number of views
 ///     SetCamera(view, proj)        // after BeginView, before any DrawMesh
+///     SetLighting(lighting)        // before any DrawMesh (RenderSystem::Draw does both)
 ///     DrawMesh(...)                // zero or more: the scene phase
 ///     DrawOutline(...)             // overlays: the first one ends the scene phase
 ///     DrawDebugLines(...)
@@ -215,6 +217,18 @@ struct IRenderer : IModule {
     /// @param view View matrix (row-major).
     /// @param proj Projection matrix (row-major).
     virtual void SetCamera(const mat4& view, const mat4& proj) = 0;
+
+    /// Sets the lighting used by the DrawMesh() calls that follow, until the next SetLighting().
+    ///
+    /// Call after BeginView() and before the view's first DrawMesh();
+    /// RenderSystem::Draw does this for every view. The data is copied
+    /// (point lights included), so @p lighting only needs to live for the
+    /// call. The renderer picks the point lights each view can see (at most
+    /// 64, the nearest first). The exposure also sets the view's tonemap.
+    /// Before any call the default SceneLighting applies: no lights, default
+    /// environment.
+    /// @param lighting The frame's lights and environment, in world space.
+    virtual void SetLighting(const SceneLighting& lighting) = 0;
 
     /// Draws a mesh into the view's scene (HDR) target.
     ///

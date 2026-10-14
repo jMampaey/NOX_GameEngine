@@ -109,6 +109,9 @@ namespace nox::editor::EditorIcons {
     // first. New engine components that should win (lights) go here.
     inline constexpr const char* kMainComponentPriority[] = {
         "nox.Camera",
+        "nox.DirectionalLight",
+        "nox.PointLight",
+        "nox.Environment",
         "nox.CharacterController",
         "nox.Mesh",
         "nox.RigidBody",

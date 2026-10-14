@@ -1422,6 +1422,23 @@ void D3D12Renderer::SetCamera(const mat4& view, const mat4& proj) {
     m_frameConstantsAddress = 0;
 }
 
+void D3D12Renderer::SetLighting(const SceneLighting& lighting) {
+    // Copied: the caller's point-light array only lives for the call
+    m_pointLights.assign(lighting.pointLights,
+                         lighting.pointLights ? lighting.pointLights + lighting.pointLightCount : lighting.pointLights);
+    m_lighting                 = lighting;
+    m_lighting.pointLights     = m_pointLights.empty() ? nullptr : m_pointLights.data();
+    m_lighting.pointLightCount = static_cast<uint32_t>(m_pointLights.size());
+
+    // Exposure drives this view's tonemap (clamped like nox.Environment's
+    // field; NaN falls back to 0 EV)
+    const float ev = lighting.exposure;
+    m_exposureEV   = !(ev == ev) ? 0.f : (ev < -16.f ? -16.f : (ev > 16.f ? 16.f : ev));
+
+    // New lighting means new FrameConstants for the draws that follow
+    m_frameConstantsAddress = 0;
+}
+
 void D3D12Renderer::DrawMesh(MeshHandle mesh, const mat4& worldMatrix, const Material& material) {
     if (mesh == INVALID_MESH || mesh >= MAX_MESHES || !m_meshes[mesh].alive || m_meshes[mesh].pendingDestroy) return;
     if (!m_rootSignature || !m_meshPSO || !m_currentList) return; // outside BeginView/EndView

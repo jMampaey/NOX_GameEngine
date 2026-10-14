@@ -42,6 +42,7 @@ target_sources(engine.tests PRIVATE
         modules/test_upload_ring.cpp         # Lighting: per-frame constant ring, alignment, overflow (no GPU)
         modules/test_gpu_constants.cpp       # Lighting: cbuffer layouts, frame and draw constants (no GPU)
         modules/test_color_math.cpp          # Lighting: sRGB, ACES tonemap curve, exposure (no GPU)
+        modules/test_light_culling.cpp       # Lighting: point lights per view, frustum test, nearest 64 (no GPU)
         modules/test_scene.cpp
         modules/test_scene_components.cpp
         modules/test_scripting.cpp
@@ -73,6 +74,7 @@ target_sources(engine.tests PRIVATE
         systems/test_scene_serializer_components.cpp
         systems/test_entity_uuid.cpp
         systems/test_render_system.cpp
+        systems/test_lighting.cpp            # Lighting: light components, CollectLighting, SetLighting, scene files
         systems/test_physics_sync.cpp
         systems/test_character_sync.cpp      # Phase 29: nox.CharacterController, CharacterMotion
         systems/test_camera_rig.cpp          # Phase 29: nox.ThirdPersonCamera, CameraRig
@@ -116,6 +118,7 @@ target_sources(engine.tests PRIVATE
         # engine sources under test (pure CPU code from a module)
         "${CMAKE_SOURCE_DIR}/engine/renderer/src/debug_text.cpp"
         "${CMAKE_SOURCE_DIR}/engine/renderer/src/upload_ring.cpp"
+        "${CMAKE_SOURCE_DIR}/engine/renderer/src/light_culling.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/assets/asset_database.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/assets/asset_watcher.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/assets/recycle_bin.cpp"
@@ -142,7 +145,7 @@ target_include_directories(engine.tests PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}"          # shared helpers: #include "support/stub_renderer.hpp"
         "${CMAKE_SOURCE_DIR}/engine/core/src"
         "${CMAKE_SOURCE_DIR}/engine/scene/src"
-        "${CMAKE_SOURCE_DIR}/engine/renderer/src" # debug_text, upload_ring, gpu_constants, color_math
+        "${CMAKE_SOURCE_DIR}/engine/renderer/src" # debug_text, upload_ring, gpu_constants, color_math, light_culling
         ${STB_INCLUDE_DIRS}                    # stb_truetype.h for debug_text.cpp (found in engine/renderer)
         ${NOX_EDITOR_TEST_INCLUDE_DIRS}        # every editor folder (root CMakeLists.txt, nox_header_dirs)
 )

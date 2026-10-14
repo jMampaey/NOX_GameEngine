@@ -89,6 +89,19 @@ struct RecordingRenderer : IRenderer {
     void SetDebugTextScale(const float scale) override { debugTextScale = scale; }
     void SetCamera(const mat4&, const mat4&) override {}
 
+    // Records every SetLighting, with its point lights copied (the caller's
+    // array only lives for the call, as with the real renderer)
+    void SetLighting(const SceneLighting& value) override {
+        ++lightingCalls;
+        lighting = value;
+        pointLights.assign(value.pointLights,
+                           value.pointLights ? value.pointLights + value.pointLightCount : value.pointLights);
+        lighting.pointLights = pointLights.empty() ? nullptr : pointLights.data();
+    }
+    uint32_t                lightingCalls = 0;
+    SceneLighting           lighting;     // the last SetLighting
+    std::vector<PointLight> pointLights;  // its point lights
+
     // ── Lifecycle / frame — no-ops ─────────────────────────────────────────
     bool Init(void*, uint32_t, uint32_t) override { return true; }
     void Shutdown() override {}

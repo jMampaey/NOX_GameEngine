@@ -135,6 +135,7 @@ public:
     [[nodiscard]] float GetLastGPUFrameTimeMs() const override { return m_lastGPUFrameTimeMs; }
 
     void SetCamera(const mat4& view, const mat4& proj) override;
+    void SetLighting(const SceneLighting& lighting) override;
 
     void GetCurrentRTV(void* outCpuHandle) const override;
     void GetOffscreenSRV(void* outCpuHandle, void* outGpuHandle) const override;
@@ -291,6 +292,12 @@ private:
     // Camera matrices set via SetCamera() — used by DrawMesh
     mat4 m_viewMatrix = {};
     mat4 m_projMatrix = {};
+
+    // Lighting set via SetLighting(), copied: m_lighting.pointLights points
+    // into m_pointLights. Read when a view's frame constants are written
+    // (Lighting step 5); the exposure drives the tonemap already
+    SceneLighting           m_lighting;
+    std::vector<PointLight> m_pointLights;
 
     // ── State ──────────────────────────────────────────────────────────────
     uint32_t m_rtvDescriptorSize = 0;
