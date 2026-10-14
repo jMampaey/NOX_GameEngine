@@ -2,24 +2,41 @@
 // b0 (slot 0): root CBV - FrameConstants, once per view (gpu_constants.hpp)
 // t0 (slot 1): mesh texture SRV - white 1x1 fallback when not bound
 // b1 (slot 2): root CBV - DrawConstants, once per draw (gpu_constants.hpp)
+// t1 (slot 3): root SRV - the view's point lights (GpuPointLight[])
 // s0          : linear wrap sampler (static)
 //
-// Both constant buffers live in the renderer's per-frame upload ring. Their
-// layout must match gpu_constants.hpp field for field.
+// The constant buffers and the light list live in the renderer's per-frame
+// upload ring. Their layout must match gpu_constants.hpp field for field.
 //
 // Output is LINEAR scene colour into the view's HDR target; the tonemap pass
 // (tonemap.hlsl) turns it into display colour. Every colour input is authored
 // in sRGB and must be linear before any lighting maths: vertex colours and
-// tints (colour pickers) are decoded here, colour textures by their _SRGB view.
+// tints (colour pickers) are decoded here, colour textures by their _SRGB
+// view, light and ambient colours on the CPU.
+//
+// Lighting is per pixel: plain forward, one directional light, up to 64
+// point lights (light_culling.hpp), hemisphere ambient. The maths is in
+// lighting_common.hlsl.
 
 #include "color_common.hlsl"
+#include "lighting_common.hlsl"
 
 cbuffer Frame : register(b0) {
     row_major float4x4 gView;
     row_major float4x4 gProj;
-    row_major float4x4 gViewProj;   // gView * gProj
-    float3             gCameraPos;  // world space
-    float              gFramePad0;
+    row_major float4x4 gViewProj;      // gView * gProj
+    float3             gCameraPos;     // world space
+    uint               gPointLightCount;
+
+    float3             gLightDir;      // towards the directional light, unit
+    float              gFramePad1;
+    float3             gLightColor;    // linear * intensity; 0 = no light
+    float              gFramePad2;
+
+    float3             gAmbientSky;    // linear * ambient intensity
+    float              gFramePad3;
+    float3             gAmbientGround;
+    float              gFramePad4;
 };
 
 cbuffer Draw : register(b1) {
@@ -32,8 +49,16 @@ cbuffer Draw : register(b1) {
     uint3              gDrawPad;
 };
 
-Texture2D    gTexture : register(t0);
-SamplerState gSampler : register(s0);
+struct PointLight {
+    float3 position;
+    float  range;
+    float3 color;   // linear * intensity
+    float  pad;
+};
+
+Texture2D                    gTexture     : register(t0);
+StructuredBuffer<PointLight> gPointLights : register(t1);
+SamplerState                 gSampler     : register(s0);
 
 struct VSIn {
     float3 pos    : POSITION;
@@ -43,24 +68,22 @@ struct VSIn {
 };
 
 struct VSOut {
-    float4 pos   : SV_POSITION;
-    float2 uv    : TEXCOORD0;
-    float4 col   : COLOR;       // linear vertex colour * diffuse light
+    float4 pos      : SV_POSITION;
+    float3 worldPos : POSITION1;
+    float3 normal   : NORMAL;   // world space, not normalised (interpolated)
+    float2 uv       : TEXCOORD0;
+    float4 col      : COLOR;    // linear vertex colour
 };
 
 VSOut VSMain(VSIn v) {
     const float4 world = mul(float4(v.pos, 1.0f), gWorld);
 
-    // Fixed light until Lighting step 5 replaces it with the light loop
-    const float3 lightDir = normalize(float3(0.5f, 1.0f, -0.5f));
-    const float3 n        = normalize(mul(v.normal, (float3x3)gNormalMat));
-    const float  ndotl    = saturate(dot(n, lightDir));
-    const float  light    = 0.2f + 0.8f * ndotl;
-
     VSOut o;
-    o.pos = mul(world, gViewProj);
-    o.uv  = v.uv;
-    o.col = float4(SrgbToLinear(v.colour.rgb) * light, v.colour.a);
+    o.pos      = mul(world, gViewProj);
+    o.worldPos = world.xyz;
+    o.normal   = mul(v.normal, (float3x3)gNormalMat);
+    o.uv       = v.uv;
+    o.col      = float4(SrgbToLinear(v.colour.rgb), v.colour.a);
     return o;
 }
 
@@ -76,6 +99,30 @@ float4 PSMain(VSOut v) : SV_TARGET {
     // Already linear: colour textures have _SRGB views, so the sampler decodes
     // (and filters in linear space); data textures are stored linear
     const float4 texSample = gTexture.Sample(gSampler, v.uv);
+    const float4 albedo    = texSample * v.col * tint;
 
-    return texSample * v.col * tint;
+    // A degenerate normal (zero-area or bad data) gets the ambient only
+    const float  nLenSq = dot(v.normal, v.normal);
+    const float3 n      = nLenSq > 1e-12 ? v.normal * rsqrt(nLenSq) : float3(0.0, 1.0, 0.0);
+    const float3 toEye  = gCameraPos - v.worldPos;
+    const float3 view   = toEye * rsqrt(max(dot(toEye, toEye), 1e-12));
+
+    float3 lit = HemisphereAmbient(n, gAmbientSky, gAmbientGround) * albedo.rgb;
+
+    // Directional light (colour 0 when the scene has none)
+    lit += Brdf(n, view, gLightDir, albedo.rgb) * gLightColor;
+
+    // Point lights, culled and capped on the CPU
+    [loop] for (uint i = 0; i < gPointLightCount; ++i) {
+        const PointLight light = gPointLights[i];
+        const float3 toLight   = light.position - v.worldPos;
+        const float  distSq    = dot(toLight, toLight);
+        if (distSq >= light.range * light.range) continue;
+
+        const float  dist = sqrt(distSq);
+        const float3 l    = dist > 1e-6 ? toLight / dist : n;
+        lit += Brdf(n, view, l, albedo.rgb) * light.color * PointLightFalloff(dist, light.range);
+    }
+
+    return float4(lit, albedo.a);
 }

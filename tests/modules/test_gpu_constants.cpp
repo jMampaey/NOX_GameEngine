@@ -2,16 +2,27 @@
 #include "gpu_constants.hpp"
 #include "math.hpp"
 
+#include <cmath>
 #include <cstddef>
+#include <vector>
 
-// ── GPU constants (roadmap: Lighting, step 1) ──────────────────────────────
+// ── GPU constants (roadmap: Lighting, steps 1 and 5) ───────────────────────
 // The CPU side of mesh_shader.hlsl's constant buffers: the layout HLSL
-// expects, and the values the renderer writes for a camera and a draw.
+// expects, and the values the renderer writes for a camera, its lights and
+// a draw. Plus the CPU copy of lighting_common.hlsl (lighting_math.hpp).
 
+using nox::render::ApplyLighting;
+using nox::render::Brdf;
+using nox::render::BuildPointLights;
 using nox::render::DrawConstants;
 using nox::render::FrameConstants;
+using nox::render::GpuPointLight;
+using nox::render::HemisphereAmbient;
+using nox::render::kMaxPointLightsPerView;
 using nox::render::MakeDrawConstants;
 using nox::render::MakeFrameConstants;
+using nox::render::PackedSrgbToLinear;
+using nox::render::PointLightFalloff;
 
 namespace {
     // A normal (row vector) through the upper 3x3 of the normal matrix, as
@@ -37,12 +48,23 @@ namespace {
 TEST_SUITE("GpuConstants") {
 
     TEST_CASE("Layouts match the HLSL cbuffers") {
-        // cbuffer Frame : register(b0) - three float4x4, then float3 + pad
+        // cbuffer Frame : register(b0) - three float4x4, then four float3 + 4-byte registers
         CHECK(offsetof(FrameConstants, view) == 0);
         CHECK(offsetof(FrameConstants, proj) == 64);
         CHECK(offsetof(FrameConstants, viewProj) == 128);
         CHECK(offsetof(FrameConstants, cameraPosition) == 192);
-        CHECK(sizeof(FrameConstants) == 208);
+        CHECK(offsetof(FrameConstants, pointLightCount) == 204);
+        CHECK(offsetof(FrameConstants, lightDirection) == 208);
+        CHECK(offsetof(FrameConstants, lightColor) == 224);
+        CHECK(offsetof(FrameConstants, ambientSky) == 240);
+        CHECK(offsetof(FrameConstants, ambientGround) == 256);
+        CHECK(sizeof(FrameConstants) == 272);
+
+        // StructuredBuffer<PointLight> : register(t1) - two float3 + float
+        CHECK(offsetof(GpuPointLight, position) == 0);
+        CHECK(offsetof(GpuPointLight, range) == 12);
+        CHECK(offsetof(GpuPointLight, color) == 16);
+        CHECK(sizeof(GpuPointLight) == 32);
 
         // cbuffer Draw : register(b1) - two float4x4, then uint + uint3 pad
         CHECK(offsetof(DrawConstants, world) == 0);
@@ -50,8 +72,8 @@ TEST_SUITE("GpuConstants") {
         CHECK(offsetof(DrawConstants, tint) == 128);
         CHECK(sizeof(DrawConstants) == 144);
 
-        // Both fit one 256-byte CBV slot
-        CHECK(sizeof(FrameConstants) <= 256);
+        // Every draw takes one 256-byte CBV slot; the frame (once per view) two
+        CHECK(sizeof(FrameConstants) <= 512);
         CHECK(sizeof(DrawConstants) <= 256);
     }
 
@@ -102,5 +124,220 @@ TEST_SUITE("GpuConstants") {
         const vec3          n = TransformNormal({1.f, 1.f, 0.f}, c.normalMatrix);
         CHECK(Near(n, {0.5f, 1.f, 0.f}));
         CHECK(n.y > n.x);
+    }
+}
+
+// ── Lighting in the frame constants (Lighting, step 5) ─────────────────────
+
+namespace {
+    // A camera at the origin looking down -Z (CameraMath convention), 90 degree
+    // vertical FOV, near 0.1, far 100: row-major, row vectors, D3D depth 0..1
+    FrameConstants LookDownMinusZ() {
+        const float n = 0.1f, f = 100.f;
+        mat4 proj    = {};
+        proj.m[0][0] = 1.f;
+        proj.m[1][1] = 1.f;
+        proj.m[2][2] = f / (n - f);
+        proj.m[2][3] = -1.f;
+        proj.m[3][2] = n * f / (n - f);
+        return MakeFrameConstants(Math::Identity(), proj);
+    }
+
+    PointLight MakeLight(const vec3& position, const float range = 5.f, const uint32_t color = 0xFFFFFFFF,
+                         const float intensity = 2.f) {
+        PointLight light;
+        light.position  = position;
+        light.range     = range;
+        light.color     = color;
+        light.intensity = intensity;
+        return light;
+    }
+}
+
+TEST_SUITE("GpuConstants - lighting") {
+
+    TEST_CASE("No directional light means no light colour, not a black direction") {
+        FrameConstants c = LookDownMinusZ();
+        ApplyLighting(c, SceneLighting{});
+        CHECK(c.lightColor.x == 0.f);
+        CHECK(c.lightColor.y == 0.f);
+        CHECK(c.lightColor.z == 0.f);
+        CHECK(Near(c.lightDirection, {0.f, 1.f, 0.f})); // unit, so the shader never normalises zero
+    }
+
+    TEST_CASE("The directional light points towards the light, linear times intensity") {
+        SceneLighting lighting;
+        lighting.hasDirectional       = true;
+        lighting.directionalDirection = {0.f, -2.f, 0.f}; // travelling down, not unit
+        lighting.directionalColor     = 0xFF0080FF;       // sRGB (255, 128, 0)
+        lighting.directionalIntensity = 3.f;
+
+        FrameConstants c = LookDownMinusZ();
+        ApplyLighting(c, lighting);
+        CHECK(Near(c.lightDirection, {0.f, 1.f, 0.f}));
+        CHECK(Near(c.lightColor.x, 3.f));
+        CHECK(Near(c.lightColor.y, 3.f * nox::render::SrgbToLinear(128.f / 255.f)));
+        CHECK(c.lightColor.z == 0.f);
+    }
+
+    TEST_CASE("A zero direction or a bad intensity lights nothing") {
+        SceneLighting lighting;
+        lighting.hasDirectional       = true;
+        lighting.directionalDirection = {0.f, 0.f, 0.f};
+        lighting.directionalIntensity = 3.f;
+        FrameConstants c = LookDownMinusZ();
+        ApplyLighting(c, lighting);
+        CHECK(c.lightColor.x == 0.f);
+        CHECK(Near(c.lightDirection, {0.f, 1.f, 0.f}));
+
+        lighting.directionalDirection = {0.f, -1.f, 0.f};
+        lighting.directionalIntensity = -4.f;
+        ApplyLighting(c, lighting);
+        CHECK(c.lightColor.x == 0.f);
+
+        lighting.directionalIntensity = std::nanf("");
+        ApplyLighting(c, lighting);
+        CHECK(c.lightColor.x == 0.f);
+    }
+
+    TEST_CASE("Ambient colours are decoded and scaled by the ambient intensity") {
+        SceneLighting lighting;
+        lighting.skyColor         = 0xFFFFFFFF;
+        lighting.groundColor      = 0xFF000000;
+        lighting.ambientIntensity = 0.5f;
+        FrameConstants c = LookDownMinusZ();
+        ApplyLighting(c, lighting);
+        CHECK(Near(c.ambientSky, {0.5f, 0.5f, 0.5f}));
+        CHECK(Near(c.ambientGround, {0.f, 0.f, 0.f}));
+    }
+
+    TEST_CASE("Point lights are culled to the view and converted to the GPU layout") {
+        const PointLight lights[] = {
+            MakeLight({0.f, 0.f, -10.f}, 5.f, 0xFF0000FF, 4.f), // in front: red
+            MakeLight({0.f, 0.f, 50.f}),                         // behind the camera, out of reach
+        };
+        SceneLighting lighting;
+        lighting.pointLights     = lights;
+        lighting.pointLightCount = 2;
+
+        FrameConstants c = LookDownMinusZ();
+        GpuPointLight  out[kMaxPointLightsPerView];
+        REQUIRE(BuildPointLights(c, lighting, out) == 1);
+        CHECK(c.pointLightCount == 1);
+        CHECK(Near(out[0].position, {0.f, 0.f, -10.f}));
+        CHECK(out[0].range == 5.f);
+        CHECK(Near(out[0].color, {4.f, 0.f, 0.f}));
+        CHECK(out[0].pad == 0.f);
+    }
+
+    TEST_CASE("More point lights than the shader takes: the count stops at the cap") {
+        std::vector<PointLight> lights;
+        for (int i = 0; i < 100; ++i) lights.push_back(MakeLight({0.f, 0.f, -2.f - static_cast<float>(i)}));
+        SceneLighting lighting;
+        lighting.pointLights     = lights.data();
+        lighting.pointLightCount = static_cast<uint32_t>(lights.size());
+
+        FrameConstants c = LookDownMinusZ();
+        GpuPointLight  out[kMaxPointLightsPerView];
+        CHECK(BuildPointLights(c, lighting, out) == kMaxPointLightsPerView);
+        CHECK(c.pointLightCount == kMaxPointLightsPerView);
+        CHECK(Near(out[0].position, {0.f, 0.f, -2.f})); // the nearest first
+    }
+
+    TEST_CASE("No point lights, or no output buffer, gives a count of 0") {
+        FrameConstants c = LookDownMinusZ();
+        c.pointLightCount = 7;
+        GpuPointLight out[kMaxPointLightsPerView];
+        CHECK(BuildPointLights(c, SceneLighting{}, out) == 0);
+        CHECK(c.pointLightCount == 0);
+
+        const PointLight light = MakeLight({0.f, 0.f, -5.f});
+        SceneLighting    lighting;
+        lighting.pointLights     = &light;
+        lighting.pointLightCount = 1;
+        c.pointLightCount        = 7;
+        CHECK(BuildPointLights(c, lighting, nullptr) == 0);
+        CHECK(c.pointLightCount == 0);
+    }
+}
+
+// ── Lighting math: the CPU copy of lighting_common.hlsl ────────────────────
+
+TEST_SUITE("Lighting math") {
+
+    TEST_CASE("Point falloff is 1 at the light and exactly 0 at the range") {
+        CHECK(PointLightFalloff(0.f, 10.f) == 1.f);
+        CHECK(PointLightFalloff(10.f, 10.f) == 0.f);
+        CHECK(PointLightFalloff(25.f, 10.f) == 0.f); // beyond the range too
+    }
+
+    TEST_CASE("Point falloff never rises with distance") {
+        float previous = PointLightFalloff(0.f, 8.f);
+        bool  rising   = false;
+        for (int i = 1; i <= 800; ++i) {
+            const float value = PointLightFalloff(static_cast<float>(i) * 0.01f, 8.f);
+            if (value > previous) rising = true;
+            previous = value;
+        }
+        CHECK_FALSE(rising);
+    }
+
+    TEST_CASE("Point falloff is close to inverse square well inside the range") {
+        // At a tenth of the range the window is 1 - 1e-4: inverse square
+        // (with the +1) to within 0.02 percent
+        const float d = 2.f;
+        CHECK(PointLightFalloff(d, 20.f) == doctest::Approx(1.f / (d * d + 1.f)).epsilon(1e-3));
+    }
+
+    TEST_CASE("Point falloff with no range, or a negative distance, stays finite") {
+        CHECK(PointLightFalloff(1.f, 0.f) == 0.f);
+        CHECK(PointLightFalloff(1.f, -5.f) == 0.f);
+        CHECK(PointLightFalloff(1.f, std::nanf("")) == 0.f);
+        CHECK(PointLightFalloff(-1.f, 10.f) == 1.f); // treated as at the light
+    }
+
+    TEST_CASE("Brdf: head-on light gives albedo plus the full highlight") {
+        const vec3 up = {0.f, 1.f, 0.f};
+        const vec3 r  = Brdf(up, up, up, {0.5f, 0.25f, 0.f});
+        CHECK(Near(r, {0.5f + nox::render::kSpecularStrength, 0.25f + nox::render::kSpecularStrength,
+                       nox::render::kSpecularStrength}));
+    }
+
+    TEST_CASE("Brdf: light from behind the surface or at grazing angle adds nothing") {
+        const vec3 up = {0.f, 1.f, 0.f};
+        const vec3 behind = Brdf(up, up, {0.f, -1.f, 0.f}, {1.f, 1.f, 1.f});
+        CHECK(Near(behind, {0.f, 0.f, 0.f}));
+        const vec3 grazing = Brdf(up, up, {1.f, 0.f, 0.f}, {1.f, 1.f, 1.f});
+        CHECK(Near(grazing, {0.f, 0.f, 0.f}));
+    }
+
+    TEST_CASE("Brdf: diffuse follows N.L (Lambert)") {
+        const vec3  up = {0.f, 1.f, 0.f};
+        const float s  = std::sqrt(0.5f);
+        // Camera far from the reflection, so the highlight is negligible
+        const vec3 r = Brdf(up, {0.f, 0.f, 1.f}, {s, s, 0.f}, {1.f, 1.f, 1.f});
+        CHECK(r.x == doctest::Approx(s).epsilon(1e-3));
+    }
+
+    TEST_CASE("Brdf: camera opposite the light gives no NaN") {
+        const vec3 up = {0.f, 1.f, 0.f};
+        const vec3 r  = Brdf(up, {0.f, -1.f, 0.f}, up, {1.f, 1.f, 1.f});
+        CHECK(r.x == r.x);
+        CHECK(Near(r, {1.f, 1.f, 1.f}));
+    }
+
+    TEST_CASE("Hemisphere ambient: sky up, ground down, half-way at the horizon") {
+        const vec3 sky    = {0.2f, 0.4f, 0.8f};
+        const vec3 ground = {0.f, 0.f, 0.f};
+        CHECK(Near(HemisphereAmbient({0.f, 1.f, 0.f}, sky, ground), sky));
+        CHECK(Near(HemisphereAmbient({0.f, -1.f, 0.f}, sky, ground), ground));
+        CHECK(Near(HemisphereAmbient({1.f, 0.f, 0.f}, sky, ground), {0.1f, 0.2f, 0.4f}));
+    }
+
+    TEST_CASE("Packed sRGB colours decode per channel, alpha ignored") {
+        CHECK(Near(PackedSrgbToLinear(0x00FFFFFF), {1.f, 1.f, 1.f}));
+        CHECK(Near(PackedSrgbToLinear(0xFF000000), {0.f, 0.f, 0.f}));
+        CHECK(Near(PackedSrgbToLinear(0xFF0000FF, 2.f), {2.f, 0.f, 0.f}));   // R is the low byte
+        CHECK(Near(PackedSrgbToLinear(0xFF808080).x, nox::render::SrgbToLinear(128.f / 255.f)));
     }
 }

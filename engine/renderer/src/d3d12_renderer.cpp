@@ -5,6 +5,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <string>
 
 namespace {
@@ -33,6 +34,7 @@ namespace {
     constexpr UINT kMeshSlotFrame   = 0; // root CBV b0: FrameConstants
     constexpr UINT kMeshSlotTexture = 1; // descriptor table t0
     constexpr UINT kMeshSlotDraw    = 2; // root CBV b1: DrawConstants
+    constexpr UINT kMeshSlotLights  = 3; // root SRV t1: the view's point lights
 
     // The background of every view, as linear scene colour: sRGB (0.1, 0.1,
     // 0.15), the old display clear colour, decoded. It goes through the
@@ -1122,13 +1124,28 @@ bool D3D12Renderer::EnsureFrameConstants() {
     if (!m_currentList) return false;
     if (m_frameConstantsAddress != 0) return true;
 
-    const nox::render::RingAllocation a =
-        m_constantRings[m_frameIndex].Push(nox::render::MakeFrameConstants(m_viewMatrix, m_projMatrix));
-    if (!a.IsValid()) {
+    nox::render::FrameConstants frame = nox::render::MakeFrameConstants(m_viewMatrix, m_projMatrix);
+    nox::render::ApplyLighting(frame, m_lighting);
+
+    // The point lights first: culling them against this view sets the count
+    // the frame constants carry. Never an empty allocation, so t1 always
+    // points at valid memory even with no lights (the shader reads none).
+    nox::render::GpuPointLight lights[nox::render::kMaxPointLightsPerView];
+    const uint32_t lightCount = nox::render::BuildPointLights(frame, m_lighting, lights);
+    const uint64_t lightBytes = sizeof(nox::render::GpuPointLight) * (lightCount > 0 ? lightCount : 1);
+
+    nox::render::UploadRing&           ring        = m_constantRings[m_frameIndex];
+    const nox::render::RingAllocation  lightsAlloc = ring.Allocate(lightBytes);
+    const nox::render::RingAllocation  frameAlloc  = ring.Push(frame);
+    if (!lightsAlloc.IsValid() || !frameAlloc.IsValid()) {
         ReportConstantOverflow();
         return false;
     }
-    m_frameConstantsAddress = a.gpu;
+    if (lightCount > 0) std::memcpy(lightsAlloc.cpu, lights, sizeof(nox::render::GpuPointLight) * lightCount);
+    else std::memset(lightsAlloc.cpu, 0, lightBytes);
+
+    m_pointLightsAddress    = lightsAlloc.gpu;
+    m_frameConstantsAddress = frameAlloc.gpu;
     return true;
 }
 
@@ -1147,9 +1164,10 @@ bool D3D12Renderer::CreateMeshPipeline() {
     // Slot 0: root CBV b0 — FrameConstants (camera), vertex + pixel
     // Slot 1: descriptor table — 1 SRV (t0, texture), pixel-only
     // Slot 2: root CBV b1 — DrawConstants (world, normal matrix, tint), vertex + pixel
-    // Total DWORD cost: 2 + 1 + 2 = 5 (limit: 64). Root CBVs point straight
+    // Slot 3: root SRV t1 — the view's point lights (StructuredBuffer), pixel-only
+    // Total DWORD cost: 2 + 1 + 2 + 2 = 7 (limit: 64). Root CBVs point straight
     // into the upload ring, so no descriptors are needed for constants.
-    D3D12_ROOT_PARAMETER root_params[3] = {};
+    D3D12_ROOT_PARAMETER root_params[4] = {};
 
     root_params[kMeshSlotFrame].ParameterType             = D3D12_ROOT_PARAMETER_TYPE_CBV;
     root_params[kMeshSlotFrame].Descriptor.ShaderRegister = 0; // b0
@@ -1173,6 +1191,13 @@ bool D3D12Renderer::CreateMeshPipeline() {
     root_params[kMeshSlotDraw].Descriptor.RegisterSpace  = 0;
     root_params[kMeshSlotDraw].ShaderVisibility          = D3D12_SHADER_VISIBILITY_ALL;
 
+    // A root SRV, like the CBVs: points straight into the upload ring (a
+    // StructuredBuffer needs no descriptor this way)
+    root_params[kMeshSlotLights].ParameterType             = D3D12_ROOT_PARAMETER_TYPE_SRV;
+    root_params[kMeshSlotLights].Descriptor.ShaderRegister = 1; // t1
+    root_params[kMeshSlotLights].Descriptor.RegisterSpace  = 0;
+    root_params[kMeshSlotLights].ShaderVisibility          = D3D12_SHADER_VISIBILITY_PIXEL;
+
     // Static sampler — linear wrap at s0
     D3D12_STATIC_SAMPLER_DESC sampler = {};
     sampler.Filter           = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
@@ -1189,7 +1214,7 @@ bool D3D12Renderer::CreateMeshPipeline() {
     sampler.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
 
     D3D12_ROOT_SIGNATURE_DESC rs_desc = {};
-    rs_desc.NumParameters     = 3;
+    rs_desc.NumParameters     = _countof(root_params);
     rs_desc.pParameters       = root_params;
     rs_desc.NumStaticSamplers = 1;
     rs_desc.pStaticSamplers   = &sampler;
@@ -1472,6 +1497,7 @@ void D3D12Renderer::DrawMesh(MeshHandle mesh, const mat4& worldMatrix, const Mat
 
     m_currentList->SetGraphicsRootConstantBufferView(kMeshSlotFrame, m_frameConstantsAddress);
     m_currentList->SetGraphicsRootConstantBufferView(kMeshSlotDraw, drawConstants);
+    m_currentList->SetGraphicsRootShaderResourceView(kMeshSlotLights, m_pointLightsAddress);
 
     ID3D12DescriptorHeap* heaps[] = {m_srvHeap.Get()};
     m_currentList->SetDescriptorHeaps(1, heaps);
@@ -1692,6 +1718,7 @@ void D3D12Renderer::DrawOutline(const MeshHandle* meshes, const mat4* worldMatri
     list->SetDescriptorHeaps(1, heaps);
     list->SetGraphicsRootSignature(m_rootSignature.Get());
     list->SetGraphicsRootConstantBufferView(kMeshSlotFrame, m_frameConstantsAddress);
+    list->SetGraphicsRootShaderResourceView(kMeshSlotLights, m_pointLightsAddress); // unread, never unset
     // The mask PS reads no texture, but bind the white one so the table is never unset
     list->SetGraphicsRootDescriptorTable(kMeshSlotTexture, m_textures[m_whiteTexture].gpuHandle);
     list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);

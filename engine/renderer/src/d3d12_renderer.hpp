@@ -26,8 +26,8 @@ static constexpr uint32_t MAX_VIEWS = 4; // Scene view, Game view, room to spare
 
 // Constant-buffer upload ring: bytes per frame in flight, all views. Every
 // draw takes one 256-byte slot (DrawConstants, 144 bytes, rounded up to the
-// CBV alignment) and every view one FrameConstants slot: 4 MB is ~16k draws
-// a frame. Past it, draws are skipped and logged once per frame.
+// CBV alignment) and every view one FrameConstants slot plus its point-light
+// list (at most 64 * 32 bytes): 4 MB is ~16k draws a frame. Past it, draws are skipped and logged once per frame.
 static constexpr uint64_t CONSTANT_RING_BYTES_PER_FRAME = 4ull * 1024 * 1024;
 
 // Scene colour format: meshes render linear light into it; the tonemap pass
@@ -219,6 +219,9 @@ private:
     void*                       m_constantMapped[FRAME_COUNT] = {};
     nox::render::UploadRing     m_constantRings[FRAME_COUNT];
     D3D12_GPU_VIRTUAL_ADDRESS   m_frameConstantsAddress  = 0;
+    // The current view's point lights (t1), written together with the frame
+    // constants; only valid while m_frameConstantsAddress is non-zero
+    D3D12_GPU_VIRTUAL_ADDRESS   m_pointLightsAddress     = 0;
     bool                        m_constantOverflowWarned = false; // once per frame
 
     // ── Mesh pipeline ──────────────────────────────────────────────────────
@@ -353,8 +356,9 @@ private:
     // 16 px * m_debugTextScale into m_debugTextAtlas. False leaves debug text off.
     bool BakeDebugTextAtlas();
 
-    // The current view's FrameConstants (b0): written into this frame's ring
-    // on first use after BeginView / SetCamera. False when the ring is full
+    // The current view's FrameConstants (b0) and point lights (t1, culled
+    // against this view): written into this frame's ring on first use after
+    // BeginView / SetCamera / SetLighting. False when the ring is full
     // (logged) or outside BeginView/EndView.
     bool EnsureFrameConstants();
 
