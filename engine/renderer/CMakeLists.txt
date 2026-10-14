@@ -7,6 +7,9 @@ target_sources(engine.renderer PRIVATE
         src/d3d12_renderer.cpp
         src/debug_text.hpp
         src/debug_text.cpp          # debug font atlas + text layout (no D3D12, tested in engine.tests)
+        src/upload_ring.hpp
+        src/upload_ring.cpp         # per-frame constant allocator (no D3D12, tested in engine.tests)
+        src/gpu_constants.hpp       # C++ side of mesh_shader.hlsl's cbuffers (tested in engine.tests)
 )
 
 # stb_truetype.h comes with vcpkg's stb, next to stb_image.h (the cooker finds the same folder)

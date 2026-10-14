@@ -39,6 +39,8 @@ target_sources(engine.tests PRIVATE
         modules/test_debug_text.cpp          # Debug labels: font atlas bake, text layout (no GPU)
         modules/test_renderer_debug_text.cpp # Debug labels: DrawDebugText / SetDebugTextScale safety, RecordingRenderer
         modules/test_debug_draw_labels.cpp   # Debug labels: DrawLabel -> DrawDebugText, depth, X-ray, ageing
+        modules/test_upload_ring.cpp         # Lighting: per-frame constant ring, alignment, overflow (no GPU)
+        modules/test_gpu_constants.cpp       # Lighting: cbuffer layouts, frame and draw constants (no GPU)
         modules/test_scene.cpp
         modules/test_scene_components.cpp
         modules/test_scripting.cpp
@@ -112,6 +114,7 @@ target_sources(engine.tests PRIVATE
 
         # engine sources under test (pure CPU code from a module)
         "${CMAKE_SOURCE_DIR}/engine/renderer/src/debug_text.cpp"
+        "${CMAKE_SOURCE_DIR}/engine/renderer/src/upload_ring.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/assets/asset_database.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/assets/asset_watcher.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/assets/recycle_bin.cpp"
@@ -138,7 +141,7 @@ target_include_directories(engine.tests PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}"          # shared helpers: #include "support/stub_renderer.hpp"
         "${CMAKE_SOURCE_DIR}/engine/core/src"
         "${CMAKE_SOURCE_DIR}/engine/scene/src"
-        "${CMAKE_SOURCE_DIR}/engine/renderer/src" # debug_text.hpp
+        "${CMAKE_SOURCE_DIR}/engine/renderer/src" # debug_text.hpp, upload_ring.hpp, gpu_constants.hpp
         ${STB_INCLUDE_DIRS}                    # stb_truetype.h for debug_text.cpp (found in engine/renderer)
         ${NOX_EDITOR_TEST_INCLUDE_DIRS}        # every editor folder (root CMakeLists.txt, nox_header_dirs)
 )

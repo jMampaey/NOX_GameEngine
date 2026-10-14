@@ -3,6 +3,8 @@
 #include "i_renderer.hpp"
 #include "linear_allocator.hpp"
 #include "debug_text.hpp"
+#include "gpu_constants.hpp"
+#include "upload_ring.hpp"
 
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
@@ -21,6 +23,12 @@ static constexpr uint32_t MAX_MESHES = 1024;
 static constexpr uint32_t MAX_DEBUG_LINE_VERTS = 1u << 18; // per frame, all views (262144 points, 3 MB)
 static constexpr uint32_t MAX_DEBUG_TEXT_GLYPHS = 1u << 14; // per frame, all views (16384 glyphs, 1.8 MB with shadows)
 static constexpr uint32_t MAX_VIEWS = 4; // Scene view, Game view, room to spare
+
+// Constant-buffer upload ring: bytes per frame in flight, all views. Every
+// draw takes one 256-byte slot (DrawConstants, 144 bytes, rounded up to the
+// CBV alignment) and every view one FrameConstants slot: 4 MB is ~16k draws
+// a frame. Past it, draws are skipped and logged once per frame.
+static constexpr uint64_t CONSTANT_RING_BYTES_PER_FRAME = 4ull * 1024 * 1024;
 
 // ── Offscreen view ─────────────────────────────────────────────────────────
 // One render target (colour + depth) with its own command list. Panels sample
@@ -175,6 +183,20 @@ private:
     float m_lastGPUFrameTimeMs = 0.f;
     bool m_timestampsReady = false;
 
+    // ── Constant buffers (upload ring) ─────────────────────────────────────
+    // One persistently mapped UPLOAD buffer per frame in flight, each carved
+    // up by its own UploadRing. m_constantRings[m_frameIndex] is reset in
+    // BeginFrame: EndFrame has already waited on that frame's fence, so the
+    // GPU is done with what the previous use of that slot wrote.
+    // m_frameConstantsAddress is the current view's FrameConstants (b0); 0
+    // means "not written yet": BeginView and SetCamera clear it and the next
+    // draw writes it (EnsureFrameConstants).
+    ComPtr<ID3D12Resource>      m_constantBuffers[FRAME_COUNT];
+    void*                       m_constantMapped[FRAME_COUNT] = {};
+    nox::render::UploadRing     m_constantRings[FRAME_COUNT];
+    D3D12_GPU_VIRTUAL_ADDRESS   m_frameConstantsAddress  = 0;
+    bool                        m_constantOverflowWarned = false; // once per frame
+
     // ── Mesh pipeline ──────────────────────────────────────────────────────
     ComPtr<ID3D12RootSignature> m_rootSignature;
     ComPtr<ID3D12PipelineState> m_meshPSO;
@@ -277,6 +299,7 @@ private:
         return view < MAX_VIEWS && m_views[view].alive;
     }
     bool CreateTimestampQueryHeap();
+    bool CreateConstantBuffers();
     bool CreateMeshPipeline();
     bool CreateDebugPipeline();
     bool CreateOutlinePipeline();
@@ -286,8 +309,18 @@ private:
     // 16 px * m_debugTextScale into m_debugTextAtlas. False leaves debug text off.
     bool BakeDebugTextAtlas();
 
-    // World/view/proj/normal root constants for the mesh root signature (slot 0)
-    void SetMeshConstants(ID3D12GraphicsCommandList* list, const mat4& worldMatrix) const;
+    // The current view's FrameConstants (b0): written into this frame's ring
+    // on first use after BeginView / SetCamera. False when the ring is full
+    // (logged) or outside BeginView/EndView.
+    bool EnsureFrameConstants();
+
+    // Writes one draw's DrawConstants (b1) into this frame's ring.
+    // @return Its GPU address, or 0 when the ring is full (logged).
+    D3D12_GPU_VIRTUAL_ADDRESS PushDrawConstants(const mat4& worldMatrix, uint32_t tint);
+
+    // Logs a full constant ring once per frame
+    void ReportConstantOverflow();
+
     bool CreateTextureHeap();
     bool CreateWhiteTexture();
     void WaitForGPU();

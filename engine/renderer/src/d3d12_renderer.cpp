@@ -27,6 +27,12 @@ namespace {
     constexpr float kDebugTextMaxScale = 4.0f;
     constexpr float kDebugTextDepthBias = 0.05f;
 
+    // Mesh root signature slots (CreateMeshPipeline). The outline mask PSOs
+    // share this root signature.
+    constexpr UINT kMeshSlotFrame   = 0; // root CBV b0: FrameConstants
+    constexpr UINT kMeshSlotTexture = 1; // descriptor table t0
+    constexpr UINT kMeshSlotDraw    = 2; // root CBV b1: DrawConstants
+
     // The debug font next to the DLL: nox::debugtext::kFontFileName, wide
     constexpr const wchar_t* kDebugFontFileName = L"JetBrainsMono-Regular.ttf";
 
@@ -103,6 +109,10 @@ bool D3D12Renderer::Init(void* windowHandle, const uint32_t width, const uint32_
         // Non-fatal — GPU timing just won't be available
         printf("Renderer: timestamp queries unavailable\n");
     }
+    if (!CreateConstantBuffers()) {
+        printf("Renderer: CreateConstantBuffers failed\n");
+        return false;
+    }
 
     if (!CreateMeshPipeline()) {
         printf("Renderer: CreateMeshPipeline failed\n");
@@ -171,6 +181,11 @@ void D3D12Renderer::BeginFrame() {
     // their fence); the budgets are shared by every view drawn this frame
     m_debugLineUsed   = 0;
     m_debugTextGlyphs = 0;
+
+    // Same for this frame's constant ring
+    m_constantRings[m_frameIndex].Reset();
+    m_constantOverflowWarned = false;
+    m_frameConstantsAddress  = 0;
 
     m_commandAllocators[m_frameIndex]->Reset();
     m_commandList->Reset(m_commandAllocators[m_frameIndex].Get(), nullptr);
@@ -306,6 +321,9 @@ void D3D12Renderer::BeginView(const ViewHandle view) {
 
     m_currentList = v.list.Get();
     m_currentView = view;
+
+    // Each view writes its own FrameConstants (its camera follows in SetCamera)
+    m_frameConstantsAddress = 0;
 }
 
 void D3D12Renderer::EndView() {
@@ -322,6 +340,7 @@ void D3D12Renderer::EndView() {
 
     m_currentList = nullptr;
     m_currentView = INVALID_VIEW;
+    m_frameConstantsAddress = 0;
 }
 
 void D3D12Renderer::CopyViewSRVTo(const ViewHandle view, void* outCpuHandle) const {
@@ -412,7 +431,9 @@ void D3D12Renderer::EndFrame() {
     // Advance to the next back buffer
     m_frameIndex = m_swapChain->GetCurrentBackBufferIndex();
 
-    // Wait only if the GPU hasn't finished with this buffer's previous frame yet
+    // Wait only if the GPU hasn't finished with this buffer's previous frame yet.
+    // After this wait, everything indexed by m_frameIndex (constant ring, debug
+    // line and text buffers, allocators) is free for the next BeginFrame.
     const uint64_t required = m_frameFenceValues[m_frameIndex];
     if (m_fence->GetCompletedValue() < required) {
         m_fence->SetEventOnCompletion(required, m_fenceEvent);
@@ -522,7 +543,13 @@ void D3D12Renderer::Shutdown() {
         if (m_debugTextBuffers[i] && m_debugTextMapped[i]) m_debugTextBuffers[i]->Unmap(0, nullptr);
         m_debugTextMapped[i] = nullptr;
         m_debugTextBuffers[i].Reset();
+
+        m_constantRings[i].Detach();
+        if (m_constantBuffers[i] && m_constantMapped[i]) m_constantBuffers[i]->Unmap(0, nullptr);
+        m_constantMapped[i] = nullptr;
+        m_constantBuffers[i].Reset();
     }
+    m_frameConstantsAddress = 0;
 
     // Meshes and textures (the white fallback and the font atlas included),
     // then the texture heap
@@ -914,20 +941,96 @@ bool D3D12Renderer::CreateTimestampQueryHeap() {
     return true;
 }
 
+// ── Constant buffers ───────────────────────────────────────────────────────
+
+bool D3D12Renderer::CreateConstantBuffers() {
+    // One UPLOAD buffer per frame in flight, mapped for the renderer's
+    // lifetime (UPLOAD heaps may stay mapped; the CPU only ever writes them).
+    // The GPU reads the constants straight from here, like the debug line
+    // buffers. Buffers are 64 KB aligned, so the 256-byte CBV rule holds for
+    // every offset the ring hands out.
+    D3D12_HEAP_PROPERTIES upload_heap = {};
+    upload_heap.Type = D3D12_HEAP_TYPE_UPLOAD;
+
+    D3D12_RESOURCE_DESC desc = {};
+    desc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
+    desc.Width            = CONSTANT_RING_BYTES_PER_FRAME;
+    desc.Height           = 1;
+    desc.DepthOrArraySize = 1;
+    desc.MipLevels        = 1;
+    desc.SampleDesc       = {1, 0};
+    desc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+
+    for (uint32_t i = 0; i < FRAME_COUNT; ++i) {
+        if (FAILED(m_device->CreateCommittedResource(&upload_heap, D3D12_HEAP_FLAG_NONE, &desc,
+                                                     D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
+                                                     IID_PPV_ARGS(&m_constantBuffers[i])))) {
+            printf("Renderer: constant buffer creation failed\n");
+            return false;
+        }
+        m_constantBuffers[i]->SetName(i == 0 ? L"ConstantRing0" : L"ConstantRing1");
+
+        const D3D12_RANGE read_range = {0, 0}; // CPU never reads it back
+        if (FAILED(m_constantBuffers[i]->Map(0, &read_range, &m_constantMapped[i]))) {
+            printf("Renderer: constant buffer map failed\n");
+            return false;
+        }
+        if (!m_constantRings[i].Attach(m_constantMapped[i], m_constantBuffers[i]->GetGPUVirtualAddress(),
+                                       CONSTANT_RING_BYTES_PER_FRAME)) {
+            printf("Renderer: constant ring attach failed (GPU address not 256-byte aligned?)\n");
+            return false;
+        }
+    }
+
+    printf("Renderer: constant ring ready (%llu KB per frame)\n",
+           static_cast<unsigned long long>(CONSTANT_RING_BYTES_PER_FRAME / 1024));
+    return true;
+}
+
+void D3D12Renderer::ReportConstantOverflow() {
+    if (m_constantOverflowWarned) return;
+    m_constantOverflowWarned = true;
+    printf("Renderer: constant ring full (%llu KB this frame) - remaining draws skipped\n",
+           static_cast<unsigned long long>(CONSTANT_RING_BYTES_PER_FRAME / 1024));
+}
+
+bool D3D12Renderer::EnsureFrameConstants() {
+    if (!m_currentList) return false;
+    if (m_frameConstantsAddress != 0) return true;
+
+    const nox::render::RingAllocation a =
+        m_constantRings[m_frameIndex].Push(nox::render::MakeFrameConstants(m_viewMatrix, m_projMatrix));
+    if (!a.IsValid()) {
+        ReportConstantOverflow();
+        return false;
+    }
+    m_frameConstantsAddress = a.gpu;
+    return true;
+}
+
+D3D12_GPU_VIRTUAL_ADDRESS D3D12Renderer::PushDrawConstants(const mat4& worldMatrix, const uint32_t tint) {
+    const nox::render::RingAllocation a =
+        m_constantRings[m_frameIndex].Push(nox::render::MakeDrawConstants(worldMatrix, tint));
+    if (!a.IsValid()) {
+        ReportConstantOverflow();
+        return 0;
+    }
+    return a.gpu;
+}
+
 bool D3D12Renderer::CreateMeshPipeline() {
     // ── Root signature ─────────────────────────────────────────────────────
-    // Slot 0: 60 root constants — world(16) + view(16) + proj(16) + normalMat(12), vertex-only
+    // Slot 0: root CBV b0 — FrameConstants (camera), vertex + pixel
     // Slot 1: descriptor table — 1 SRV (t0, texture), pixel-only
-    // Slot 2:  1 root constant — packed RGBA8 tint (b1), pixel-only
-    // Total DWORD cost: 60 + 1 + 1 = 62 (limit: 64)
+    // Slot 2: root CBV b1 — DrawConstants (world, normal matrix, tint), vertex + pixel
+    // Total DWORD cost: 2 + 1 + 2 = 5 (limit: 64). Root CBVs point straight
+    // into the upload ring, so no descriptors are needed for constants.
     D3D12_ROOT_PARAMETER root_params[3] = {};
 
-    // Slot 0: 60 root constants — world(16) + view(16) + proj(16) + normalMat(12), vertex-only
-    root_params[0].ParameterType                  = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-    root_params[0].Constants.ShaderRegister        = 0; // b0
-    root_params[0].Constants.RegisterSpace         = 0;
-    root_params[0].Constants.Num32BitValues        = 60; // world(16) + view(16) + proj(16) + normalMat(12)
-    root_params[0].ShaderVisibility                = D3D12_SHADER_VISIBILITY_VERTEX;
+    root_params[kMeshSlotFrame].ParameterType             = D3D12_ROOT_PARAMETER_TYPE_CBV;
+    root_params[kMeshSlotFrame].Descriptor.ShaderRegister = 0; // b0
+    root_params[kMeshSlotFrame].Descriptor.RegisterSpace  = 0;
+    root_params[kMeshSlotFrame].ShaderVisibility          = D3D12_SHADER_VISIBILITY_ALL;
 
     D3D12_DESCRIPTOR_RANGE srv_range = {};
     srv_range.RangeType                         = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
@@ -936,16 +1039,15 @@ bool D3D12Renderer::CreateMeshPipeline() {
     srv_range.RegisterSpace                     = 0;
     srv_range.OffsetInDescriptorsFromTableStart = 0;
 
-    root_params[1].ParameterType                       = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-    root_params[1].DescriptorTable.NumDescriptorRanges = 1;
-    root_params[1].DescriptorTable.pDescriptorRanges   = &srv_range;
-    root_params[1].ShaderVisibility                    = D3D12_SHADER_VISIBILITY_PIXEL;
+    root_params[kMeshSlotTexture].ParameterType                       = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+    root_params[kMeshSlotTexture].DescriptorTable.NumDescriptorRanges = 1;
+    root_params[kMeshSlotTexture].DescriptorTable.pDescriptorRanges   = &srv_range;
+    root_params[kMeshSlotTexture].ShaderVisibility                    = D3D12_SHADER_VISIBILITY_PIXEL;
 
-    root_params[2].ParameterType                  = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-    root_params[2].Constants.ShaderRegister        = 1; // b1
-    root_params[2].Constants.RegisterSpace         = 0;
-    root_params[2].Constants.Num32BitValues        = 1; // packed RGBA8 tint
-    root_params[2].ShaderVisibility                = D3D12_SHADER_VISIBILITY_PIXEL;
+    root_params[kMeshSlotDraw].ParameterType             = D3D12_ROOT_PARAMETER_TYPE_CBV;
+    root_params[kMeshSlotDraw].Descriptor.ShaderRegister = 1; // b1
+    root_params[kMeshSlotDraw].Descriptor.RegisterSpace  = 0;
+    root_params[kMeshSlotDraw].ShaderVisibility          = D3D12_SHADER_VISIBILITY_ALL;
 
     // Static sampler — linear wrap at s0
     D3D12_STATIC_SAMPLER_DESC sampler = {};
@@ -1193,11 +1295,17 @@ bool D3D12Renderer::GetMeshBounds(const MeshHandle mesh, vec3* outMin, vec3* out
 void D3D12Renderer::SetCamera(const mat4& view, const mat4& proj) {
     m_viewMatrix = view;
     m_projMatrix = proj;
+    // A new camera means new FrameConstants for the draws that follow
+    m_frameConstantsAddress = 0;
 }
 
 void D3D12Renderer::DrawMesh(MeshHandle mesh, const mat4& worldMatrix, const Material& material) {
     if (mesh == INVALID_MESH || mesh >= MAX_MESHES || !m_meshes[mesh].alive || m_meshes[mesh].pendingDestroy) return;
     if (!m_rootSignature || !m_meshPSO || !m_currentList) return; // outside BeginView/EndView
+    if (!EnsureFrameConstants()) return;                           // ring full (logged)
+
+    const D3D12_GPU_VIRTUAL_ADDRESS drawConstants = PushDrawConstants(worldMatrix, material.tint);
+    if (drawConstants == 0) return; // ring full (logged)
 
     const GPUMesh& gm = m_meshes[mesh];
 
@@ -1210,39 +1318,19 @@ void D3D12Renderer::DrawMesh(MeshHandle mesh, const mat4& worldMatrix, const Mat
     m_currentList->SetPipelineState(m_meshPSO.Get());
     m_currentList->SetGraphicsRootSignature(m_rootSignature.Get());
 
-    // Slot 1: bind texture SRV descriptor table
+    m_currentList->SetGraphicsRootConstantBufferView(kMeshSlotFrame, m_frameConstantsAddress);
+    m_currentList->SetGraphicsRootConstantBufferView(kMeshSlotDraw, drawConstants);
+
     ID3D12DescriptorHeap* heaps[] = {m_srvHeap.Get()};
     m_currentList->SetDescriptorHeaps(1, heaps);
     if (texSlot != INVALID_TEXTURE && texSlot < MAX_TEXTURES)
-        m_currentList->SetGraphicsRootDescriptorTable(1, m_textures[texSlot].gpuHandle);
-
-    // Slot 2: bind packed RGBA tint as a single root constant
-    m_currentList->SetGraphicsRoot32BitConstants(2, 1, &material.tint, 0);
+        m_currentList->SetGraphicsRootDescriptorTable(kMeshSlotTexture, m_textures[texSlot].gpuHandle);
 
     m_currentList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     m_currentList->IASetVertexBuffers(0, 1, &gm.vbv);
     m_currentList->IASetIndexBuffer(&gm.ibv);
 
-    SetMeshConstants(m_currentList, worldMatrix);
     m_currentList->DrawIndexedInstanced(gm.indexCount, 1, 0, 0, 0);
-}
-
-void D3D12Renderer::SetMeshConstants(ID3D12GraphicsCommandList* list, const mat4& worldMatrix) const {
-    // Slot 0: pack world + view + proj into first 48 root constants
-    list->SetGraphicsRoot32BitConstants(0, 16, &worldMatrix.m[0][0], 0);
-    list->SetGraphicsRoot32BitConstants(0, 16, &m_viewMatrix.m[0][0], 16);
-    list->SetGraphicsRoot32BitConstants(0, 16, &m_projMatrix.m[0][0], 32);
-
-    // Slot 0 [48..59]: normal matrix — inverse-transpose of worldMatrix's upper 3x3,
-    // precomputed here (one matrix inverse per draw, cheap on CPU vs. in the shader).
-    // Packed with float4 padding per row to match HLSL's float3x3 cbuffer layout.
-    const mat4 invTransWorld = Math::Transpose(Math::Inverse(worldMatrix));
-    const float normalData[12] = {
-        invTransWorld.m[0][0], invTransWorld.m[0][1], invTransWorld.m[0][2], 0.f,
-        invTransWorld.m[1][0], invTransWorld.m[1][1], invTransWorld.m[1][2], 0.f,
-        invTransWorld.m[2][0], invTransWorld.m[2][1], invTransWorld.m[2][2], 0.f,
-    };
-    list->SetGraphicsRoot32BitConstants(0, 12, normalData, 48);
 }
 
 // ── Selection outline ──────────────────────────────────────────────────────
@@ -1419,10 +1507,22 @@ void D3D12Renderer::DrawOutline(const MeshHandle* meshes, const mat4* worldMatri
                                 const OutlineStyle& style) {
     if (!m_currentList || !meshes || !worldMatrices || count == 0) return;
     if (!m_outlineMaskVisiblePSO || !m_outlineMaskCoveredPSO || !m_outlineEdgePSO) return;
+    if (!EnsureFrameConstants()) return; // ring full (logged)
 
     RenderView& v = m_views[m_currentView];
     if (!v.mask) return;
     ID3D12GraphicsCommandList* list = m_currentList;
+
+    // Each mesh's DrawConstants are written once and used by both mask
+    // passes. The mask PS ignores the tint; white keeps the data obvious in
+    // RenderDoc. 0 = skipped (dead mesh, or the ring is full)
+    constexpr uint32_t                      kWhite = 0xFFFFFFFF;
+    std::vector<D3D12_GPU_VIRTUAL_ADDRESS> drawConstants(count, 0);
+    for (uint32_t i = 0; i < count; ++i) {
+        const MeshHandle mesh = meshes[i];
+        if (mesh == INVALID_MESH || mesh >= MAX_MESHES || !m_meshes[mesh].alive) continue;
+        drawConstants[i] = PushDrawConstants(worldMatrices[i], kWhite);
+    }
 
     const D3D12_CPU_DESCRIPTOR_HANDLE viewRtv = v.rtvHeap->GetCPUDescriptorHandleForHeapStart();
     const D3D12_CPU_DESCRIPTOR_HANDLE maskRtv = v.maskRtvHeap->GetCPUDescriptorHandleForHeapStart();
@@ -1438,22 +1538,20 @@ void D3D12Renderer::DrawOutline(const MeshHandle* meshes, const mat4* worldMatri
     ID3D12DescriptorHeap* heaps[] = {m_srvHeap.Get()};
     list->SetDescriptorHeaps(1, heaps);
     list->SetGraphicsRootSignature(m_rootSignature.Get());
+    list->SetGraphicsRootConstantBufferView(kMeshSlotFrame, m_frameConstantsAddress);
     // The mask PS reads no texture, but bind the white one so the table is never unset
-    list->SetGraphicsRootDescriptorTable(1, m_textures[m_whiteTexture].gpuHandle);
-    const uint32_t white = 0xFFFFFFFF;
-    list->SetGraphicsRoot32BitConstants(2, 1, &white, 0);
+    list->SetGraphicsRootDescriptorTable(kMeshSlotTexture, m_textures[m_whiteTexture].gpuHandle);
     list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 
     ID3D12PipelineState* passes[] = {m_outlineMaskVisiblePSO.Get(), m_outlineMaskCoveredPSO.Get()};
     for (ID3D12PipelineState* pso : passes) {
         list->SetPipelineState(pso);
         for (uint32_t i = 0; i < count; ++i) {
-            const MeshHandle mesh = meshes[i];
-            if (mesh == INVALID_MESH || mesh >= MAX_MESHES || !m_meshes[mesh].alive) continue;
-            const GPUMesh& gm = m_meshes[mesh];
+            if (drawConstants[i] == 0) continue;
+            const GPUMesh& gm = m_meshes[meshes[i]];
+            list->SetGraphicsRootConstantBufferView(kMeshSlotDraw, drawConstants[i]);
             list->IASetVertexBuffers(0, 1, &gm.vbv);
             list->IASetIndexBuffer(&gm.ibv);
-            SetMeshConstants(list, worldMatrices[i]);
             list->DrawIndexedInstanced(gm.indexCount, 1, 0, 0, 0);
         }
     }
