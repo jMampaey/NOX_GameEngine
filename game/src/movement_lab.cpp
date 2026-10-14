@@ -22,6 +22,13 @@ constexpr float  kTrailInterval = 1.f / 60.f;
 constexpr float  kJumpMarkerTime = 5.f;  // s the take-off / apex / landing markers stay
 constexpr float  kGroundProbe    = 3.f;  // m the ground ray reaches below the feet
 
+// Labels that belong to a place in the level (signs, gates, jump markers) are
+// hidden behind walls like the level itself. The player's read-outs are not:
+// they follow the player and must always be readable (and the ground read-out
+// sits just under the floor, where a depth test would always hide it).
+constexpr DebugDrawOptions kWorldLabel = {.depthTest = true};
+constexpr DebugDrawOptions kMarkerLabel = {.duration = kJumpMarkerTime, .depthTest = true};
+
 float HorizontalLength(const vec3& v) { return std::sqrt(v.x * v.x + v.z * v.z); }
 
 vec3 Position(const mat4& world) { return {world.m[3][0], world.m[3][1], world.m[3][2]}; }
@@ -131,12 +138,12 @@ void MovementLab::UpdatePlayer(const GameContext& ctx, const EntityID player, co
 
         draw.DrawPoint(m_apex, 0.2f, kYellow, {.duration = kJumpMarkerTime});
         std::snprintf(text, sizeof(text), "apex +%.2f m", height);
-        draw.DrawLabel(m_apex + vec3{0.f, 0.3f, 0.f}, text, kYellow, {.duration = kJumpMarkerTime});
+        draw.DrawLabel(m_apex + vec3{0.f, 0.3f, 0.f}, text, kYellow, kMarkerLabel);
 
         draw.DrawPoint(feet, 0.25f, kRed, {.duration = kJumpMarkerTime});
         draw.DrawLine(m_takeOff, feet, kGrey, {.duration = kJumpMarkerTime});
         std::snprintf(text, sizeof(text), "%.2f m in %.2f s (drop %+.2f m)", distance, air, feet.y - m_takeOff.y);
-        draw.DrawLabel(feet + vec3{0.f, 0.3f, 0.f}, text, kRed, {.duration = kJumpMarkerTime});
+        draw.DrawLabel(feet + vec3{0.f, 0.3f, 0.f}, text, kRed, kMarkerLabel);
     }
     if (grounded) m_airTime = 0.f;
     m_wasGrounded = grounded;
@@ -179,12 +186,12 @@ void MovementLab::UpdatePlayer(const GameContext& ctx, const EntityID player, co
         draw.DrawCircle(hit.point + vec3{0.f, 0.02f, 0.f}, hit.normal, controller.radius, walkable ? kGreen : kRed);
         std::snprintf(text, sizeof(text), "slope %.1f deg%s  %.2f m below", slope, walkable ? "" : " (too steep)",
                       hit.distance - 0.2f);
-        draw.DrawLabel(hit.point + vec3{0.f, -0.25f, 0.f}, text, walkable ? kGreen : kRed);
+        draw.DrawLabel(hit.point + vec3{0.f, -0.25f, 0.f}, text, walkable ? kGreen : kRed); // under the floor: no depth test
     } else {
         draw.DrawLine(from, from + vec3{0.f, -kGroundProbe, 0.f}, kRed);
     }
 
-    // ── Read-out above the head ──
+    // ── Read-out above the head (always visible) ──
     const char* state = grounded ? "GROUNDED" : (controller.velocity.y > 0.f ? "RISING" : "FALLING");
     std::snprintf(text, sizeof(text), "%.2f m/s  (top %.2f)", speed, m_topSpeed);
     draw.DrawLabel(head + vec3{0.f, 0.75f, 0.f}, text, kWhite);
@@ -206,7 +213,7 @@ void MovementLab::DrawSigns(const GameContext& ctx) const {
         ctx.scene->GetWorldTransform(entity, &world);
         const vec3 at = Position(world);
         const vec3 color{label->color.x, label->color.y, label->color.z};
-        ctx.debugDraw->DrawLabel(at + label->offset, label->text, color);
+        ctx.debugDraw->DrawLabel(at + label->offset, label->text, color, kWorldLabel);
         if (label->offset.y > 0.3f) ctx.debugDraw->DrawLine(at, at + label->offset * 0.9f, color * 0.5f);
     }
 }
@@ -278,6 +285,6 @@ void MovementLab::UpdateGates(const GameContext& ctx, const vec3& feet) {
         } else {
             std::snprintf(text, sizeof(text), "Lane %d finish", gate->lane);
         }
-        draw.DrawLabel(at + vec3{0.f, 2.8f, 0.f}, text, color);
+        draw.DrawLabel(at + vec3{0.f, 2.8f, 0.f}, text, color, kWorldLabel);
     }
 }
