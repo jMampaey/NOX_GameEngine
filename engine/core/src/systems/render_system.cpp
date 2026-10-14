@@ -128,4 +128,14 @@ namespace RenderSystem {
         }
     }
 
+    uint32_t LightingWarningTracker::Update(const LightingCounts& counts) {
+        uint32_t now = kNoLightingWarning;
+        if (counts.directionalLights > 1) now |= kSeveralDirectionalLights;
+        if (counts.environments > 1) now |= kSeveralEnvironments;
+
+        const uint32_t started = now & ~m_active;
+        m_active               = now;
+        return started;
+    }
+
 } // namespace RenderSystem

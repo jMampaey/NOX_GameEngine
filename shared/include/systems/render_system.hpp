@@ -57,6 +57,33 @@ namespace RenderSystem {
     /// @return How many of each light component the scene has.
     LightingCounts CollectLighting(IScene* scene, std::vector<PointLight>* pointLights, SceneLighting* out);
 
+    /// Lighting problems the editor warns about (bit flags).
+    enum LightingWarning : uint32_t {
+        kNoLightingWarning        = 0,
+        kSeveralDirectionalLights = 1u << 0, ///< Only the lowest EntityID's light is used.
+        kSeveralEnvironments      = 1u << 1, ///< Only the lowest EntityID's environment is used.
+    };
+
+    /// Turns per-frame LightingCounts into warnings that fire once: when a
+    /// problem starts, not on every frame it lasts. When it goes away (the
+    /// extra light is deleted) it is armed again, so adding another one warns
+    /// again. Reset() for a new scene, so a scene opened with the problem
+    /// warns even if the previous scene had it too.
+    class LightingWarningTracker {
+    public:
+        /// @return The warnings that started with these counts (LightingWarning flags).
+        uint32_t Update(const LightingCounts& counts);
+
+        /// Forgets the current problems: the next Update reports every one it sees.
+        void Reset() { m_active = kNoLightingWarning; }
+
+        /// The problems in the counts last passed to Update.
+        [[nodiscard]] uint32_t Active() const { return m_active; }
+
+    private:
+        uint32_t m_active = kNoLightingWarning;
+    };
+
     /// Sets the frame's lighting (CollectLighting, IRenderer::SetLighting) and
     /// draws every entity with a mesh into the open view.
     ///

@@ -29,6 +29,17 @@ namespace {
         if (r.ok) n.Push(ToastType::Success, okTitle, name);
         else      n.Push(ToastType::Error, failTitle, r.message);
     }
+
+    // The lighting warnings (CheckLighting), also used by Debug > Test Toasts
+    std::string SeveralDirectionalMessage(const uint32_t count) {
+        return std::format("{} entities have a nox.DirectionalLight - only the first one lights the scene. "
+                           "Remove the component from the others.", count);
+    }
+
+    std::string SeveralEnvironmentsMessage(const uint32_t count) {
+        return std::format("{} entities have a nox.Environment - only the first one is used. "
+                           "Remove the component from the others.", count);
+    }
 }
 
 // ── Menu helpers ───────────────────────────────────────────────────────────
@@ -138,6 +149,10 @@ namespace {
             if (ImGui::MenuItem("Missing Assets")) n.Push(ToastType::Warning, "Missing assets",
                                                           "default.noxscene references 2 assets that no longer exist. "
                                                           "Select entities in the Inspector to see which.");
+            if (ImGui::MenuItem("Several Directional Lights"))
+                n.Push(ToastType::Warning, "Several directional lights", SeveralDirectionalMessage(2));
+            if (ImGui::MenuItem("Several Environments"))
+                n.Push(ToastType::Warning, "Several environments", SeveralEnvironmentsMessage(2));
             ImGui::Separator();
             if (ImGui::MenuItem("Asset Updated"))  n.Push(ToastType::Info, "Asset updated");
             if (ImGui::MenuItem("Asset Added"))    n.Push(ToastType::Info, "Asset added", "meshes/crate.obj");
@@ -510,6 +525,7 @@ void EditorUI::BeginFrame() {
         if (panel->IsOpen()) panel->Draw();  // only open panels submit a window
     }
     TrackPanelOpenState();
+    CheckLighting(); // after the panels: this frame's Inspector edits are in
 
     DrawUnsavedChangesPopup();
     notifications.Draw(); // last, so toasts sit on top of every panel
@@ -821,7 +837,10 @@ void EditorUI::SetSceneDocument(SceneDocument* document, const char* sceneDirect
     if (document) {
         // Play-time edits are discarded by Stop, so they don't make the scene dirty
         document->isEditing       = [this] { return IsEditing(); };
-        document->onSceneReplaced = [this] { sceneTree.SetSelected(INVALID_ENTITY); };
+        document->onSceneReplaced = [this] {
+            sceneTree.SetSelected(INVALID_ENTITY);
+            m_lightingWarnings.Reset(); // a scene opened with several suns still warns
+        };
     }
 }
 
@@ -1149,6 +1168,23 @@ void EditorUI::NotifySceneOpened(const SceneResult& result) {
     // database yet and would be reported as missing
     ReportMissingAssets(name);
     MigrateLegacyMaterials();
+}
+
+void EditorUI::CheckLighting() {
+    if (!m_scene) return;
+
+    // The same lookup the renderer does (cheap: it only visits the light
+    // components); the lighting itself is thrown away
+    SceneLighting                      lighting;
+    const RenderSystem::LightingCounts counts  = RenderSystem::CollectLighting(m_scene, &m_lightingScratch, &lighting);
+    const uint32_t                     started = m_lightingWarnings.Update(counts);
+
+    if (started & RenderSystem::kSeveralDirectionalLights)
+        notifications.Push(ToastType::Warning, "Several directional lights",
+                           SeveralDirectionalMessage(counts.directionalLights));
+    if (started & RenderSystem::kSeveralEnvironments)
+        notifications.Push(ToastType::Warning, "Several environments",
+                           SeveralEnvironmentsMessage(counts.environments));
 }
 
 void EditorUI::MigrateLegacyMaterials() {

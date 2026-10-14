@@ -14,6 +14,7 @@
 
 #include <cstring>
 #include <string>
+#include <vector>
 
 // -- Lights in the scene (roadmap: Lighting, step 4) ------------------------
 // nox.DirectionalLight, nox.PointLight and nox.Environment: their reflection,
@@ -373,5 +374,70 @@ TEST_SUITE("Light components - scene files") {
         CHECK(envBack->exposure == -2.f);
         CHECK(envBack->groundColor == 0xFF102030);
         CHECK(envBack->skyColor == EnvironmentDesc{}.skyColor);
+    }
+}
+
+// ── Editor warnings (Lighting, step 6) ─────────────────────────────────────
+
+TEST_SUITE("Lighting warnings") {
+    using RenderSystem::LightingCounts;
+    using RenderSystem::LightingWarningTracker;
+
+    LightingCounts Counts(const uint32_t directional, const uint32_t environments) {
+        LightingCounts counts;
+        counts.directionalLights = directional;
+        counts.environments      = environments;
+        return counts;
+    }
+
+    TEST_CASE("One of each, or none, is fine") {
+        LightingWarningTracker tracker;
+        CHECK(tracker.Update(Counts(0, 0)) == 0);
+        CHECK(tracker.Update(Counts(1, 1)) == 0);
+        CHECK(tracker.Active() == 0);
+    }
+
+    TEST_CASE("A second directional light warns once, not every frame") {
+        LightingWarningTracker tracker;
+        tracker.Update(Counts(1, 1));
+        CHECK(tracker.Update(Counts(2, 1)) == RenderSystem::kSeveralDirectionalLights);
+        CHECK(tracker.Update(Counts(2, 1)) == 0);
+        CHECK(tracker.Update(Counts(3, 1)) == 0); // a third: still the same problem
+        CHECK(tracker.Active() == RenderSystem::kSeveralDirectionalLights);
+    }
+
+    TEST_CASE("Fixing the problem re-arms the warning") {
+        LightingWarningTracker tracker;
+        tracker.Update(Counts(2, 1));
+        CHECK(tracker.Update(Counts(1, 1)) == 0);
+        CHECK(tracker.Active() == 0);
+        CHECK(tracker.Update(Counts(2, 1)) == RenderSystem::kSeveralDirectionalLights);
+    }
+
+    TEST_CASE("Both problems are reported separately") {
+        LightingWarningTracker tracker;
+        CHECK(tracker.Update(Counts(1, 2)) == RenderSystem::kSeveralEnvironments);
+        CHECK(tracker.Update(Counts(2, 2)) == RenderSystem::kSeveralDirectionalLights); // only the new one
+        CHECK(tracker.Update(Counts(2, 3)) == 0);
+        CHECK(tracker.Active() == (RenderSystem::kSeveralDirectionalLights | RenderSystem::kSeveralEnvironments));
+    }
+
+    TEST_CASE("Reset reports a problem that was already there (a newly opened scene)") {
+        LightingWarningTracker tracker;
+        tracker.Update(Counts(2, 1));
+        tracker.Reset();
+        CHECK(tracker.Active() == 0);
+        CHECK(tracker.Update(Counts(2, 1)) == RenderSystem::kSeveralDirectionalLights);
+    }
+
+    TEST_CASE("CollectLighting counts feed the tracker") {
+        LitScene s;
+        s.Add<DirectionalLightComponent>(s.scene.CreateEntity("Sun A"));
+        s.Add<DirectionalLightComponent>(s.scene.CreateEntity("Sun B"));
+        s.Add<EnvironmentComponent>(s.scene.CreateEntity("Environment"));
+
+        SceneLighting          lighting;
+        LightingWarningTracker tracker;
+        CHECK(tracker.Update(s.Collect(lighting)) == RenderSystem::kSeveralDirectionalLights);
     }
 }
