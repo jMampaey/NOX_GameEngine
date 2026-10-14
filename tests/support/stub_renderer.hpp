@@ -3,6 +3,7 @@
 #include "i_renderer.hpp"
 #include "types.hpp"
 
+#include <string>
 #include <vector>
 
 // ── RecordingRenderer ──────────────────────────────────────────────────────
@@ -25,6 +26,14 @@ struct RecordingRenderer : IRenderer {
         Material   material;
     };
 
+    // One DrawDebugText call. The text is copied, as the real renderer does
+    struct TextCall {
+        vec3        anchor;
+        std::string text;
+        vec3        color;
+        bool        depthTest;
+    };
+
     // ── Recorded state ─────────────────────────────────────────────────────
     uint32_t meshUploads     = 0;
     uint32_t textureUploads  = 0;
@@ -33,6 +42,8 @@ struct RecordingRenderer : IRenderer {
     MeshHandle    nextMesh    = 0;
     TextureHandle nextTexture = 0;
     std::vector<DrawCall> draws;
+    std::vector<TextCall> texts;          // DrawDebugText, in call order
+    float                 debugTextScale = 1.0f; // the last SetDebugTextScale
 
     // The most recent UploadMesh — what a loader actually parsed from disk
     uint32_t lastVertexCount = 0;
@@ -66,6 +77,10 @@ struct RecordingRenderer : IRenderer {
         draws.push_back({mesh, world, material});
     }
     void DrawDebugLines(const vec3*, uint32_t, const vec3&, bool) override {}
+    void DrawDebugText(const vec3& anchor, const char* text, const vec3& color, const bool depthTest) override {
+        if (text) texts.push_back({anchor, text, color, depthTest});
+    }
+    void SetDebugTextScale(const float scale) override { debugTextScale = scale; }
     void SetCamera(const mat4&, const mat4&) override {}
 
     // ── Lifecycle / frame — no-ops ─────────────────────────────────────────

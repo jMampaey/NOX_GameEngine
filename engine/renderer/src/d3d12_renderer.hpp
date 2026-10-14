@@ -2,6 +2,7 @@
 
 #include "i_renderer.hpp"
 #include "linear_allocator.hpp"
+#include "debug_text.hpp"
 
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
@@ -18,6 +19,7 @@ static constexpr uint32_t TIMESTAMPS_PER_FRAME = 2;
 static constexpr uint32_t MAX_PENDING_LISTS = 16;
 static constexpr uint32_t MAX_MESHES = 1024;
 static constexpr uint32_t MAX_DEBUG_LINE_VERTS = 1u << 18; // per frame, all views (262144 points, 3 MB)
+static constexpr uint32_t MAX_DEBUG_TEXT_GLYPHS = 1u << 14; // per frame, all views (16384 glyphs, 1.8 MB with shadows)
 static constexpr uint32_t MAX_VIEWS = 4; // Scene view, Game view, room to spare
 
 // ── Offscreen view ─────────────────────────────────────────────────────────
@@ -57,12 +59,26 @@ struct GPUMesh {
 // ── GPU texture storage ───────────────────────────────────────────────────
 static constexpr uint32_t MAX_TEXTURES = 256;
 
+// Fixed slots in the shader-visible texture heap after the texture pool:
+// one outline-mask SRV per view, then the debug font atlas
+static constexpr uint32_t DEBUG_TEXT_ATLAS_SLOT = MAX_TEXTURES + MAX_VIEWS;
+static constexpr uint32_t TEXTURE_HEAP_SIZE     = DEBUG_TEXT_ATLAS_SLOT + 1;
+
 struct GPUTexture {
     ComPtr<ID3D12Resource>      resource;
     D3D12_CPU_DESCRIPTOR_HANDLE cpuHandle = {};
     D3D12_GPU_DESCRIPTOR_HANDLE gpuHandle = {};
     bool                        alive     = false;
     bool                        pendingDestroy = false; // see GPUMesh::pendingDestroy
+};
+
+// One glyph (or its shadow) for the debug text pipeline: a per-instance
+// vertex. Matches the input layout in CreateDebugTextPipeline.
+struct DebugTextInstance {
+    float anchor[3]; // world space
+    float color[3];
+    float rect[4];   // x0, y0, x1, y1: pixels from the anchor on screen, y down
+    float uv[4];     // u0, v0, u1, v1 in the atlas
 };
 
 class D3D12Renderer : public IRenderer {
@@ -108,6 +124,8 @@ public:
     void DrawMesh(MeshHandle mesh, const mat4& worldMatrix,
                   const Material& material = {}) override;
     void DrawDebugLines(const vec3* points, uint32_t pointCount, const vec3& color, bool depthTest) override;
+    void DrawDebugText(const vec3& anchor, const char* text, const vec3& color, bool depthTest) override;
+    void SetDebugTextScale(float scale) override;
 
     TextureHandle UploadTexture(const uint8_t* rgba, uint32_t width, uint32_t height) override;
     void DestroyTexture(TextureHandle texture) override;
@@ -188,6 +206,25 @@ private:
     vec3*                  m_debugLineMapped[FRAME_COUNT] = {};
     uint32_t               m_debugLineUsed = 0; // points written this frame, by all views
 
+    // ── Debug text pipeline (DrawDebugText) ────────────────────────────────
+    // Instanced glyph quads: one DebugTextInstance per glyph and one per
+    // shadow, 4-vertex strips built in the vertex shader. Same two depth modes
+    // as debug lines, alpha-blended. The font is baked into an R8 atlas at
+    // Init (and again by SetDebugTextScale); without the font file m_debugFont
+    // stays invalid and DrawDebugText does nothing.
+    ComPtr<ID3D12RootSignature> m_debugTextRootSig;
+    ComPtr<ID3D12PipelineState> m_debugTextPSO;       // depth off — always visible
+    ComPtr<ID3D12PipelineState> m_debugTextPSODepth;  // depth test on, no depth write
+    ComPtr<ID3D12Resource>      m_debugTextBuffers[FRAME_COUNT];
+    DebugTextInstance*          m_debugTextMapped[FRAME_COUNT] = {};
+    uint32_t                    m_debugTextGlyphs = 0; // glyphs written this frame, by all views (shadows not counted)
+
+    ComPtr<ID3D12Resource>     m_debugTextAtlas; // SRV at DEBUG_TEXT_ATLAS_SLOT
+    std::vector<uint8_t>       m_debugFontFile;  // the TTF, kept to rebake at a new scale
+    nox::debugtext::DebugFont  m_debugFont;
+    float                      m_debugTextScale = 1.0f;
+    bool                       m_debugFontMissing = false; // warned once; not looked for again
+
     // ── Upload resources (dedicated — never shared with frame rendering) ────
     ComPtr<ID3D12CommandAllocator>    m_uploadAllocator;
     ComPtr<ID3D12GraphicsCommandList> m_uploadList;
@@ -243,6 +280,11 @@ private:
     bool CreateMeshPipeline();
     bool CreateDebugPipeline();
     bool CreateOutlinePipeline();
+    bool CreateDebugTextPipeline();
+
+    // Reads the debug font next to the DLL (once) and bakes it at
+    // 16 px * m_debugTextScale into m_debugTextAtlas. False leaves debug text off.
+    bool BakeDebugTextAtlas();
 
     // World/view/proj/normal root constants for the mesh root signature (slot 0)
     void SetMeshConstants(ID3D12GraphicsCommandList* list, const mat4& worldMatrix) const;
@@ -253,6 +295,12 @@ private:
     // Upload data to a committed DEFAULT heap resource via a temporary UPLOAD heap.
     // Returns the GPU resource; the upload heap is released after the copy.
     ComPtr<ID3D12Resource> UploadToGPU(const void* data, uint64_t byteSize, D3D12_RESOURCE_STATES finalState);
+
+    // Creates a 2D texture (one mip) and uploads tightly packed pixels into
+    // it; it ends in PIXEL_SHADER_RESOURCE. Used by UploadTexture (RGBA8) and
+    // the debug font atlas (R8). Waits for the GPU like every upload.
+    ComPtr<ID3D12Resource> UploadTexture2D(const uint8_t* pixels, uint32_t width, uint32_t height,
+                                           DXGI_FORMAT format, uint32_t bytesPerPixel);
 
     [[nodiscard]] D3D12_CPU_DESCRIPTOR_HANDLE CurrentRTV() const;
 

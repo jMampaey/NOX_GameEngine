@@ -37,6 +37,7 @@ target_sources(engine.tests PRIVATE
         modules/test_input.cpp               # Phase 28: actions, contexts, modifiers
         modules/test_renderer.cpp
         modules/test_debug_text.cpp          # Debug labels: font atlas bake, text layout (no GPU)
+        modules/test_renderer_debug_text.cpp # Debug labels: DrawDebugText / SetDebugTextScale safety, RecordingRenderer
         modules/test_scene.cpp
         modules/test_scene_components.cpp
         modules/test_scripting.cpp

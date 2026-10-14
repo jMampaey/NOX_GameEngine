@@ -22,6 +22,7 @@
 ///     SetCamera(view, proj)        // after BeginView, before any DrawMesh
 ///     DrawMesh(...)                // zero or more
 ///     DrawDebugLines(...)
+///     DrawDebugText(...)
 ///   EndView()
 ///   ...                            // next view
 ///   SubmitCommandList(imguiList)   // optional, e.g. ImGui
@@ -30,15 +31,17 @@
 /// @endcode
 ///
 /// - BeginOffscreen() / EndOffscreen() are BeginView(DEFAULT_VIEW) / EndView().
-/// - The debug-line budget (MAX_DEBUG_LINE_VERTS) is shared by all views in a frame.
+/// - The debug-line budget (MAX_DEBUG_LINE_VERTS) and the debug-text glyph
+///   budget (MAX_DEBUG_TEXT_GLYPHS) are shared by all views in a frame.
 /// - **UploadMesh / UploadTexture:** allowed at any time. Each upload executes
 ///   on the queue and is waited for before it returns, so it's complete before
 ///   this frame's command lists are submitted.
 /// - **DestroyMesh / DestroyTexture:** allowed at any time. Between BeginFrame
 ///   and EndFrame they are deferred to the end of EndFrame (lists recorded
 ///   this frame may still use the resource); later draws this frame skip it.
-/// - **Resize / ResizeOffscreen / CreateView / ResizeView / DestroyView:** must
-///   be called outside BeginFrame/EndFrame. Resize triggers a full GPU flush.
+/// - **Resize / ResizeOffscreen / CreateView / ResizeView / DestroyView /
+///   SetDebugTextScale:** must be called outside BeginFrame/EndFrame. Resize
+///   triggers a full GPU flush.
 ///
 /// All matrices are row-major (D3D convention).
 struct IRenderer : IModule {
@@ -198,7 +201,7 @@ struct IRenderer : IModule {
     /// Only between BeginView() and EndView().
     /// @{
 
-    /// Sets the camera used by DrawMesh() and DrawDebugLines() until the next SetCamera().
+    /// Sets the camera used by DrawMesh(), DrawDebugLines() and DrawDebugText() until the next SetCamera().
     ///
     /// Call after each BeginView().
     /// @param view View matrix (row-major).
@@ -236,6 +239,43 @@ struct IRenderer : IModule {
     ///                   colliders). True: hidden behind scene geometry; does not write depth.
     virtual void DrawDebugLines(const vec3* points, uint32_t pointCount, const vec3& color,
                                 bool depthTest) = 0;
+
+    /// Draws a line of debug text at a world-space point.
+    ///
+    /// The text is centred on the anchor's position on screen and has a
+    /// constant pixel size at any distance (16 px times SetDebugTextScale()),
+    /// with a 1 px black drop shadow. Text is copied immediately. ASCII 32-126
+    /// only (anything else draws as `?`), at most 63 characters, one line.
+    ///
+    /// Every pixel of the text uses the anchor's depth, so with @p depthTest
+    /// the whole label is hidden or shown by what lies between the camera and
+    /// the anchor; it is never cut in half by a nearby surface. A label
+    /// behind the camera is not drawn.
+    ///
+    /// Glyphs past the per-frame budget (MAX_DEBUG_TEXT_GLYPHS, all views)
+    /// are dropped silently, a whole label at a time. Does nothing if the
+    /// debug font wasn't found at Init (one warning is logged then).
+    /// @param anchor    World-space point the text is centred on.
+    /// @param text      Null-terminated text.
+    /// @param color     Text colour (RGB, 0-1).
+    /// @param depthTest False: always visible. True: hidden behind scene
+    ///                  geometry; does not write depth.
+    virtual void DrawDebugText(const vec3& anchor, const char* text, const vec3& color, bool depthTest) = 0;
+
+    /// @}
+
+    /// @name Debug text
+    /// @{
+
+    /// Sets the size of DrawDebugText() text: 16 px times @p scale.
+    ///
+    /// Must be called outside BeginFrame/EndFrame: a new size rebakes the
+    /// debug font atlas (and waits for the GPU). The editor passes its DPI
+    /// scale, the runtime keeps the default 1. Text is only ever drawn at the
+    /// size it was baked at, so it stays sharp. Clamped to 0.5-4; can be
+    /// called before Init().
+    /// @param scale Text scale, 1 = 16 px.
+    virtual void SetDebugTextScale(float scale) = 0;
 
     /// @}
 
