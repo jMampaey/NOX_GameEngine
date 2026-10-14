@@ -10,7 +10,8 @@
 // Every shape is expanded to world-space line segments on the CPU when it is
 // queued, stored as a ShapeRecord (colour, options, time left, point range),
 // and submitted through IRenderer::DrawDebugLines at Render time. Adjacent
-// records with the same colour and depth mode share one draw call.
+// records with the same colour and depth mode share one draw call. Labels are
+// stored as text and submitted through IRenderer::DrawDebugText, one call each.
 
 class DebugDrawModule final : public IDebugDraw {
 public:
@@ -77,7 +78,8 @@ private:
 
     struct LabelRecord {
         DebugLabel label;
-        float      timeLeft = 0.f;
+        float      timeLeft  = 0.f;
+        bool       depthTest = false; // DebugDrawOptions::depthTest; X-ray overrides it at draw time
     };
 
     static constexpr uint32_t kNoSpace = UINT32_MAX;
@@ -90,6 +92,7 @@ private:
 
     void RenderPhysics();
     void RenderShapes();
+    void RenderLabels();
     void AgeAndCompact(float deltaTime);
 
     static constexpr uint32_t kMaxPhysicsBodies = 4096;
@@ -109,5 +112,5 @@ private:
     std::vector<ShapeRecord> m_records, m_recordsNext;
 
     std::vector<LabelRecord> m_labels, m_labelsNext;
-    std::vector<DebugLabel>  m_visibleLabels; // snapshot handed to the editor
+    std::vector<DebugLabel>  m_visibleLabels; // snapshot for GetLabels()
 };

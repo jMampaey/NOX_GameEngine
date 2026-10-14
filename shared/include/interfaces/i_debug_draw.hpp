@@ -33,7 +33,7 @@ struct DebugDrawSettings {
     /// Free-standing shapes queued through the IDebugDraw Draw* calls (game code, editor tools).
     /// @{
     bool customShapes     = true;  ///< Show shapes queued through the Draw* calls.
-    bool customXRay       = false; ///< Draw custom shapes through geometry, ignoring DebugDrawOptions::depthTest.
+    bool customXRay       = false; ///< Draw custom shapes and labels through geometry, ignoring DebugDrawOptions::depthTest.
     bool labels           = true;  ///< Show DrawLabel text.
     /// @}
 };
@@ -47,10 +47,10 @@ struct DebugDrawSettings {
 /// @endcode
 struct DebugDrawOptions {
     float duration  = 0.f;   ///< Seconds to keep drawing; 0 = this frame only.
-    bool  depthTest = false; ///< True = hidden behind scene geometry (ignored by labels).
+    bool  depthTest = false; ///< True = hidden behind scene geometry (for a label: when its anchor is).
 };
 
-/// A world-space text label, read back by the editor viewport and drawn with ImGui.
+/// A world-space text label, as returned by IDebugDraw::GetLabels().
 ///
 /// POD with a fixed-size buffer so it can cross the DLL boundary.
 /// @see IDebugDraw::DrawLabel, IDebugDraw::GetLabels
@@ -67,16 +67,16 @@ struct DebugLabel {
 /// and the colour scheme.
 ///
 /// Other systems only expose data (IPhysics::GetDebugBodies) or primitives
-/// (IRenderer::DrawDebugLines); neither knows about the other.
+/// (IRenderer::DrawDebugLines, IRenderer::DrawDebugText); neither knows about
+/// the other.
 ///
 /// **Frame usage**
 /// @code
 /// debugDraw->DrawSphere(...);  // any shape, any time during the frame, from anywhere
 /// renderer->BeginOffscreen();
 /// // ...
-/// debugDraw->Render(dt);       // draws everything, ages timed shapes
+/// debugDraw->Render(dt);       // draws everything (labels too), ages timed shapes
 /// renderer->EndOffscreen();
-/// // ... editor reads GetLabels() while drawing the viewport ...
 /// @endcode
 ///
 /// For several views in one frame (e.g. the editor's Scene and Game views),
@@ -294,13 +294,18 @@ struct IDebugDraw : IModule {
     /// @name Text
     /// @{
 
-    /// Queues a world-space text label, drawn by the editor viewport on top of everything.
+    /// Queues a world-space text label, drawn by Draw() through IRenderer::DrawDebugText.
     ///
-    /// Text longer than DebugLabel::MAX_TEXT - 1 characters is truncated.
+    /// The text is centred on the anchor at a constant pixel size, with a
+    /// drop shadow. With @c options.depthTest the whole label is hidden when
+    /// scene geometry is in front of its anchor (unless X-ray is on); by
+    /// default it shows through everything. Text longer than
+    /// DebugLabel::MAX_TEXT - 1 characters is truncated; characters outside
+    /// ASCII 32-126 draw as `?`.
     /// @param position World-space anchor.
     /// @param text     Null-terminated text; copied, so it need not outlive the call.
     /// @param color    Text colour.
-    /// @param options  Duration; @c depthTest is ignored for labels.
+    /// @param options  Duration and depth testing.
     virtual void DrawLabel(const vec3& position, const char* text, const vec3& color,
                            DebugDrawOptions options = {}) = 0;
 
@@ -309,7 +314,8 @@ struct IDebugDraw : IModule {
     /// @name Frame
     /// @{
 
-    /// Draws all enabled categories into the open view and snapshots the visible labels.
+    /// Draws all enabled categories (labels included) into the open view and
+    /// snapshots the visible labels.
     ///
     /// Doesn't age anything, so it can run once per view.
     /// Must be called between IRenderer::BeginView and IRenderer::EndView.
@@ -330,6 +336,8 @@ struct IDebugDraw : IModule {
     virtual void Clear() = 0;
 
     /// Returns the labels that were visible in the last Draw() or Render().
+    ///
+    /// For tools that want to list them; Draw() already renders them.
     /// @param[out] outCount Receives the number of labels.
     /// @return Array of @p outCount labels. Valid until the next Draw(),
     ///         Render() or Clear().
