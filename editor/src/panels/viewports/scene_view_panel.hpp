@@ -33,8 +33,8 @@
 class SceneViewPanel : public EditorPanel {
 public:
     // The Scene view: the scene through the editor camera, with editor
-    // overlays (debug draw, labels; later gizmos and the selection outline).
-    // Renders into the renderer's DEFAULT_VIEW. The Game view is GameViewPanel.
+    // overlays (debug draw, gizmos, the selection outline). Renders into the
+    // renderer's DEFAULT_VIEW. The Game view is GameViewPanel.
     SceneViewPanel() : EditorPanel("Scene") {}
 
     void SetOffscreenHandles(const D3D12_CPU_DESCRIPTOR_HANDLE cpu, const D3D12_GPU_DESCRIPTOR_HANDLE gpu) {
@@ -45,7 +45,8 @@ public:
     void SetRenderer(IRenderer* renderer) { m_renderer = renderer; }
     void SetPlatform(IPlatform* platform) { m_platform = platform; }
 
-    // Optional: when set, IDebugDraw labels are projected and drawn over the viewport image.
+    // Optional. The debug shapes and labels themselves are drawn by the
+    // renderer inside the view (IDebugDraw::Draw in main.cpp)
     void SetDebugDraw(IDebugDraw* debugDraw) { m_debugDraw = debugDraw; }
 
     // Optional: without it the Play toolbar isn't shown
@@ -103,6 +104,8 @@ public:
     void Draw() override;
 
     // Moves the editor camera (fly mode, mouse lock). Before BeginFrame.
+    // Also keeps the renderer's debug text at the editor's DPI scale
+    // (IRenderer::SetDebugTextScale, which must be called outside a frame).
     void Update(float deltaTime);
 
     // After BeginView(DEFAULT_VIEW): sets the editor camera's matrices
@@ -140,10 +143,6 @@ private:
     // The selected entity's gizmo, its toolbar and W / E / R
     void DrawGizmo(const ImVec2& imageMin, const ImVec2& imageSize);
 
-    // Projects IDebugDraw labels with the editor camera and draws them with ImGui
-    // over the viewport image whose top-left is imageMin.
-    void DrawDebugLabels(const ImVec2& imageMin, const ImVec2& imageSize) const;
-
     EditorCommands* m_commands     = nullptr;
     bool            m_gizmoMerging = false; // a gizmo drag's undo merge is open
 
@@ -157,6 +156,7 @@ private:
     IScene*       m_scene   = nullptr;
     MeshRegistry* m_meshes  = nullptr;
     MaterialRegistry* m_materials = nullptr;
+    float         m_debugTextScale = 0.f; // last scale given to the renderer; 0 = not yet
     bool          m_pickArmed = false; // left button went down on the image
     bool         m_hovered = false;
     bool         m_visible = true;

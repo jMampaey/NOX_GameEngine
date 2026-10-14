@@ -34,12 +34,12 @@ void SceneViewPanel::Draw() {
     m_lastSize = size;
 
     if (m_offscreenSrv.ptr != 0) {
+        // Debug shapes and labels are already in the image (drawn by the renderer)
         ImGui::Image(m_offscreenSrv.ptr, size);
         const ImVec2 imageMin     = ImGui::GetItemRectMin();
         const ImVec2 imageMax     = ImGui::GetItemRectMax();
         const bool   imageHovered = ImGui::IsItemHovered();
 
-        DrawDebugLabels(imageMin, size);
         DrawGizmo(imageMin, size);          // before picking: a click on a handle isn't a pick
         HandlePicking(imageMin, size, imageHovered);
         HandleAssetDrop(imageMin, size);    // right after the image: the drop target is the image item
@@ -63,6 +63,17 @@ void SceneViewPanel::Draw() {
 }
 
 void SceneViewPanel::Update(const float deltaTime) {
+    // Debug text at the editor's DPI scale, like the rest of the UI. Here
+    // because this runs outside the renderer's frame, where a new scale (a
+    // rebaked font atlas) is allowed; only when it changes
+    if (m_renderer) {
+        const float dpi = nox::editor::GetDpiScale();
+        if (dpi != m_debugTextScale) {
+            m_renderer->SetDebugTextScale(dpi);
+            m_debugTextScale = dpi;
+        }
+    }
+
     if (!m_platform || !m_renderer) return;
 
     void* const hwnd    = m_platform->GetWindowHandle();
@@ -279,10 +290,4 @@ void SceneViewPanel::ApplyCamera() const {
     // With several views, SetCamera belongs after BeginView — each view has its own camera
     const float aspect = m_lastSize.y > 0.f ? m_lastSize.x / m_lastSize.y : 1.f;
     m_renderer->SetCamera(camera.GetViewMatrix(), camera.GetProjMatrix(aspect));
-}
-
-void SceneViewPanel::DrawDebugLabels(const ImVec2& imageMin, const ImVec2& imageSize) const {
-    const float aspect = imageSize.y > 0.f ? imageSize.x / imageSize.y : 1.f;
-    PanelUtils::DrawDebugLabels(m_debugDraw, camera.GetViewMatrix(), EditorCamera::GetProjMatrix(aspect), imageMin,
-                                imageSize);
 }

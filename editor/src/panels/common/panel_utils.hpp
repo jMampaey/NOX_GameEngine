@@ -2,7 +2,6 @@
 
 #include "asset_drag_drop.hpp"
 #include "editor_theme.hpp"
-#include "i_debug_draw.hpp"
 #include "math.hpp"
 
 #include <imgui.h>
@@ -12,46 +11,12 @@
 // ── panel_utils.hpp ────────────────────────────────────────────────────────
 // Small helpers shared by editor panels. Editor-only (depends on ImGui), so it
 // lives next to the panels rather than in shared/include/.
+//
+// (Debug labels used to be drawn here as ImGui text over the view images.
+// The renderer draws them inside each view now — IRenderer::DrawDebugText —
+// so they are depth-tested and show in nox_game.exe too.)
 
 namespace PanelUtils {
-
-    // ── Debug labels ───────────────────────────────────────────────────────
-    // IDebugDraw's visible labels as ImGui text over a view image: each label
-    // projected with the matrices the view was rendered with (row vectors, as
-    // mul(float4(p, 1), VP) in the shaders), centred on its point, with a drop
-    // shadow. Labels behind the camera or outside the image are skipped.
-    inline void DrawDebugLabels(const IDebugDraw* debugDraw, const mat4& view, const mat4& proj,
-                                const ImVec2& imageMin, const ImVec2& imageSize) {
-        if (!debugDraw || imageSize.x < 1.f || imageSize.y < 1.f) return;
-
-        uint32_t          count  = 0;
-        const DebugLabel* labels = debugDraw->GetLabels(&count);
-        if (!labels || count == 0) return;
-
-        const mat4  m        = Math::MatMul(view, proj);
-        ImDrawList* drawList = ImGui::GetWindowDrawList();
-        for (uint32_t i = 0; i < count; ++i) {
-            const DebugLabel& label = labels[i];
-            const vec3&       p     = label.position;
-
-            const float cx = p.x * m.m[0][0] + p.y * m.m[1][0] + p.z * m.m[2][0] + m.m[3][0];
-            const float cy = p.x * m.m[0][1] + p.y * m.m[1][1] + p.z * m.m[2][1] + m.m[3][1];
-            const float cz = p.x * m.m[0][2] + p.y * m.m[1][2] + p.z * m.m[2][2] + m.m[3][2];
-            const float cw = p.x * m.m[0][3] + p.y * m.m[1][3] + p.z * m.m[2][3] + m.m[3][3];
-            if (cw <= 1e-4f) continue; // behind the camera
-
-            const float nx = cx / cw, ny = cy / cw, nz = cz / cw;
-            if (nx < -1.f || nx > 1.f || ny < -1.f || ny > 1.f || nz < 0.f || nz > 1.f) continue;
-
-            const ImVec2 textSize = ImGui::CalcTextSize(label.text);
-            const ImVec2 pos      = {imageMin.x + (nx * 0.5f + 0.5f) * imageSize.x - textSize.x * 0.5f,
-                                     imageMin.y + (0.5f - ny * 0.5f) * imageSize.y - textSize.y * 0.5f};
-
-            const ImU32 color = ImGui::ColorConvertFloat4ToU32({label.color.x, label.color.y, label.color.z, 1.f});
-            drawList->AddText({pos.x + 1.f, pos.y + 1.f}, IM_COL32(0, 0, 0, 200), label.text); // drop shadow
-            drawList->AddText(pos, color, label.text);
-        }
-    }
 
     // ── Letterboxed views ──────────────────────────────────────────────────
     // The Scene and Game views always show this aspect ratio. A panel with a
