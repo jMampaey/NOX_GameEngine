@@ -66,6 +66,7 @@ Pick these up between larger items, or fold them into the item noted.
 - **HDR render target** (`R16G16B16A16_FLOAT`) + a **tonemap pass** (ACES or similar) into the back buffer / view target, with exposure. Lights with physical-ish intensities blow out an 8-bit target. The runtime's `PresentView` path gets the same tonemap.
 - **Correct colour spaces:** colour textures sampled as sRGB, data textures (normal/roughness, for PBR) as linear. Needs an sRGB flag in texture `.meta` import settings and cooked format.
 - Per-pass GPU timing (open item) — the frame now has several passes.
+- Debug lines, debug text and the outline are drawn after tonemapping, straight into the LDR view target (their colours are exact, not exposed) — or their PSOs move to the HDR format; decide which.
 
 **Design questions to settle:**
 - **Forward vs. deferred.** For directional + a modest number of point lights, plain **forward** shading with a light list in a structured buffer is simplest and handles transparency later. Clustered/tiled forward is the upgrade path if light counts grow. Recommendation to evaluate: forward, max N point lights per frame (e.g. 64), light culling by distance on the CPU.
@@ -203,7 +204,7 @@ Not scheduled yet; ideas that would help the engine and the hack-and-slash game.
 | Editor *Launch Standalone* button | Run the packaged game from the editor | Any time |
 | Autosave + crash recovery of unsaved scenes | The crash handler exists; pair it with an autosave file | Any time |
 | Asset reference counting and unloading | Memory stays bounded when switching scenes | Before levels get large |
-| In-game debug console / stats overlay | Tweak values and see FPS in `nox_game.exe` | Any time |
+| In-game debug console / stats overlay | Tweak values and see FPS in `nox_game.exe` | Any time; screen-space text can reuse the debug-text pipeline ([Debug text](engine_design.md#debug-text)) |
 | Animation state machine / graph | Combat combos, hit reactions, locomotion states | After Skeletal animation |
 | Navigation mesh + AI (Recast/Detour) | Enemies that chase the player | Any time |
 | CI step for `nox docs` | Fail the build on undocumented public API, like `/analyze` | Any time |

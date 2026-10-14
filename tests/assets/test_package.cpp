@@ -68,7 +68,8 @@ struct Fixture {
         for (const char* file : {"nox_game.exe", "editor.exe", "engine.cooker.exe", "engine.platform.dll",
                                  "engine.renderer.dll", "engine.scene.dll", "engine.physics.dll", "engine.audio.dll",
                                  "engine.scripting.dll", "engine.debugdraw.dll", "game.dll", "game_17.dll",
-                                 "Jolt.dll", "mesh_shader.hlsl", "game.pdb", "nox_game.pdb", "game.lib"})
+                                 "Jolt.dll", "mesh_shader.hlsl", "JetBrainsMono-Regular.ttf",
+                                 "LICENSE-JetBrainsMono.txt", "game.pdb", "nox_game.pdb", "game.lib", "notes.txt"})
             REQUIRE(WriteText(bin / file, "x"));
     }
 
@@ -84,13 +85,13 @@ TEST_SUITE("Packaging") {
     TEST_CASE("Which build outputs are packaged") {
         const PackageOptions plain;
         for (const char* yes : {"nox_game.exe", "NOX_GAME.EXE", "game.dll", "engine.renderer.dll", "Jolt.dll",
-                                "mesh_shader.hlsl"}) {
+                                "mesh_shader.hlsl", "JetBrainsMono-Regular.ttf", "LICENSE-JetBrainsMono.txt"}) {
             CAPTURE(yes);
             CHECK(IsPackagedBinary(yes, plain));
         }
         for (const char* no : {"editor.exe", "engine.cooker.exe", "engine.tests.exe", "engine.scripting.dll",
                                "engine.debugdraw.dll", "game_17.dll", "game.pdb", "game.lib", "game.ilk",
-                               "imgui.ini"}) {
+                               "imgui.ini", "notes.txt", "license.md"}) {
             CAPTURE(no);
             CHECK_FALSE(IsPackagedBinary(no, plain));
         }
@@ -132,16 +133,17 @@ TEST_SUITE("Packaging") {
         CHECK(CountFiles(f.out, ".meta") == 0);
 
         for (const char* file : {"nox_game.exe", "engine.platform.dll", "engine.renderer.dll", "engine.scene.dll",
-                                 "engine.physics.dll", "engine.audio.dll", "game.dll", "Jolt.dll", "mesh_shader.hlsl"}) {
+                                 "engine.physics.dll", "engine.audio.dll", "game.dll", "Jolt.dll", "mesh_shader.hlsl",
+                                 "JetBrainsMono-Regular.ttf", "LICENSE-JetBrainsMono.txt"}) {
             CAPTURE(file);
             CHECK(fs::exists(f.out / file));
         }
         for (const char* file : {"editor.exe", "engine.cooker.exe", "engine.scripting.dll", "engine.debugdraw.dll",
-                                 "game_17.dll", "game.pdb", "game.lib"}) {
+                                 "game_17.dll", "game.pdb", "game.lib", "notes.txt"}) {
             CAPTURE(file);
             CHECK_FALSE(fs::exists(f.out / file));
         }
-        CHECK(result.binaries == 9);
+        CHECK(result.binaries == 11);
     }
 
     TEST_CASE("--debug-draw adds engine.debugdraw.dll") {

@@ -191,20 +191,14 @@ void GameViewPanel::Draw() {
         m_lastSize = rect.size;
 
         // Rendered this frame only if it was visible last frame; on the very
-        // first visible frame the image may be a frame old — not noticeable
+        // first visible frame the image may be a frame old — not noticeable.
+        // With "Debug" on, the debug shapes and labels are already in it
         const bool drawn = m_srvValid && m_srvGpu.ptr != 0;
         if (drawn) ImGui::Image(m_srvGpu.ptr, rect.size);
 
         // Click the image while playing: the game gets input again
         if (drawn && IsPlaying() && !m_focused && ImGui::IsItemClicked(ImGuiMouseButton_Left))
             m_focusRequested = true;
-
-        // Debug labels, projected with the game camera
-        if (drawn && WantsDebugDraw()) {
-            mat4 view, proj;
-            if (GetCameraMatrices(&view, &proj))
-                PanelUtils::DrawDebugLabels(m_debugDraw, view, proj, ImGui::GetItemRectMin(), rect.size);
-        }
 
         if (drawn && IsPlaying()) {
             const ImVec2 min    = ImGui::GetItemRectMin();

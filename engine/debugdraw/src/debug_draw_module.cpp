@@ -519,6 +519,7 @@ void DebugDrawModule::DrawLabel(const vec3& position, const char* text, const ve
     record.label.position = position;
     record.label.color    = color;
     record.timeLeft       = options.duration;
+    record.depthTest      = options.depthTest;
 
     // Bounded copy (strncpy would trip C4996 under /WX)
     uint32_t i = 0;
@@ -533,15 +534,17 @@ void DebugDrawModule::DrawLabel(const vec3& position, const char* text, const ve
 void DebugDrawModule::Draw() {
     // The master switch gates every category; the category toggles keep their
     // own state underneath it
+    const bool showLabels = m_settings.enabled && m_settings.labels;
     if (m_renderer && m_settings.enabled) {
         if (m_settings.physics)      RenderPhysics();
         if (m_settings.customShapes) RenderShapes();
+        if (showLabels)              RenderLabels(); // last: text on top of the lines
     }
 
-    // Snapshot labels for the editor views, which draw them later this frame.
-    // Every Draw in a frame takes the same snapshot (nothing ages in between)
+    // Snapshot for GetLabels(). Every Draw in a frame takes the same snapshot
+    // (nothing ages in between)
     m_visibleLabels.clear();
-    if (m_settings.enabled && m_settings.labels)
+    if (showLabels)
         for (const LabelRecord& record : m_labels) m_visibleLabels.push_back(record.label);
 }
 
@@ -593,6 +596,14 @@ void DebugDrawModule::RenderShapes() {
         m_renderer->DrawDebugLines(m_points.data() + head.first, count, head.color, depth);
         i = j;
     }
+}
+
+void DebugDrawModule::RenderLabels() {
+    // One call per label: the renderer lays the text out and keeps the glyph
+    // budget. X-ray shows labels through walls, like the custom shapes
+    for (const LabelRecord& record : m_labels)
+        m_renderer->DrawDebugText(record.label.position, record.label.text, record.label.color,
+                                  record.depthTest && !m_settings.customXRay);
 }
 
 void DebugDrawModule::AgeAndCompact(const float deltaTime) {

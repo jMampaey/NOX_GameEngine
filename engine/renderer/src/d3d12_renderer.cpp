@@ -2,6 +2,8 @@
 
 #include "math.hpp"
 
+#include <cmath>
+#include <cstdio>
 #include <string>
 
 namespace {
@@ -16,6 +18,17 @@ namespace {
 #else
     constexpr UINT kShaderCompileFlags = D3DCOMPILE_OPTIMIZATION_LEVEL3;
 #endif
+
+    // Debug text: pixel height at scale 1, the scale range, and how far a
+    // label is pulled towards the camera so one anchored on a surface doesn't
+    // z-fight with it (world units, at most half the distance to the camera)
+    constexpr float kDebugTextBaseSize = 16.0f;
+    constexpr float kDebugTextMinScale = 0.5f;
+    constexpr float kDebugTextMaxScale = 4.0f;
+    constexpr float kDebugTextDepthBias = 0.05f;
+
+    // The debug font next to the DLL: nox::debugtext::kFontFileName, wide
+    constexpr const wchar_t* kDebugFontFileName = L"JetBrainsMono-Regular.ttf";
 
     // Full path of a file next to THIS DLL (engine.renderer.dll). CMake copies
     // the shaders there. Resolving against the DLL — not the working
@@ -33,6 +46,27 @@ namespace {
         std::wstring path(modulePath, length);
         const size_t slash = path.find_last_of(L"\\/");
         return slash == std::wstring::npos ? std::wstring(fileName) : path.substr(0, slash + 1) + fileName;
+    }
+
+    // Whole file by wide path (the bin folder may have non-ASCII characters).
+    // Same limits as nox::debugtext::LoadFontFile: not empty, at most 16 MB.
+    bool ReadFileW(const std::wstring& path, std::vector<uint8_t>& out) {
+        FILE* f = nullptr;
+        if (_wfopen_s(&f, path.c_str(), L"rb") != 0 || !f) return false;
+
+        bool                 ok = false;
+        std::vector<uint8_t> bytes;
+        if (fseek(f, 0, SEEK_END) == 0) {
+            const long size = ftell(f);
+            if (size > 0 && size <= 16L * 1024L * 1024L && fseek(f, 0, SEEK_SET) == 0) {
+                bytes.resize(static_cast<size_t>(size));
+                ok = fread(bytes.data(), 1, bytes.size(), f) == bytes.size();
+            }
+        }
+        fclose(f);
+
+        if (ok) out = std::move(bytes);
+        return ok;
     }
 }
 
@@ -90,6 +124,10 @@ bool D3D12Renderer::Init(void* windowHandle, const uint32_t width, const uint32_
         // Non-fatal — selection outlines just won't be drawn
         printf("Renderer: outline pipeline unavailable\n");
     }
+    // Non-fatal — debug text just won't be drawn. The atlas after the
+    // texture heap: its SRV has a fixed slot there
+    if (!CreateDebugTextPipeline()) printf("Renderer: debug text pipeline unavailable\n");
+    else BakeDebugTextAtlas(); // logs why if it fails
 
     // DEFAULT_VIEW — the legacy *Offscreen calls use it. After the texture
     // heap: each view puts its outline-mask SRV in it
@@ -129,9 +167,10 @@ void D3D12Renderer::BeginFrame() {
         sizeof(ID3D12CommandList*) * MAX_PENDING_LISTS, alignof(ID3D12CommandList*)));
     m_pendingListCount = 0;
 
-    // This frame's line buffer is free again (EndFrame waited on its fence);
-    // the budget is shared by every view drawn this frame
-    m_debugLineUsed = 0;
+    // This frame's line and text buffers are free again (EndFrame waited on
+    // their fence); the budgets are shared by every view drawn this frame
+    m_debugLineUsed   = 0;
+    m_debugTextGlyphs = 0;
 
     m_commandAllocators[m_frameIndex]->Reset();
     m_commandList->Reset(m_commandAllocators[m_frameIndex].Get(), nullptr);
@@ -479,15 +518,25 @@ void D3D12Renderer::Shutdown() {
         if (m_debugLineBuffers[i] && m_debugLineMapped[i]) m_debugLineBuffers[i]->Unmap(0, nullptr);
         m_debugLineMapped[i] = nullptr;
         m_debugLineBuffers[i].Reset();
+
+        if (m_debugTextBuffers[i] && m_debugTextMapped[i]) m_debugTextBuffers[i]->Unmap(0, nullptr);
+        m_debugTextMapped[i] = nullptr;
+        m_debugTextBuffers[i].Reset();
     }
 
-    // Meshes and textures (the white fallback included), then the texture heap
+    // Meshes and textures (the white fallback and the font atlas included),
+    // then the texture heap
     for (auto& mesh: m_meshes) mesh = {};
     for (auto& texture: m_textures) texture = {};
     m_whiteTexture = INVALID_TEXTURE;
+    m_debugTextAtlas.Reset();
+    m_debugFont = {};
     m_srvHeap.Reset();
 
     // Pipelines
+    m_debugTextPSODepth.Reset();
+    m_debugTextPSO.Reset();
+    m_debugTextRootSig.Reset();
     m_outlineEdgePSO.Reset();
     m_outlineEdgeRootSig.Reset();
     m_outlineMaskCoveredPSO.Reset();
@@ -1438,7 +1487,7 @@ void D3D12Renderer::DrawOutline(const MeshHandle* meshes, const mat4* worldMatri
 bool D3D12Renderer::CreateTextureHeap() {
     D3D12_DESCRIPTOR_HEAP_DESC desc = {};
     desc.Type           = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-    desc.NumDescriptors = MAX_TEXTURES + MAX_VIEWS; // textures, then one outline-mask SRV per view
+    desc.NumDescriptors = TEXTURE_HEAP_SIZE; // textures, one outline-mask SRV per view, the debug font atlas
     desc.Flags          = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
     if (FAILED(m_device->CreateDescriptorHeap(&desc, IID_PPV_ARGS(&m_srvHeap)))) return false;
     m_srvDescriptorSize = m_device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
@@ -1453,18 +1502,9 @@ bool D3D12Renderer::CreateWhiteTexture() {
 
 // ── Texture upload ──────────────────────────────────────────────────────────
 
-TextureHandle D3D12Renderer::UploadTexture(const uint8_t* rgba, uint32_t width, uint32_t height) {
-    if (!rgba || width == 0 || height == 0) return INVALID_TEXTURE;
-
-    uint32_t slot = INVALID_TEXTURE;
-    for (uint32_t i = 0; i < MAX_TEXTURES; ++i) {
-        if (!m_textures[i].alive) { slot = i; break; }
-    }
-    if (slot == INVALID_TEXTURE) {
-        printf("Renderer: UploadTexture — texture pool full\n");
-        return INVALID_TEXTURE;
-    }
-
+ComPtr<ID3D12Resource> D3D12Renderer::UploadTexture2D(const uint8_t* pixels, const uint32_t width,
+                                                      const uint32_t height, const DXGI_FORMAT format,
+                                                      const uint32_t bytesPerPixel) {
     D3D12_HEAP_PROPERTIES defaultHeap = {};
     defaultHeap.Type = D3D12_HEAP_TYPE_DEFAULT;
 
@@ -1474,7 +1514,7 @@ TextureHandle D3D12Renderer::UploadTexture(const uint8_t* rgba, uint32_t width, 
     texDesc.Height           = height;
     texDesc.DepthOrArraySize = 1;
     texDesc.MipLevels        = 1;
-    texDesc.Format           = DXGI_FORMAT_R8G8B8A8_UNORM;
+    texDesc.Format           = format;
     texDesc.SampleDesc       = {1, 0};
     texDesc.Layout           = D3D12_TEXTURE_LAYOUT_UNKNOWN;
 
@@ -1482,14 +1522,14 @@ TextureHandle D3D12Renderer::UploadTexture(const uint8_t* rgba, uint32_t width, 
     if (FAILED(m_device->CreateCommittedResource(
         &defaultHeap, D3D12_HEAP_FLAG_NONE, &texDesc,
         D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&texResource)))) {
-        printf("Renderer: UploadTexture — CreateCommittedResource failed\n");
-        return INVALID_TEXTURE;
+        printf("Renderer: texture CreateCommittedResource failed (%ux%u)\n", width, height);
+        return nullptr;
     }
 
-    const uint64_t rowPitch = static_cast<uint64_t>(width) * 4;
+    const uint64_t rowPitch = static_cast<uint64_t>(width) * bytesPerPixel;
     // Row pitch in the upload heap must be a multiple of D3D12_TEXTURE_DATA_PITCH_ALIGNMENT
-    // (256 bytes). Any texture whose width is not a multiple of 64 pixels (256 / 4 bytes per
-    // pixel) will render corrupted if the raw pitch is used — see F9.
+    // (256 bytes). Any texture whose rows aren't a multiple of 256 bytes will
+    // render corrupted if the raw pitch is used — see F9.
     const uint64_t alignedPitch = (rowPitch + D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1) &
                                    ~static_cast<uint64_t>(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1);
     const uint64_t uploadSize = alignedPitch * height;
@@ -1510,19 +1550,19 @@ TextureHandle D3D12Renderer::UploadTexture(const uint8_t* rgba, uint32_t width, 
     if (FAILED(m_device->CreateCommittedResource(
         &uploadHeap, D3D12_HEAP_FLAG_NONE, &bufDesc,
         D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&uploadBuf)))) {
-        return INVALID_TEXTURE;
+        return nullptr;
     }
 
     void* mapped = nullptr;
     const D3D12_RANGE readRange = {0, 0};
     uploadBuf->Map(0, &readRange, &mapped);
     // Copy row-by-row so each row lands at alignedPitch intervals.
-    // A single memcpy(mapped, rgba, uploadSize) would pack source rows contiguously
+    // A single memcpy(mapped, pixels, uploadSize) would pack source rows contiguously
     // and leave the alignment padding filled with garbage — exactly the F9 bug.
     auto* mappedBytes = static_cast<uint8_t*>(mapped);
     for (uint32_t row = 0; row < height; ++row) {
         memcpy(mappedBytes + row * alignedPitch,
-               rgba + static_cast<uint64_t>(row) * rowPitch,
+               pixels + static_cast<uint64_t>(row) * rowPitch,
                rowPitch);
     }
     uploadBuf->Unmap(0, nullptr);
@@ -1539,7 +1579,7 @@ TextureHandle D3D12Renderer::UploadTexture(const uint8_t* rgba, uint32_t width, 
     src.pResource                          = uploadBuf.Get();
     src.Type                               = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
     src.PlacedFootprint.Offset             = 0;
-    src.PlacedFootprint.Footprint.Format   = DXGI_FORMAT_R8G8B8A8_UNORM;
+    src.PlacedFootprint.Footprint.Format   = format;
     src.PlacedFootprint.Footprint.Width    = width;
     src.PlacedFootprint.Footprint.Height   = height;
     src.PlacedFootprint.Footprint.Depth    = 1;
@@ -1554,6 +1594,27 @@ TextureHandle D3D12Renderer::UploadTexture(const uint8_t* rgba, uint32_t width, 
     ID3D12CommandList* lists[] = {m_uploadList.Get()};
     m_commandQueue->ExecuteCommandLists(1, lists);
     WaitForGPU();
+
+    return texResource;
+}
+
+TextureHandle D3D12Renderer::UploadTexture(const uint8_t* rgba, uint32_t width, uint32_t height) {
+    if (!rgba || width == 0 || height == 0) return INVALID_TEXTURE;
+
+    uint32_t slot = INVALID_TEXTURE;
+    for (uint32_t i = 0; i < MAX_TEXTURES; ++i) {
+        if (!m_textures[i].alive) { slot = i; break; }
+    }
+    if (slot == INVALID_TEXTURE) {
+        printf("Renderer: UploadTexture — texture pool full\n");
+        return INVALID_TEXTURE;
+    }
+
+    ComPtr<ID3D12Resource> texResource = UploadTexture2D(rgba, width, height, DXGI_FORMAT_R8G8B8A8_UNORM, 4);
+    if (!texResource) {
+        printf("Renderer: UploadTexture failed\n");
+        return INVALID_TEXTURE;
+    }
 
     D3D12_CPU_DESCRIPTOR_HANDLE cpuHandle = m_srvHeap->GetCPUDescriptorHandleForHeapStart();
     D3D12_GPU_DESCRIPTOR_HANDLE gpuHandle = m_srvHeap->GetGPUDescriptorHandleForHeapStart();
@@ -1771,4 +1832,341 @@ void D3D12Renderer::DrawDebugLines(const vec3* points, uint32_t pointCount, cons
     m_currentList->SetGraphicsRoot32BitConstants(1, 4, colorData, 0);
 
     m_currentList->DrawInstanced(pointCount, 1, 0, 0);
+}
+
+// ── Debug text pipeline ─────────────────────────────────────────────────────
+
+bool D3D12Renderer::CreateDebugTextPipeline() {
+    // One instance per glyph (or shadow); the 4 corners of its quad come from
+    // SV_VertexID as a triangle strip. The anchor is projected, snapped to a
+    // whole pixel, and the glyph's pixel rectangle added in pixels, so every
+    // pixel of the label has the anchor's depth and the atlas texels land
+    // exactly on screen pixels (point sampling, never scaled: sharp).
+    static const char* k_src = R"hlsl(
+cbuffer Text : register(b0) {
+    row_major float4x4 gViewProj;
+    float3 gCamPos;
+    float  gBias;      // world units towards the camera
+    float2 gViewport;  // pixels
+    float2 gPad;
+};
+Texture2D<float> gAtlas : register(t0);
+SamplerState     gPoint : register(s0);
+
+struct Glyph {
+    float3 anchor : ANCHOR;
+    float3 color  : COLOR;
+    float4 rect   : RECT;    // x0, y0, x1, y1 in pixels from the anchor, y down
+    float4 uv     : UVRECT;  // u0, v0, u1, v1
+};
+struct V2P {
+    float4 pos   : SV_POSITION;
+    float2 uv    : TEXCOORD0;
+    float3 color : COLOR;
+};
+
+V2P VSText(uint id : SV_VertexID, Glyph g) {
+    V2P o;
+    const float2 corner = float2(id & 1, id >> 1); // strip: (0,0) (1,0) (0,1) (1,1)
+    o.uv    = lerp(g.uv.xy, g.uv.zw, corner);
+    o.color = g.color;
+
+    // Pulled a little towards the camera: a label on a surface stays in front of it
+    const float3 toCam = gCamPos - g.anchor;
+    const float  dist  = length(toCam);
+    const float3 a     = dist > 1e-4 ? g.anchor + toCam * (min(gBias, dist * 0.5) / dist) : g.anchor;
+
+    const float4 clip = mul(float4(a, 1.0), gViewProj);
+    if (clip.w <= 1e-5) { // behind the camera: outside the clip volume, nothing drawn
+        o.pos = float4(0.0, 0.0, -1.0, 1.0);
+        return o;
+    }
+
+    const float2 ndc   = clip.xy / clip.w;
+    float2       pixel = floor(float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * gViewport + 0.5);
+    pixel += lerp(g.rect.xy, g.rect.zw, corner);
+
+    const float2 outNdc = float2(pixel.x / gViewport.x * 2.0 - 1.0, 1.0 - pixel.y / gViewport.y * 2.0);
+    o.pos = float4(outNdc * clip.w, clip.z, clip.w);
+    return o;
+}
+
+float4 PSText(V2P i) : SV_TARGET {
+    const float coverage = gAtlas.Sample(gPoint, i.uv);
+    if (coverage <= 0.0) discard;
+    return float4(i.color, coverage);
+}
+)hlsl";
+
+    ComPtr<ID3DBlob> vs, ps, err;
+    if (FAILED(D3DCompile(k_src, strlen(k_src), "debug_text", nullptr, nullptr, "VSText", "vs_5_0",
+                          kShaderCompileFlags, 0, &vs, &err)) ||
+        FAILED(D3DCompile(k_src, strlen(k_src), "debug_text", nullptr, nullptr, "PSText", "ps_5_0",
+                          kShaderCompileFlags, 0, &ps, &err))) {
+        if (err) printf("Renderer: debug text shader error: %s\n", static_cast<char*>(err->GetBufferPointer()));
+        return false;
+    }
+
+    // Slot 0: 24 root constants — viewProj(16) + camPos(3) + bias(1) + viewport(2) + pad(2), vertex
+    // Slot 1: the atlas SRV (t0), pixel. Point-clamp static sampler at s0
+    D3D12_DESCRIPTOR_RANGE range = {};
+    range.RangeType          = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+    range.NumDescriptors     = 1;
+    range.BaseShaderRegister = 0;
+
+    D3D12_ROOT_PARAMETER params[2] = {};
+    params[0].ParameterType            = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+    params[0].Constants.ShaderRegister = 0;
+    params[0].Constants.Num32BitValues = 24;
+    params[0].ShaderVisibility         = D3D12_SHADER_VISIBILITY_VERTEX;
+    params[1].ParameterType                       = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+    params[1].DescriptorTable.NumDescriptorRanges = 1;
+    params[1].DescriptorTable.pDescriptorRanges   = &range;
+    params[1].ShaderVisibility                    = D3D12_SHADER_VISIBILITY_PIXEL;
+
+    D3D12_STATIC_SAMPLER_DESC sampler = {};
+    sampler.Filter           = D3D12_FILTER_MIN_MAG_MIP_POINT;
+    sampler.AddressU         = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+    sampler.AddressV         = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+    sampler.AddressW         = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+    sampler.MaxAnisotropy    = 1;
+    sampler.ComparisonFunc   = D3D12_COMPARISON_FUNC_ALWAYS;
+    sampler.MaxLOD           = D3D12_FLOAT32_MAX;
+    sampler.ShaderRegister   = 0;
+    sampler.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+
+    D3D12_ROOT_SIGNATURE_DESC rs = {};
+    rs.NumParameters     = 2;
+    rs.pParameters       = params;
+    rs.NumStaticSamplers = 1;
+    rs.pStaticSamplers   = &sampler;
+    rs.Flags             = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
+
+    ComPtr<ID3DBlob> rs_blob;
+    if (FAILED(D3D12SerializeRootSignature(&rs, D3D_ROOT_SIGNATURE_VERSION_1, &rs_blob, &err))) {
+        if (err) printf("Renderer: debug text RS error: %s\n", static_cast<char*>(err->GetBufferPointer()));
+        return false;
+    }
+    if (FAILED(m_device->CreateRootSignature(0, rs_blob->GetBufferPointer(), rs_blob->GetBufferSize(),
+                                             IID_PPV_ARGS(&m_debugTextRootSig))))
+        return false;
+
+    // Per-instance data only: DebugTextInstance
+    static_assert(sizeof(DebugTextInstance) == 14 * sizeof(float), "DebugTextInstance must match the input layout");
+    D3D12_INPUT_ELEMENT_DESC layout[] = {
+        {"ANCHOR", 0, DXGI_FORMAT_R32G32B32_FLOAT,    0,  0, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
+        {"COLOR",  0, DXGI_FORMAT_R32G32B32_FLOAT,    0, 12, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
+        {"RECT",   0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 24, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
+        {"UVRECT", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 40, D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
+    };
+
+    D3D12_GRAPHICS_PIPELINE_STATE_DESC pso = {};
+    pso.pRootSignature        = m_debugTextRootSig.Get();
+    pso.VS                    = {vs->GetBufferPointer(), vs->GetBufferSize()};
+    pso.PS                    = {ps->GetBufferPointer(), ps->GetBufferSize()};
+    pso.InputLayout           = {layout, _countof(layout)};
+    pso.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+    pso.NumRenderTargets      = 1;
+    pso.RTVFormats[0]         = DXGI_FORMAT_R8G8B8A8_UNORM;
+    pso.DSVFormat             = DXGI_FORMAT_D32_FLOAT;
+    pso.SampleMask            = UINT_MAX;
+    pso.SampleDesc            = {1, 0};
+    pso.RasterizerState.FillMode        = D3D12_FILL_MODE_SOLID;
+    pso.RasterizerState.CullMode        = D3D12_CULL_MODE_NONE;
+    pso.RasterizerState.DepthClipEnable = TRUE;
+
+    D3D12_RENDER_TARGET_BLEND_DESC& blend = pso.BlendState.RenderTarget[0];
+    blend.BlendEnable           = TRUE;
+    blend.SrcBlend              = D3D12_BLEND_SRC_ALPHA;
+    blend.DestBlend             = D3D12_BLEND_INV_SRC_ALPHA;
+    blend.BlendOp               = D3D12_BLEND_OP_ADD;
+    blend.SrcBlendAlpha         = D3D12_BLEND_ONE;
+    blend.DestBlendAlpha        = D3D12_BLEND_INV_SRC_ALPHA;
+    blend.BlendOpAlpha          = D3D12_BLEND_OP_ADD;
+    blend.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+
+    // Depth off — always visible
+    pso.DepthStencilState.DepthEnable    = FALSE;
+    pso.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
+    if (FAILED(m_device->CreateGraphicsPipelineState(&pso, IID_PPV_ARGS(&m_debugTextPSO)))) {
+        printf("Renderer: debug text PSO creation failed\n");
+        return false;
+    }
+
+    // Depth tested, no depth write: hidden behind meshes, never hides anything
+    pso.DepthStencilState.DepthEnable    = TRUE;
+    pso.DepthStencilState.DepthFunc      = D3D12_COMPARISON_FUNC_LESS_EQUAL;
+    pso.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
+    if (FAILED(m_device->CreateGraphicsPipelineState(&pso, IID_PPV_ARGS(&m_debugTextPSODepth)))) {
+        printf("Renderer: depth-tested debug text PSO creation failed\n");
+        return false;
+    }
+
+    // ── Instance buffers: a glyph and its shadow per budget slot ───────────
+    D3D12_HEAP_PROPERTIES upload_heap = {};
+    upload_heap.Type = D3D12_HEAP_TYPE_UPLOAD;
+
+    D3D12_RESOURCE_DESC desc = {};
+    desc.Dimension        = D3D12_RESOURCE_DIMENSION_BUFFER;
+    desc.Width            = static_cast<UINT64>(MAX_DEBUG_TEXT_GLYPHS) * 2 * sizeof(DebugTextInstance);
+    desc.Height           = 1;
+    desc.DepthOrArraySize = 1;
+    desc.MipLevels        = 1;
+    desc.SampleDesc       = {1, 0};
+    desc.Layout           = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+
+    for (uint32_t i = 0; i < FRAME_COUNT; ++i) {
+        if (FAILED(m_device->CreateCommittedResource(&upload_heap, D3D12_HEAP_FLAG_NONE, &desc,
+                                                     D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
+                                                     IID_PPV_ARGS(&m_debugTextBuffers[i])))) {
+            printf("Renderer: debug text buffer creation failed\n");
+            return false;
+        }
+        m_debugTextBuffers[i]->SetName(L"DebugTextBuffer");
+
+        void* mapped = nullptr;
+        const D3D12_RANGE read_range = {0, 0}; // CPU never reads it back
+        if (FAILED(m_debugTextBuffers[i]->Map(0, &read_range, &mapped))) {
+            printf("Renderer: debug text buffer map failed\n");
+            return false;
+        }
+        m_debugTextMapped[i] = static_cast<DebugTextInstance*>(mapped);
+    }
+
+    printf("Renderer: debug text pipeline ready\n");
+    return true;
+}
+
+bool D3D12Renderer::BakeDebugTextAtlas() {
+    namespace dt = nox::debugtext;
+    if (m_debugFontMissing) return false;
+
+    if (m_debugFontFile.empty()) {
+        const std::wstring path = PathNextToRenderer(kDebugFontFileName);
+        if (!ReadFileW(path, m_debugFontFile)) {
+            printf("Renderer: debug font %ls not found - debug text is off\n", path.c_str());
+            m_debugFontMissing = true;
+            return false;
+        }
+    }
+
+    const float     pixelSize = std::floor(kDebugTextBaseSize * m_debugTextScale + 0.5f);
+    dt::DebugFont   font;
+    dt::DebugAtlas  atlas;
+    if (!dt::BakeDebugFont(m_debugFontFile.data(), m_debugFontFile.size(), pixelSize, font, atlas)) {
+        printf("Renderer: debug font could not be baked at %.0f px - debug text is off\n", pixelSize);
+        m_debugFont = {};
+        m_debugTextAtlas.Reset();
+        return false;
+    }
+
+    ComPtr<ID3D12Resource> texture =
+        UploadTexture2D(atlas.pixels.data(), atlas.width, atlas.height, DXGI_FORMAT_R8_UNORM, 1);
+    if (!texture) {
+        printf("Renderer: debug font atlas upload failed - debug text is off\n");
+        m_debugFont = {};
+        m_debugTextAtlas.Reset();
+        return false;
+    }
+
+    D3D12_CPU_DESCRIPTOR_HANDLE srv = m_srvHeap->GetCPUDescriptorHandleForHeapStart();
+    srv.ptr += static_cast<SIZE_T>(DEBUG_TEXT_ATLAS_SLOT) * m_srvDescriptorSize;
+
+    D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc = {};
+    srvDesc.Format                  = DXGI_FORMAT_R8_UNORM;
+    srvDesc.ViewDimension           = D3D12_SRV_DIMENSION_TEXTURE2D;
+    srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+    srvDesc.Texture2D.MipLevels     = 1;
+    m_device->CreateShaderResourceView(texture.Get(), &srvDesc, srv);
+
+    m_debugTextAtlas = std::move(texture);
+    m_debugFont      = font;
+    printf("Renderer: debug text at %.0f px, atlas %ux%u\n", pixelSize, atlas.width, atlas.height);
+    return true;
+}
+
+void D3D12Renderer::SetDebugTextScale(float scale) {
+    if (!(scale >= kDebugTextMinScale)) scale = kDebugTextMinScale; // NaN too
+    if (scale > kDebugTextMaxScale) scale = kDebugTextMaxScale;
+    if (std::fabs(scale - m_debugTextScale) < 1e-3f) return;
+    if (m_frameInFlight) {
+        printf("Renderer: SetDebugTextScale called between BeginFrame and EndFrame - ignored\n");
+        return;
+    }
+
+    m_debugTextScale = scale;
+    // Before Init (or without the pipeline) the scale is only stored: Init bakes with it
+    if (!m_device || !m_debugTextPSO || !m_srvHeap) return;
+
+    WaitForGPU(); // the old atlas may still be sampled by the last frame
+    BakeDebugTextAtlas();
+}
+
+void D3D12Renderer::DrawDebugText(const vec3& anchor, const char* text, const vec3& color, const bool depthTest) {
+    namespace dt = nox::debugtext;
+    ID3D12PipelineState* pso = depthTest ? m_debugTextPSODepth.Get() : m_debugTextPSO.Get();
+    if (!m_currentList || !pso || !text || !m_debugFont.IsValid() || !m_debugTextAtlas) return;
+    DebugTextInstance* dst = m_debugTextMapped[m_frameIndex];
+    if (!dst) return;
+
+    // The whole label or nothing: LayoutDebugText drops it if it doesn't fit
+    const uint32_t       remaining = MAX_DEBUG_TEXT_GLYPHS - m_debugTextGlyphs;
+    dt::DebugGlyphQuad   quads[dt::kMaxTextLength];
+    const uint32_t count = dt::LayoutDebugText(m_debugFont, text, quads,
+                                               remaining < dt::kMaxTextLength ? remaining : dt::kMaxTextLength);
+    if (count == 0) return;
+
+    // Shadows first (1 px right and down, black), then the glyphs over them
+    const uint32_t     first = m_debugTextGlyphs * 2;
+    DebugTextInstance* out   = dst + first;
+    for (uint32_t i = 0; i < count; ++i) {
+        const dt::DebugGlyphQuad& q = quads[i];
+        DebugTextInstance glyph = {
+            {anchor.x, anchor.y, anchor.z},
+            {color.x, color.y, color.z},
+            {q.x0, q.y0, q.x1, q.y1},
+            {q.u0, q.v0, q.u1, q.v1},
+        };
+        DebugTextInstance shadow = glyph;
+        shadow.color[0] = shadow.color[1] = shadow.color[2] = 0.f;
+        shadow.rect[0] += 1.f;
+        shadow.rect[1] += 1.f;
+        shadow.rect[2] += 1.f;
+        shadow.rect[3] += 1.f;
+        out[i]         = shadow;
+        out[count + i] = glyph;
+    }
+    m_debugTextGlyphs += count;
+
+    D3D12_VERTEX_BUFFER_VIEW vbv = {};
+    vbv.BufferLocation = m_debugTextBuffers[m_frameIndex]->GetGPUVirtualAddress() +
+                         static_cast<UINT64>(first) * sizeof(DebugTextInstance);
+    vbv.SizeInBytes    = count * 2 * static_cast<UINT>(sizeof(DebugTextInstance));
+    vbv.StrideInBytes  = sizeof(DebugTextInstance);
+
+    // Camera position: the translation row of the inverse view matrix (row-major)
+    const mat4       vp      = Math::MatMul(m_viewMatrix, m_projMatrix);
+    const mat4       invView = Math::Inverse(m_viewMatrix);
+    const RenderView& v      = m_views[m_currentView];
+    float constants[24] = {};
+    memcpy(constants, &vp.m[0][0], 16 * sizeof(float));
+    constants[16] = invView.m[3][0];
+    constants[17] = invView.m[3][1];
+    constants[18] = invView.m[3][2];
+    constants[19] = kDebugTextDepthBias;
+    constants[20] = static_cast<float>(v.width);
+    constants[21] = static_cast<float>(v.height);
+
+    D3D12_GPU_DESCRIPTOR_HANDLE atlasSrv = m_srvHeap->GetGPUDescriptorHandleForHeapStart();
+    atlasSrv.ptr += static_cast<UINT64>(DEBUG_TEXT_ATLAS_SLOT) * m_srvDescriptorSize;
+
+    m_currentList->SetPipelineState(pso);
+    m_currentList->SetGraphicsRootSignature(m_debugTextRootSig.Get());
+    ID3D12DescriptorHeap* heaps[] = {m_srvHeap.Get()};
+    m_currentList->SetDescriptorHeaps(1, heaps);
+    m_currentList->SetGraphicsRootDescriptorTable(1, atlasSrv);
+    m_currentList->SetGraphicsRoot32BitConstants(0, 24, constants, 0);
+    m_currentList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+    m_currentList->IASetVertexBuffers(0, 1, &vbv);
+    m_currentList->DrawInstanced(4, count * 2, 0, 0);
 }

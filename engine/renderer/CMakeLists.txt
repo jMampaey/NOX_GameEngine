@@ -5,11 +5,17 @@ add_library(engine.renderer SHARED
 
 target_sources(engine.renderer PRIVATE
         src/d3d12_renderer.cpp
+        src/debug_text.hpp
+        src/debug_text.cpp          # debug font atlas + text layout (no D3D12, tested in engine.tests)
 )
+
+# stb_truetype.h comes with vcpkg's stb, next to stb_image.h (the cooker finds the same folder)
+find_path(STB_INCLUDE_DIRS "stb_image.h")
 
 target_include_directories(engine.renderer PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/src"
         "${CMAKE_SOURCE_DIR}/engine/core/src/memory"
+        ${STB_INCLUDE_DIRS}
 )
 
 target_link_libraries(engine.renderer
@@ -33,3 +39,10 @@ foreach(SHADER ${RENDERER_SHADERS})
     get_filename_component(SHADER_NAME ${SHADER} NAME)
     configure_file(${SHADER} "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/${SHADER_NAME}" COPYONLY)
 endforeach()
+
+# The debug-text font and its licence, next to the renderer DLL like the
+# shaders. Runtime files: the packager copies both into the game package.
+configure_file("${CMAKE_CURRENT_SOURCE_DIR}/resources/fonts/JetBrainsMono-Regular.ttf"
+        "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/JetBrainsMono-Regular.ttf" COPYONLY)
+configure_file("${CMAKE_CURRENT_SOURCE_DIR}/resources/fonts/LICENSE-JetBrainsMono.txt"
+        "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/LICENSE-JetBrainsMono.txt" COPYONLY)
