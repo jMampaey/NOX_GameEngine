@@ -371,6 +371,10 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
     contentBrowser.RestoreFolder(settings.Get<EditorSessionState>().contentFolder);
     contentBrowser.SetWindowHandle(hwnd);
 
+    // Each view's view mode, from where it was left (TrackEditorState keeps it)
+    sceneView.viewMode = ViewModeFromIndex(settings.Get<EditorSessionState>().sceneViewMode);
+    gameView.viewMode  = ViewModeFromIndex(settings.Get<EditorSessionState>().gameViewMode);
+
     // ── Asset pipeline ─────────────────────────────────────────────────────
     // BeginFrame drains the watcher's queue into this bus every frame, so it
     // must be stored before anything can queue an event.
@@ -1087,7 +1091,9 @@ void EditorUI::TrackEditorState() {
     // Kept current every frame, so the periodic save has it after a crash
     if (!m_trackedScene.empty())
         EditorState::RememberCamera(settings, m_trackedScene, EditorState::PoseOf(sceneView.camera));
-    settings.Get<EditorSessionState>().tileSize = contentBrowser.TileSize();
+    settings.Get<EditorSessionState>().tileSize      = contentBrowser.TileSize();
+    settings.Get<EditorSessionState>().sceneViewMode = static_cast<uint32_t>(sceneView.viewMode);
+    settings.Get<EditorSessionState>().gameViewMode  = static_cast<uint32_t>(gameView.viewMode);
     EditorState::SetContentFolder(settings, contentBrowser.CurrentFolder());
 
     if (m_stateAutosave.Update(settings, ImGui::GetIO().DeltaTime)) SaveEditorState();

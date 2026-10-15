@@ -10,6 +10,7 @@
 #include "mouse_capture.hpp"
 #include "play_controller.hpp"
 #include "i_debug_draw.hpp"
+#include "view_mode.hpp"
 
 // ── GameViewPanel ──────────────────────────────────────────────────────────
 // Shows the scene through the scene's primary camera entity (IScene::
@@ -71,6 +72,11 @@ public:
     [[nodiscard]] bool WantsDebugDraw() const { return showDebugDraw && m_debugDraw; }
     bool showDebugDraw = false;
 
+    // What this view shows (Lighting step 7), independent of the Scene view's:
+    // the toolbar's dropdown sets it, ApplyCamera hands it to the renderer.
+    // Kept in the editor state (EditorSessionState::gameViewMode) by EditorUI.
+    ViewMode viewMode = ViewMode::Lit;
+
     // The renderer view this panel shows, and the shader-visible SRV slot
     // (in the ImGui heap) the view's colour target is copied into
     void SetView(const ViewHandle view, const D3D12_CPU_DESCRIPTOR_HANDLE cpu, const D3D12_GPU_DESCRIPTOR_HANDLE gpu) {
@@ -88,8 +94,8 @@ public:
     // last frame (open, not a hidden tab) and the scene has a primary camera
     [[nodiscard]] bool WantsRender() const;
 
-    // After BeginView(GetView()): sets the primary camera's matrices.
-    // False (nothing should be drawn) if there's no primary camera.
+    // After BeginView(GetView()): sets the primary camera's matrices and this
+    // view's view mode. False (nothing should be drawn) if there's no primary camera.
     bool ApplyCamera() const;
 
     // The primary camera's view / projection at this panel's aspect ratio.

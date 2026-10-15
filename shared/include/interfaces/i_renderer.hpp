@@ -3,6 +3,7 @@
 #include "i_module.hpp"
 #include "lighting.hpp"
 #include "types.hpp"
+#include "view_mode.hpp"
 
 /// @file
 /// Renderer module interface (engine.renderer, Direct3D 12).
@@ -22,6 +23,7 @@
 ///   BeginView(view)                // once per view per frame, any number of views
 ///     SetCamera(view, proj)        // after BeginView, before any DrawMesh
 ///     SetLighting(lighting)        // before any DrawMesh (RenderSystem::Draw does both)
+///     SetViewMode(mode)            // optional, before any DrawMesh: debug view modes
 ///     DrawMesh(...)                // zero or more: the scene phase
 ///     DrawOutline(...)             // overlays: the first one ends the scene phase
 ///     DrawDebugLines(...)
@@ -229,6 +231,16 @@ struct IRenderer : IModule {
     /// environment.
     /// @param lighting The frame's lights and environment, in world space.
     virtual void SetLighting(const SceneLighting& lighting) = 0;
+
+    /// Sets what the open view shows (debug view modes): the lit scene, the
+    /// albedo, the lighting alone or the normals. Per view: BeginView() resets
+    /// it to ViewMode::Lit, so a view that never calls this is always lit.
+    ///
+    /// Call after BeginView() and before the view's first DrawMesh(). Does
+    /// nothing outside BeginView() / EndView(), or for a value out of range.
+    /// Overlays (outline, debug lines and text) are unaffected.
+    /// @param mode What to show.
+    virtual void SetViewMode(ViewMode mode) { (void) mode; }
 
     /// Draws a mesh into the view's scene (HDR) target.
     ///

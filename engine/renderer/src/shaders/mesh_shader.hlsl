@@ -17,6 +17,11 @@
 // Lighting is per pixel: plain forward, one directional light, up to 64
 // point lights (light_culling.hpp), hemisphere ambient. The maths is in
 // lighting_common.hlsl.
+//
+// Debug view modes (gViewMode, set per view): 0 Lit, 1 Unlit (albedo),
+// 2 Lighting only (albedo = white), 3 Normals (n * 0.5 + 0.5). Unlit and
+// Normals skip the tonemap's exposure and ACES, so they are written here in
+// linear form of the exact colour the pass will sRGB-encode back.
 
 #include "color_common.hlsl"
 #include "lighting_common.hlsl"
@@ -29,7 +34,7 @@ cbuffer Frame : register(b0) {
     uint               gPointLightCount;
 
     float3             gLightDir;      // towards the directional light, unit
-    float              gFramePad1;
+    uint               gViewMode;      // ViewMode (view_mode.hpp)
     float3             gLightColor;    // linear * intensity; 0 = no light
     float              gFramePad2;
 
@@ -99,11 +104,15 @@ float4 PSMain(VSOut v) : SV_TARGET {
     // Already linear: colour textures have _SRGB views, so the sampler decodes
     // (and filters in linear space); data textures are stored linear
     const float4 texSample = gTexture.Sample(gSampler, v.uv);
-    const float4 albedo    = texSample * v.col * tint;
+    float4       albedo    = texSample * v.col * tint;
 
     // A degenerate normal (zero-area or bad data) gets the ambient only
     const float  nLenSq = dot(v.normal, v.normal);
     const float3 n      = nLenSq > 1e-12 ? v.normal * rsqrt(nLenSq) : float3(0.0, 1.0, 0.0);
+
+    if (gViewMode == 1) return albedo;                                     // Unlit
+    if (gViewMode == 3) return float4(SrgbToLinear(n * 0.5 + 0.5), 1.0);   // Normals
+    if (gViewMode == 2) albedo.rgb = float3(1.0, 1.0, 1.0);                // Lighting only
     const float3 toEye  = gCameraPos - v.worldPos;
     const float3 view   = toEye * rsqrt(max(dot(toEye, toEye), 1e-12));
 

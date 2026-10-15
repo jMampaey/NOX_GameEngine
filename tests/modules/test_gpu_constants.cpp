@@ -1,9 +1,11 @@
 ﻿#include <doctest/doctest.h>
 #include "gpu_constants.hpp"
+#include "view_mode.hpp"
 #include "math.hpp"
 
 #include <cmath>
 #include <cstddef>
+#include <string>
 #include <vector>
 
 // ── GPU constants (roadmap: Lighting, steps 1 and 5) ───────────────────────
@@ -55,6 +57,7 @@ TEST_SUITE("GpuConstants") {
         CHECK(offsetof(FrameConstants, cameraPosition) == 192);
         CHECK(offsetof(FrameConstants, pointLightCount) == 204);
         CHECK(offsetof(FrameConstants, lightDirection) == 208);
+        CHECK(offsetof(FrameConstants, viewMode) == 220);
         CHECK(offsetof(FrameConstants, lightColor) == 224);
         CHECK(offsetof(FrameConstants, ambientSky) == 240);
         CHECK(offsetof(FrameConstants, ambientGround) == 256);
@@ -339,5 +342,64 @@ TEST_SUITE("Lighting math") {
         CHECK(Near(PackedSrgbToLinear(0xFF000000), {0.f, 0.f, 0.f}));
         CHECK(Near(PackedSrgbToLinear(0xFF0000FF, 2.f), {2.f, 0.f, 0.f}));   // R is the low byte
         CHECK(Near(PackedSrgbToLinear(0xFF808080).x, nox::render::SrgbToLinear(128.f / 255.f)));
+    }
+}
+
+// ── Debug view modes (Lighting, step 7) ────────────────────────────────────
+
+TEST_SUITE("View modes") {
+
+    TEST_CASE("Every mode has a label and a name that parses back to it") {
+        for (uint32_t i = 0; i < kViewModeCount; ++i) {
+            const ViewMode mode = static_cast<ViewMode>(i);
+            CAPTURE(i);
+            REQUIRE(ViewModeName(mode) != nullptr);
+            CHECK(std::string(ViewModeLabel(mode)) != "Unknown");
+            ViewMode parsed = ViewMode::Lit;
+            CHECK(ViewModeFromName(ViewModeName(mode), &parsed));
+            CHECK(parsed == mode);
+        }
+    }
+
+    TEST_CASE("Names are the command-line spelling, any case") {
+        ViewMode mode = ViewMode::Lit;
+        CHECK(ViewModeFromName("normals", &mode));
+        CHECK(mode == ViewMode::Normals);
+        CHECK(ViewModeFromName("Lighting-Only", &mode));
+        CHECK(mode == ViewMode::LightingOnly);
+        CHECK(ViewModeFromName("UNLIT", &mode));
+        CHECK(mode == ViewMode::Unlit);
+    }
+
+    TEST_CASE("Unknown names, prefixes and null are refused and leave the value alone") {
+        ViewMode mode = ViewMode::Normals;
+        CHECK_FALSE(ViewModeFromName("lighting", &mode));
+        CHECK_FALSE(ViewModeFromName("normalsx", &mode));
+        CHECK_FALSE(ViewModeFromName("", &mode));
+        CHECK_FALSE(ViewModeFromName(nullptr, &mode));
+        CHECK_FALSE(ViewModeFromName("lit", nullptr));
+        CHECK(mode == ViewMode::Normals);
+    }
+
+    TEST_CASE("A stored index out of range reads as Lit") {
+        CHECK(ViewModeFromIndex(0) == ViewMode::Lit);
+        CHECK(ViewModeFromIndex(3) == ViewMode::Normals);
+        CHECK(ViewModeFromIndex(kViewModeCount) == ViewMode::Lit);
+        CHECK(ViewModeFromIndex(0xFFFFFFFFu) == ViewMode::Lit);
+    }
+
+    TEST_CASE("Only Unlit and Normals skip exposure and ACES") {
+        CHECK_FALSE(ViewModeSkipsTonemap(ViewMode::Lit));
+        CHECK(ViewModeSkipsTonemap(ViewMode::Unlit));
+        CHECK_FALSE(ViewModeSkipsTonemap(ViewMode::LightingOnly));
+        CHECK(ViewModeSkipsTonemap(ViewMode::Normals));
+    }
+
+    TEST_CASE("The shader's values are fixed") {
+        // mesh_shader.hlsl compares gViewMode with these numbers
+        CHECK(static_cast<uint32_t>(ViewMode::Lit) == 0);
+        CHECK(static_cast<uint32_t>(ViewMode::Unlit) == 1);
+        CHECK(static_cast<uint32_t>(ViewMode::LightingOnly) == 2);
+        CHECK(static_cast<uint32_t>(ViewMode::Normals) == 3);
     }
 }

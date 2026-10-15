@@ -136,6 +136,7 @@ public:
 
     void SetCamera(const mat4& view, const mat4& proj) override;
     void SetLighting(const SceneLighting& lighting) override;
+    void SetViewMode(ViewMode mode) override;
 
     void GetCurrentRTV(void* outCpuHandle) const override;
     void GetOffscreenSRV(void* outCpuHandle, void* outGpuHandle) const override;
@@ -242,10 +243,13 @@ private:
 
     // ── Tonemap pipeline ───────────────────────────────────────────────────
     // Full-screen triangle, HDR SRV in, display colour out (tonemap.hlsl).
-    // m_exposureEV: fixed at 0 until Lighting step 4 feeds it from nox.Environment
+    // m_exposureEV comes from nox.Environment (SetLighting). m_viewMode is the
+    // open view's debug view mode (SetViewMode), back to Lit at BeginView:
+    // Unlit and Normals skip exposure and ACES in this pass.
     ComPtr<ID3D12RootSignature> m_tonemapRootSig;
     ComPtr<ID3D12PipelineState> m_tonemapPSO;
     float                       m_exposureEV = 0.f;
+    ViewMode                    m_viewMode   = ViewMode::Lit;
 
     // ── Debug draw pipeline ────────────────────────────────────────────────
     // Solid-colour line-list pipeline used by DrawDebugLines. Two PSOs share

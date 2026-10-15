@@ -99,8 +99,17 @@ struct RecordingRenderer : IRenderer {
         lighting.pointLights = pointLights.empty() ? nullptr : pointLights.data();
     }
     uint32_t                lightingCalls = 0;
+
     SceneLighting           lighting;     // the last SetLighting
     std::vector<PointLight> pointLights;  // its point lights
+
+    // The last SetViewMode, and how often it was called
+    void SetViewMode(const ViewMode mode) override {
+        ++viewModeCalls;
+        viewMode = mode;
+    }
+    uint32_t viewModeCalls = 0;
+    ViewMode viewMode      = ViewMode::Lit;
 
     // ── Lifecycle / frame — no-ops ─────────────────────────────────────────
     bool Init(void*, uint32_t, uint32_t) override { return true; }

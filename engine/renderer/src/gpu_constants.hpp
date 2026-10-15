@@ -38,8 +38,8 @@ namespace nox::render {
 
         // Directional light: unit vector from a surface TOWARDS the light (the
         // opposite of the way it travels). Colour 0 when there is none.
-        vec3  lightDirection;
-        float pad1;
+        vec3     lightDirection;
+        uint32_t viewMode; // ViewMode (view_mode.hpp): Lit, Unlit, LightingOnly, Normals
         vec3  lightColor;
         float pad2;
 
@@ -79,6 +79,7 @@ namespace nox::render {
     static_assert(offsetof(FrameConstants, cameraPosition) == 192);
     static_assert(offsetof(FrameConstants, pointLightCount) == 204);
     static_assert(offsetof(FrameConstants, lightDirection) == 208);
+    static_assert(offsetof(FrameConstants, viewMode) == 220);
     static_assert(offsetof(FrameConstants, lightColor) == 224);
     static_assert(offsetof(FrameConstants, ambientSky) == 240);
     static_assert(offsetof(FrameConstants, ambientGround) == 256);

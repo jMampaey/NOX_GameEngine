@@ -404,6 +404,7 @@ void D3D12Renderer::BeginView(const ViewHandle view) {
     m_currentList = v.list.Get();
     m_currentView = view;
     m_viewTonemapped = false;
+    m_viewMode       = ViewMode::Lit; // per view: SetViewMode follows if the view wants another
 
     // Each view writes its own FrameConstants (its camera follows in SetCamera)
     m_frameConstantsAddress = 0;
@@ -1126,6 +1127,7 @@ bool D3D12Renderer::EnsureFrameConstants() {
 
     nox::render::FrameConstants frame = nox::render::MakeFrameConstants(m_viewMatrix, m_projMatrix);
     nox::render::ApplyLighting(frame, m_lighting);
+    frame.viewMode = static_cast<uint32_t>(m_viewMode);
 
     // The point lights first: culling them against this view sets the count
     // the frame constants carry. Never an empty allocation, so t1 always
@@ -1461,6 +1463,14 @@ void D3D12Renderer::SetLighting(const SceneLighting& lighting) {
     m_exposureEV   = !(ev == ev) ? 0.f : (ev < -16.f ? -16.f : (ev > 16.f ? 16.f : ev));
 
     // New lighting means new FrameConstants for the draws that follow
+    m_frameConstantsAddress = 0;
+}
+
+void D3D12Renderer::SetViewMode(const ViewMode mode) {
+    if (!m_currentList || static_cast<uint32_t>(mode) >= kViewModeCount) return;
+    if (mode == m_viewMode) return;
+    m_viewMode = mode;
+    // The mode is in FrameConstants: the draws that follow get new ones
     m_frameConstantsAddress = 0;
 }
 
@@ -1847,7 +1857,9 @@ void D3D12Renderer::TonemapCurrentView() {
     D3D12_GPU_DESCRIPTOR_HANDLE hdrSrv = m_srvHeap->GetGPUDescriptorHandleForHeapStart();
     hdrSrv.ptr += static_cast<UINT64>(HDR_SRV_SLOT_BASE + m_currentView) * m_srvDescriptorSize;
 
-    const float constants[4] = {nox::render::ExposureScale(m_exposureEV), 0.f, 0.f, 0.f};
+    // Unlit / Normals: exact colours, so no exposure and no ACES (gRawColor)
+    const bool  raw          = ViewModeSkipsTonemap(m_viewMode);
+    const float constants[4] = {raw ? 1.f : nox::render::ExposureScale(m_exposureEV), raw ? 1.f : 0.f, 0.f, 0.f};
 
     list->SetPipelineState(m_tonemapPSO.Get());
     list->SetGraphicsRootSignature(m_tonemapRootSig.Get());
