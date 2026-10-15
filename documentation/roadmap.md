@@ -46,9 +46,7 @@ The rendering line (PBR → Material editor) and the animation line (glTF → Sk
 Pick these up between larger items, or fold them into the item noted.
 
 - [ ] Debug-draw render regression test (`DrawDebugLines` clamping at `MAX_DEBUG_LINE_VERTS`, depth vs. no-depth PSO) — with `RecordingRenderer`.
-- [ ] Lighting defaults: the components still start at sun 3, point light 5, ambient 0.5, brighter than looks right with the ACES fit (scenes use sun 1, ambient 0.3). Lower them and update `test_lighting.cpp`.
 - [ ] Toasts for a duplicate component name / hash collision and for unknown components in a loaded scene. Needs a way for `RegisterAllComponents` errors inside `game.dll` to reach the editor — e.g. a result list the editor reads after `LoadGame`.
-- [ ] Scene Tree: expand to reveal a picked child.
 - [ ] Ray-vs-triangle or GPU ID-buffer picking for overlapping / hollow meshes — useful once levels get dense; an ID buffer would also replace the billboards' screen-rect test ([Billboards and gizmos](engine_design.md#billboards-and-gizmos)).
 - [ ] Doxygen `@todo confirm` items (the generated Todo List page): texture upload rule in `IRenderer` and the loaders, three `IScene` buffer questions, `DropMismatchedComponentTypes` after the hot-reload snapshot.
 - *Known limit, no action:* gizmo on a child of a rotated, non-uniformly scaled parent loses shear. `PhysicsModule::Shutdown` global state (revisit only for a "restart simulation" feature).
@@ -182,7 +180,6 @@ Not scheduled yet; ideas that would help the engine and the hack-and-slash game.
 | Animation state machine / graph | Combat combos, hit reactions, locomotion states | After Skeletal animation |
 | Navigation mesh + AI (Recast/Detour) | Enemies that chase the player | Any time |
 | CI step for `nox docs` | Fail the build on undocumented public API, like `/analyze` | Any time |
-| Separate pitch speed for the follow camera's stick look | `stickSpeed` turns up / down as fast as left / right | Small, any time |
 | Remap entity references inside a duplicated subtree | A duplicated camera still follows the original target | With Prefabs |
 | Render interpolation for fixed-step bodies and characters | Smooth motion at frame rates above the physics rate | If 60 Hz steps look stuttery |
 | Camera gizmo at the Game view's aspect | The frustum gizmo assumes 16:9; the Game view's real size (or a project setting) would make it exact | Small, any time |

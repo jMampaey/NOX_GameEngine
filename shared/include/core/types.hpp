@@ -493,7 +493,8 @@ using CharacterControllerComponent = CharacterControllerDesc;
 ///   link, and the UUID survives save, Stop and hot reload. It is looked up
 ///   every frame; no target, or a missing one, leaves the camera where it is.
 /// - Look (mouse, per frame) turns it by #mouseSensitivity degrees per count;
-///   LookStick (right stick, -1..1) by #stickSpeed degrees per second.
+///   LookStick (right stick, -1..1) by #stickSpeed degrees per second left /
+///   right and #stickPitchSpeed up / down.
 /// - Pitch is clamped to #minPitch..#maxPitch; negative looks down.
 ///
 /// It writes the camera entity's **local** transform, so the camera must be a
@@ -514,7 +515,8 @@ struct ThirdPersonCameraDesc {
     float minPitch         = -60.f;             ///< Lowest pitch, in degrees.
     float maxPitch         = 70.f;              ///< Highest pitch, in degrees.
     float mouseSensitivity = 0.15f;             ///< Degrees per mouse count (Look).
-    float stickSpeed       = 360.f;             ///< Degrees per second at full stick (LookStick).
+    float stickSpeed       = 360.f;             ///< Degrees per second at full stick, left / right (LookStick).
+    float stickPitchSpeed  = 180.f;             ///< Degrees per second at full stick, up / down (LookStick).
     bool  invertY          = false;             ///< Invert vertical look.
     float followLag        = 0.08f;             ///< Seconds to catch up with the target; 0 locks it to the target.
     float returnSpeed      = 4.f;               ///< m/s, easing back out after a wall.

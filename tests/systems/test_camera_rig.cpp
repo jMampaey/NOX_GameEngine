@@ -87,14 +87,33 @@ TEST_SUITE("CameraRig - math") {
         CHECK(Near(camera.pitch, -2.f));
     }
 
-    TEST_CASE("The stick turns at stickSpeed degrees per second, up looks up") {
+    TEST_CASE("The stick turns at stickSpeed and looks up at stickPitchSpeed degrees per second") {
         ThirdPersonCameraDesc camera;
-        camera.yaw        = 0.f;
-        camera.pitch      = 0.f;
-        camera.stickSpeed = 120.f;
+        camera.yaw             = 0.f;
+        camera.pitch           = 0.f;
+        camera.stickSpeed      = 120.f;
+        camera.stickPitchSpeed = 40.f;
         CameraRig::ApplyLook(camera, {}, {1.f, 0.5f}, 0.5f);
-        CHECK(Near(camera.yaw, -60.f));
-        CHECK(Near(camera.pitch, 30.f));
+        CHECK(Near(camera.yaw, -60.f));  // 1 x 120 x 0.5
+        CHECK(Near(camera.pitch, 10.f)); // 0.5 x 40 x 0.5, not stickSpeed
+    }
+
+    TEST_CASE("The vertical stick speed defaults to half the horizontal one") {
+        const ThirdPersonCameraDesc camera;
+        CHECK(camera.stickSpeed == 360.f);
+        CHECK(camera.stickPitchSpeed == 180.f);
+    }
+
+    TEST_CASE("The mouse ignores both stick speeds") {
+        ThirdPersonCameraDesc camera;
+        camera.yaw              = 0.f;
+        camera.pitch            = 0.f;
+        camera.mouseSensitivity = 1.f;
+        camera.stickSpeed       = 999.f;
+        camera.stickPitchSpeed  = 0.f;
+        CameraRig::ApplyLook(camera, {2.f, -3.f}, {}, kFrame);
+        CHECK(Near(camera.yaw, -2.f));
+        CHECK(Near(camera.pitch, 3.f));
     }
 
     TEST_CASE("invertY flips the vertical look only") {
@@ -185,6 +204,7 @@ TEST_SUITE("CameraRig - Update") {
         const ThirdPersonCameraComponent* rig = loaded.Get<ThirdPersonCameraComponent>(camera);
         REQUIRE(rig != nullptr);
         CHECK(rig->target == loaded.GetEntityUUID(hero));
+        CHECK(rig->stickPitchSpeed == ThirdPersonCameraDesc{}.stickPitchSpeed);
         CHECK(loaded.FindEntityByUUID(rig->target) == hero);
     }
 

@@ -11,7 +11,7 @@
 // Order 55: right after nox.Camera (50).
 
 NOX_ENGINE_COMPONENT_FIELDS(ThirdPersonCameraComponent, 55, target, pivotOffset, distance, minPitch, maxPitch,
-                            mouseSensitivity, stickSpeed, invertY, followLag, returnSpeed, collisionRadius, yaw,
+                            mouseSensitivity, stickSpeed, stickPitchSpeed, invertY, followLag, returnSpeed, collisionRadius, yaw,
                             pitch, currentDistance, smoothedPivot, active)
 NOX_META(ThirdPersonCameraComponent) {
     r.Icon("camera");
@@ -22,7 +22,10 @@ NOX_META(ThirdPersonCameraComponent) {
     r.Meta(&ThirdPersonCameraComponent::minPitch).Range(-89.f, 89.f).Angle().Tooltip("Lowest pitch (looking down)");
     r.Meta(&ThirdPersonCameraComponent::maxPitch).Range(-89.f, 89.f).Angle().Tooltip("Highest pitch (looking up)");
     r.Meta(&ThirdPersonCameraComponent::mouseSensitivity).Range(0.f, 5.f).Tooltip("Degrees per mouse count");
-    r.Meta(&ThirdPersonCameraComponent::stickSpeed).Range(0.f, 1000.f).Tooltip("Degrees per second at full stick");
+    r.Meta(&ThirdPersonCameraComponent::stickSpeed).Range(0.f, 1000.f)
+        .Tooltip("Turning left / right at full stick (degrees per second)");
+    r.Meta(&ThirdPersonCameraComponent::stickPitchSpeed).Range(0.f, 1000.f)
+        .Tooltip("Looking up / down at full stick (degrees per second)");
     r.Meta(&ThirdPersonCameraComponent::followLag).Range(0.f, 2.f)
         .Tooltip("Seconds to catch up with the target; 0 = locked to it");
     r.Meta(&ThirdPersonCameraComponent::returnSpeed).Range(0.1f, 100.f)

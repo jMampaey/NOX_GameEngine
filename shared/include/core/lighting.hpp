@@ -26,7 +26,7 @@
 /// scale don't matter. With several, the one with the lowest EntityID is used.
 struct DirectionalLightDesc {
     uint32_t color     = 0xFFFFFFFF; ///< Packed RGBA8, sRGB.
-    float    intensity = 3.f;        ///< Multiplier on the colour.
+    float    intensity = 1.f;        ///< Multiplier on the colour; 1 suits the ACES tonemap at 0 EV.
 };
 
 /// A light radiating from the entity's position (nox.PointLight).
@@ -35,7 +35,7 @@ struct DirectionalLightDesc {
 /// reaches exactly zero at #range.
 struct PointLightDesc {
     uint32_t color     = 0xFFFFFFFF; ///< Packed RGBA8, sRGB.
-    float    intensity = 5.f;        ///< Multiplier on the colour.
+    float    intensity = 2.f;        ///< Multiplier on the colour.
     float    range     = 10.f;       ///< Metres; no light at all beyond it.
 };
 
@@ -48,7 +48,7 @@ struct PointLightDesc {
 struct EnvironmentDesc {
     uint32_t skyColor         = 0xFFCCA68C; ///< Packed RGBA8, sRGB: soft blue (140, 166, 204).
     uint32_t groundColor      = 0xFF333840; ///< Packed RGBA8, sRGB: dark warm grey (64, 56, 51).
-    float    ambientIntensity = 0.5f;       ///< Multiplier on both ambient colours.
+    float    ambientIntensity = 0.3f;       ///< Multiplier on both ambient colours.
     float    exposure         = 0.f;        ///< Camera exposure in EV (stops): +1 doubles the brightness.
 };
 

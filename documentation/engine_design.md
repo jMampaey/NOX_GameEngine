@@ -855,7 +855,8 @@ game update, so it sees where the character ended up.
 - **Target** by entity reference, looked up every frame; no target leaves the camera
   where it is.
 - **Orbit** with the `Look` action (mouse, degrees per count) and `LookStick` (right
-  stick, degrees per second). They're separate actions because a mouse gives a delta
+  stick, degrees per second: `stickSpeed` left / right, `stickPitchSpeed` up / down,
+  360 and 180 by default). They're separate actions because a mouse gives a delta
   per frame and a stick a rate. Pitch is clamped.
 - **Follow lag** smooths the pivot (the first frame snaps).
 - **Collision:** a sphere cast from the pivot against `World` and `Dynamic`; the camera
@@ -1028,7 +1029,7 @@ them against the frustum (sphere vs. planes, `Frustum::IntersectsSphere`) and ke
 **Tonemap** (`tonemap.hlsl`, CPU copy `color_math.hpp`): exposure `2^EV`, then
 Narkowicz's fitted ACES curve (negative input clamped first), then the exact sRGB
 encode. The fit runs a little bright, so scenes look right at roughly sun 1, ambient
-0.3. Swapping the curve (Hill's ACES fit, AgX, Khronos PBR Neutral) means changing
+0.3; those are the component defaults (point light 2). Swapping the curve (Hill's ACES fit, AgX, Khronos PBR Neutral) means changing
 `AcesFitted` in both files.
 
 **Editor warnings:** several directional lights or several environments give a warning

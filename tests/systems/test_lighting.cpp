@@ -104,17 +104,18 @@ TEST_SUITE("Light components") {
     }
 
     TEST_CASE("Defaults: white lights, a sensible environment, 0 EV") {
+        // Tuned for the ACES tonemap at 0 EV: sun 1, point light 2, ambient 0.3
         const DirectionalLightDesc directional;
         CHECK(directional.color == 0xFFFFFFFF);
-        CHECK(directional.intensity > 0.f);
+        CHECK(directional.intensity == 1.f);
 
         const PointLightDesc point;
-        CHECK(point.range > 0.f);
-        CHECK(point.intensity > 0.f);
+        CHECK(point.range == 10.f);
+        CHECK(point.intensity == 2.f);
 
         const EnvironmentDesc environment;
         CHECK(environment.exposure == 0.f);
-        CHECK(environment.ambientIntensity > 0.f);
+        CHECK(environment.ambientIntensity == doctest::Approx(0.3f));
         // Packed R in the low byte: sky (140, 166, 204), ground (64, 56, 51)
         CHECK((environment.skyColor & 0xFF) == 140);
         CHECK(((environment.skyColor >> 8) & 0xFF) == 166);
@@ -138,6 +139,7 @@ TEST_SUITE("CollectLighting") {
         CHECK(lighting.skyColor == EnvironmentDesc{}.skyColor);
         CHECK(lighting.groundColor == EnvironmentDesc{}.groundColor);
         CHECK(lighting.ambientIntensity == EnvironmentDesc{}.ambientIntensity);
+        CHECK(lighting.ambientIntensity == doctest::Approx(0.3f)); // a scene without nox.Environment
         CHECK(lighting.exposure == 0.f);
         CHECK(counts.directionalLights == 0);
         CHECK(counts.pointLights == 0);
