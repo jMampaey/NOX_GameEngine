@@ -6,7 +6,7 @@ add_executable(editor)
 # included by name, every folder is on the include path):
 #   app/        main, EditorUI, theme, icons, crash handler, console capture, notifications
 #   assets/     asset database, watcher, reloader, Content Browser model, materials
-#   scene/      scene document, scene edits, Play mode, picking, gizmo, outline, camera
+#   scene/      scene document, scene edits, Play mode, picking, gizmo, outline, camera, billboard icons
 #   commands/   undo stack and the editor's commands
 #   settings/   user settings, editor state, press-to-bind
 #   widgets/    reflected field widgets, entity drag and drop
@@ -18,8 +18,15 @@ file(GLOB_RECURSE NOX_EDITOR_SOURCES CONFIGURE_DEPENDS
 target_sources(editor PRIVATE ${NOX_EDITOR_SOURCES})
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}/src" FILES ${NOX_EDITOR_SOURCES})
 
+# stb_truetype.h (vcpkg's stb) for the billboard icon atlas (scene/billboard_icons.cpp).
+# Same lookup as engine/renderer; a cached result, so it costs nothing twice.
+find_path(STB_INCLUDE_DIRS "stb_image.h")
+
 nox_header_dirs(NOX_EDITOR_INCLUDE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/src")
-target_include_directories(editor PRIVATE ${NOX_EDITOR_INCLUDE_DIRS})
+target_include_directories(editor PRIVATE
+        ${NOX_EDITOR_INCLUDE_DIRS}
+        ${STB_INCLUDE_DIRS}
+)
 
 # engine.cooker.objects brings cooker.cpp, obj_parser.cpp, asset_meta.cpp,
 # asset_scanner.cpp and the stb_image implementation, plus their include directories.
@@ -72,7 +79,7 @@ add_custom_command(TARGET editor POST_BUILD
 # Editor resources (icon font and its licence) go next to the editor exe, in
 # bin/resources. They are editor content, not game content: no UUIDs, not seen
 # by the asset watcher, never packaged with nox_game.exe. The editor finds them
-# relative to its exe (editor_theme.cpp), not the working directory.
+# relative to its exe (editor_theme.cpp, billboard_icons.cpp), not the working directory.
 add_custom_command(TARGET editor POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_directory
         "${CMAKE_CURRENT_SOURCE_DIR}/resources"

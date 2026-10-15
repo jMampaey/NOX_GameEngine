@@ -39,6 +39,7 @@ target_sources(engine.tests PRIVATE
         modules/test_debug_text.cpp          # Debug labels: font atlas bake, text layout (no GPU)
         modules/test_renderer_debug_text.cpp # Debug labels: DrawDebugText / SetDebugTextScale safety, RecordingRenderer
         modules/test_debug_draw_labels.cpp   # Debug labels: DrawLabel -> DrawDebugText, depth, X-ray, ageing
+        modules/test_billboards.cpp          # Editor billboards: pixel rects, instances, budget, RecordingRenderer
         modules/test_upload_ring.cpp         # Lighting: per-frame constant ring, alignment, overflow (no GPU)
         modules/test_gpu_constants.cpp       # Lighting: cbuffer layouts, frame and draw constants (no GPU)
         modules/test_color_math.cpp          # Lighting: sRGB, ACES tonemap curve, exposure (no GPU)
@@ -49,7 +50,6 @@ target_sources(engine.tests PRIVATE
         modules/test_physics.cpp
         modules/test_physics_baseline.cpp
         modules/test_audio.cpp
-        modules/test_billboards.cpp          # Editor billboards: pixel rects, instances, budget, RecordingRenderer
 
         # resources
         resources/test_resource_registry.cpp
@@ -104,6 +104,7 @@ target_sources(engine.tests PRIVATE
         systems/test_input_bindings.cpp      # Phase 28: bindings text, applying it to engine.input
         systems/test_binding_capture.cpp     # Phase 28: press to bind
         systems/test_editor_icons.cpp        # Editor icons: named icons, asset kinds, ByName, atlas codepoints
+        systems/test_billboard_icons.cpp     # Editor billboards: icon atlas bake, UV rects, upload (real lucide.ttf)
 
         # shared helpers (headers — listed so they show up in the IDE)
         support/stub_renderer.hpp
@@ -115,6 +116,7 @@ target_sources(engine.tests PRIVATE
         # editor sources under test
         "${CMAKE_SOURCE_DIR}/editor/src/app/log_capture.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/app/editor_icons.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/scene/billboard_icons.cpp"
 
         # engine sources under test (pure CPU code from a module)
         "${CMAKE_SOURCE_DIR}/engine/renderer/src/debug_text.cpp"
@@ -146,9 +148,14 @@ target_include_directories(engine.tests PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}"          # shared helpers: #include "support/stub_renderer.hpp"
         "${CMAKE_SOURCE_DIR}/engine/core/src"
         "${CMAKE_SOURCE_DIR}/engine/scene/src"
-        "${CMAKE_SOURCE_DIR}/engine/renderer/src" # debug_text, upload_ring, gpu_constants, color_math, light_culling
-        ${STB_INCLUDE_DIRS}                    # stb_truetype.h for debug_text.cpp (found in engine/renderer)
+        "${CMAKE_SOURCE_DIR}/engine/renderer/src" # debug_text, upload_ring, gpu_constants, color_math, light_culling, billboard_layout
+        ${STB_INCLUDE_DIRS}                    # stb_truetype.h for debug_text.cpp and billboard_icons.cpp (found in engine/renderer)
         ${NOX_EDITOR_TEST_INCLUDE_DIRS}        # every editor folder (root CMakeLists.txt, nox_header_dirs)
+)
+
+# The billboard icon atlas tests bake the real icon font, read in place from the source tree
+target_compile_definitions(engine.tests PRIVATE
+        NOX_EDITOR_RESOURCE_DIR="${CMAKE_SOURCE_DIR}/editor/resources"
 )
 
 # engine.cooker.objects provides obj_parser/cooker and their include directory;
