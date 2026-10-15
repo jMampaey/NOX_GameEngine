@@ -475,6 +475,11 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
     // an Inspector transform edit: mark the scene dirty, and while playing
     // move the entity's physics body along
     sceneView.getSelected       = [this] { return sceneTree.GetSelected(); };
+    // ...and the outline, billboard tint and light / camera shapes cover the
+    // whole selection (Multi-select, step 3)
+    sceneView.getSelection = [this]() -> const std::vector<EntityID>& {
+        return sceneTree.GetSelection().Entities();
+    };
     sceneView.onTransformEdited = [this](const EntityID entity) {
         if (m_play) m_play->OnTransformEdited(entity);
         if (m_document) m_document->MarkDirty();

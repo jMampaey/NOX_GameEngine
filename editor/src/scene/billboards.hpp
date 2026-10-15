@@ -58,8 +58,12 @@ namespace nox::editor {
 
         // Turns them into DrawBillboards items: the icon's cell from the
         // atlas (an icon the atlas lacks uses the Entity fallback's; neither:
-        // skipped), `sizePixels` square, white, the selected entity in the
-        // accent colour. Clears `out`.
+        // skipped), `sizePixels` square, white, every selected entity in the
+        // accent colour (Multi-select, step 3). Clears `out`.
+        void ToRendererItems(const std::vector<EntityBillboard>& billboards, const BillboardIconAtlas& atlas,
+                             float sizePixels, const std::vector<EntityID>& selection, std::vector<Billboard>& out);
+
+        // One selected entity (or INVALID_ENTITY for none)
         void ToRendererItems(const std::vector<EntityBillboard>& billboards, const BillboardIconAtlas& atlas,
                              float sizePixels, EntityID selected, std::vector<Billboard>& out);
 
@@ -84,7 +88,7 @@ namespace nox::editor {
                         const mat4& view, const mat4& proj, float viewWidth, float viewHeight, float sizePixels,
                         float* outDepth = nullptr);
 
-        // Tints: icons are white, the selected entity's in the editor accent
+        // Tints: icons are white, selected entities' in the editor accent
         inline const vec4 kTint         = {1.f, 1.f, 1.f, 0.9f};
         inline const vec4 kSelectedTint = {86.f / 255.f, 156.f / 255.f, 1.f, 1.f};
 

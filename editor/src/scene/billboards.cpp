@@ -96,7 +96,8 @@ namespace nox::editor {
         }
 
         void ToRendererItems(const std::vector<EntityBillboard>& billboards, const BillboardIconAtlas& atlas,
-                             const float sizePixels, const EntityID selected, std::vector<Billboard>& out) {
+                             const float sizePixels, const std::vector<EntityID>& selection,
+                             std::vector<Billboard>& out) {
             out.clear();
             if (!atlas.IsReady()) return;
 
@@ -110,11 +111,21 @@ namespace nox::editor {
                     if (!hasFallback) continue;
                     item.uvRect = fallback;
                 }
+                const bool selected =
+                    b.entity != INVALID_ENTITY && std::find(selection.begin(), selection.end(), b.entity) != selection.end();
                 item.position   = b.position;
                 item.sizePixels = sizePixels;
-                item.tint       = b.entity == selected ? kSelectedTint : kTint;
+                item.tint       = selected ? kSelectedTint : kTint;
                 out.push_back(item);
             }
+        }
+
+        void ToRendererItems(const std::vector<EntityBillboard>& billboards, const BillboardIconAtlas& atlas,
+                             const float sizePixels, const EntityID selected, std::vector<Billboard>& out) {
+            static thread_local std::vector<EntityID> one;
+            one.clear();
+            if (selected != INVALID_ENTITY) one.push_back(selected);
+            ToRendererItems(billboards, atlas, sizePixels, one, out);
         }
 
         bool ProjectToPixel(const vec3& point, const mat4& viewProj, const float viewWidth, const float viewHeight,

@@ -89,6 +89,7 @@ target_sources(engine.tests PRIVATE
         systems/test_picking.cpp
         systems/test_selection_outline.cpp
         systems/test_selection.cpp           # Multi-select: set / toggle / range / prune / top-most
+        systems/test_multi_select_overlays.cpp # Multi-select: outline and billboard tint for the whole selection
         systems/test_component_edit.cpp
         systems/test_content_browser_model.cpp
         systems/test_asset_drag_drop.cpp
