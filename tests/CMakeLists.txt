@@ -44,6 +44,9 @@ target_sources(engine.tests PRIVATE
         modules/test_gpu_constants.cpp       # Lighting: cbuffer layouts, frame and draw constants (no GPU)
         modules/test_color_math.cpp          # Lighting: sRGB, ACES tonemap curve, exposure (no GPU)
         modules/test_light_culling.cpp       # Lighting: point lights per view, frustum test, nearest 64 (no GPU)
+        modules/test_frustum.cpp             # Frustum culling: planes, spheres, oriented boxes (no GPU)
+        modules/test_mesh_culling.cpp        # Frustum culling: DrawMesh decision, counters, toggle, RecordingRenderer
+        systems/test_culling_summary.cpp     # Frustum culling: the Performance panel's culling line and switch
         modules/test_scene.cpp
         modules/test_scene_components.cpp
         modules/test_scripting.cpp
@@ -129,6 +132,7 @@ target_sources(engine.tests PRIVATE
         "${CMAKE_SOURCE_DIR}/engine/renderer/src/debug_text.cpp"
         "${CMAKE_SOURCE_DIR}/engine/renderer/src/upload_ring.cpp"
         "${CMAKE_SOURCE_DIR}/engine/renderer/src/light_culling.cpp"
+        "${CMAKE_SOURCE_DIR}/engine/renderer/src/frustum.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/assets/asset_database.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/assets/asset_watcher.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/assets/recycle_bin.cpp"
@@ -155,7 +159,7 @@ target_include_directories(engine.tests PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}"          # shared helpers: #include "support/stub_renderer.hpp"
         "${CMAKE_SOURCE_DIR}/engine/core/src"
         "${CMAKE_SOURCE_DIR}/engine/scene/src"
-        "${CMAKE_SOURCE_DIR}/engine/renderer/src" # debug_text, upload_ring, gpu_constants, color_math, light_culling, billboard_layout
+        "${CMAKE_SOURCE_DIR}/engine/renderer/src" # debug_text, upload_ring, gpu_constants, color_math, light_culling, frustum, mesh_culling, billboard_layout
         ${STB_INCLUDE_DIRS}                    # stb_truetype.h for debug_text.cpp and billboard_icons.cpp (found in engine/renderer)
         ${NOX_EDITOR_TEST_INCLUDE_DIRS}        # every editor folder (root CMakeLists.txt, nox_header_dirs)
 )

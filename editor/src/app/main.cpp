@@ -412,29 +412,33 @@ struct EditorApp {
             // the scene. (No renderer calls in here: game.dll only queues debug shapes.)
             playController.Update(dt, scripting->GetGame());
 
-            // ── Scene view: editor camera + editor overlays ───────────────
-            // Always rendered (even as a hidden tab), so the debug labels
-            // snapshot and the editor overlays are there every frame
-            renderer->BeginView(DEFAULT_VIEW);
-            ui.sceneView.ApplyCamera();
-
-            // The scene draws itself in every mode — with or without a game
-            RenderSystem::Draw(scene, &host.meshes, &host.materials, &host.textures, renderer);
-
-            // Editor overlays (selection outline, ...): after the scene, so
-            // hidden parts can be dimmed; before debug lines, so they stay on top
-            ui.sceneView.DrawSceneOverlays();
-
             // Debug-draw demo, only in a scene with a Debug Showcase entity
-            // (Edit and Play mode). Queues shapes for the Render below
+            // (Edit and Play mode). Queues shapes for the views below; runs
+            // whether or not a view draws them, so timed shapes age the same
             ui.debugShowcase.Update(scene, debugDraw, dt);
 
-            // Physics overlay + any shapes queued this frame (e.g. by game.dll).
-            // Settings are driven by the editor's Debug menu. Draw only — the
-            // shapes are aged once, after the last view (Advance below)
-            if (debugDraw) debugDraw->Draw();
+            // ── Scene view: editor camera + editor overlays ───────────────
+            // Skipped while the panel is closed or a hidden tab, like the Game
+            // view: an unseen view would only cost GPU time (and count its
+            // meshes twice in the Performance panel's culling line)
+            if (ui.sceneView.IsVisible()) {
+                renderer->BeginView(DEFAULT_VIEW);
+                ui.sceneView.ApplyCamera();
 
-            renderer->EndView();
+                // The scene draws itself in every mode — with or without a game
+                RenderSystem::Draw(scene, &host.meshes, &host.materials, &host.textures, renderer);
+
+                // Editor overlays (selection outline, ...): after the scene, so
+                // hidden parts can be dimmed; before debug lines, so they stay on top
+                ui.sceneView.DrawSceneOverlays();
+
+                // Physics overlay + any shapes queued this frame (e.g. by game.dll).
+                // Settings are driven by the editor's Debug menu. Draw only — the
+                // shapes are aged once, after the last view (Advance below)
+                if (debugDraw) debugDraw->Draw();
+
+                renderer->EndView();
+            }
 
             // ── Game view: the scene's primary camera, no editor overlays ─
             // (debug rendering only if its toolbar's "Debug" toggle is on)

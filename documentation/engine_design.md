@@ -484,13 +484,20 @@ with a warning. Collider sizes come from the component, not the entity's scale.
 | **Assets** | Flat asset list, Recook All, Clean Orphaned Files, watcher warnings |
 | **Materials** | Edit material assets: texture, tint, Save, Revert |
 | **Console** | Log output by level |
-| **Performance** | CPU and GPU frame times |
+| **Performance** | CPU and GPU frame times, GPU time per pass, frustum-culling counts and the culling switch |
 
 The editor's `main.cpp` is "host + UI": module lifetime comes from `EngineHost`, and
 everything else is panels and editor systems. Editor logic that can be tested without
 ImGui lives in plain classes (`SceneEdit`, `ComponentEdit`, `ContentBrowserModel`,
 `Picking`, `MaterialEditor`, `UndoStack`, `EditorIcons`, `Billboards`, `Gizmos`, ...);
 panels only draw and forward actions.
+
+**Views render only when seen.** The main loop renders the Scene view only while
+its panel is open and not a hidden tab (`SceneViewPanel::IsVisible`), and the Game
+view only while `GameViewPanel::WantsRender` (visible, with a primary camera).
+Visibility is last frame's, so a view that comes back shows its old image for one
+frame. Debug-draw shapes are queued and aged (`Advance`) every frame whether or not
+a view draws them.
 
 Every panel derives from `EditorPanel`, which has two names: `GetLabel()` is the plain
 name ("Scene Tree"), used for saved state such as the open panels in `imgui.ini`;
@@ -957,7 +964,33 @@ One pipeline for meshes (`mesh_shader.hlsl`). Its root signature:
   absolute path), so they can be edited without rebuilding. `CompileShaderFile` reads
   them itself and strips a UTF-8 BOM (fxc fails on one); `#include`s resolve next to the
   DLL through the same handler. Shader files are ASCII.
-- Mesh bounds are computed at upload, so picking needs no format change.
+- Mesh bounds are computed at upload, so picking and culling need no format change.
+
+### Frustum culling
+
+`DrawMesh` skips a mesh whose bounds lie outside the open view's camera, in every
+host, with no change to game code or `RenderSystem`. A culled mesh writes no
+constants and records no draw.
+
+| Decision | Choice | Why / rejected |
+|---|---|---|
+| Where | Inside the renderer: `SetCamera` builds the view's frustum, `DrawMesh` tests the mesh's local bounds under its world matrix. | No `IRenderer` change for hosts. Culling in `RenderSystem` rejected: it would query bounds per draw and redo the camera maths per view. |
+| Test | The local AABB as an oriented box (exact for rotation, scale and shear) against the six planes. Conservative: a box near a frustum corner may still draw; nothing visible is ever culled. Non-finite bounds or matrices are never culled. | |
+| No camera yet | `BeginView` and `BeginFrame` clear the frustum; until the view's `SetCamera` nothing is culled, so a view never culls with another view's camera. | |
+| Outline | Not culled: one entity, and an off-screen outline draws nothing anyway. | |
+| Switch | `SetFrustumCulling(bool)`, on at startup; the Performance panel's checkbox, for comparing. **Not saved.** | A saved setting rejected: too easy to leave off by accident. |
+| Stats | `GetCullingStats`: meshes submitted, drawn and culled in the last finished frame, summed over the views. The Performance panel shows them (`Meshes 42 drawn of 120 (78 culled, 65%)`). | |
+
+**Code** (no D3D12, tested in `engine.tests`):
+- `frustum.hpp/.cpp`: `Frustum::FromViewProj` (Gribb/Hartmann planes, normalised; a
+  degenerate plane culls nothing), `IntersectsSphere`, `IntersectsBox`. Light culling
+  uses the same class, so there is one plane-extraction routine.
+- `mesh_culling.hpp`: `MeshCuller`, the decision and counters `D3D12Renderer` uses
+  (`BeginFrame`, `ResetView`, `SetViewProj`, `ShouldDraw`).
+- `culling_summary.hpp` (editor): the Performance panel's line, without ImGui.
+
+`RecordingRenderer` records the switch but culls nothing, so tests still see every
+`DrawMesh`.
 
 ### Lighting
 
@@ -978,8 +1011,8 @@ Colours are packed RGBA8 sRGB, edited with the colour picker like material tints
 **Collection:** `RenderSystem::CollectLighting` builds a world-space `SceneLighting`
 each frame (it also counts each component type) and `RenderSystem::Draw` hands it to
 `IRenderer::SetLighting`. The renderer copies the point lights and, per view, culls
-them against the frustum (sphere vs. planes) and keeps the **nearest 64**
-(`kMaxPointLightsPerView`, `light_culling.cpp`).
+them against the frustum (sphere vs. planes, `Frustum::IntersectsSphere`) and keeps the
+**nearest 64** (`kMaxPointLightsPerView`, `light_culling.cpp`).
 
 **Shading** (`lighting_common.hlsl`, CPU copy `lighting_math.hpp`):
 - `Brdf(n, v, l, albedo)`: Lambert + Blinn-Phong (fixed strength 0.25, power 32), times

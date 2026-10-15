@@ -10,7 +10,9 @@
 //
 // Below the graphs, the GPU time per pass (IRenderer::GetPassTimings, Lighting
 // step 7): scene, tonemap and the overlays, summed over the views, averaged
-// over 30 frames.
+// over 30 frames. Then frustum culling (IRenderer::GetCullingStats): meshes
+// drawn and culled last frame, and a checkbox to turn culling off for
+// comparing (not saved; the renderer starts with it on).
 
 class PerformancePanel : public EditorPanel {
 public:
@@ -22,15 +24,17 @@ public:
     // gpu_ms comes from IRenderer::GetLastGPUFrameTimeMs().
     void PushFrameTime(float cpu_dt, float gpu_ms);
 
-    // Optional: the per-pass table is only shown with a renderer
-    void SetRenderer(const IRenderer* renderer) { m_renderer = renderer; }
+    // Optional: the per-pass table and the culling section are only shown
+    // with a renderer. Not const: the culling checkbox switches it.
+    void SetRenderer(IRenderer* renderer) { m_renderer = renderer; }
 
     void Draw() override;
 
 private:
     void DrawPassTimings() const;
+    void DrawCulling() const;
 
-    const IRenderer* m_renderer = nullptr;
+    IRenderer* m_renderer = nullptr;
     float m_cpuSamples[HISTORY] = {};
     float m_gpuSamples[HISTORY] = {};
     int m_offset = 0;

@@ -103,6 +103,16 @@ struct RecordingRenderer : IRenderer {
     void SetDebugTextScale(const float scale) override { debugTextScale = scale; }
     void SetCamera(const mat4&, const mat4&) override {}
 
+    // Frustum culling: the switch is recorded, nothing is culled (every
+    // DrawMesh is kept in draws), and there are no stats
+    void SetFrustumCulling(const bool enabled) override {
+        ++frustumCullingCalls;
+        frustumCulling = enabled;
+    }
+    [[nodiscard]] bool IsFrustumCullingEnabled() const override { return frustumCulling; }
+    bool     frustumCulling      = true;
+    uint32_t frustumCullingCalls = 0;
+
     // Records every SetLighting, with its point lights copied (the caller's
     // array only lives for the call, as with the real renderer)
     void SetLighting(const SceneLighting& value) override {

@@ -258,6 +258,7 @@ void D3D12Renderer::BeginFrame() {
     m_passMarkCount[m_frameIndex] = 0; // this frame records its own
     m_stampListsUsed              = 0;
     m_currentPass                 = nox::render::kPassMarkEnd;
+    m_culler.BeginFrame(); // last frame's culling counts become GetCullingStats
 
     // Reset per-frame scratch — all temporary allocations from last frame
     // are reclaimed in one go, with no individual frees needed.
@@ -420,6 +421,7 @@ void D3D12Renderer::BeginView(const ViewHandle view) {
     m_currentView = view;
     m_viewTonemapped = false;
     m_viewMode       = ViewMode::Lit; // per view: SetViewMode follows if the view wants another
+    m_culler.ResetView();             // no culling until this view's SetCamera
     m_currentPass    = nox::render::kPassMarkEnd;
     MarkPass(RenderPass::Scene);
 
@@ -1508,6 +1510,7 @@ bool D3D12Renderer::GetMeshBounds(const MeshHandle mesh, vec3* outMin, vec3* out
 void D3D12Renderer::SetCamera(const mat4& view, const mat4& proj) {
     m_viewMatrix = view;
     m_projMatrix = proj;
+    m_culler.SetViewProj(Math::MatMul(view, proj)); // the frustum DrawMesh culls against
     // A new camera means new FrameConstants for the draws that follow
     m_frameConstantsAddress = 0;
 }
@@ -1570,12 +1573,15 @@ void D3D12Renderer::DrawMesh(MeshHandle mesh, const mat4& worldMatrix, const Mat
         return;
     }
 
+    const GPUMesh& gm = m_meshes[mesh];
+
+    // Frustum culling: outside the camera, nothing is written or recorded
+    if (!m_culler.ShouldDraw(gm.boundsMin, gm.boundsMax, worldMatrix)) return;
+
     if (!EnsureFrameConstants()) return; // ring full (logged)
 
     const D3D12_GPU_VIRTUAL_ADDRESS drawConstants = PushDrawConstants(worldMatrix, material.tint);
     if (drawConstants == 0) return; // ring full (logged)
-
-    const GPUMesh& gm = m_meshes[mesh];
 
     // Resolve texture — fall back to white if invalid or not alive
     TextureHandle texSlot = m_whiteTexture;

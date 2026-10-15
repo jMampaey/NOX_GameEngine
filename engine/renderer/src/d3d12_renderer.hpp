@@ -6,6 +6,7 @@
 #include "debug_text.hpp"
 #include "gpu_constants.hpp"
 #include "gpu_timing.hpp"
+#include "mesh_culling.hpp"
 #include "upload_ring.hpp"
 
 #define WIN32_LEAN_AND_MEAN
@@ -139,6 +140,9 @@ public:
     [[nodiscard]] uint32_t GetFrameIndex() const override { return m_frameIndex; }
     [[nodiscard]] float GetLastGPUFrameTimeMs() const override { return m_lastGPUFrameTimeMs; }
     bool GetPassTimings(PassTimings* out) const override;
+    void SetFrustumCulling(bool enabled) override { m_culler.SetEnabled(enabled); }
+    [[nodiscard]] bool IsFrustumCullingEnabled() const override { return m_culler.Enabled(); }
+    bool GetCullingStats(CullingStats* out) const override { return m_culler.LastFrame(out); }
 
     void SetCamera(const mat4& view, const mat4& proj) override;
     void SetLighting(const SceneLighting& lighting) override;
@@ -349,6 +353,10 @@ private:
     // Camera matrices set via SetCamera() — used by DrawMesh
     mat4 m_viewMatrix = {};
     mat4 m_projMatrix = {};
+
+    // Frustum culling of DrawMesh: the open view's frustum (from SetCamera),
+    // the on/off switch and the per-frame counters (mesh_culling.hpp)
+    nox::render::MeshCuller m_culler;
 
     // Lighting set via SetLighting(), copied: m_lighting.pointLights points
     // into m_pointLights. Read when a view's frame constants are written

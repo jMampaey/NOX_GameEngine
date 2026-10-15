@@ -168,7 +168,6 @@ Not scheduled yet; ideas that would help the engine and the hack-and-slash game.
 
 | Item | Why it helps | When it fits |
 |---|---|---|
-| Frustum culling (+ bounds per entity) | Free performance as levels grow; uses mesh bounds already in the renderer | With Lighting or Shadows |
 | Physics triggers, collision events, editable layer matrix | Hitboxes / hurtboxes, pickups, damage zones; layers and queries already exist | Before combat |
 | Multi-select in the editor | Move/delete several entities; outline already supports it | Any time |
 | Audio components (`nox.AudioSource`, listener on the camera) | `IAudio` exists but nothing in the scene uses it | Any time |
