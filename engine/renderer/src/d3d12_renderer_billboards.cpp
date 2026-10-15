@@ -268,7 +268,7 @@ void D3D12Renderer::DrawBillboards(const TextureHandle texture, const Billboard*
     const mat4        invView = Math::Inverse(m_viewMatrix);
     const RenderView& v       = m_views[m_currentView];
     float constants[kBillboardConstantCount] = {};
-    memcpy(constants, &vp.m[0][0], 16 * sizeof(float));
+    memcpy(constants, vp.m, sizeof(vp.m)); // the whole 4x4 (16 floats)
     constants[16] = invView.m[3][0];
     constants[17] = invView.m[3][1];
     constants[18] = invView.m[3][2];

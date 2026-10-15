@@ -1826,8 +1826,11 @@ void D3D12Renderer::DrawOutline(const MeshHandle* meshes, const mat4* worldMatri
     for (ID3D12PipelineState* pso : passes) {
         list->SetPipelineState(pso);
         for (uint32_t i = 0; i < count; ++i) {
-            if (drawConstants[i] == 0) continue;
-            const GPUMesh& gm = m_meshes[meshes[i]];
+            // drawConstants[i] != 0 already means a live mesh; the bound check
+            // is repeated so /analyze can see the index is in range
+            const MeshHandle mesh = meshes[i];
+            if (drawConstants[i] == 0 || mesh >= MAX_MESHES) continue;
+            const GPUMesh& gm = m_meshes[mesh];
             list->SetGraphicsRootConstantBufferView(kMeshSlotDraw, drawConstants[i]);
             list->IASetVertexBuffers(0, 1, &gm.vbv);
             list->IASetIndexBuffer(&gm.ibv);
@@ -2639,7 +2642,7 @@ void D3D12Renderer::DrawDebugText(const vec3& anchor, const char* text, const ve
     const mat4       invView = Math::Inverse(m_viewMatrix);
     const RenderView& v      = m_views[m_currentView];
     float constants[24] = {};
-    memcpy(constants, &vp.m[0][0], 16 * sizeof(float));
+    memcpy(constants, vp.m, sizeof(vp.m)); // the whole 4x4 (16 floats)
     constants[16] = invView.m[3][0];
     constants[17] = invView.m[3][1];
     constants[18] = invView.m[3][2];
