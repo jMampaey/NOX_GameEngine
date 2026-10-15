@@ -44,6 +44,17 @@ public:
     // Replaces the selection with `entities`; the last one becomes primary.
     void SetAll(const std::vector<EntityID>& entities);
 
+    // A click in the Scene Tree on a row: Ctrl toggles, Shift selects the
+    // range in `order` (the visible rows), neither selects only that row.
+    // Ctrl wins over Shift.
+    void ClickRow(EntityID entity, bool ctrl, bool shift, const std::vector<EntityID>& order);
+
+    // A click in the Scene view (the picked entity, or INVALID_ENTITY for
+    // empty space): Ctrl toggles, Shift adds, neither selects only it. Empty
+    // space clears the selection, but not with Ctrl or Shift held (a missed
+    // click while building a selection shouldn't throw it away).
+    void Click(EntityID entity, bool ctrl, bool shift);
+
     // Drops entities the scene no longer knows (no UUID). If the primary
     // goes, the last remaining entry becomes primary.
     // Returns true if anything was removed.

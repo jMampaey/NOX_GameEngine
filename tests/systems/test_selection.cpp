@@ -148,6 +148,51 @@ TEST_SUITE("Selection") {
         CHECK(sel.TopMost(&scene) == std::vector<EntityID>{grandchild});
     }
 
+    TEST_CASE("Scene view clicks: plain, Ctrl, Shift and empty space") {
+        SceneManager   scene;
+        const EntityID a = scene.CreateEntity("A");
+        const EntityID b = scene.CreateEntity("B");
+
+        Selection sel;
+        sel.Click(a, false, false);
+        sel.Click(b, false, true); // Shift adds
+        CHECK(sel.Count() == 2);
+        CHECK(sel.Primary() == b);
+
+        sel.Click(b, true, false); // Ctrl toggles off
+        CHECK(sel.Entities() == std::vector<EntityID>{a});
+
+        sel.Click(INVALID_ENTITY, true, false); // empty space with a modifier keeps it
+        sel.Click(INVALID_ENTITY, false, true);
+        CHECK(sel.Count() == 1);
+
+        sel.Click(b, false, false); // a plain click replaces
+        CHECK(sel.Entities() == std::vector<EntityID>{b});
+
+        sel.Click(INVALID_ENTITY, false, false); // plain click on empty space clears
+        CHECK(sel.IsEmpty());
+    }
+
+    TEST_CASE("Scene Tree clicks: plain, Ctrl and Shift on rows") {
+        SceneManager                scene;
+        const std::vector<EntityID> rows = {scene.CreateEntity("R0"), scene.CreateEntity("R1"),
+                                            scene.CreateEntity("R2"), scene.CreateEntity("R3")};
+
+        Selection sel;
+        sel.ClickRow(rows[0], false, false, rows);
+        sel.ClickRow(rows[2], false, true, rows); // Shift: range
+        CHECK(sel.Entities() == std::vector<EntityID>{rows[0], rows[1], rows[2]});
+
+        sel.ClickRow(rows[1], true, false, rows); // Ctrl: toggle one row out
+        CHECK(sel.Entities() == std::vector<EntityID>{rows[0], rows[2]});
+
+        sel.ClickRow(rows[3], true, true, rows); // Ctrl wins over Shift
+        CHECK(sel.Entities() == std::vector<EntityID>{rows[0], rows[2], rows[3]});
+
+        sel.ClickRow(rows[1], false, false, rows);
+        CHECK(sel.Entities() == std::vector<EntityID>{rows[1]});
+    }
+
     TEST_CASE("Clear empties the selection") {
         SceneManager   scene;
         const EntityID a = scene.CreateEntity("A");

@@ -28,16 +28,6 @@ namespace {
         return ImGui::GetFrameHeight() + ImGui::GetStyle().CellPadding.y * 2.0f;
     }
 
-    // A press on a row that ends without a drag (Phase 29): a drag would be
-    // an entity on its way to an Inspector field, and must not change the
-    // selection — the Inspector would switch away from that field
-    bool ReleasedWithoutDrag() {
-        const ImGuiIO& io        = ImGui::GetIO();
-        const float    threshold = io.MouseDragThreshold;
-        return ImGui::IsItemDeactivated() && !ImGui::IsMouseDown(ImGuiMouseButton_Left) &&
-               io.MouseDragMaxDistanceSqr[ImGuiMouseButton_Left] < threshold * threshold;
-    }
-
     // "<icon>  text" for a menu item, or plain text without the icon font
     std::string MenuLabel(const char* icon, const char* text) {
         return nox::editor::IconsLoaded() ? std::format("{}  {}", icon, text) : std::string(text);
@@ -59,6 +49,14 @@ namespace {
     }
 }
 
+void SceneTreePanel::Tick() {
+    // Undo of a create, Delete, a scene replaced: deleted entities leave the
+    // selection before any panel reads it this frame
+    if (m_selection.Prune(m_scene) && m_renaming != INVALID_ENTITY && m_scene &&
+        m_scene->GetEntityUUID(m_renaming) == INVALID_ENTITY_UUID)
+        m_renaming = INVALID_ENTITY;
+}
+
 void SceneTreePanel::Draw() {
     if (!ImGui::Begin(GetName(), OpenFlag())) {
         ImGui::End();
@@ -74,6 +72,8 @@ void SceneTreePanel::Draw() {
     // Sized from the scene itself — no fixed cap on the number of roots
     std::vector<EntityID> roots(m_scene->GetAllEntities(nullptr, 0));
     roots.resize(roots.empty() ? 0 : m_scene->GetRootEntities(roots.data(), static_cast<uint32_t>(roots.size())));
+
+    m_drawnRows.clear();
 
     // One-column table: RowBg gives every row an alternating background
     // (TableRowBg / TableRowBgAlt from the theme). Each node is one row;
@@ -105,9 +105,15 @@ void SceneTreePanel::Draw() {
     }
     ImGui::PopStyleVar(2);
 
-    // Click on empty space: deselect. Right-click on empty space: create a root.
-    if (ImGui::IsMouseClicked(0) && ImGui::IsWindowHovered() && !ImGui::IsAnyItemHovered())
-        SetSelected(INVALID_ENTITY);
+    // The rows Shift+click ranges over next frame
+    m_visibleRows.swap(m_drawnRows);
+
+    // Click on empty space: deselect (kept while Ctrl / Shift is held).
+    // Right-click on empty space: create a root.
+    if (ImGui::IsMouseClicked(0) && ImGui::IsWindowHovered() && !ImGui::IsAnyItemHovered()) {
+        const ImGuiIO& io = ImGui::GetIO();
+        if (!io.KeyCtrl && !io.KeyShift) SetSelected(INVALID_ENTITY);
+    }
 
     if (ImGui::BeginPopupContextWindow("tree_background", ImGuiPopupFlags_MouseButtonRight | ImGuiPopupFlags_NoOpenOverItems)) {
         ImGui::BeginDisabled(!CanEdit());
@@ -133,6 +139,7 @@ void SceneTreePanel::Draw() {
 void SceneTreePanel::DrawEntityNode(const EntityID entity) {
     ImGui::TableNextRow(ImGuiTableRowFlags_None, RowHeight());
     ImGui::TableSetColumnIndex(0);
+    m_drawnRows.push_back(entity);
 
     char name[64] = {};
     m_scene->GetEntityName(entity, name, sizeof(name));
@@ -145,13 +152,14 @@ void SceneTreePanel::DrawEntityNode(const EntityID entity) {
     ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_OpenOnDoubleClick |
                                ImGuiTreeNodeFlags_SpanFullWidth; // hover/selection cover the whole row
 
+    const EntityID primary = m_selection.Primary();
     if (childCount == 0) flags |= ImGuiTreeNodeFlags_Leaf;
-    if (m_selected == entity) flags |= ImGuiTreeNodeFlags_Selected;
+    if (m_selection.Contains(entity)) flags |= ImGuiTreeNodeFlags_Selected;
 
-    // Revealing an outside selection: open every ancestor of it, so its row
-    // exists this frame (SetNextItemOpen also keeps them open afterwards)
-    if (m_revealSelected && entity != m_selected && childCount > 0 &&
-        SceneEdit::IsInSubtree(m_scene, entity, m_selected))
+    // Revealing an outside selection: open every ancestor of the primary, so
+    // its row exists this frame (SetNextItemOpen also keeps them open afterwards)
+    if (m_revealSelected && entity != primary && childCount > 0 &&
+        SceneEdit::IsInSubtree(m_scene, entity, primary))
         ImGui::SetNextItemOpen(true);
 
     // Label: the main component's icon, then the name. While renaming, only
@@ -167,14 +175,34 @@ void SceneTreePanel::DrawEntityNode(const EntityID entity) {
                                         label.c_str());
 
     // ...and bring its row into view if it's scrolled away
-    if (m_revealSelected && entity == m_selected) {
+    if (m_revealSelected && entity == primary) {
         if (!ImGui::IsItemVisible()) ImGui::SetScrollHereY(0.5f);
         m_revealSelected = false;
     }
 
     // Selected when the click is released, not pressed (Phase 29): pressing
-    // and dragging takes the entity to an Inspector field instead
-    if (ReleasedWithoutDrag() && !renaming) m_selected = entity;
+    // and dragging takes the entity to an Inspector field instead.
+    // Ctrl toggles, Shift selects the range (Multi-select).
+    //
+    // Tracked by hand, not with IsItemDeactivated: ImGui's TreeNode refuses
+    // a click on its label while Ctrl, Shift or Alt is held (the item never
+    // activates, so it never deactivates either). The row rect still knows
+    // the mouse is over it.
+    {
+        const ImGuiIO& io         = ImGui::GetIO();
+        const bool     rowHovered = ImGui::IsWindowHovered() &&
+                                ImGui::IsMouseHoveringRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+        if (rowHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) m_pressedRow = entity;
+        if (ImGui::IsItemToggledOpen()) m_pressedRow = INVALID_ENTITY; // the arrow opens, it doesn't select
+
+        if (m_pressedRow == entity && ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
+            m_pressedRow          = INVALID_ENTITY;
+            const float threshold = io.MouseDragThreshold;
+            const bool  dragged   = io.MouseDragMaxDistanceSqr[ImGuiMouseButton_Left] >= threshold * threshold;
+            if (rowHovered && !dragged && !renaming)
+                m_selection.ClickRow(entity, io.KeyCtrl, io.KeyShift, m_visibleRows);
+        }
+    }
 
     // Drag the entity onto an entity field (EntityRef) in the Inspector
     if (!renaming && ImGui::BeginDragDropSource()) {
@@ -201,9 +229,10 @@ void SceneTreePanel::DrawEntityNode(const EntityID entity) {
         }
     }
 
-    // Right-click selects the entity too, then opens its menu
+    // Right-click on a row outside the selection selects only it; on a
+    // selected row the selection stays (its menu will act on all of it)
     if (ImGui::BeginPopupContextItem()) {
-        m_selected = entity;
+        if (ImGui::IsWindowAppearing() && !m_selection.Contains(entity)) m_selection.Set(entity);
         DrawContextMenu(entity);
         ImGui::EndPopup();
     }
@@ -265,11 +294,27 @@ bool SceneTreePanel::DrawContextMenu(const EntityID entity) {
 }
 
 void SceneTreePanel::HandleShortcuts() {
-    if (!CanEdit() || m_selected == INVALID_ENTITY || m_renaming != INVALID_ENTITY) return;
+    if (!m_scene || m_renaming != INVALID_ENTITY) return;
     if (!ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) return;
     if (ImGui::GetIO().WantTextInput) return;
 
     const bool ctrl = ImGui::GetIO().KeyCtrl;
+
+    // Selecting works while playing too
+    if (ctrl && ImGui::IsKeyPressed(ImGuiKey_A, false)) {
+        std::vector<EntityID> all(m_scene->GetAllEntities(nullptr, 0));
+        all.resize(all.empty() ? 0 : m_scene->GetAllEntities(all.data(), static_cast<uint32_t>(all.size())));
+        m_selection.SetAll(all);
+        return;
+    }
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+        m_selection.Clear();
+        return;
+    }
+
+    const EntityID primary = m_selection.Primary();
+    if (!CanEdit() || primary == INVALID_ENTITY) return;
+
     Action action = Action::None;
     if (ImGui::IsKeyPressed(ImGuiKey_F2, false))                     action = Action::Rename;
     else if (ctrl && ImGui::IsKeyPressed(ImGuiKey_D, false))        action = Action::Duplicate;
@@ -277,7 +322,7 @@ void SceneTreePanel::HandleShortcuts() {
 
     if (action != Action::None) {
         m_pendingAction = action;
-        m_pendingTarget = m_selected;
+        m_pendingTarget = primary;
     }
 }
 
@@ -298,7 +343,7 @@ void SceneTreePanel::ApplyPendingAction() {
             const EntityID parent  = action == Action::CreateChild ? target : INVALID_ENTITY;
             const EntityID created = m_commands->CreateEntity("Entity", parent);
             if (created == INVALID_ENTITY) break;
-            m_selected = created;
+            m_selection.Set(created);
             // Start typing a name straight away
             m_renaming          = created;
             m_renameFocusNeeded = true;
@@ -313,32 +358,32 @@ void SceneTreePanel::ApplyPendingAction() {
             break;
 
         case Action::Duplicate:
-            if (const EntityID copy = m_commands->Duplicate(target); copy != INVALID_ENTITY) m_selected = copy;
+            if (const EntityID copy = m_commands->Duplicate(target); copy != INVALID_ENTITY) m_selection.Set(copy);
             break;
 
         case Action::AssignMesh:
             m_commands->SetMesh(target, m_pendingMesh); // adds nox.Mesh if the entity has none
             if (m_meshes) m_meshes->Request(m_pendingMesh);
-            m_selected       = target;
+            m_selection.Set(target);
             m_revealSelected = false; // it was just under the mouse
             break;
 
         case Action::AssignMaterial:
             if (m_commands->AssignMaterial(target, m_pendingMaterial)) {   // keeps the tint override
                 if (m_materials) m_materials->Request(m_pendingMaterial); // loaded at the next FlushPending
-                m_selected       = target;
+                m_selection.Set(target);
                 m_revealSelected = false;
             }
             break;
 
         case Action::Delete: {
-            // Clear the selection if it was inside the deleted subtree
-            if (SceneEdit::IsInSubtree(m_scene, target, m_selected)) m_selected = INVALID_ENTITY;
             if (SceneEdit::IsInSubtree(m_scene, target, m_renaming)) m_renaming = INVALID_ENTITY;
             char name[64];
             m_scene->GetEntityName(target, name, sizeof(name));
             if (const uint32_t deleted = m_commands->DeleteSubtree(target); deleted > 0)
                 Log::Info("Scene: deleted '{}' ({} entities)", name, deleted);
+            // Now, not at the next Tick: the Inspector draws after the tree
+            m_selection.Prune(m_scene);
             break;
         }
     }

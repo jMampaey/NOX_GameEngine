@@ -8,11 +8,24 @@
 #include "play_controller.hpp"
 #include "scene_document.hpp"
 #include "editor_commands.hpp"
+#include "selection.hpp"
 #include "types.hpp"
 
+#include <vector>
+
 // ── SceneTreePanel ─────────────────────────────────────────────────────────
-// Displays the scene hierarchy and manages the selected entity.
-// InspectorPanel reads the selection via GetSelected().
+// Displays the scene hierarchy and owns the editor's Selection (Multi-select):
+// the Scene view picks into it and the Inspector shows its primary.
+//
+// Selecting (Multi-select, step 2):
+//   Click             only that entity
+//   Ctrl+click        toggle it
+//   Shift+click       the rows between the primary and it, in visible order
+//   Ctrl+A            every entity            (Scene Tree focused)
+//   Escape            nothing                 (Scene Tree focused)
+//   Click empty space nothing (not with Ctrl / Shift held)
+// Right-click on a selected row keeps the selection; on another row it
+// selects only that row.
 //
 // Editing (Phase 14, Step 4) — right-click an entity, or the empty area:
 //   Create Empty            (empty area)   a new root
@@ -20,6 +33,8 @@
 //   Rename            F2                   inline text field; Enter keeps, Escape cancels
 //   Duplicate         Ctrl+D               the entity and its subtree (SceneEdit::Duplicate)
 //   Delete            Del                  the entity AND its subtree
+// Until step 4 of Multi-select these act on the primary (or the right-clicked
+// row) only.
 // Dropping one mesh from the Content Browser onto an entity assigns it
 // (adds nox.Mesh if missing) and selects the entity (Phase 18, Step 4); dropping
 // one material does the same for its material, keeping the entity's tint
@@ -43,16 +58,40 @@ public:
     void SetMaterialRegistry(MaterialRegistry* materials) { m_materials = materials; } // ...and a material
     void SetCommands(EditorCommands* commands) { m_commands = commands; }
 
+    // Drops entities that no longer exist from the selection (every frame,
+    // open or closed)
+    void Tick() override;
     void Draw() override;
-    [[nodiscard]] EntityID GetSelected() const { return m_selected; }
-    // Selection from outside the tree (picking in the Scene view, ...). The
-    // next Draw reveals it: every ancestor is expanded and the row is scrolled
-    // into view if it's off screen. Clicks inside the tree don't need that.
+
+    // The shared selection. Changes made through it directly are not
+    // revealed in the tree; use SetSelected / SelectAll for that.
+    [[nodiscard]] Selection&       GetSelection() { return m_selection; }
+    [[nodiscard]] const Selection& GetSelection() const { return m_selection; }
+
+    // The primary: what the Inspector shows and the gizmo moves
+    [[nodiscard]] EntityID GetSelected() const { return m_selection.Primary(); }
+    [[nodiscard]] size_t   SelectionCount() const { return m_selection.Count(); }
+
+    // Selection from outside the tree (picking in the Scene view, ...): only
+    // this entity, or nothing. The next Draw reveals it: every ancestor is
+    // expanded and the row is scrolled into view if it's off screen. Clicks
+    // inside the tree don't need that.
     void SetSelected(const EntityID& entity) {
-        m_selected       = entity;
+        m_selection.Set(entity);
         m_renaming       = INVALID_ENTITY;
         m_revealSelected = entity != INVALID_ENTITY;
     }
+
+    // Several entities from outside the tree (meshes dropped into the Scene
+    // view); the last one is primary and revealed
+    void SelectAll(const std::vector<EntityID>& entities) {
+        m_selection.SetAll(entities);
+        m_renaming       = INVALID_ENTITY;
+        m_revealSelected = !m_selection.IsEmpty();
+    }
+
+    // Reveals the primary on the next Draw (after a pick in the Scene view)
+    void RevealPrimary() { m_revealSelected = !m_selection.IsEmpty(); }
 
 private:
     enum class Action { None, CreateRoot, CreateChild, Rename, Duplicate, Delete, AssignMesh, AssignMaterial };
@@ -72,8 +111,17 @@ private:
     MaterialRegistry*     m_materials = nullptr;
     EditorCommands*       m_commands  = nullptr; // every edit (EditorCommands::onChanged marks the document dirty)
 
-    EntityID m_selected       = INVALID_ENTITY;
-    bool     m_revealSelected = false; // expand + scroll to m_selected on the next Draw
+    Selection m_selection;
+    bool      m_revealSelected = false; // expand + scroll to the primary on the next Draw
+
+    // Rows in the order they were drawn: this frame's (being filled) and the
+    // last complete frame's, which Shift+click ranges over
+    std::vector<EntityID> m_drawnRows;
+    std::vector<EntityID> m_visibleRows;
+
+    // The row the left button went down on; selected if it is released over
+    // the same row without dragging (works with Ctrl / Shift held)
+    EntityID m_pressedRow = INVALID_ENTITY;
 
     // Inline rename
     EntityID m_renaming          = INVALID_ENTITY;

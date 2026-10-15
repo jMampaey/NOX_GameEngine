@@ -37,6 +37,11 @@ void InspectorPanel::Draw() {
     if (!m_scene || selected == INVALID_ENTITY) {
         ImGui::TextDisabled("Nothing selected");
     } else {
+        // Multi-select: the Inspector shows the primary (the entity clicked
+        // last); editing every selected entity at once comes later
+        if (const size_t count = m_treePanel ? m_treePanel->SelectionCount() : 0; !m_locked && count > 1)
+            ImGui::TextDisabled("%zu entities selected - showing the last one clicked", count);
+
         char name[64];
         m_scene->GetEntityName(selected, name, sizeof(name));
         ImGui::AlignTextToFramePadding();

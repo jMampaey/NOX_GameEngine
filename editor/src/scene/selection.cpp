@@ -65,6 +65,23 @@ void Selection::SetAll(const std::vector<EntityID>& entities) {
     m_anchor  = m_primary;
 }
 
+void Selection::ClickRow(const EntityID entity, const bool ctrl, const bool shift,
+                         const std::vector<EntityID>& order) {
+    if (ctrl) Toggle(entity);
+    else if (shift) SelectRange(entity, order);
+    else Set(entity);
+}
+
+void Selection::Click(const EntityID entity, const bool ctrl, const bool shift) {
+    if (entity == INVALID_ENTITY) {
+        if (!ctrl && !shift) Clear();
+        return;
+    }
+    if (ctrl) Toggle(entity);
+    else if (shift) Add(entity);
+    else Set(entity);
+}
+
 bool Selection::Prune(IScene* scene) {
     if (!scene || m_entities.empty()) return false;
 
