@@ -88,6 +88,7 @@ target_sources(engine.tests PRIVATE
         systems/test_scene_edit.cpp
         systems/test_picking.cpp
         systems/test_selection_outline.cpp
+        systems/test_selection.cpp           # Multi-select: set / toggle / range / prune / top-most
         systems/test_component_edit.cpp
         systems/test_content_browser_model.cpp
         systems/test_asset_drag_drop.cpp
@@ -127,6 +128,7 @@ target_sources(engine.tests PRIVATE
         "${CMAKE_SOURCE_DIR}/editor/src/scene/gizmo_shapes.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/scene/light_gizmos.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/scene/camera_gizmos.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/scene/selection.cpp"   # Multi-select
 
         # engine sources under test (pure CPU code from a module)
         "${CMAKE_SOURCE_DIR}/engine/renderer/src/debug_text.cpp"
