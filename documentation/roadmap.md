@@ -59,29 +59,31 @@ Pick these up between larger items, or fold them into the item noted.
 
 | Decision | Choice | Why / rejected |
 |---|---|---|
-| Model | One `Selection` (`editor/src/scene/selection.hpp`, no ImGui) owned by `EditorUI` and shared by the Scene Tree, Scene view and Inspector: an ordered list of `EntityID`s plus a **primary** (the last one clicked). It replaces the tree's `m_selected` and the `getSelected` callbacks. | `EntityID`s like today: Play / Stop, opening a scene and undo of a delete already clear or rebuild the selection. UUIDs rejected for now: nothing has to survive those. |
-| Clicks | Click: only that entity. Ctrl+click: toggle it (in the tree and the viewport). Shift+click in the tree: the range between the primary and the clicked row, in visible tree order; in the viewport: add. Ctrl+A: every entity. Escape or a click on empty space: clear. | Unity / Unreal conventions. Box select in the viewport is left for later. |
+| Model | One `Selection` (`editor/src/scene/selection.hpp`, no ImGui) owned by the Scene Tree (`SceneTreePanel::GetSelection`) and shared with the Scene view (`getSelection`) and the Inspector: an ordered list of `EntityID`s plus a **primary** (the last one clicked). It replaces the tree's `m_selected`; `GetSelected()` / `getSelected` now return the primary. | `EntityID`s like today: Play / Stop, opening a scene and undo of a delete already clear or rebuild the selection. UUIDs rejected for now: nothing has to survive those. Owned by the tree rather than `EditorUI`: every existing `SetSelected` call keeps working. |
+| Clicks | Click: only that entity. Ctrl+click: toggle it (in the tree and the viewport). Shift+click in the tree: the range between the primary and the clicked row, in visible tree order; in the viewport: add. Ctrl+A: every entity. Escape or a click on empty space: clear (not with Ctrl / Shift held). In the viewport, a Ctrl / Shift click doesn't drill down from the primary: it takes the root (Alt: the hit). | Unity / Unreal conventions. Box select in the viewport is left for later. The tree tracks its own press / release: ImGui's TreeNode ignores clicks with modifiers held. |
 | Hierarchy | Operations act on the **top-most** selected entities: a child whose ancestor is also selected moves, deletes and duplicates with its parent, not twice. | |
-| Gizmo | Drawn at the primary. The primary's change becomes a world-space delta (`newWorld * inverse(oldWorld)`), applied to every other top-most entity, so the group moves, rotates and scales around the primary's pivot. One drag is one undo step (a composite of `SetComponent`s). | Pivot at the group's centre rejected for now: needs a pivot toggle and bounds; the primary is what Unity's *Pivot* mode does. |
+| Gizmo pivot | The average of the **top-most** selected entities' world positions (a selected child under a selected parent doesn't pull it twice). With one entity selected, that entity — single selection is unchanged. | Primary as pivot rejected: the handle sits on one corner of the group. Bounds centre rejected: needs mesh bounds, which lights and empties don't have. |
+| Gizmo orientation | World mode: world axes. Local mode: the primary's rotation. | |
+| Gizmo drag | The gizmo edits a virtual pivot transform; its change `newPivot * inverse(oldPivot)` is applied to every top-most entity's world matrix and turned back into local values with `Math::DecomposeTRS`, so the group moves, rotates around the centre and scales away from it. The pivot is fixed when the drag starts (no drift). One drag is one undo step (a composite of `SetComponent`s). | |
 | Inspector | Shows the primary, with "N entities selected" above it. | Editing a field on every selected entity at once is left for later. |
 | Overlays | The outline covers every selected entity and its children (one `DrawOutline`); every selected billboard uses the selection tint; every selected light / camera shows its gizmo shape. | |
-| Commands | Delete, Duplicate and drag-reparent in the tree work on the selection, each one undo step (composite). Duplicate selects the copies. Selecting is not an undo step. | |
+| Commands | Delete, Duplicate and drag-to-reparent in the tree work on the selection, each one undo step (composite). Duplicate selects the copies. Reparenting keeps world transforms (Unity, Unreal); dropping on empty tree space makes roots. Selecting is not an undo step. | Drag-to-reparent is new: the tree had none. |
 | Stale entries | Entities that no longer exist are dropped from the selection every frame (`Selection::Prune`); if the primary goes, the last remaining entry becomes primary. | |
 
 ### Steps
 
 Each step leaves a working editor.
 
-1. **`Selection` class.** Set / toggle / range / clear / prune, primary, top-most.
+1. **`Selection` class.** Set / toggle / range / clear / prune, primary, top-most. *(done)*
    *Tests:* toggle and primary, range in tree order, prune of deleted entities, top-most drops descendants, clear.
-2. **Wiring.** Tree, Scene view picking and Inspector use the shared `Selection`; Ctrl / Shift clicks; Ctrl+A; the Inspector's count line. Everything that took one entity uses the primary.
+2. **Wiring.** Tree, Scene view picking and Inspector use the shared `Selection`; Ctrl / Shift clicks; Ctrl+A; the Inspector's count line. Everything that took one entity uses the primary. *(done)*
    *Tests:* picking with modifiers updates the selection; Play / Stop and opening a scene clear it.
-3. **Overlays.** Outline, billboard tint and gizmo shapes for every selected entity.
+3. **Overlays.** Outline, billboard tint and gizmo shapes for every selected entity. *(done)*
    *Tests:* the outline gets every selected entity and child once; selected billboards get the selection tint.
-4. **Delete, Duplicate, reparent.** On the top-most selected entities, one undo step each; Duplicate selects the copies.
-   *Tests:* one undo restores all; a selected parent and child are deleted / duplicated once; undo / redo keep UUIDs.
-5. **Gizmo on the group.** The primary's delta applied to the others, one undo step per drag.
-   *Tests:* the delta maths (move, rotate around the primary, scale), children of a moved parent untouched, one undo step.
+4. **Delete, Duplicate, reparent.** On the top-most selected entities, one undo step each; Duplicate selects the copies; drag rows onto a row (or empty space) to reparent, keeping world transforms.
+   *Tests:* one undo restores all, in the original sibling order; a selected parent and child are deleted / duplicated once; undo / redo keep UUIDs; reparent keeps world positions, refuses a drop into its own subtree, and undoes exactly.
+5. **Gizmo on the group.** The gizmo at the average of the top-most selected entities; its change applied to every one of them, one undo step per drag.
+   *Tests:* the pivot (average, top-most only); the delta maths (move, rotate around the centre, scale away from it); children of a moved parent untouched; one undo step.
 
 **Done when:** a mixed selection can be moved, rotated, deleted, duplicated and undone in one step each, and every view shows the whole selection.
 
@@ -215,3 +217,4 @@ Not scheduled yet; ideas that would help the engine and the hack-and-slash game.
 | CI step for `nox docs` | Fail the build on undocumented public API, like `/analyze` | Any time |
 | Remap entity references inside a duplicated subtree | A duplicated camera still follows the original target | With Prefabs |
 | Render interpolation for fixed-step bodies and characters | Smooth motion at frame rates above the physics rate | If 60 Hz steps look stuttery |
+| Viewport box select, multi-entity Inspector editing, pivot toggle (centre / primary) | Rounds off Multi-select | After Multi-select |

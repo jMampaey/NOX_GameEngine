@@ -107,6 +107,27 @@ public:
     // of a new subtree.
     bool RecordCreated(const std::vector<EntityID>& roots, std::string label);
 
+    // ── Several entities at once (Multi-select, step 4) ────────────────────
+    // Each is one undo step. Entries whose ancestor is also in the list are
+    // dropped first (they go along with it), as are invalid entries and
+    // duplicates. One entity gives the same label as the single-entity call.
+
+    // Deletes every subtree. Undo puts them all back at their places among
+    // their siblings, with the same UUIDs. Returns the number of entities deleted.
+    uint32_t DeleteSubtrees(const std::vector<EntityID>& roots);
+
+    // Copies every subtree (new UUIDs), each copy after its original's
+    // siblings, in the order given. Returns the copies (empty on failure).
+    std::vector<EntityID> DuplicateAll(const std::vector<EntityID>& roots);
+
+    // Moves the entities under `newParent` (INVALID_ENTITY: make them roots),
+    // as its last children in the order given, keeping their world
+    // transforms. Skipped: `newParent` itself, any entity `newParent` is
+    // inside of (a drop into its own subtree), and entities already directly
+    // under it. Undo puts every one back with its old parent, place among
+    // its siblings and local transform. Returns how many moved.
+    uint32_t Reparent(const std::vector<EntityID>& entities, EntityID newParent);
+
     // ── Material assets (Step 5) ───────────────────────────────────────────
 
     // Applies `data` to the material through the MaterialEditor (live, the
@@ -141,6 +162,10 @@ private:
     // the entity has none (Add + Set in one step)
     bool SetAssetField(EntityID entity, const char* component, const char* field, const AssetID& value,
                        std::string label);
+
+    // The valid, distinct entries without an ancestor in the list, in the
+    // order given
+    [[nodiscard]] std::vector<EntityID> TopMostOf(const std::vector<EntityID>& entities) const;
 
     IScene*    m_scene = nullptr;
     UndoStack* m_stack = nullptr;
@@ -296,6 +321,48 @@ namespace EditCommands {
         std::string m_before;
         std::string m_after;
         std::string m_label;
+    };
+
+    // Moves entities to new parents (Multi-select, step 4). Each move keeps
+    // the entity's local transform before and after; the children order of
+    // every parent involved (old and new, INVALID_ENTITY_UUID for the roots)
+    // is kept as a list of UUIDs before the move and, after the first
+    // Execute, after it. Undo and redo put back the parents, the local
+    // transforms and those orders exactly. Fails cleanly when an entity or a
+    // parent no longer exists.
+    class Reparent final : public ICommand {
+    public:
+        struct Move {
+            EntityUUID entity;
+            EntityUUID oldParent; // INVALID_ENTITY_UUID: was a root
+            EntityUUID newParent; // INVALID_ENTITY_UUID: becomes a root
+            vec3       oldPosition, oldRotation, oldScale; // local
+            vec3       newPosition, newRotation, newScale; // local, under the new parent
+        };
+
+        struct ChildOrder {
+            EntityUUID              parent; // INVALID_ENTITY_UUID: the roots
+            std::vector<EntityUUID> children;
+        };
+
+        // beforeOrders: the children of every parent involved, as they are now
+        Reparent(IScene& scene, std::vector<Move> moves, std::vector<ChildOrder> beforeOrders, std::string label);
+
+        bool Execute() override;
+        bool Undo() override;
+        [[nodiscard]] std::string Label() const override { return m_label; }
+        [[nodiscard]] size_t SizeBytes() const override;
+
+    private:
+        bool ApplyParents(bool forward) const;
+        bool ApplyOrders(const std::vector<ChildOrder>& orders) const;
+        [[nodiscard]] std::vector<ChildOrder> CaptureOrders() const;
+
+        IScene&                 m_scene;
+        std::vector<Move>       m_moves;
+        std::vector<ChildOrder> m_before;
+        std::vector<ChildOrder> m_after; // filled by the first Execute
+        std::string             m_label;
     };
 
     // A material asset's data before and after, applied through the

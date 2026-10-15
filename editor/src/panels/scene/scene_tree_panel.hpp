@@ -33,8 +33,14 @@
 //   Rename            F2                   inline text field; Enter keeps, Escape cancels
 //   Duplicate         Ctrl+D               the entity and its subtree (SceneEdit::Duplicate)
 //   Delete            Del                  the entity AND its subtree
-// Until step 4 of Multi-select these act on the primary (or the right-clicked
-// row) only.
+// Duplicate and Delete act on the whole selection (Multi-select, step 4) —
+// its top-most entities, one undo step — unless the menu was opened on an
+// unselected row. Duplicate selects the copies. Rename and Create Child stay
+// single-entity.
+// Reparent (Multi-select, step 4): drag a row onto another row to move it
+// (with the rest of the selection, if it is selected) under that entity, or
+// onto empty space to make it a root. World transforms are kept; a drop into
+// its own subtree does nothing. One undo step.
 // Dropping one mesh from the Content Browser onto an entity assigns it
 // (adds nox.Mesh if missing) and selects the entity (Phase 18, Step 4); dropping
 // one material does the same for its material, keeping the entity's tint
@@ -94,7 +100,15 @@ public:
     void RevealPrimary() { m_revealSelected = !m_selection.IsEmpty(); }
 
 private:
-    enum class Action { None, CreateRoot, CreateChild, Rename, Duplicate, Delete, AssignMesh, AssignMaterial };
+    enum class Action { None, CreateRoot, CreateChild, Rename, Duplicate, Delete, AssignMesh, AssignMaterial, Reparent };
+
+    // What Delete / Duplicate act on: the whole selection when `target` is
+    // part of it, else only `target` (a right-click on an unselected row)
+    [[nodiscard]] std::vector<EntityID> TargetsFor(EntityID target) const;
+
+    // An entity row dropped on `newParent` (INVALID_ENTITY: empty space,
+    // make roots): the selection if the dragged row is in it, else that row
+    void QueueReparent(const EntityUUID& dragged, EntityID newParent);
 
     void DrawEntityNode(EntityID entity);
     void DrawRenameField(EntityID entity);
@@ -133,6 +147,7 @@ private:
     EntityID m_pendingTarget = INVALID_ENTITY;
     AssetID  m_pendingMesh;    // AssignMesh
     AssetID  m_pendingMaterial; // AssignMaterial
+    std::vector<EntityID> m_pendingMoving; // Reparent: the entities to move (m_pendingTarget: the new parent)
 
     AssetDragPayload m_dropScratch; // a delivered drop is copied here
 };

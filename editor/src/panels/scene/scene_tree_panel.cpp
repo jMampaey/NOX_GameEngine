@@ -8,7 +8,10 @@
 #include "component_registry.hpp"
 
 #include <imgui.h>
+#include <imgui_internal.h> // BeginDragDropTargetCustom: dropping a row on empty space
+#include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <format>
 #include <string>
 #include <vector>
@@ -107,6 +110,21 @@ void SceneTreePanel::Draw() {
 
     // The rows Shift+click ranges over next frame
     m_visibleRows.swap(m_drawnRows);
+
+    // A row dropped on empty space: make it a root. The whole window is the
+    // target; a row is smaller, so a drop on a row goes to the row instead
+    if (CanEdit()) {
+        const ImGuiWindow* window = ImGui::GetCurrentWindow();
+        if (ImGui::BeginDragDropTargetCustom(window->InnerRect, ImGui::GetID("##tree_root_drop"))) {
+            if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(kEntityPayloadType);
+                payload && payload->DataSize == sizeof(EntityDragPayload)) {
+                EntityDragPayload dragged;
+                std::memcpy(&dragged, payload->Data, sizeof(dragged));
+                QueueReparent(dragged.uuid, INVALID_ENTITY);
+            }
+            ImGui::EndDragDropTarget();
+        }
+    }
 
     // Click on empty space: deselect (kept while Ctrl / Shift is held).
     // Right-click on empty space: create a root.
@@ -227,6 +245,18 @@ void SceneTreePanel::DrawEntityNode(const EntityID entity) {
             m_pendingAction = Action::AssignMaterial;
             m_pendingTarget = entity;
         }
+    }
+
+    // Another row dropped on this one: move it (and the selection with it)
+    // under this entity (Multi-select, step 4)
+    if (!renaming && CanEdit() && ImGui::BeginDragDropTarget()) {
+        if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(kEntityPayloadType);
+            payload && payload->DataSize == sizeof(EntityDragPayload)) {
+            EntityDragPayload dragged;
+            std::memcpy(&dragged, payload->Data, sizeof(dragged));
+            QueueReparent(dragged.uuid, entity);
+        }
+        ImGui::EndDragDropTarget();
     }
 
     // Right-click on a row outside the selection selects only it; on a
@@ -357,9 +387,22 @@ void SceneTreePanel::ApplyPendingAction() {
             m_scene->GetEntityName(target, m_renameBuffer, sizeof(m_renameBuffer));
             break;
 
-        case Action::Duplicate:
-            if (const EntityID copy = m_commands->Duplicate(target); copy != INVALID_ENTITY) m_selection.Set(copy);
+        case Action::Duplicate: {
+            // The copies become the selection (the last one primary)
+            const std::vector<EntityID> copies = m_commands->DuplicateAll(TargetsFor(target));
+            if (!copies.empty()) m_selection.SetAll(copies);
             break;
+        }
+
+        case Action::Reparent: {
+            const std::vector<EntityID> moving = std::move(m_pendingMoving);
+            m_pendingMoving.clear();
+            if (m_commands->Reparent(moving, target) > 0) {
+                // Show where they went: the new parent is opened to the primary
+                if (!m_selection.IsEmpty()) m_revealSelected = true;
+            }
+            break;
+        }
 
         case Action::AssignMesh:
             m_commands->SetMesh(target, m_pendingMesh); // adds nox.Mesh if the entity has none
@@ -377,14 +420,32 @@ void SceneTreePanel::ApplyPendingAction() {
             break;
 
         case Action::Delete: {
-            if (SceneEdit::IsInSubtree(m_scene, target, m_renaming)) m_renaming = INVALID_ENTITY;
+            const std::vector<EntityID> targets = TargetsFor(target);
+            for (const EntityID t : targets)
+                if (SceneEdit::IsInSubtree(m_scene, t, m_renaming)) m_renaming = INVALID_ENTITY;
             char name[64];
             m_scene->GetEntityName(target, name, sizeof(name));
-            if (const uint32_t deleted = m_commands->DeleteSubtree(target); deleted > 0)
-                Log::Info("Scene: deleted '{}' ({} entities)", name, deleted);
+            if (const uint32_t deleted = m_commands->DeleteSubtrees(targets); deleted > 0) {
+                if (targets.size() == 1) Log::Info("Scene: deleted '{}' ({} entities)", name, deleted);
+                else Log::Info("Scene: deleted {} selected subtrees ({} entities)", targets.size(), deleted);
+            }
             // Now, not at the next Tick: the Inspector draws after the tree
             m_selection.Prune(m_scene);
             break;
         }
     }
+}
+
+std::vector<EntityID> SceneTreePanel::TargetsFor(const EntityID target) const {
+    // EditorCommands drops the ones under another selected entity
+    if (m_selection.Contains(target)) return m_selection.Entities();
+    return {target};
+}
+
+void SceneTreePanel::QueueReparent(const EntityUUID& dragged, const EntityID newParent) {
+    const EntityID entity = m_scene ? m_scene->FindEntityByUUID(dragged) : INVALID_ENTITY;
+    if (entity == INVALID_ENTITY || entity == newParent) return;
+    m_pendingMoving = m_selection.Contains(entity) ? m_selection.Entities() : std::vector<EntityID>{entity};
+    m_pendingAction = Action::Reparent;
+    m_pendingTarget = newParent;
 }

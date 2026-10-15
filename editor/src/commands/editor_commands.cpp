@@ -2,8 +2,10 @@
 #include "component_edit.hpp"
 #include "scene_edit.hpp"
 #include "scene_serializer.hpp"
+#include "math.hpp"
 #include "log.hpp"
 
+#include <algorithm>
 #include <cstring>
 #include <memory>
 #include <utility>
@@ -31,6 +33,23 @@ std::vector<EntityID> Siblings(IScene& scene, const EntityID parent) {
         if (count > 0) scene.GetChildren(parent, result.data(), count, &count);
     }
     return result;
+}
+
+// Position of `entity` among its siblings
+uint32_t RankOf(IScene& scene, const EntityID entity) {
+    const std::vector<EntityID> siblings = Siblings(scene, scene.GetParent(entity));
+    for (uint32_t i = 0; i < siblings.size(); ++i)
+        if (siblings[i] == entity) return i;
+    return 0;
+}
+
+// The entity for a parent UUID (INVALID_ENTITY_UUID: the roots). False if the
+// UUID is valid but its entity no longer exists
+bool ResolveParent(IScene& scene, const EntityUUID& uuid, EntityID* out) {
+    *out = INVALID_ENTITY;
+    if (!uuid.IsValid()) return true;
+    *out = scene.FindEntityByUUID(uuid);
+    return *out != INVALID_ENTITY;
 }
 
 } // namespace
@@ -234,6 +253,94 @@ bool Rename::Apply(const std::string& name) const {
 
 size_t Rename::SizeBytes() const { return sizeof(*this) + m_before.size() + m_after.size() + m_label.size(); }
 
+// ── Reparent (Multi-select, step 4) ────────────────────────────────────────
+
+Reparent::Reparent(IScene& scene, std::vector<Move> moves, std::vector<ChildOrder> beforeOrders, std::string label)
+    : m_scene(scene), m_moves(std::move(moves)), m_before(std::move(beforeOrders)), m_label(std::move(label)) {}
+
+bool Reparent::ApplyParents(const bool forward) const {
+    for (const Move& move : m_moves) {
+        const EntityID entity = m_scene.FindEntityByUUID(move.entity);
+        EntityID       parent = INVALID_ENTITY;
+        if (entity == INVALID_ENTITY || !ResolveParent(m_scene, forward ? move.newParent : move.oldParent, &parent))
+            return false;
+        m_scene.SetParent(entity, parent);
+        m_scene.SetLocalPosition(entity, forward ? move.newPosition : move.oldPosition);
+        m_scene.SetLocalRotation(entity, forward ? move.newRotation : move.oldRotation);
+        m_scene.SetLocalScale(entity, forward ? move.newScale : move.oldScale);
+    }
+    return true;
+}
+
+bool Reparent::ApplyOrders(const std::vector<ChildOrder>& orders) const {
+    for (const ChildOrder& order : orders) {
+        EntityID parent = INVALID_ENTITY;
+        if (!ResolveParent(m_scene, order.parent, &parent)) return false;
+        uint32_t rank = 0;
+        for (const EntityUUID& uuid : order.children) {
+            const EntityID child = m_scene.FindEntityByUUID(uuid);
+            if (child == INVALID_ENTITY || m_scene.GetParent(child) != parent) continue;
+            m_scene.SetSiblingOrder(child, rank++);
+        }
+    }
+    return true;
+}
+
+std::vector<Reparent::ChildOrder> Reparent::CaptureOrders() const {
+    std::vector<ChildOrder> orders;
+    for (const ChildOrder& before : m_before) {
+        EntityID parent = INVALID_ENTITY;
+        if (!ResolveParent(m_scene, before.parent, &parent)) continue;
+        ChildOrder now{before.parent, {}};
+        for (const EntityID child : Siblings(m_scene, parent)) now.children.push_back(m_scene.GetEntityUUID(child));
+        orders.push_back(std::move(now));
+    }
+    return orders;
+}
+
+bool Reparent::Execute() {
+    if (!ApplyParents(true)) {
+        ApplyParents(false); // what moved goes back; the step fails
+        ApplyOrders(m_before);
+        return false;
+    }
+    if (!m_after.empty()) return ApplyOrders(m_after);
+
+    // First run: the moved entities become the new parents' last children,
+    // in the order given; every parent involved is renumbered without gaps.
+    // That result is what redo puts back.
+    std::vector<ChildOrder> orders = CaptureOrders();
+    for (ChildOrder& order : orders) {
+        std::vector<EntityUUID> moved;
+        for (const Move& move : m_moves)
+            if (move.newParent == order.parent) moved.push_back(move.entity);
+        if (moved.empty()) continue;
+        std::erase_if(order.children, [&](const EntityUUID& uuid) {
+            return std::find(moved.begin(), moved.end(), uuid) != moved.end();
+        });
+        order.children.insert(order.children.end(), moved.begin(), moved.end());
+    }
+    if (!ApplyOrders(orders)) return false;
+    m_after = std::move(orders);
+    return true;
+}
+
+bool Reparent::Undo() {
+    if (!ApplyParents(false)) {
+        ApplyParents(true);
+        ApplyOrders(m_after);
+        return false;
+    }
+    return ApplyOrders(m_before);
+}
+
+size_t Reparent::SizeBytes() const {
+    size_t bytes = sizeof(*this) + m_label.size() + m_moves.size() * sizeof(Move);
+    for (const ChildOrder& order : m_before) bytes += sizeof(order) + order.children.size() * sizeof(EntityUUID);
+    for (const ChildOrder& order : m_after) bytes += sizeof(order) + order.children.size() * sizeof(EntityUUID);
+    return bytes;
+}
+
 // ── EditMaterial ───────────────────────────────────────────────────────────
 
 EditMaterial::EditMaterial(MaterialEditor& editor, const AssetID& id, const MaterialData& before,
@@ -399,6 +506,19 @@ namespace {
 std::string Quoted(IScene& scene, const EntityID entity) {
     return "\"" + EditCommands::EntityName(scene, entity) + "\"";
 }
+
+// Entities in a subtree, the root included
+uint32_t CountSubtree(IScene& scene, const EntityID root) {
+    uint32_t              count   = 0;
+    std::vector<EntityID> pending = {root};
+    while (!pending.empty()) {
+        const EntityID e = pending.back();
+        pending.pop_back();
+        ++count;
+        for (const EntityID child : Siblings(scene, e)) pending.push_back(child);
+    }
+    return count;
+}
 } // namespace
 
 EntityID EditorCommands::CreateEntity(const char* name, const EntityID parent) {
@@ -427,14 +547,7 @@ uint32_t EditorCommands::DeleteSubtree(const EntityID entity) {
     if (!m_scene || !m_scene->GetEntityUUID(entity).IsValid()) return 0;
 
     // Counted first: the command deletes them
-    uint32_t              count   = 0;
-    std::vector<EntityID> pending = {entity};
-    while (!pending.empty()) {
-        const EntityID e = pending.back();
-        pending.pop_back();
-        ++count;
-        for (const EntityID child : Siblings(*m_scene, e)) pending.push_back(child);
-    }
+    const uint32_t count = CountSubtree(*m_scene, entity);
 
     auto command = std::make_unique<EditCommands::Subtree>(*m_scene, entity, EditCommands::Subtree::Kind::Delete,
                                                            "Delete " + Quoted(*m_scene, entity), false);
@@ -506,6 +619,132 @@ bool EditorCommands::RecordCreated(const std::vector<EntityID>& roots, std::stri
         group->Add(std::move(created));
     }
     return Run(std::move(group));
+}
+
+// ── Several entities at once (Multi-select, step 4) ────────────────────────
+
+std::vector<EntityID> EditorCommands::TopMostOf(const std::vector<EntityID>& entities) const {
+    std::vector<EntityID> result;
+    if (!m_scene) return result;
+    const auto listed = [&](const EntityID e) { return std::find(entities.begin(), entities.end(), e) != entities.end(); };
+    for (const EntityID entity : entities) {
+        if (!m_scene->GetEntityUUID(entity).IsValid()) continue;
+        if (std::find(result.begin(), result.end(), entity) != result.end()) continue;
+        bool covered = false;
+        for (EntityID p = m_scene->GetParent(entity); p != INVALID_ENTITY && !covered; p = m_scene->GetParent(p))
+            covered = listed(p);
+        if (!covered) result.push_back(entity);
+    }
+    return result;
+}
+
+uint32_t EditorCommands::DeleteSubtrees(const std::vector<EntityID>& roots) {
+    std::vector<EntityID> top = TopMostOf(roots);
+    if (top.empty()) return 0;
+    if (top.size() == 1) return DeleteSubtree(top.front());
+
+    uint32_t count = 0;
+    for (const EntityID root : top) count += CountSubtree(*m_scene, root);
+
+    // Deleted from the last sibling place to the first, so the undo (which
+    // runs the other way) puts each one back at a place that already exists:
+    // two siblings at places 1 and 3 come back as 1, then 3
+    std::stable_sort(top.begin(), top.end(), [this](const EntityID a, const EntityID b) {
+        return RankOf(*m_scene, a) > RankOf(*m_scene, b);
+    });
+
+    const std::string label = "Delete " + std::to_string(top.size()) + " entities";
+    auto              group = std::make_unique<EditCommands::Composite>(label);
+    for (const EntityID root : top) { // all captured before any is deleted
+        auto command = std::make_unique<EditCommands::Subtree>(*m_scene, root, EditCommands::Subtree::Kind::Delete,
+                                                               label, false);
+        if (!command->Valid()) return 0;
+        group->Add(std::move(command));
+    }
+    return Run(std::move(group)) ? count : 0;
+}
+
+std::vector<EntityID> EditorCommands::DuplicateAll(const std::vector<EntityID>& roots) {
+    const std::vector<EntityID> top = TopMostOf(roots);
+    if (top.empty()) return {};
+    if (top.size() == 1) {
+        const EntityID copy = Duplicate(top.front());
+        return copy != INVALID_ENTITY ? std::vector<EntityID>{copy} : std::vector<EntityID>{};
+    }
+
+    std::vector<EntityID> copies;
+    for (const EntityID original : top) {
+        const EntityID copy = SceneEdit::Duplicate(m_scene, original); // new UUIDs
+        if (copy == INVALID_ENTITY) {
+            for (const EntityID made : copies) SceneEdit::DeleteSubtree(m_scene, made);
+            return {};
+        }
+        copies.push_back(copy);
+    }
+    if (!RecordCreated(copies, "Duplicate " + std::to_string(top.size()) + " entities")) {
+        for (const EntityID made : copies) SceneEdit::DeleteSubtree(m_scene, made);
+        return {};
+    }
+    return copies;
+}
+
+uint32_t EditorCommands::Reparent(const std::vector<EntityID>& entities, const EntityID newParent) {
+    if (!m_scene) return 0;
+    if (newParent != INVALID_ENTITY && !m_scene->GetEntityUUID(newParent).IsValid()) return 0;
+
+    std::vector<EntityID> moving;
+    for (const EntityID entity : TopMostOf(entities)) {
+        if (entity == newParent) continue;
+        if (newParent != INVALID_ENTITY && SceneEdit::IsInSubtree(m_scene, entity, newParent)) continue; // own subtree
+        if (m_scene->GetParent(entity) == newParent) continue;                                          // already there
+        moving.push_back(entity);
+    }
+    if (moving.empty()) return 0;
+
+    // World transforms are kept: local = world * inverse(new parent's world)
+    mat4 parentWorld = Math::Identity();
+    if (newParent != INVALID_ENTITY) m_scene->GetWorldTransform(newParent, &parentWorld);
+    const mat4       toLocal         = Math::Inverse(parentWorld);
+    const EntityUUID newParentUUID   = newParent != INVALID_ENTITY ? m_scene->GetEntityUUID(newParent)
+                                                                   : INVALID_ENTITY_UUID;
+
+    std::vector<EditCommands::Reparent::Move> moves;
+    std::vector<EntityUUID>                   parents = {newParentUUID};
+    for (const EntityID entity : moving) {
+        EditCommands::Reparent::Move move;
+        move.entity                = m_scene->GetEntityUUID(entity);
+        const EntityID oldParent   = m_scene->GetParent(entity);
+        move.oldParent             = oldParent != INVALID_ENTITY ? m_scene->GetEntityUUID(oldParent)
+                                                                 : INVALID_ENTITY_UUID;
+        move.newParent             = newParentUUID;
+        m_scene->GetLocalTransform(entity, &move.oldPosition, &move.oldRotation, &move.oldScale);
+
+        mat4 world;
+        m_scene->GetWorldTransform(entity, &world);
+        Math::DecomposeTRS(Math::MatMul(world, toLocal), &move.newPosition, &move.newRotation, &move.newScale);
+
+        if (std::find(parents.begin(), parents.end(), move.oldParent) == parents.end())
+            parents.push_back(move.oldParent);
+        moves.push_back(move);
+    }
+
+    // The children of every parent involved, as they are now
+    std::vector<EditCommands::Reparent::ChildOrder> before;
+    for (const EntityUUID& parentUUID : parents) {
+        EditCommands::Reparent::ChildOrder order{parentUUID, {}};
+        const EntityID parent = parentUUID.IsValid() ? m_scene->FindEntityByUUID(parentUUID) : INVALID_ENTITY;
+        for (const EntityID child : Siblings(*m_scene, parent)) order.children.push_back(m_scene->GetEntityUUID(child));
+        before.push_back(std::move(order));
+    }
+
+    std::string target = newParent != INVALID_ENTITY ? "under " + Quoted(*m_scene, newParent) : "to the top level";
+    std::string label  = moving.size() == 1 ? "Move " + Quoted(*m_scene, moving.front()) + " " + target
+                                            : "Move " + std::to_string(moving.size()) + " entities " + target;
+    const auto  count  = static_cast<uint32_t>(moving.size());
+    return Run(std::make_unique<EditCommands::Reparent>(*m_scene, std::move(moves), std::move(before),
+                                                        std::move(label)))
+               ? count
+               : 0;
 }
 
 UndoStack::Result EditorCommands::Undo() {
