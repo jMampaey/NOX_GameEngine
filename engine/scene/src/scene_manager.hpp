@@ -155,6 +155,10 @@ private:
     void RemoveAllGenericComponents(EntityID entity);
     void ClearPools();
 
+    // The children of `parent` (INVALID_ENTITY: the roots) in sibling order:
+    // the first `capacity` into `outBuffer` (if not null). Returns the total.
+    uint32_t ChildrenInOrder(EntityID parent, EntityID* outBuffer, uint32_t capacity);
+
     mat4 LocalTransform(EntityID entity);
     uint32_t GetSiblingCount(EntityID parent);
 };

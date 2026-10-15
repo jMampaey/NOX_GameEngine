@@ -6,7 +6,13 @@
 
 namespace nox::editor::Gizmos {
 
-    void AppendCameraShape(IScene* scene, const EntityID entity, const mat4& world, std::vector<GizmoShape>& out) {
+    float FrustumAspect(const float aspect) {
+        return std::isfinite(aspect) && aspect >= kMinFrustumAspect && aspect <= kMaxFrustumAspect ? aspect
+                                                                                                    : kFrustumAspect;
+    }
+
+    void AppendCameraShape(IScene* scene, const EntityID entity, const mat4& world, const float aspect,
+                           std::vector<GizmoShape>& out) {
         CameraDesc camera;
         if (!scene || !scene->GetCamera(entity, &camera)) return;
 
@@ -22,6 +28,7 @@ namespace nox::editor::Gizmos {
         shape.right       = Math::Normalize(Math::Cross(shape.forward, axisY));
         shape.up          = Math::Cross(shape.right, shape.forward);
         shape.fovYDegrees = camera.fovYDegrees;
+        shape.aspect      = FrustumAspect(aspect);
         shape.distance    = camera.farPlane > 0.f && camera.farPlane < kFrustumDistance ? camera.farPlane
                                                                                         : kFrustumDistance;
         if (Math::LengthSquared(shape.forward) > 0.5f) out.push_back(shape); // not with a zero scale
@@ -31,7 +38,7 @@ namespace nox::editor::Gizmos {
         constexpr float kDegToRad = 3.14159265358979f / 180.f;
         const float     d         = frustum.distance;
         const float     halfH     = d * std::tan(frustum.fovYDegrees * 0.5f * kDegToRad);
-        const float     halfW     = halfH * kFrustumAspect;
+        const float     halfW     = halfH * FrustumAspect(frustum.aspect);
         const vec3      c         = frustum.origin + frustum.forward * d;
         const vec3      tl        = c + frustum.up * halfH - frustum.right * halfW;
         const vec3      tr        = c + frustum.up * halfH + frustum.right * halfW;

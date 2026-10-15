@@ -21,10 +21,11 @@
 /// Called by the scripting module after the new game.dll's Init has
 /// registered its components.
 ///
-/// @todo confirm: the old comment said values are lost here "for now" and
-/// that Step 6 would replace this with a save/restore that matches fields by
-/// name. IScripting's BeforeUnloadCallback suggests Step 6 is done. Update or
-/// drop this note.
+/// A safety net, normally finding nothing: before the old game.dll unloads,
+/// the host's snapshot (SceneSerializer::SnapshotComponents) already removes
+/// every game type, and RestoreComponents brings the values back by field
+/// name. This catches a host that reloads without that snapshot (and tests);
+/// what it drops is lost.
 ///
 /// @param scene    Scene to clean up.
 /// @param registry Registry holding the new layouts.

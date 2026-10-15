@@ -1,6 +1,7 @@
 #include "d3d12_renderer.hpp"
 
 #include "color_math.hpp"
+#include "debug_line_budget.hpp"
 #include "math.hpp"
 
 #include <cmath>
@@ -2292,12 +2293,8 @@ void D3D12Renderer::DrawDebugLines(const vec3* points, uint32_t pointCount, cons
     vec3* dst = m_debugLineMapped[m_frameIndex];
     if (!dst) return;
 
-    pointCount &= ~1u; // whole segments only
-    if (pointCount == 0) return;
-
-    // Clamp to the remaining per-frame budget (keep it even)
-    const uint32_t remaining = MAX_DEBUG_LINE_VERTS - m_debugLineUsed;
-    if (pointCount > remaining) pointCount = remaining & ~1u;
+    // Whole segments only, cut to the remaining per-frame budget (debug_line_budget.hpp)
+    pointCount = nox::render::DebugLinePointsToDraw(pointCount, m_debugLineUsed, MAX_DEBUG_LINE_VERTS);
     if (pointCount == 0) return;
 
     memcpy(dst + m_debugLineUsed, points, pointCount * sizeof(vec3));

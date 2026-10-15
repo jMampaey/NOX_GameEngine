@@ -87,26 +87,30 @@ void SceneManager::SetParent(const EntityID child, const EntityID newParent) {
     if (auto* node = m_registry.GetComponent<SceneNodeComponent>(child)) node->parent = newParent;
 }
 
+uint32_t SceneManager::ChildrenInOrder(const EntityID parent, EntityID* outBuffer, const uint32_t capacity) {
+    // Every child first, then sorted, then copied: with a small buffer the
+    // first `capacity` in sibling order are written, not whichever came first
+    thread_local std::vector<EntityID> found; // reused: no allocation once grown
+    found.clear();
+    for (const auto view = m_registry.Raw().view<SceneNodeComponent>(); const auto e : view)
+        if (view.get<SceneNodeComponent>(e).parent == parent) found.push_back(static_cast<EntityID>(e));
+
+    const auto total = static_cast<uint32_t>(found.size());
+    if (!outBuffer) return total;
+
+    std::sort(found.begin(), found.end(), [&](const EntityID a, const EntityID b) {
+        return m_registry.GetComponent<SceneNodeComponent>(a)->order <
+               m_registry.GetComponent<SceneNodeComponent>(b)->order;
+    });
+    const uint32_t written = total < capacity ? total : capacity;
+    std::copy_n(found.begin(), written, outBuffer);
+    return total;
+}
+
 void SceneManager::GetChildren(const EntityID entity, EntityID* outBuffer, const uint32_t capacity,
                                uint32_t* outCount) {
-    uint32_t count = 0;
-
-    for (const auto view = m_registry.Raw().view<SceneNodeComponent>(); auto e: view) {
-        if (const auto& [name, parent, order] = view.get<SceneNodeComponent>(e); parent == entity) {
-            if (outBuffer && count < capacity) outBuffer[count] = static_cast<EntityID>(e);
-            ++count;
-        }
-    }
-
-    const uint32_t written = count < capacity ? count : capacity;
-    if (outBuffer && written > 0)
-        std::sort(outBuffer, outBuffer + written, [&](EntityID a, EntityID b) {
-            const auto* na = m_registry.GetComponent<SceneNodeComponent>(a);
-            const auto* nb = m_registry.GetComponent<SceneNodeComponent>(b);
-            return na->order < nb->order;
-        });
-
-    if (outCount) *outCount = count;
+    const uint32_t total = ChildrenInOrder(entity, outBuffer, capacity);
+    if (outCount) *outCount = total;
 }
 
 void SceneManager::SetSiblingOrder(const EntityID entity, const uint32_t order) {
@@ -119,24 +123,10 @@ EntityID SceneManager::GetParent(const EntityID entity) {
 }
 
 uint32_t SceneManager::GetRootEntities(EntityID* outBuffer, const uint32_t maxCount) {
-    uint32_t count = 0;
-
-    for (const auto view = m_registry.Raw().view<SceneNodeComponent>(); auto e: view) {
-        if (const auto& [name, parent, order] = view.get<SceneNodeComponent>(e);
-            parent == INVALID_ENTITY && count < maxCount) {
-            if (outBuffer) outBuffer[count] = static_cast<EntityID>(e);
-            ++count;
-        }
-    }
-
-    if (outBuffer)
-        std::sort(outBuffer, outBuffer + count, [&](EntityID a, EntityID b) {
-            const auto* na = m_registry.GetComponent<SceneNodeComponent>(a);
-            const auto* nb = m_registry.GetComponent<SceneNodeComponent>(b);
-            return na->order < nb->order;
-        });
-
-    return count;
+    // The buffer convention: the total with a null buffer, else the number written
+    const uint32_t total = ChildrenInOrder(INVALID_ENTITY, outBuffer, maxCount);
+    if (!outBuffer) return total;
+    return total < maxCount ? total : maxCount;
 }
 
 mat4 SceneManager::LocalTransform(const EntityID entity) {
@@ -198,8 +188,8 @@ void SceneManager::SetLocalScale(const EntityID entity, const vec3& scale) {
 
 void SceneManager::GetEntityName(const EntityID entity, char* outBuffer, const uint32_t bufferSize) {
     const auto* node = m_registry.GetComponent<SceneNodeComponent>(entity);
-    if (!outBuffer) return;
-    if (!node || bufferSize == 0) {
+    if (!outBuffer || bufferSize == 0) return; // nowhere to write, not even the terminator
+    if (!node) {
         outBuffer[0] = '\0';
         return;
     }

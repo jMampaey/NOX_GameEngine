@@ -205,6 +205,7 @@ struct EditorUI {
     // and they autosave with the other preferences.
     void Update(float dt) {
         sceneView.SetBillboardSettings(&settings.Get<EditorBillboardSettings>());
+        sceneView.SetGameViewAspect(gameView.AspectRatio()); // camera gizmos at the Game view's shape
         sceneView.Update(dt);
     }
 

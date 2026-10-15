@@ -79,12 +79,13 @@ struct IScene : IModule {
 
     /// Lists the direct children of an entity, in sibling order.
     ///
-    /// @todo confirm: does @p outCount receive the number written, or the total
-    /// number of children when @p capacity is too small?
+    /// Writes the first @p capacity children in sibling order; @p outCount
+    /// always receives the total number of children, so a call with a null
+    /// buffer sizes it.
     /// @param id             Parent entity.
-    /// @param[out] outBuffer Receives the child IDs.
+    /// @param[out] outBuffer Receives the child IDs, or null to only count.
     /// @param capacity       Capacity of @p outBuffer.
-    /// @param[out] outCount  Receives the number of children.
+    /// @param[out] outCount  Receives the total number of children; may be null.
     virtual void GetChildren(EntityID id, EntityID* outBuffer, uint32_t capacity, uint32_t* outCount) = 0;
 
     /// Moves an entity to a position among its siblings.
@@ -131,18 +132,18 @@ struct IScene : IModule {
 
     /// Copies an entity's name into a buffer.
     ///
-    /// @todo confirm: what is written for an unknown entity (empty string?).
+    /// An unknown entity gets an empty string. Nothing is written with a null
+    /// buffer or a size of 0.
     /// @param id             Entity to query.
     /// @param[out] outBuffer Receives the null-terminated name, truncated to fit.
     /// @param bufferSize     Size of @p outBuffer in bytes (64 fits any name).
     virtual void GetEntityName(EntityID id, char* outBuffer, uint32_t bufferSize) = 0;
 
-    /// Lists the entities without a parent.
-    ///
-    /// @todo confirm: same buffer convention as GetAllEntities() (null buffer returns the total)?
-    /// @param[out] outBuffer Receives the root IDs.
+    /// Lists the entities without a parent, in sibling order. Uses the buffer
+    /// convention: the first @p maxCount roots in order.
+    /// @param[out] outBuffer Receives the root IDs, or null to only count.
     /// @param maxCount       Capacity of @p outBuffer.
-    /// @return Number of IDs written.
+    /// @return Number of IDs written, or the total number of roots if @p outBuffer is null.
     virtual uint32_t GetRootEntities(EntityID* outBuffer, uint32_t maxCount) = 0;
 
     /// @}

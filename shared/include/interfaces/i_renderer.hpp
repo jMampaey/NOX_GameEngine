@@ -424,10 +424,9 @@ struct IRenderer : IModule {
 
     /// Uploads an RGBA8 image to GPU memory.
     ///
-    /// @todo confirm: the call-sequence contract says uploads are allowed at
-    /// any time, but an older comment here said this must NOT be called
-    /// between BeginFrame and EndFrame (with a debug assert). Check
-    /// d3d12_renderer.cpp and keep the one that is true.
+    /// Safe at any time, including between BeginFrame and EndFrame, like
+    /// UploadMesh(): the copy runs on the renderer's own upload list and
+    /// completes before the call returns.
     /// @param rgba   `width * height * 4` bytes of RGBA8 data; only needs to live for the call.
     /// @param width  Image width in pixels.
     /// @param height Image height in pixels.
@@ -441,8 +440,10 @@ struct IRenderer : IModule {
 
     /// Frees a texture's GPU resources. Safe with INVALID_TEXTURE.
     ///
-    /// @todo confirm: deferred to the end of EndFrame when called mid-frame,
-    /// like DestroyMesh() (per the call-sequence contract).
+    /// Between BeginFrame and EndFrame the texture stays alive until the end
+    /// of EndFrame (lists recorded this frame may still sample it), like
+    /// DestroyMesh(); draws after the call fall back to white. Outside a
+    /// frame it waits for the GPU and is freed immediately.
     /// @param texture Texture to destroy.
     virtual void DestroyTexture(TextureHandle texture) = 0;
 

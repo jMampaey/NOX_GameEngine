@@ -8,15 +8,12 @@
 /// Loads a .noxmesh file from disk and uploads it to the GPU through IRenderer.
 ///
 /// Contract:
-/// - Call only outside BeginOffscreen/EndOffscreen: UploadMesh submits GPU
-///   work immediately and is not safe to interleave with draw recording.
+/// - Safe at any time, mid-frame included: IRenderer::UploadMesh runs on the
+///   renderer's own upload list and finishes before it returns. The registries
+///   still load in FlushPending, before the frame, to keep frames even.
 /// - The returned MeshHandle must be released with IRenderer::DestroyMesh
 ///   before the renderer shuts down.
 /// - Nothing is uploaded when the header is rejected.
-///
-/// @todo confirm: IRenderer's call-sequence contract says uploads are safe at
-/// any time, including mid-frame. If that's right, drop the first rule above
-/// (and the same one in TextureLoader).
 namespace MeshLoader {
     /// Loads a .noxmesh file and uploads it to the GPU.
     /// @param path     Null-terminated path to the .noxmesh file.
