@@ -24,6 +24,8 @@ enum class RenderPass : uint32_t {
 inline constexpr uint32_t kRenderPassCount = 7;
 
 /// The name shown in the Performance panel.
+/// @param pass The pass.
+/// @return Its label, or "Unknown" for a value out of range.
 constexpr const char* RenderPassLabel(const RenderPass pass) {
     switch (pass) {
         case RenderPass::Scene:      return "Scene";
@@ -45,5 +47,7 @@ struct PassTimings {
     uint32_t frames            = 0;   ///< How many frames the average covers (0: nothing measured yet).
 
     /// The time of one pass.
+    /// @param pass The pass.
+    /// @return Its average time in milliseconds.
     [[nodiscard]] float Of(const RenderPass pass) const { return ms[static_cast<uint32_t>(pass)]; }
 };

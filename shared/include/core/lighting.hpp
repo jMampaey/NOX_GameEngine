@@ -85,24 +85,24 @@ struct PointLight {
 struct SceneLighting {
     /// @name Directional light
     /// @{
-    bool     hasDirectional       = false;
+    bool     hasDirectional       = false;            ///< False: no directional light this frame.
     vec3     directionalDirection = {0.f, -1.f, 0.f}; ///< Unit vector the light travels along.
     uint32_t directionalColor     = 0xFFFFFFFF;       ///< Packed RGBA8, sRGB.
-    float    directionalIntensity = 0.f;
+    float    directionalIntensity = 0.f;              ///< Multiplier on the colour.
     /// @}
 
     /// @name Environment
     /// @{
-    uint32_t skyColor         = EnvironmentDesc{}.skyColor;
-    uint32_t groundColor      = EnvironmentDesc{}.groundColor;
-    float    ambientIntensity = EnvironmentDesc{}.ambientIntensity;
+    uint32_t skyColor         = EnvironmentDesc{}.skyColor;         ///< Packed RGBA8, sRGB: ambient from above.
+    uint32_t groundColor      = EnvironmentDesc{}.groundColor;      ///< Packed RGBA8, sRGB: ambient from below.
+    float    ambientIntensity = EnvironmentDesc{}.ambientIntensity; ///< Multiplier on both ambient colours.
     float    exposure         = EnvironmentDesc{}.exposure; ///< EV.
     /// @}
 
     /// Every point light in the scene, unculled; the renderer picks the ones
     /// each view can see. Only valid during the call it is passed to.
     const PointLight* pointLights     = nullptr;
-    uint32_t          pointLightCount = 0;
+    uint32_t          pointLightCount = 0; ///< Number of entries in #pointLights.
 };
 
 /// @}

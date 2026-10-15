@@ -71,6 +71,8 @@ namespace RenderSystem {
     /// warns even if the previous scene had it too.
     class LightingWarningTracker {
     public:
+        /// Takes one frame's counts.
+        /// @param counts What CollectLighting found this frame.
         /// @return The warnings that started with these counts (LightingWarning flags).
         uint32_t Update(const LightingCounts& counts);
 
@@ -78,6 +80,7 @@ namespace RenderSystem {
         void Reset() { m_active = kNoLightingWarning; }
 
         /// The problems in the counts last passed to Update.
+        /// @return LightingWarning flags.
         [[nodiscard]] uint32_t Active() const { return m_active; }
 
     private:
