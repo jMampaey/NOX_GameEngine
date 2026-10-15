@@ -9,6 +9,7 @@
 #include "log.hpp"
 #include "selection_outline.hpp"
 #include "editor_theme.hpp"
+#include "component_registry.hpp"
 
 #include <string>
 
@@ -85,6 +86,9 @@ void SceneViewPanel::Update(const float deltaTime) {
         }
     }
 
+    // Outside the frame as well: a rebuild uploads a texture and may destroy the old one
+    UpdateBillboardAtlas();
+
     if (!m_platform || !m_renderer) return;
 
     void* const hwnd    = m_platform->GetWindowHandle();
@@ -109,6 +113,26 @@ void SceneViewPanel::Update(const float deltaTime) {
     if (flying && wasFlying) m_mouseCapture.ConsumeDelta(dx, dy);
 
     camera.Update(m_platform, deltaTime, flying, dx, dy);
+}
+
+void SceneViewPanel::UpdateBillboardAtlas() {
+    if (!m_renderer || !m_scene) return;
+    const ComponentRegistry* registry = m_scene->GetComponentRegistry();
+    if (!registry) return;
+
+    // Baked at the size it is drawn at: sharp at 100% and at any DPI scale
+    const float cell = nox::editor::ClampIconCellPixels(billboardSize * nox::editor::GetDpiScale());
+
+    // A game.dll reload can bring components with new icons. Cheap enough per
+    // frame: the registry holds at most a few hundred types
+    std::vector<uint32_t> codepoints = nox::editor::BillboardCodepoints(*registry);
+    if (cell == m_atlasCell && codepoints == m_atlasCodepoints) return;
+
+    m_atlasCell       = cell;
+    m_atlasCodepoints = std::move(codepoints);
+    if (m_iconAtlas.BuildFromFile(m_renderer, nox::editor::EditorIconFontPath(), m_atlasCodepoints, cell))
+        Log::Info("Billboards: icon atlas baked, {} icons at {:.0f} px", m_iconAtlas.Cells().size(), cell);
+    // On failure BuildFromFile logged why; the view simply shows no icons
 }
 
 void SceneViewPanel::HandlePicking(const ImVec2& imageMin, const ImVec2& imageSize, const bool imageHovered) {
@@ -284,16 +308,34 @@ void SceneViewPanel::DrawGizmo(const ImVec2& imageMin, const ImVec2& imageSize) 
 }
 
 void SceneViewPanel::DrawSceneOverlays() const {
-    if (!m_renderer || !m_scene || !m_meshes) return;
+    if (!m_renderer || !m_scene) return;
 
     const EntityID selected = getSelected ? getSelected() : INVALID_ENTITY;
-    if (selected == INVALID_ENTITY) return;
+    if (selected != INVALID_ENTITY && m_meshes) {
+        OutlineStyle style = outlineStyle;
+        style.widthPixels *= nox::editor::GetDpiScale();
 
-    OutlineStyle style = outlineStyle;
-    style.widthPixels *= nox::editor::GetDpiScale();
+        SelectionOutline::Draw(
+            m_scene, [this](const AssetID& mesh) { return m_meshes->Get(mesh); }, m_renderer, selected, style);
+    }
 
-    SelectionOutline::Draw(
-        m_scene, [this](const AssetID& mesh) { return m_meshes->Get(mesh); }, m_renderer, selected, style);
+    // After the outline: an icon stays readable on top of a selected mesh behind it
+    DrawBillboards();
+}
+
+void SceneViewPanel::DrawBillboards() const {
+    if (!m_iconAtlas.IsReady()) return;
+
+    nox::editor::Billboards::Collect(m_scene, billboardFilter, m_billboards);
+    if (m_billboards.empty()) return;
+
+    const EntityID selected = getSelected ? getSelected() : INVALID_ENTITY;
+    nox::editor::Billboards::ToRendererItems(m_billboards, m_iconAtlas, m_iconAtlas.CellPixels(), selected,
+                                             m_billboardItems);
+    if (m_billboardItems.empty()) return;
+
+    m_renderer->DrawBillboards(m_iconAtlas.Texture(), m_billboardItems.data(),
+                               static_cast<uint32_t>(m_billboardItems.size()), billboardHiddenAlpha);
 }
 
 void SceneViewPanel::ApplyCamera() const {

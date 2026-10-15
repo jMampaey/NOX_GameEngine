@@ -214,6 +214,9 @@ bool D3D12Renderer::Init(void* windowHandle, const uint32_t width, const uint32_
     if (!CreateDebugTextPipeline()) printf("Renderer: debug text pipeline unavailable\n");
     else BakeDebugTextAtlas(); // logs why if it fails
 
+    // Non-fatal — editor billboards just won't be drawn (Scene view icons)
+    if (!CreateBillboardPipeline()) printf("Renderer: billboard pipeline unavailable\n");
+
     // DEFAULT_VIEW — the legacy *Offscreen calls use it. After the texture
     // heap: each view puts its outline-mask SRV in it
     if (CreateView(width, height) != DEFAULT_VIEW) {
@@ -267,6 +270,7 @@ void D3D12Renderer::BeginFrame() {
     // their fence); the budgets are shared by every view drawn this frame
     m_debugLineUsed   = 0;
     m_debugTextGlyphs = 0;
+    m_billboardsUsed  = 0;
 
     // Same for this frame's constant ring
     m_constantRings[m_frameIndex].Reset();
@@ -689,6 +693,9 @@ void D3D12Renderer::Shutdown() {
         m_constantBuffers[i].Reset();
     }
     m_frameConstantsAddress = 0;
+
+    // Billboard pipeline and its mapped instance buffers (d3d12_renderer_billboards.cpp)
+    ReleaseBillboardPipeline();
 
     // Meshes and textures (the white fallback and the font atlas included),
     // then the texture heap

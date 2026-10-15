@@ -14,6 +14,9 @@
 #include "picking.hpp"
 #include "editor_commands.hpp"
 #include "view_mode.hpp"
+#include "billboard_icons.hpp"
+#include "billboards.hpp"
+#include <cstdint>
 #include <functional>
 #include <vector>
 #include <imgui.h>
@@ -35,8 +38,8 @@
 class SceneViewPanel : public EditorPanel {
 public:
     // The Scene view: the scene through the editor camera, with editor
-    // overlays (debug draw, gizmos, the selection outline). Renders into the
-    // renderer's DEFAULT_VIEW. The Game view is GameViewPanel.
+    // overlays (debug draw, gizmos, the selection outline, billboards).
+    // Renders into the renderer's DEFAULT_VIEW. The Game view is GameViewPanel.
     SceneViewPanel() : EditorPanel("Scene") {}
 
     void SetOffscreenHandles(const D3D12_CPU_DESCRIPTOR_HANDLE cpu, const D3D12_GPU_DESCRIPTOR_HANDLE gpu) {
@@ -102,6 +105,15 @@ public:
     // (EditorSessionState::sceneViewMode) by EditorUI.
     ViewMode viewMode = ViewMode::Lit;
 
+    // Billboards (roadmap: Editor billboards, step 3): an icon for every
+    // light, camera and other mesh-less entity with a component. Size in
+    // pixels at 100% scaling (times the DPI scale), alpha behind geometry,
+    // and the categories shown. Step 6 moves these into a user settings
+    // struct and a Show menu.
+    float                       billboardSize        = 32.f;
+    float                       billboardHiddenAlpha = 0.35f;
+    nox::editor::BillboardFilter billboardFilter;
+
     // Returns the content region size measured last frame.
     [[nodiscard]] ImVec2 GetSize() const { return m_lastSize; }
 
@@ -112,7 +124,9 @@ public:
 
     // Moves the editor camera (fly mode, mouse lock). Before BeginFrame.
     // Also keeps the renderer's debug text at the editor's DPI scale
-    // (IRenderer::SetDebugTextScale, which must be called outside a frame).
+    // (IRenderer::SetDebugTextScale, which must be called outside a frame)
+    // and the billboard icon atlas in step with the DPI scale and the
+    // registered components (rebuilt only when either changes).
     void Update(float deltaTime);
 
     // After BeginView(DEFAULT_VIEW): sets the editor camera's matrices and
@@ -120,8 +134,8 @@ public:
     void ApplyCamera() const;
 
     // Editor-only rendering into the Scene view: the selection outline (the
-    // selected entity and its children). Call between BeginView(DEFAULT_VIEW)
-    // and EndView, after the scene and before debug lines.
+    // selected entity and its children), then the billboards. Call between
+    // BeginView(DEFAULT_VIEW) and EndView, after the scene and before debug lines.
     void DrawSceneOverlays() const;
 
     // Look of the selection outline. widthPixels is at 100% scaling and is
@@ -151,6 +165,13 @@ private:
     // The selected entity's gizmo, its toolbar and W / E / R
     void DrawGizmo(const ImVec2& imageMin, const ImVec2& imageSize);
 
+    // Rebuilds the billboard icon atlas when the icon size (DPI) or the set
+    // of component icons changed. Outside the renderer's frame (Update)
+    void UpdateBillboardAtlas();
+
+    // The billboards, after the outline (DrawSceneOverlays)
+    void DrawBillboards() const;
+
     EditorCommands* m_commands     = nullptr;
     bool            m_gizmoMerging = false; // a gizmo drag's undo merge is open
 
@@ -169,4 +190,14 @@ private:
     bool         m_hovered = false;
     bool         m_visible = true;
     MouseCapture m_mouseCapture; // active while flying; hides + locks the cursor
+
+    // Billboards. The atlas texture is freed with the renderer's other
+    // textures at its Shutdown. m_atlasCell / m_atlasCodepoints are what the
+    // last build attempt used, successful or not, so a missing font is
+    // reported once and not retried every frame.
+    nox::editor::BillboardIconAtlas m_iconAtlas;
+    float                           m_atlasCell = 0.f;
+    std::vector<uint32_t>           m_atlasCodepoints;
+    mutable std::vector<nox::editor::EntityBillboard> m_billboards; // reused between frames
+    mutable std::vector<Billboard>                    m_billboardItems;
 };
