@@ -15,6 +15,8 @@ target_sources(engine.renderer PRIVATE
         src/color_math.hpp          # CPU copy of shaders/color_common.hlsl (tested in engine.tests)
         src/lighting_math.hpp       # CPU copy of shaders/lighting_common.hlsl (tested in engine.tests)
         src/gpu_timing.hpp          # per-pass GPU time arithmetic (tested in engine.tests)
+        src/frustum.hpp
+        src/frustum.cpp             # view frustum planes, sphere and oriented-box tests (tested in engine.tests)
         src/light_culling.hpp
         src/light_culling.cpp       # point lights per view: frustum + nearest 64 (tested in engine.tests)
 )
