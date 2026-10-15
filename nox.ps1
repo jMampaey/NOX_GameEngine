@@ -9,6 +9,7 @@
     .\nox.ps1 run                   # build + start the editor
     .\nox.ps1 game                  # build + start the standalone game (nox_game.exe)
     .\nox.ps1 game --frames 120     # extra args go to nox_game.exe
+    .\nox.ps1 game -ViewMode normals  # debug view mode (lit, unlit, lighting-only, normals)
     .\nox.ps1 package               # build a shippable folder in build\<Config>\package
     .\nox.ps1 package -Run          # ...and start the game from that folder
     .\nox.ps1 targets               # list every buildable target
@@ -44,6 +45,10 @@ param(
 
     # package: start nox_game.exe from the package folder afterwards
     [switch]$Run,
+
+    # game / package -Run: debug view mode, passed on as --view-mode
+    [ValidateSet('lit', 'unlit', 'lighting-only', 'normals')]
+    [string]$ViewMode,
 
     # docs / graph: open the result in the default browser/viewer afterwards
     [switch]$Open
@@ -211,10 +216,12 @@ function Invoke-FromBin([string]$Exe, [string[]]$Arguments) {
 }
 
 # Starts nox_game.exe from a folder (bin or a package). The exit code is
-# passed on, so 'nox game --frames 120' works as a smoke test.
+# passed on, so 'nox game --frames 120' works as a smoke test. -ViewMode is
+# added as --view-mode (nox_game.exe checks the name too).
 function Start-Game([string]$Dir, [string[]]$Arguments) {
     $exe = Join-Path $Dir 'nox_game.exe'
     if (-not (Test-Path $exe)) { throw "nox_game.exe not found in $Dir" }
+    if ($ViewMode) { $Arguments = @($Arguments) + @('--view-mode', $ViewMode) }
     Push-Location $Dir
     try { Invoke-Native $exe $Arguments }
     finally { Pop-Location }
@@ -271,7 +278,9 @@ Usage: .\nox.ps1 <command> [args] [-Config debug|release]
   run                Build the editor and start it
   game [args]        Build the standalone runtime and start it from bin
                      (assets cooked, scenes copied by the build). Args go to
-                     nox_game.exe: --scene <path>, --frames <n>, --debug-draw
+                     nox_game.exe: --scene <path>, --frames <n>, --debug-draw,
+                     --view-mode <mode>
+                       -ViewMode <m> the same: lit, unlit, lighting-only, normals
   package [-Run]     Build build\<Config>\package (what you ship); -Run starts
                      the game from there, args as for 'game'
                      (use -Config release to run it on another PC)
