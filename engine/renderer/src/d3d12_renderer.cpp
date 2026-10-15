@@ -253,6 +253,7 @@ void D3D12Renderer::BeginFrame() {
         }
     }
     m_passMarkCount[m_frameIndex] = 0; // this frame records its own
+    m_stampListsUsed              = 0;
     m_currentPass                 = nox::render::kPassMarkEnd;
 
     // Reset per-frame scratch — all temporary allocations from last frame
@@ -462,8 +463,43 @@ void D3D12Renderer::PresentView(const ViewHandle view) {
 }
 
 void D3D12Renderer::SubmitCommandList(void* commandList) {
-    if (commandList && m_pendingListCount <
-        MAX_PENDING_LISTS) m_pendingListData[m_pendingListCount++] = static_cast<ID3D12CommandList*>(commandList);
+    if (!commandList || m_pendingListCount >= MAX_PENDING_LISTS) return;
+    auto* list = static_cast<ID3D12CommandList*>(commandList);
+
+    // Timed as Editor UI: a stamp list before and after it. Both marks or
+    // neither, so an interval never runs into whatever comes next.
+    const uint32_t marks = m_passMarkCount[m_frameIndex];
+    const bool     timed = m_frameInFlight && m_timestampHeap && m_stampListsUsed + 2 <= kStampLists &&
+                           m_pendingListCount + 3 <= MAX_PENDING_LISTS &&
+                           nox::render::PassMarkFits(marks, static_cast<uint32_t>(RenderPass::EditorUI)) &&
+                           nox::render::PassMarkFits(marks + 1, nox::render::kPassMarkEnd);
+    if (!timed) {
+        m_pendingListData[m_pendingListCount++] = list;
+        return;
+    }
+
+    ID3D12CommandList* before = RecordStampList(static_cast<uint32_t>(RenderPass::EditorUI));
+    ID3D12CommandList* after  = before ? RecordStampList(nox::render::kPassMarkEnd) : nullptr;
+    if (before) m_pendingListData[m_pendingListCount++] = before;
+    m_pendingListData[m_pendingListCount++] = list;
+    if (after) m_pendingListData[m_pendingListCount++] = after;
+}
+
+ID3D12CommandList* D3D12Renderer::RecordStampList(const uint32_t mark) {
+    if (m_stampListsUsed >= kStampLists) return nullptr;
+    uint32_t& used = m_passMarkCount[m_frameIndex];
+    if (used >= nox::render::kMaxPassMarks) return nullptr;
+
+    const uint32_t i = m_stampListsUsed++;
+    m_stampAllocators[i][m_frameIndex]->Reset(); // EndFrame waited on this slot's fence
+    ID3D12GraphicsCommandList* list = m_stampLists[i].Get();
+    list->Reset(m_stampAllocators[i][m_frameIndex].Get(), nullptr);
+
+    const uint32_t query = m_frameIndex * TIMESTAMPS_PER_FRAME + FRAME_TIMESTAMPS + used;
+    list->EndQuery(m_timestampHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, query);
+    list->Close();
+    m_passMarks[m_frameIndex][used++] = mark;
+    return list;
 }
 
 void D3D12Renderer::EndFrame() {
@@ -695,6 +731,9 @@ void D3D12Renderer::Shutdown() {
     m_uploadAllocator.Reset();
     m_transitionList.Reset();
     for (auto& a: m_transitionAllocators) a.Reset();
+    for (auto& list: m_stampLists) list.Reset();
+    for (auto& perFrame: m_stampAllocators)
+        for (auto& a: perFrame) a.Reset();
     m_commandList.Reset();
     for (auto& a: m_commandAllocators) a.Reset();
     for (auto& rt: m_renderTargets) rt.Reset();
@@ -790,6 +829,8 @@ bool D3D12Renderer::CreateRTVHeap() {
 bool D3D12Renderer::CreateCommandAllocatorAndList() {
     if (!CreatePerFrameAllocators(m_commandAllocators, m_commandList, "main")) return false;
     if (!CreatePerFrameAllocators(m_transitionAllocators, m_transitionList, "transition")) return false;
+    for (uint32_t i = 0; i < kStampLists; ++i)
+        if (!CreatePerFrameAllocators(m_stampAllocators[i], m_stampLists[i], "timestamp")) return false;
 
     // ── Dedicated upload allocator ─────────────────────────────────────────
     if (FAILED(m_device->CreateCommandAllocator(

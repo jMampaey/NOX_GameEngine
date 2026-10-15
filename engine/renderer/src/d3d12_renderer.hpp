@@ -226,6 +226,21 @@ private:
     void MarkPass(uint32_t pass);
     void MarkPass(RenderPass pass) { MarkPass(static_cast<uint32_t>(pass)); }
 
+    // Editor UI timing: a list handed to SubmitCommandList was recorded (and
+    // closed) by its owner, so its timestamps go in two tiny lists around it,
+    // one query each. Up to kMaxTimedSubmits lists a frame are timed; more
+    // are still drawn, untimed. Same per-frame allocator pattern as the
+    // transition list.
+    static constexpr uint32_t kMaxTimedSubmits = 4;
+    static constexpr uint32_t kStampLists      = kMaxTimedSubmits * 2;
+    ComPtr<ID3D12CommandAllocator>    m_stampAllocators[kStampLists][FRAME_COUNT];
+    ComPtr<ID3D12GraphicsCommandList> m_stampLists[kStampLists];
+    uint32_t                          m_stampListsUsed = 0; // this frame
+
+    // Records one pass mark into the next stamp list and returns it (closed),
+    // or nullptr when none is free
+    ID3D12CommandList* RecordStampList(uint32_t mark);
+
     // ── Constant buffers (upload ring) ─────────────────────────────────────
     // One persistently mapped UPLOAD buffer per frame in flight, each carved
     // up by its own UploadRing. m_constantRings[m_frameIndex] is reset in
