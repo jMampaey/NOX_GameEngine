@@ -347,8 +347,47 @@ void SceneViewPanel::DrawSceneOverlays() const {
             m_scene, [this](const AssetID& mesh) { return m_meshes->Get(mesh); }, m_renderer, selected, style);
     }
 
-    // After the outline: an icon stays readable on top of a selected mesh behind it
+    // Then the shapes, and the icons last: an icon stays readable on top of a
+    // selected mesh or a light's range lines
+    DrawGizmoShapes();
     DrawBillboards();
+}
+
+void SceneViewPanel::DrawGizmoShapes() const {
+    namespace Gizmos = nox::editor::Gizmos;
+    m_gizmoSelectedLines.clear();
+    m_gizmoOtherLines.clear();
+
+    const EntityID selected = getSelected ? getSelected() : INVALID_ENTITY;
+    if (selected != INVALID_ENTITY) {
+        Gizmos::ShapesFor(m_scene, selected, m_gizmoShapes);
+        for (const nox::editor::GizmoShape& shape : m_gizmoShapes) Gizmos::AppendLines(shape, m_gizmoSelectedLines);
+    }
+
+    // Every other light, when asked for
+    if (alwaysShowLightRanges) {
+        m_gizmoEntities.resize(m_scene->GetAllEntities(nullptr, 0));
+        m_gizmoEntities.resize(m_gizmoEntities.empty() ? 0
+                                   : m_scene->GetAllEntities(m_gizmoEntities.data(),
+                                                             static_cast<uint32_t>(m_gizmoEntities.size())));
+        for (const EntityID entity : m_gizmoEntities) {
+            if (entity == selected) continue;
+            Gizmos::ShapesFor(m_scene, entity, m_gizmoShapes);
+            for (const nox::editor::GizmoShape& shape : m_gizmoShapes)
+                if (Gizmos::IsLight(shape)) Gizmos::AppendLines(shape, m_gizmoOtherLines);
+        }
+    }
+
+    // Always visible, drawn through walls: a range is about what it reaches,
+    // not what is in front of it. Warm yellow, the selection brighter
+    const vec3 kSelected = {1.f, 0.85f, 0.35f};
+    const vec3 kOther    = {0.55f, 0.47f, 0.2f};
+    if (!m_gizmoOtherLines.empty())
+        m_renderer->DrawDebugLines(m_gizmoOtherLines.data(), static_cast<uint32_t>(m_gizmoOtherLines.size()), kOther,
+                                   false);
+    if (!m_gizmoSelectedLines.empty())
+        m_renderer->DrawDebugLines(m_gizmoSelectedLines.data(),
+                                   static_cast<uint32_t>(m_gizmoSelectedLines.size()), kSelected, false);
 }
 
 void SceneViewPanel::DrawBillboards() const {

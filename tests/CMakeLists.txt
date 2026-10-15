@@ -106,6 +106,7 @@ target_sources(engine.tests PRIVATE
         systems/test_editor_icons.cpp        # Editor icons: named icons, asset kinds, ByName, atlas codepoints
         systems/test_billboard_icons.cpp     # Editor billboards: icon atlas bake, UV rects, upload (real lucide.ttf)
         systems/test_scene_billboards.cpp    # Editor billboards: which entities, categories, positions, renderer items
+        systems/test_gizmo_shapes.cpp        # Editor billboards: light and camera gizmo shapes and lines
 
         # shared helpers (headers — listed so they show up in the IDE)
         support/stub_renderer.hpp
@@ -119,6 +120,9 @@ target_sources(engine.tests PRIVATE
         "${CMAKE_SOURCE_DIR}/editor/src/app/editor_icons.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/scene/billboard_icons.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/scene/billboards.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/scene/gizmo_shapes.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/scene/light_gizmos.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/scene/camera_gizmos.cpp"
 
         # engine sources under test (pure CPU code from a module)
         "${CMAKE_SOURCE_DIR}/engine/renderer/src/debug_text.cpp"

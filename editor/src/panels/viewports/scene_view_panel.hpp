@@ -16,6 +16,7 @@
 #include "view_mode.hpp"
 #include "billboard_icons.hpp"
 #include "billboards.hpp"
+#include "gizmo_shapes.hpp"
 #include <cstdint>
 #include <functional>
 #include <vector>
@@ -115,6 +116,10 @@ public:
     float                       billboardHiddenAlpha = 0.35f;
     nox::editor::BillboardFilter billboardFilter;
 
+    // Gizmos (step 5): the selected light's or camera's shape is always drawn;
+    // with this on, every light's shape too (dimmer). Step 6 makes it a setting.
+    bool alwaysShowLightRanges = false;
+
     // Returns the content region size measured last frame.
     [[nodiscard]] ImVec2 GetSize() const { return m_lastSize; }
 
@@ -135,7 +140,8 @@ public:
     void ApplyCamera() const;
 
     // Editor-only rendering into the Scene view: the selection outline (the
-    // selected entity and its children), then the billboards. Call between
+    // selected entity and its children), the light and camera gizmos, then
+    // the billboards. Call between
     // BeginView(DEFAULT_VIEW) and EndView, after the scene and before debug lines.
     void DrawSceneOverlays() const;
 
@@ -170,8 +176,11 @@ private:
     // of component icons changed. Outside the renderer's frame (Update)
     void UpdateBillboardAtlas();
 
-    // The billboards, after the outline (DrawSceneOverlays)
+    // The billboards, after the gizmo shapes (DrawSceneOverlays)
     void DrawBillboards() const;
+
+    // Light ranges, light directions and camera frustums (DrawSceneOverlays)
+    void DrawGizmoShapes() const;
 
     // The entity whose billboard is under the mouse (nearest to the camera
     // if several overlap), or INVALID_ENTITY. HandlePicking tries this before
@@ -206,4 +215,11 @@ private:
     std::vector<uint32_t>           m_atlasCodepoints;
     mutable std::vector<nox::editor::EntityBillboard> m_billboards; // reused between frames
     mutable std::vector<Billboard>                    m_billboardItems;
+
+    // Gizmo shapes, reused between frames: one entity's shapes, and the line
+    // points for the selection and for the other lights
+    mutable std::vector<nox::editor::GizmoShape> m_gizmoShapes;
+    mutable std::vector<vec3>                    m_gizmoSelectedLines;
+    mutable std::vector<vec3>                    m_gizmoOtherLines;
+    mutable std::vector<EntityID>                m_gizmoEntities;
 };

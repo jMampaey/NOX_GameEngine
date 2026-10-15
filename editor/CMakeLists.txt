@@ -6,7 +6,8 @@ add_executable(editor)
 # included by name, every folder is on the include path):
 #   app/        main, EditorUI, theme, icons, crash handler, console capture, notifications
 #   assets/     asset database, watcher, reloader, Content Browser model, materials
-#   scene/      scene document, scene edits, Play mode, picking, gizmo, outline, camera, billboard icons
+#   scene/      scene document, scene edits, Play mode, picking, gizmo, outline, camera,
+#               billboards and their icon atlas, light and camera gizmo shapes
 #   commands/   undo stack and the editor's commands
 #   settings/   user settings, editor state, press-to-bind
 #   widgets/    reflected field widgets, entity drag and drop
