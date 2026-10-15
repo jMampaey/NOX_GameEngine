@@ -2,6 +2,7 @@
 
 #include "i_renderer.hpp"
 #include "linear_allocator.hpp"
+#include "billboard_layout.hpp"
 #include "debug_text.hpp"
 #include "gpu_constants.hpp"
 #include "gpu_timing.hpp"
@@ -25,6 +26,7 @@ static constexpr uint32_t MAX_PENDING_LISTS = 16;
 static constexpr uint32_t MAX_MESHES = 1024;
 static constexpr uint32_t MAX_DEBUG_LINE_VERTS = 1u << 18; // per frame, all views (262144 points, 3 MB)
 static constexpr uint32_t MAX_DEBUG_TEXT_GLYPHS = 1u << 14; // per frame, all views (16384 glyphs, 1.8 MB with shadows)
+static constexpr uint32_t MAX_BILLBOARDS = 1u << 12; // per frame, all views (4096 icons, 240 KB)
 static constexpr uint32_t MAX_VIEWS = 4; // Scene view, Game view, room to spare
 
 // Constant-buffer upload ring: bytes per frame in flight, all views. Every
@@ -44,8 +46,8 @@ static constexpr DXGI_FORMAT VIEW_FORMAT = DXGI_FORMAT_R8G8B8A8_UNORM;
 //
 // A frame of a view: meshes draw into `hdr` (linear, HDR_FORMAT) and depth;
 // the tonemap pass then writes `target` (display colour, VIEW_FORMAT) from
-// `hdr`, and the overlays (outline, debug lines, debug text) draw on top of
-// `target`, still testing against the same depth buffer.
+// `hdr`, and the overlays (outline, debug lines, debug text, billboards) draw
+// on top of `target`, still testing against the same depth buffer.
 struct RenderView {
     ComPtr<ID3D12Resource>            target;
     ComPtr<ID3D12DescriptorHeap>      rtvHeap;
@@ -157,6 +159,7 @@ public:
     void DrawDebugLines(const vec3* points, uint32_t pointCount, const vec3& color, bool depthTest) override;
     void DrawDebugText(const vec3& anchor, const char* text, const vec3& color, bool depthTest) override;
     void SetDebugTextScale(float scale) override;
+    void DrawBillboards(TextureHandle texture, const Billboard* items, uint32_t count, float hiddenAlpha) override;
 
     TextureHandle UploadTexture(const uint8_t* rgba, uint32_t width, uint32_t height, bool srgb = true) override;
     void DestroyTexture(TextureHandle texture) override;
@@ -318,6 +321,20 @@ private:
     float                      m_debugTextScale = 1.0f;
     bool                       m_debugFontMissing = false; // warned once; not looked for again
 
+    // ── Billboard pipeline (DrawBillboards) ────────────────────────────────
+    // Instanced screen-aligned quads, like debug text: one BillboardInstance
+    // per item, 4-vertex strips built in the vertex shader. Two PSOs, both
+    // alpha-blended without depth writes: "hidden" (depth GREATER, alpha times
+    // the call's hidden alpha) drawn first, then "visible" (LESS_EQUAL). The
+    // texture is the caller's (UploadTexture), sampled linear-clamp.
+    // Code in d3d12_renderer_billboards.cpp.
+    ComPtr<ID3D12RootSignature>      m_billboardRootSig;
+    ComPtr<ID3D12PipelineState>      m_billboardHiddenPSO;
+    ComPtr<ID3D12PipelineState>      m_billboardVisiblePSO;
+    ComPtr<ID3D12Resource>           m_billboardBuffers[FRAME_COUNT];
+    nox::render::BillboardInstance*  m_billboardMapped[FRAME_COUNT] = {};
+    uint32_t                         m_billboardsUsed = 0; // instances written this frame, by all views
+
     // ── Upload resources (dedicated — never shared with frame rendering) ────
     ComPtr<ID3D12CommandAllocator>    m_uploadAllocator;
     ComPtr<ID3D12GraphicsCommandList> m_uploadList;
@@ -382,6 +399,8 @@ private:
     bool CreateOutlinePipeline();
     bool CreateTonemapPipeline();
     bool CreateDebugTextPipeline();
+    bool CreateBillboardPipeline();   // d3d12_renderer_billboards.cpp
+    void ReleaseBillboardPipeline();  // d3d12_renderer_billboards.cpp; Shutdown
 
     // Ends the current view's scene phase: tonemaps its HDR target into the
     // display target and leaves that (plus depth) bound for the overlays.

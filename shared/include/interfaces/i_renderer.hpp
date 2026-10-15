@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "i_module.hpp"
+#include "billboard.hpp"
 #include "lighting.hpp"
 #include "types.hpp"
 #include "render_passes.hpp"
@@ -29,6 +30,7 @@
 ///     DrawOutline(...)             // overlays: the first one ends the scene phase
 ///     DrawDebugLines(...)
 ///     DrawDebugText(...)
+///     DrawBillboards(...)
 ///   EndView()
 ///   ...                            // next view
 ///   SubmitCommandList(imguiList)   // optional, e.g. ImGui
@@ -37,14 +39,15 @@
 /// @endcode
 ///
 /// - **Scene and overlay phases:** DrawMesh() renders linear light into the
-///   view's HDR target. The first overlay call (DrawOutline(), DrawDebugLines()
-///   or DrawDebugText()) — or EndView() if there is none — tonemaps it into the
-///   view's colour target; overlays then draw on top of that with their exact
-///   colours, still depth-tested against the scene. A DrawMesh() after an
-///   overlay in the same view is dropped (one warning per frame).
+///   view's HDR target. The first overlay call (DrawOutline(), DrawDebugLines(),
+///   DrawDebugText() or DrawBillboards()) — or EndView() if there is none —
+///   tonemaps it into the view's colour target; overlays then draw on top of
+///   that with their exact colours, still depth-tested against the scene. A
+///   DrawMesh() after an overlay in the same view is dropped (one warning per frame).
 /// - BeginOffscreen() / EndOffscreen() are BeginView(DEFAULT_VIEW) / EndView().
-/// - The debug-line budget (MAX_DEBUG_LINE_VERTS) and the debug-text glyph
-///   budget (MAX_DEBUG_TEXT_GLYPHS) are shared by all views in a frame.
+/// - The debug-line budget (MAX_DEBUG_LINE_VERTS), the debug-text glyph
+///   budget (MAX_DEBUG_TEXT_GLYPHS) and the billboard budget (MAX_BILLBOARDS)
+///   are shared by all views in a frame.
 /// - **UploadMesh / UploadTexture:** allowed at any time. Each upload executes
 ///   on the queue and is waited for before it returns, so it's complete before
 ///   this frame's command lists are submitted.
@@ -98,9 +101,10 @@ struct IRenderer : IModule {
     /// @return Milliseconds, or 0 on the first frame.
     [[nodiscard]] virtual float GetLastGPUFrameTimeMs() const = 0;
 
-    /// GPU time per pass (scene, tonemap, outline, debug lines, debug text),
-    /// summed over the views of a frame and averaged over the last 30 frames.
-    /// Read back a frame or two late, so it never waits for the GPU.
+    /// GPU time per pass (scene, tonemap, outline, debug lines, debug text,
+    /// billboards, editor UI), summed over the views of a frame and averaged
+    /// over the last 30 frames. Read back a frame or two late, so it never
+    /// waits for the GPU.
     /// @param[out] out Receives the times.
     /// @return False (and @p out zeroed) before anything was measured, or when
     ///         the renderer can't time passes.
@@ -225,7 +229,8 @@ struct IRenderer : IModule {
     /// Only between BeginView() and EndView().
     /// @{
 
-    /// Sets the camera used by DrawMesh(), DrawDebugLines() and DrawDebugText() until the next SetCamera().
+    /// Sets the camera used by DrawMesh(), DrawDebugLines(), DrawDebugText()
+    /// and DrawBillboards() until the next SetCamera().
     ///
     /// Call after each BeginView().
     /// @param view View matrix (row-major).
@@ -250,7 +255,7 @@ struct IRenderer : IModule {
     ///
     /// Call after BeginView() and before the view's first DrawMesh(). Does
     /// nothing outside BeginView() / EndView(), or for a value out of range.
-    /// Overlays (outline, debug lines and text) are unaffected.
+    /// Overlays (outline, debug lines and text, billboards) are unaffected.
     /// @param mode What to show.
     virtual void SetViewMode(ViewMode mode) { (void) mode; }
 
@@ -313,6 +318,33 @@ struct IRenderer : IModule {
     /// @param depthTest False: always visible. True: hidden behind scene
     ///                  geometry; does not write depth.
     virtual void DrawDebugText(const vec3& anchor, const char* text, const vec3& color, bool depthTest) = 0;
+
+    /// Draws camera-facing icons (billboards) from one texture, e.g. the
+    /// editor's light and camera icons in the Scene view.
+    ///
+    /// An overlay: ends the view's scene phase. Each item is a square of its
+    /// own pixel size at any distance, centred on its position on screen,
+    /// alpha-blended. Like debug text, every pixel uses the item's depth.
+    /// Drawn in two passes: the parts behind scene geometry first, with
+    /// their alpha times @p hiddenAlpha, then the visible parts at full
+    /// alpha. Neither writes depth. An item behind the camera is not drawn.
+    ///
+    /// The renderer knows nothing about what the texture holds; the caller
+    /// picks each item's part of it with Billboard::uvRect. Items are copied
+    /// immediately. Items with a non-finite position or a tint alpha of 0 are
+    /// skipped; items past the per-frame budget (MAX_BILLBOARDS, all views)
+    /// are dropped silently. Does nothing for an invalid or destroyed texture.
+    /// @param texture     Texture from UploadTexture(); upload icon atlases as linear (srgb = false).
+    /// @param items       Array of @p count billboards.
+    /// @param count       Number of billboards.
+    /// @param hiddenAlpha Alpha multiplier behind geometry, 0-1; 0 hides them there.
+    virtual void DrawBillboards(TextureHandle texture, const Billboard* items, uint32_t count,
+                                float hiddenAlpha) {
+        (void) texture;
+        (void) items;
+        (void) count;
+        (void) hiddenAlpha;
+    }
 
     /// @}
 

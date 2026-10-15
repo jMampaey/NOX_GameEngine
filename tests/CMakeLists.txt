@@ -49,6 +49,7 @@ target_sources(engine.tests PRIVATE
         modules/test_physics.cpp
         modules/test_physics_baseline.cpp
         modules/test_audio.cpp
+        modules/test_billboards.cpp          # Editor billboards: pixel rects, instances, budget, RecordingRenderer
 
         # resources
         resources/test_resource_registry.cpp

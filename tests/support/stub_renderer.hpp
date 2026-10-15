@@ -34,6 +34,14 @@ struct RecordingRenderer : IRenderer {
         bool        depthTest;
     };
 
+    // One DrawBillboards call, with its items copied (the caller's array
+    // only lives for the call, as with the real renderer)
+    struct BillboardCall {
+        TextureHandle          texture;
+        std::vector<Billboard> items;
+        float                  hiddenAlpha;
+    };
+
     // ── Recorded state ─────────────────────────────────────────────────────
     uint32_t meshUploads     = 0;
     uint32_t textureUploads  = 0;
@@ -43,6 +51,7 @@ struct RecordingRenderer : IRenderer {
     TextureHandle nextTexture = 0;
     std::vector<DrawCall> draws;
     std::vector<TextCall> texts;          // DrawDebugText, in call order
+    std::vector<BillboardCall> billboards; // DrawBillboards, in call order
     float                 debugTextScale = 1.0f; // the last SetDebugTextScale
 
     // The most recent UploadMesh — what a loader actually parsed from disk
@@ -85,6 +94,11 @@ struct RecordingRenderer : IRenderer {
     void DrawDebugLines(const vec3*, uint32_t, const vec3&, bool) override {}
     void DrawDebugText(const vec3& anchor, const char* text, const vec3& color, const bool depthTest) override {
         if (text) texts.push_back({anchor, text, color, depthTest});
+    }
+    void DrawBillboards(const TextureHandle texture, const Billboard* items, const uint32_t count,
+                        const float hiddenAlpha) override {
+        if (!items || count == 0) return;
+        billboards.push_back({texture, std::vector<Billboard>(items, items + count), hiddenAlpha});
     }
     void SetDebugTextScale(const float scale) override { debugTextScale = scale; }
     void SetCamera(const mat4&, const mat4&) override {}
