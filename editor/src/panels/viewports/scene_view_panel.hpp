@@ -57,8 +57,9 @@ public:
     // Optional: without it the Play toolbar isn't shown
     void SetPlayController(PlayController* play) { m_play = play; }
 
-    // Picking: a left click on the image selects the entity under the mouse
-    // (closest mesh bounding box). In a hierarchy the first click selects the
+    // Picking: a left click on the image selects the entity under the mouse:
+    // a billboard icon if one is there (that entity itself), else the
+    // closest mesh bounding box. In a hierarchy the first click selects the
     // root, each further click one level deeper towards the mesh that was
     // hit, and Alt+click the hit mesh itself (Picking::SelectInHierarchy).
     // Needs the scene and the mesh registry; onEntityPicked receives the
@@ -171,6 +172,11 @@ private:
 
     // The billboards, after the outline (DrawSceneOverlays)
     void DrawBillboards() const;
+
+    // The entity whose billboard is under the mouse (nearest to the camera
+    // if several overlap), or INVALID_ENTITY. HandlePicking tries this before
+    // the mesh bounds
+    [[nodiscard]] EntityID PickBillboard(const ImVec2& imageMin, const ImVec2& imageSize) const;
 
     EditorCommands* m_commands     = nullptr;
     bool            m_gizmoMerging = false; // a gizmo drag's undo merge is open

@@ -3,6 +3,8 @@
 #include "billboard_icons.hpp"
 #include "component_registry.hpp"
 #include "editor_icons.hpp"
+#include "editor_camera.hpp"
+#include "math.hpp"
 #include "lighting.hpp"
 #include "scene_manager.hpp"
 #include "support/stub_renderer.hpp"
@@ -262,5 +264,83 @@ TEST_SUITE("Scene billboards") {
         const BillboardIconAtlas empty;
         Billboards::ToRendererItems({lamp}, empty, 32.f, INVALID_ENTITY, items);
         CHECK(items.empty());
+    }
+}
+
+// ── Picking billboards (step 4) ────────────────────────────────────────────
+// The editor camera's projection with an identity view: the camera at the
+// origin looking down +Z (view space is left-handed, D3D style), so a point
+// on the +Z axis lands in the centre and one on -Z is behind the camera.
+
+TEST_SUITE("Billboard picking") {
+
+    constexpr float kWidth  = 800.f;
+    constexpr float kHeight = 600.f;
+
+    mat4 Proj() { return EditorCamera::GetProjMatrix(kWidth / kHeight); }
+
+    EntityBillboard At(const EntityID e, const vec3& p) {
+        EntityBillboard b;
+        b.entity   = e;
+        b.position = p;
+        b.icon     = Icons::Entity;
+        return b;
+    }
+
+    TEST_CASE("A point ahead projects to the centre pixel, one behind doesn't project") {
+        const mat4 viewProj = Math::MatMul(Math::Identity(), Proj());
+        float x = 0.f, y = 0.f, depth = 0.f;
+        REQUIRE(Billboards::ProjectToPixel({0.f, 0.f, 5.f}, viewProj, kWidth, kHeight, &x, &y, &depth));
+        CHECK(x == 400.f);
+        CHECK(y == 300.f);
+        CHECK(depth > 0.f);
+        CHECK_FALSE(Billboards::ProjectToPixel({0.f, 0.f, -5.f}, viewProj, kWidth, kHeight, &x, &y, &depth));
+    }
+
+    TEST_CASE("A click inside the drawn square hits, just outside misses") {
+        const std::vector<EntityBillboard> list = {At(7, {0.f, 0.f, 5.f})};
+        const mat4 view = Math::Identity();
+        // 32 px: x from 384 up to (not including) 416
+        CHECK(Billboards::PickAt(list, 400.f, 300.f, view, Proj(), kWidth, kHeight, 32.f) == 7);
+        CHECK(Billboards::PickAt(list, 384.f, 284.f, view, Proj(), kWidth, kHeight, 32.f) == 7);
+        CHECK(Billboards::PickAt(list, 415.5f, 315.5f, view, Proj(), kWidth, kHeight, 32.f) == 7);
+        CHECK(Billboards::PickAt(list, 416.f, 300.f, view, Proj(), kWidth, kHeight, 32.f) == INVALID_ENTITY);
+        CHECK(Billboards::PickAt(list, 383.f, 300.f, view, Proj(), kWidth, kHeight, 32.f) == INVALID_ENTITY);
+        // A bigger icon is a bigger target
+        CHECK(Billboards::PickAt(list, 420.f, 300.f, view, Proj(), kWidth, kHeight, 48.f) == 7);
+    }
+
+    TEST_CASE("Overlapping icons: the nearest one wins, whatever the order") {
+        const mat4 view = Math::Identity();
+        const std::vector<EntityBillboard> farFirst  = {At(1, {0.f, 0.f, 20.f}), At(2, {0.f, 0.f, 4.f})};
+        const std::vector<EntityBillboard> nearFirst = {At(2, {0.f, 0.f, 4.f}), At(1, {0.f, 0.f, 20.f})};
+        float depth = 0.f;
+        CHECK(Billboards::PickAt(farFirst, 400.f, 300.f, view, Proj(), kWidth, kHeight, 32.f, &depth) == 2);
+        CHECK(depth == doctest::Approx(4.f).epsilon(0.01));
+        CHECK(Billboards::PickAt(nearFirst, 400.f, 300.f, view, Proj(), kWidth, kHeight, 32.f) == 2);
+    }
+
+    TEST_CASE("Icons behind the camera, an empty list or an empty view pick nothing") {
+        const mat4 view = Math::Identity();
+        const std::vector<EntityBillboard> behind = {At(3, {0.f, 0.f, -5.f})};
+        CHECK(Billboards::PickAt(behind, 400.f, 300.f, view, Proj(), kWidth, kHeight, 32.f) == INVALID_ENTITY);
+        CHECK(Billboards::PickAt({}, 400.f, 300.f, view, Proj(), kWidth, kHeight, 32.f) == INVALID_ENTITY);
+        const std::vector<EntityBillboard> ahead = {At(3, {0.f, 0.f, 5.f})};
+        CHECK(Billboards::PickAt(ahead, 0.f, 0.f, view, Proj(), 0.f, 0.f, 32.f) == INVALID_ENTITY);
+    }
+
+    TEST_CASE("Hidden categories can't be picked: Collect leaves them out") {
+        BillboardScene s;
+        const EntityID lamp = s.scene.CreateEntity("Lamp");
+        s.scene.SetLocalPosition(lamp, {0.f, 0.f, 5.f});
+        s.Add(lamp, "nox.PointLight");
+
+        const mat4 view = Math::Identity();
+        CHECK(Billboards::PickAt(s.Collect(), 400.f, 300.f, view, Proj(), kWidth, kHeight, 32.f) == lamp);
+
+        BillboardFilter noLights;
+        noLights.lights = false;
+        CHECK(Billboards::PickAt(s.Collect(noLights), 400.f, 300.f, view, Proj(), kWidth, kHeight, 32.f) ==
+              INVALID_ENTITY);
     }
 }

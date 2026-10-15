@@ -11,6 +11,7 @@
 #include "editor_theme.hpp"
 #include "component_registry.hpp"
 
+#include <cmath>
 #include <string>
 
 void SceneViewPanel::Draw() {
@@ -151,6 +152,14 @@ void SceneViewPanel::HandlePicking(const ImVec2& imageMin, const ImVec2& imageSi
     if (ImGui::GetIO().MouseDragMaxDistanceSqr[ImGuiMouseButton_Left] > threshold * threshold) return;
     if (!imageHovered || !m_scene || !m_meshes || !m_renderer || !onEntityPicked) return;
 
+    // Billboards first (step 4): an icon is drawn over whatever is behind it,
+    // so a click on it means its entity. That entity itself, not its root: a
+    // lamp under a "Room" parent is what you clicked, not the room
+    if (const EntityID icon = PickBillboard(imageMin, imageSize); icon != INVALID_ENTITY) {
+        onEntityPicked(icon);
+        return;
+    }
+
     const Ray ray = MouseRay(imageMin, imageSize);
 
     const auto bounds = [this](const AssetID& mesh, vec3* outMin, vec3* outMax) {
@@ -163,6 +172,25 @@ void SceneViewPanel::HandlePicking(const ImVec2& imageMin, const ImVec2& imageSi
     const EntityID hit      = Picking::PickEntity(m_scene, ray, bounds);
     const EntityID selected = getSelected ? getSelected() : INVALID_ENTITY;
     onEntityPicked(Picking::SelectInHierarchy(m_scene, hit, selected, ImGui::GetIO().KeyAlt));
+}
+
+EntityID SceneViewPanel::PickBillboard(const ImVec2& imageMin, const ImVec2& imageSize) const {
+    // Only icons that are drawn can be clicked: no atlas, no icons. Hidden
+    // categories are left out by Collect, so they can't be picked either
+    if (!m_scene || !m_iconAtlas.IsReady()) return INVALID_ENTITY;
+
+    nox::editor::Billboards::Collect(m_scene, billboardFilter, m_billboards);
+    if (m_billboards.empty()) return INVALID_ENTITY;
+
+    // The view's render target is the image's size in whole pixels (main.cpp
+    // resizes it to it), and the shader works in those pixels
+    const float  width  = std::floor(imageSize.x);
+    const float  height = std::floor(imageSize.y);
+    const ImVec2 mouse  = ImGui::GetMousePos();
+    const float  aspect = height > 0.f ? width / height : 1.f;
+    return nox::editor::Billboards::PickAt(m_billboards, mouse.x - imageMin.x, mouse.y - imageMin.y,
+                                           camera.GetViewMatrix(), EditorCamera::GetProjMatrix(aspect), width,
+                                           height, m_iconAtlas.CellPixels());
 }
 
 Ray SceneViewPanel::MouseRay(const ImVec2& imageMin, const ImVec2& imageSize) const {

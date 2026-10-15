@@ -63,6 +63,27 @@ namespace nox::editor {
         void ToRendererItems(const std::vector<EntityBillboard>& billboards, const BillboardIconAtlas& atlas,
                              float sizePixels, EntityID selected, std::vector<Billboard>& out);
 
+        // ── Picking (step 4) ───────────────────────────────────────────────
+        // A click on an icon selects its entity, before the mesh bounds are
+        // tried: an icon is drawn on top of whatever is behind it, so it is
+        // what the user clicked. The square is the one the renderer draws
+        // (same projection, same whole-pixel snapping), so what you see is
+        // what you can click; the faded part behind geometry counts too.
+
+        // Where a world point lands in a view of viewWidth x viewHeight
+        // pixels (x right, y down, the anchor's pixel as the billboard shader
+        // snaps it), and its view depth (clip w). False behind the camera.
+        bool ProjectToPixel(const vec3& point, const mat4& viewProj, float viewWidth, float viewHeight, float* outX,
+                            float* outY, float* outDepth);
+
+        // The billboard under a pixel of the view, the one nearest to the
+        // camera when several overlap, or INVALID_ENTITY. mouseX / mouseY are
+        // pixels from the view's top-left corner; sizePixels is the size they
+        // were drawn at. *outDepth (optional) receives the hit's view depth.
+        EntityID PickAt(const std::vector<EntityBillboard>& billboards, float mouseX, float mouseY,
+                        const mat4& view, const mat4& proj, float viewWidth, float viewHeight, float sizePixels,
+                        float* outDepth = nullptr);
+
         // Tints: icons are white, the selected entity's in the editor accent
         inline const vec4 kTint         = {1.f, 1.f, 1.f, 0.9f};
         inline const vec4 kSelectedTint = {86.f / 255.f, 156.f / 255.f, 1.f, 1.f};
