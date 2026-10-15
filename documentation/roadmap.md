@@ -59,16 +59,39 @@ Pick these up between larger items, or fold them into the item noted.
 
 ## Editor billboards & light gizmos
 
-**Goal:** entities without a visible mesh (lights, cameras, empties with gameplay components) show a camera-facing icon in the Scene view that can be clicked to select them, plus shape gizmos for lights.
+**Goal:** every light, camera and other mesh-less entity with a component shows a camera-facing icon in the Scene view that can be clicked to select it; selected lights and cameras show shape gizmos. Nothing of this appears in the Game view or `nox_game.exe`.
 
-**Design questions to settle:**
-- **Rendering:** screen-aligned quads using an icon atlas texture (the texture half of the hybrid in [Editor icons](engine_design.md#editor-icons): Lucide glyphs rasterised into a texture, or the font atlas texture itself), constant pixel size (like the outline width), depth-tested with a faded "behind geometry" mode, Scene view only, never in `nox_game.exe`.
-- **Which icon:** from component metadata (`r.Icon`), with a priority when an entity has several (light > camera > other): extends `EditorIcons::kMainComponentPriority`.
-- **Picking:** test billboard screen rects before mesh bounds, or switch picking to a GPU ID buffer, which handles billboards, meshes and the hollow-mesh case in one go (open item).
-- **Light gizmos through debug draw:** directional = arrow along its direction; point = range sphere (wireframe, only when selected or always faint). Camera = frustum.
-- User settings: billboard size, show/hide per category (Show menu in the Scene view toolbar, like Unreal's).
+### Decisions
 
-**Done when:** every light and camera is visible and clickable in the Scene view; selecting a point light shows its range; nothing of this appears in the Game view or `nox_game.exe`.
+| Topic | Decision | Why / rejected |
+|---|---|---|
+| Who draws | A generic `IRenderer::DrawBillboards(texture, items, count)`: each item is a world position, a size in pixels, a UV rect in the texture and a tint. The renderer knows nothing about editor icons. | ImGui over the image rejected: it can't be depth-tested, so icons would show through walls. |
+| Icon texture | The editor rasterises the Lucide glyphs it needs (from the font it already loads) into one RGBA atlas with `stb_truetype` and uploads it as a linear texture. | Reuses the editor's icon set; `lucide.ttf` stays out of the renderer. |
+| Drawing | Screen-aligned quads, constant pixel size, at the anchor's depth (like debug text), as an overlay after the tonemap. Two passes: hidden parts first at reduced alpha (depth test `GREATER`), then visible parts at full alpha. | Same "hidden" look as the selection outline. |
+| Which entities | No `nox.Mesh`, and at least one component besides Transform. Icon from `EditorIcons::ForEntity` (Camera and lights first). | A plain empty gets no icon, like Unreal. |
+| Size | **32 px** at 100% scaling, times the DPI scale (like Unreal). | |
+| Picking | Billboards first: the screen rect under the cursor, nearest to the camera wins; then mesh bounds. Hidden categories can't be picked. | GPU ID-buffer picking stays an open item. |
+| Gizmos | Through debug draw, Scene view only: directional light = arrow along its direction; point light = range sphere (wireframe); camera = frustum at its FOV, cut off at a few metres. Shown for the **selected** entity; a setting "always show light ranges" (off by default) shows every light's gizmo. | |
+| Settings | `EditorBillboardSettings` (user): size (32), hidden alpha (0.35), show lights / cameras / other, always show light ranges (off). A **Show** dropdown in the Scene view toolbar for the categories. | Persistent settings are one struct + `NOX_SETTINGS`. |
+
+### Steps
+
+Each step leaves a working editor and a green `nox_game.exe --frames 120`.
+
+1. **Renderer: `DrawBillboards`.** PSOs, per-frame instance buffer and budget (like debug text); `RecordingRenderer` records the calls. A new overlay pass in the GPU timing.
+   *Tests:* quad layout in pixels (pure CPU), budget clamping, calls recorded.
+2. **Icon atlas.** The editor bakes one cell per icon a component uses.
+   *Tests:* every engine component's icon has a cell; UV rects in range.
+3. **Collecting billboards.** `Billboards::Collect(scene, settings)` → entity, world position, icon; the Scene view draws them.
+   *Tests:* which entities qualify, category filters, children at their world position.
+4. **Picking.** Billboards before meshes.
+   *Tests:* rect hits, nearest wins, a billboard beats the mesh behind it, hidden categories not picked.
+5. **Gizmos.** Arrow, range sphere and frustum for the selection, plus "always show light ranges".
+   *Tests:* shape parameters from the components (sphere radius = range, arrow direction = light direction).
+6. **Show menu + settings.**
+   *Tests:* settings round-trip; the Game view and the runtime never draw billboards.
+
+**Done when:** every light and camera is visible and clickable in the Scene view; a selected point light shows its range; the Game view and `nox_game.exe` look exactly as before.
 
 ---
 
