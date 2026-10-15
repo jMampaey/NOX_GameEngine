@@ -67,7 +67,7 @@ bool Near(const vec3& a, const vec3& b) {
 
 TEST_SUITE("Multi-select commands - delete and duplicate") {
 
-    TEST_CASE("Deleting two siblings is one step; undo puts both back in their places, exactly") {
+    TEST_CASE("Deleting two siblings is one step, undo puts both back in their places, exactly") {
         Fixture f;
         f.commands.CreateEntity("A");
         const EntityID b = f.commands.CreateEntity("B");
@@ -180,7 +180,7 @@ TEST_SUITE("Multi-select commands - delete and duplicate") {
 
 TEST_SUITE("Multi-select commands - reparent") {
 
-    TEST_CASE("Reparenting keeps world positions; undo restores parents, order and locals exactly") {
+    TEST_CASE("Reparenting keeps world positions, undo restores parents, order and locals exactly") {
         Fixture f;
         const EntityID a      = f.commands.CreateEntity("A");
         const EntityID b      = f.commands.CreateEntity("B");
@@ -286,7 +286,7 @@ TEST_SUITE("Multi-select commands - reparent") {
         CHECK(f.Names(p2) == std::vector<std::string>{"W", "V"});
     }
 
-    TEST_CASE("Mixed: delete, duplicate and reparent; undo all is the start, redo all the end") {
+    TEST_CASE("Mixed: delete, duplicate and reparent, undo all is the start, redo all the end") {
         Fixture f;
         f.scene.CreateEntity("Seed");
         const std::string start = f.Text();
