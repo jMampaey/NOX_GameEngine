@@ -119,6 +119,10 @@ public:
         return m_billboardSettings ? *m_billboardSettings : m_defaultBillboards;
     }
 
+    // The Game view's aspect ratio (GameViewPanel::AspectRatio), so a
+    // camera's frustum gizmo shows what the game sees. 0: not known, 16:9.
+    void SetGameViewAspect(const float aspect) { m_gameViewAspect = aspect; }
+
     // Returns the content region size measured last frame.
     [[nodiscard]] ImVec2 GetSize() const { return m_lastSize; }
 
@@ -215,6 +219,7 @@ private:
     // reported once and not retried every frame.
     EditorBillboardSettings*        m_billboardSettings = nullptr; // EditorUI's; see SetBillboardSettings
     EditorBillboardSettings         m_defaultBillboards;           // used without them (tests, tools)
+    float                           m_gameViewAspect = 0.f;        // camera gizmos; see SetGameViewAspect
     nox::editor::BillboardIconAtlas m_iconAtlas;
     float                           m_atlasCell = 0.f;
     std::vector<uint32_t>           m_atlasCodepoints;

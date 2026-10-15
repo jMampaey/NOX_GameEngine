@@ -9,13 +9,12 @@
 /// Loads a .noxtex file from disk and uploads it to the GPU through IRenderer.
 ///
 /// Contract:
-/// - Call only outside BeginOffscreen/EndOffscreen: UploadTexture submits GPU
-///   work immediately and is not safe to interleave with draw recording.
+/// - Safe at any time, mid-frame included: IRenderer::UploadTexture runs on the
+///   renderer's own upload list and finishes before it returns. The registries
+///   still load in FlushPending, before the frame, to keep frames even.
 /// - The returned TextureHandle must be released with IRenderer::DestroyTexture
 ///   before the renderer shuts down.
 /// - Nothing is uploaded when the header is rejected.
-///
-/// @todo confirm: see the matching note on MeshLoader about mid-frame uploads.
 namespace TextureLoader {
 
     /// Loads a .noxtex file and uploads it to the GPU.

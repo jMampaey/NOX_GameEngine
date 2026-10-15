@@ -33,9 +33,9 @@ namespace {
             scene.SetComponentRegistry(&registry);
         }
 
-        std::vector<GizmoShape> Shapes(const EntityID e) {
+        std::vector<GizmoShape> Shapes(const EntityID e, const float cameraAspect = 0.f) {
             std::vector<GizmoShape> out;
-            Gizmos::ShapesFor(&scene, e, out);
+            Gizmos::ShapesFor(&scene, e, out, cameraAspect);
             return out;
         }
     };
@@ -131,6 +131,51 @@ TEST_SUITE("Gizmo shapes") {
         const vec3  topMid   = (topLeft + topRight) * 0.5f - f.origin; // straight up from the centre
         const float angle    = std::atan2(Math::Dot(topMid, f.up), Math::Dot(topMid, f.forward)) * 180.f / 3.14159265f;
         CHECK(Near(angle, 35.f, 0.05f));
+    }
+
+    TEST_CASE("A frustum is drawn at the Game view's aspect") {
+        GizmoScene     s;
+        const EntityID cam = s.scene.CreateEntity("Camera");
+        CameraDesc     desc;
+        s.scene.SetCamera(cam, &desc);
+
+        const std::vector<GizmoShape> shapes = s.Shapes(cam, 4.f / 3.f);
+        REQUIRE(shapes.size() == 1);
+        CHECK(shapes[0].aspect == doctest::Approx(4.f / 3.f));
+
+        // The far rectangle is 4:3: top edge width over left edge height
+        std::vector<vec3> lines;
+        Gizmos::AppendLines(shapes[0], lines);
+        REQUIRE(lines.size() >= 16);
+        const float width  = Math::Length(lines[9] - lines[8]);   // tl -> tr
+        const float height = Math::Length(lines[15] - lines[14]); // bl -> tl
+        CHECK(width / height == doctest::Approx(4.f / 3.f));
+    }
+
+    TEST_CASE("Without a usable Game view aspect the frustum is 16 by 9") {
+        GizmoScene     s;
+        const EntityID cam = s.scene.CreateEntity("Camera");
+        CameraDesc     desc;
+        s.scene.SetCamera(cam, &desc);
+
+        for (const float aspect : {0.f, -2.f, 1000.f, std::nanf("")}) {
+            CAPTURE(aspect);
+            const std::vector<GizmoShape> shapes = s.Shapes(cam, aspect);
+            REQUIRE(shapes.size() == 1);
+            CHECK(shapes[0].aspect == doctest::Approx(Gizmos::kFrustumAspect));
+        }
+        CHECK(Gizmos::FrustumAspect(2.f) == 2.f);
+    }
+
+    TEST_CASE("The aspect only changes cameras, not lights") {
+        GizmoScene     s;
+        const EntityID lamp = s.scene.CreateEntity("Lamp");
+        REQUIRE(s.scene.Add<PointLightComponent>(lamp) != nullptr);
+        const std::vector<GizmoShape> wide = s.Shapes(lamp, 3.f);
+        const std::vector<GizmoShape> none = s.Shapes(lamp);
+        REQUIRE(wide.size() == 1);
+        REQUIRE(none.size() == 1);
+        CHECK(wide[0].radius == none[0].radius);
     }
 
     TEST_CASE("A frustum stops at a far plane nearer than the default distance") {

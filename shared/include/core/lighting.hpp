@@ -26,7 +26,7 @@
 /// scale don't matter. With several, the one with the lowest EntityID is used.
 struct DirectionalLightDesc {
     uint32_t color     = 0xFFFFFFFF; ///< Packed RGBA8, sRGB.
-    float    intensity = 3.f;        ///< Multiplier on the colour.
+    float    intensity = 1.f;        ///< Multiplier on the colour; 1 suits the ACES tonemap at 0 EV.
 };
 
 /// A light radiating from the entity's position (nox.PointLight).
@@ -35,7 +35,7 @@ struct DirectionalLightDesc {
 /// reaches exactly zero at #range.
 struct PointLightDesc {
     uint32_t color     = 0xFFFFFFFF; ///< Packed RGBA8, sRGB.
-    float    intensity = 5.f;        ///< Multiplier on the colour.
+    float    intensity = 2.f;        ///< Multiplier on the colour.
     float    range     = 10.f;       ///< Metres; no light at all beyond it.
 };
 
@@ -48,7 +48,7 @@ struct PointLightDesc {
 struct EnvironmentDesc {
     uint32_t skyColor         = 0xFFCCA68C; ///< Packed RGBA8, sRGB: soft blue (140, 166, 204).
     uint32_t groundColor      = 0xFF333840; ///< Packed RGBA8, sRGB: dark warm grey (64, 56, 51).
-    float    ambientIntensity = 0.5f;       ///< Multiplier on both ambient colours.
+    float    ambientIntensity = 0.3f;       ///< Multiplier on both ambient colours.
     float    exposure         = 0.f;        ///< Camera exposure in EV (stops): +1 doubles the brightness.
 };
 
@@ -85,24 +85,24 @@ struct PointLight {
 struct SceneLighting {
     /// @name Directional light
     /// @{
-    bool     hasDirectional       = false;
+    bool     hasDirectional       = false;            ///< False: no directional light this frame.
     vec3     directionalDirection = {0.f, -1.f, 0.f}; ///< Unit vector the light travels along.
     uint32_t directionalColor     = 0xFFFFFFFF;       ///< Packed RGBA8, sRGB.
-    float    directionalIntensity = 0.f;
+    float    directionalIntensity = 0.f;              ///< Multiplier on the colour.
     /// @}
 
     /// @name Environment
     /// @{
-    uint32_t skyColor         = EnvironmentDesc{}.skyColor;
-    uint32_t groundColor      = EnvironmentDesc{}.groundColor;
-    float    ambientIntensity = EnvironmentDesc{}.ambientIntensity;
+    uint32_t skyColor         = EnvironmentDesc{}.skyColor;         ///< Packed RGBA8, sRGB: ambient from above.
+    uint32_t groundColor      = EnvironmentDesc{}.groundColor;      ///< Packed RGBA8, sRGB: ambient from below.
+    float    ambientIntensity = EnvironmentDesc{}.ambientIntensity; ///< Multiplier on both ambient colours.
     float    exposure         = EnvironmentDesc{}.exposure; ///< EV.
     /// @}
 
     /// Every point light in the scene, unculled; the renderer picks the ones
     /// each view can see. Only valid during the call it is passed to.
     const PointLight* pointLights     = nullptr;
-    uint32_t          pointLightCount = 0;
+    uint32_t          pointLightCount = 0; ///< Number of entries in #pointLights.
 };
 
 /// @}

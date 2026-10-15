@@ -32,7 +32,8 @@ namespace nox::editor {
         // Frustum: the camera's world basis (unit vectors) and lens
         vec3  forward, up, right;
         float fovYDegrees = 60.f;
-        float distance    = 0.f; // how far the frustum is drawn
+        float aspect      = 16.f / 9.f; // width / height of the far rectangle
+        float distance    = 0.f;        // how far the frustum is drawn
     };
 
     namespace Gizmos {
@@ -40,7 +41,10 @@ namespace nox::editor {
         // The shapes an entity's components call for, in this order: camera,
         // directional light, point light (an entity can have several).
         // Clears `out`; nothing for an entity without any of them.
-        void ShapesFor(IScene* scene, EntityID entity, std::vector<GizmoShape>& out);
+        // `cameraAspect` is the width / height a camera's frustum is drawn at:
+        // the Game view's, so the gizmo shows what the game sees. 0 (or any
+        // unusable value) means "not known": kFrustumAspect.
+        void ShapesFor(IScene* scene, EntityID entity, std::vector<GizmoShape>& out, float cameraAspect = 0.f);
 
         // Whether a shape belongs to a light (for "always show light ranges")
         [[nodiscard]] inline bool IsLight(const GizmoShape& shape) { return shape.kind != GizmoShape::Kind::Frustum; }

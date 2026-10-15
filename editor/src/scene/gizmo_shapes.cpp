@@ -7,14 +7,14 @@
 
 namespace nox::editor::Gizmos {
 
-    void ShapesFor(IScene* scene, const EntityID entity, std::vector<GizmoShape>& out) {
+    void ShapesFor(IScene* scene, const EntityID entity, std::vector<GizmoShape>& out, const float cameraAspect) {
         out.clear();
         if (!scene || entity == INVALID_ENTITY) return;
 
         mat4 world;
         scene->GetWorldTransform(entity, &world);
 
-        AppendCameraShape(scene, entity, world, out);
+        AppendCameraShape(scene, entity, world, cameraAspect, out);
         AppendLightShapes(scene, entity, world, out);
     }
 

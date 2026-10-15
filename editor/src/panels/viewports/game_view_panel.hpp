@@ -98,6 +98,13 @@ public:
     // view's view mode. False (nothing should be drawn) if there's no primary camera.
     bool ApplyCamera() const;
 
+    // Width / height of the panel's image as last drawn, which the game
+    // camera renders at. 0 before the panel was ever drawn. Kept while the
+    // panel is closed: the last size it had.
+    [[nodiscard]] float AspectRatio() const {
+        return m_lastSize.x > 1.f && m_lastSize.y > 1.f ? m_lastSize.x / m_lastSize.y : 0.f;
+    }
+
     // The primary camera's view / projection at this panel's aspect ratio.
     // False if there's no primary camera.
     bool GetCameraMatrices(mat4* outView, mat4* outProj) const;

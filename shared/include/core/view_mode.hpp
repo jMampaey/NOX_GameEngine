@@ -20,7 +20,9 @@ enum class ViewMode : uint32_t {
 /// The number of ViewMode values, for loops and menus.
 inline constexpr uint32_t kViewModeCount = 4;
 
-/// The name shown in menus ("Lighting Only"), or "Unknown" for a bad value.
+/// The name shown in menus ("Lighting Only").
+/// @param mode The view mode.
+/// @return Its label, or "Unknown" for a bad value.
 constexpr const char* ViewModeLabel(const ViewMode mode) {
     switch (mode) {
         case ViewMode::Lit:          return "Lit";
@@ -31,8 +33,9 @@ constexpr const char* ViewModeLabel(const ViewMode mode) {
     return "Unknown";
 }
 
-/// The name used on the command line and in settings files ("lighting-only"),
-/// or nullptr for a bad value.
+/// The name used on the command line and in settings files ("lighting-only").
+/// @param mode The view mode.
+/// @return Its name, or nullptr for a bad value.
 constexpr const char* ViewModeName(const ViewMode mode) {
     switch (mode) {
         case ViewMode::Lit:          return "lit";
@@ -44,6 +47,8 @@ constexpr const char* ViewModeName(const ViewMode mode) {
 }
 
 /// Parses a ViewModeName, ignoring ASCII case ("Normals" works too).
+/// @param name     The name to parse.
+/// @param[out] out Receives the view mode.
 /// @return False (and @p out unchanged) for null or an unknown name.
 inline bool ViewModeFromName(const char* name, ViewMode* out) {
     if (!name || !out) return false;
@@ -66,14 +71,18 @@ inline bool ViewModeFromName(const char* name, ViewMode* out) {
     return false;
 }
 
-/// The ViewMode with this value, or ViewMode::Lit when it is out of range
-/// (a stored setting from a newer or hand-edited file).
+/// The ViewMode with this value, for a stored setting.
+/// @param index The stored value.
+/// @return The view mode, or ViewMode::Lit when it is out of range (a setting
+///         from a newer or hand-edited file).
 constexpr ViewMode ViewModeFromIndex(const uint32_t index) {
     return index < kViewModeCount ? static_cast<ViewMode>(index) : ViewMode::Lit;
 }
 
 /// Whether the view shows exact colours, so the tonemap pass only encodes to
-/// sRGB (no exposure, no ACES): Unlit and Normals.
+/// sRGB (no exposure, no ACES).
+/// @param mode The view mode.
+/// @return True for Unlit and Normals.
 constexpr bool ViewModeSkipsTonemap(const ViewMode mode) {
     return mode == ViewMode::Unlit || mode == ViewMode::Normals;
 }

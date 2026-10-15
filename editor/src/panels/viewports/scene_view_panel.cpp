@@ -394,7 +394,7 @@ void SceneViewPanel::DrawGizmoShapes() const {
 
     const EntityID selected = getSelected ? getSelected() : INVALID_ENTITY;
     if (selected != INVALID_ENTITY) {
-        Gizmos::ShapesFor(m_scene, selected, m_gizmoShapes);
+        Gizmos::ShapesFor(m_scene, selected, m_gizmoShapes, m_gameViewAspect);
         for (const nox::editor::GizmoShape& shape : m_gizmoShapes) Gizmos::AppendLines(shape, m_gizmoSelectedLines);
     }
 
@@ -406,7 +406,7 @@ void SceneViewPanel::DrawGizmoShapes() const {
                                                              static_cast<uint32_t>(m_gizmoEntities.size())));
         for (const EntityID entity : m_gizmoEntities) {
             if (entity == selected) continue;
-            Gizmos::ShapesFor(m_scene, entity, m_gizmoShapes);
+            Gizmos::ShapesFor(m_scene, entity, m_gizmoShapes, m_gameViewAspect);
             for (const nox::editor::GizmoShape& shape : m_gizmoShapes)
                 if (Gizmos::IsLight(shape)) Gizmos::AppendLines(shape, m_gizmoOtherLines);
         }

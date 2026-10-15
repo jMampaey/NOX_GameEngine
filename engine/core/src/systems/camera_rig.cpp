@@ -18,7 +18,8 @@ void ApplyLook(ThirdPersonCameraDesc& camera, const vec2& mouse, const vec2& sti
     // towards -X). Mouse down looks down; stick up looks up.
     camera.yaw -= mouse.x * camera.mouseSensitivity + stick.x * camera.stickSpeed * deltaTime;
 
-    float up = -mouse.y * camera.mouseSensitivity + stick.y * camera.stickSpeed * deltaTime;
+    // The stick has its own vertical speed: up / down usually wants to be slower
+    float up = -mouse.y * camera.mouseSensitivity + stick.y * camera.stickPitchSpeed * deltaTime;
     if (camera.invertY) up = -up;
     camera.pitch = Math::Clamp(camera.pitch + up, camera.minPitch, camera.maxPitch);
 

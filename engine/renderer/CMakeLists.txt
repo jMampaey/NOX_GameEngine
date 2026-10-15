@@ -7,6 +7,7 @@ target_sources(engine.renderer PRIVATE
         src/d3d12_renderer.cpp
         src/d3d12_renderer_billboards.cpp # DrawBillboards: pipeline, instance buffers, the two depth passes
         src/billboard_layout.hpp    # billboard instances + pixel rects (no D3D12, tested in engine.tests)
+        src/debug_line_budget.hpp   # DrawDebugLines: points that fit the frame budget (tested in engine.tests)
         src/debug_text.hpp
         src/debug_text.cpp          # debug font atlas + text layout (no D3D12, tested in engine.tests)
         src/upload_ring.hpp
