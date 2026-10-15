@@ -107,6 +107,7 @@ target_sources(engine.tests PRIVATE
         systems/test_billboard_icons.cpp     # Editor billboards: icon atlas bake, UV rects, upload (real lucide.ttf)
         systems/test_scene_billboards.cpp    # Editor billboards: which entities, categories, positions, renderer items
         systems/test_gizmo_shapes.cpp        # Editor billboards: light and camera gizmo shapes and lines
+        systems/test_billboard_settings.cpp  # Editor billboards: user settings, Show filter, no billboards outside the Scene view
 
         # shared helpers (headers — listed so they show up in the IDE)
         support/stub_renderer.hpp

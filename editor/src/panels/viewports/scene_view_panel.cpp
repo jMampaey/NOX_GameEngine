@@ -27,14 +27,17 @@ void SceneViewPanel::Draw() {
         return;
     }
 
-    // Same toolbar as the Game view, plus the view mode and the gizmo
-    // controls on the right
-    const float trailingWidth =
-        ViewModeCombo::Width() + ImGui::GetStyle().ItemSpacing.x + SceneGizmo::ControlsWidth();
+    // Same toolbar as the Game view, plus the view mode, the Show dropdown and
+    // the gizmo controls on the right
+    const float spacing       = ImGui::GetStyle().ItemSpacing.x;
+    const float trailingWidth = ViewModeCombo::Width() + spacing + ShowMenuWidth() + spacing +
+                                SceneGizmo::ControlsWidth();
     PlayToolbar::Draw(
         m_play,
         [this] {
             ViewModeCombo::Draw("##SceneViewMode", &viewMode);
+            ImGui::SameLine();
+            DrawShowMenu();
             ImGui::SameLine();
             gizmo.DrawControls();
         },
@@ -73,6 +76,37 @@ void SceneViewPanel::Draw() {
     // Closed with the window's X this frame: the mouse was over the window,
     // so don't leave a stale hover behind for when it is reopened
     if (!IsOpen()) m_hovered = false;
+}
+
+float SceneViewPanel::ShowMenuWidth() {
+    return ImGui::CalcTextSize("Show").x + ImGui::GetStyle().FramePadding.x * 2.f;
+}
+
+void SceneViewPanel::DrawShowMenu() {
+    // Writes the user settings directly (they autosave), so the choice
+    // survives a restart. Checkboxes, not menu items: the popup stays open
+    // while several are toggled
+    EditorBillboardSettings& s = m_billboardSettings ? *m_billboardSettings : m_defaultBillboards;
+
+    if (ImGui::Button("Show###SceneShow")) ImGui::OpenPopup("##SceneShowMenu");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Editor icons and gizmos in the Scene view");
+
+    if (ImGui::BeginPopup("##SceneShowMenu")) {
+        ImGui::SeparatorText("Icons");
+        ImGui::Checkbox("Lights", &s.showLights);
+        ImGui::Checkbox("Cameras", &s.showCameras);
+        ImGui::Checkbox("Other", &s.showOther);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Other entities without a mesh, e.g. game components");
+
+        ImGui::SeparatorText("Gizmos");
+        ImGui::Checkbox("Always Show Light Ranges", &s.alwaysShowLightRanges);
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Every light's range and direction, not only the selected one's");
+
+        ImGui::Separator();
+        ImGui::TextDisabled("Icon size and opacity: Edit > Preferences > Editor > Billboards");
+        ImGui::EndPopup();
+    }
 }
 
 void SceneViewPanel::Update(const float deltaTime) {
@@ -122,7 +156,7 @@ void SceneViewPanel::UpdateBillboardAtlas() {
     if (!registry) return;
 
     // Baked at the size it is drawn at: sharp at 100% and at any DPI scale
-    const float cell = nox::editor::ClampIconCellPixels(billboardSize * nox::editor::GetDpiScale());
+    const float cell = nox::editor::ClampIconCellPixels(BillboardSettings().size * nox::editor::GetDpiScale());
 
     // A game.dll reload can bring components with new icons. Cheap enough per
     // frame: the registry holds at most a few hundred types
@@ -179,7 +213,7 @@ EntityID SceneViewPanel::PickBillboard(const ImVec2& imageMin, const ImVec2& ima
     // categories are left out by Collect, so they can't be picked either
     if (!m_scene || !m_iconAtlas.IsReady()) return INVALID_ENTITY;
 
-    nox::editor::Billboards::Collect(m_scene, billboardFilter, m_billboards);
+    nox::editor::Billboards::Collect(m_scene, UserSettings::BillboardFilterFrom(BillboardSettings()), m_billboards);
     if (m_billboards.empty()) return INVALID_ENTITY;
 
     // The view's render target is the image's size in whole pixels (main.cpp
@@ -365,7 +399,7 @@ void SceneViewPanel::DrawGizmoShapes() const {
     }
 
     // Every other light, when asked for
-    if (alwaysShowLightRanges) {
+    if (BillboardSettings().alwaysShowLightRanges) {
         m_gizmoEntities.resize(m_scene->GetAllEntities(nullptr, 0));
         m_gizmoEntities.resize(m_gizmoEntities.empty() ? 0
                                    : m_scene->GetAllEntities(m_gizmoEntities.data(),
@@ -393,7 +427,7 @@ void SceneViewPanel::DrawGizmoShapes() const {
 void SceneViewPanel::DrawBillboards() const {
     if (!m_iconAtlas.IsReady()) return;
 
-    nox::editor::Billboards::Collect(m_scene, billboardFilter, m_billboards);
+    nox::editor::Billboards::Collect(m_scene, UserSettings::BillboardFilterFrom(BillboardSettings()), m_billboards);
     if (m_billboards.empty()) return;
 
     const EntityID selected = getSelected ? getSelected() : INVALID_ENTITY;
@@ -402,7 +436,7 @@ void SceneViewPanel::DrawBillboards() const {
     if (m_billboardItems.empty()) return;
 
     m_renderer->DrawBillboards(m_iconAtlas.Texture(), m_billboardItems.data(),
-                               static_cast<uint32_t>(m_billboardItems.size()), billboardHiddenAlpha);
+                               static_cast<uint32_t>(m_billboardItems.size()), BillboardSettings().hiddenAlpha);
 }
 
 void SceneViewPanel::ApplyCamera() const {

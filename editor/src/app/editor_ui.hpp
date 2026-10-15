@@ -199,7 +199,14 @@ struct EditorUI {
     // Call once per frame before BeginFrame: moves the editor camera. The
     // camera matrices are set per view by sceneView.ApplyCamera() /
     // gameView.ApplyCamera() after each BeginView.
-    void Update(float dt) { sceneView.Update(dt); }
+    // The Scene view reads its billboard and gizmo options straight from the
+    // user settings (Editor billboards, step 6): handed over here, before its
+    // Update bakes the icon atlas at the set size. Its Show menu writes them,
+    // and they autosave with the other preferences.
+    void Update(float dt) {
+        sceneView.SetBillboardSettings(&settings.Get<EditorBillboardSettings>());
+        sceneView.Update(dt);
+    }
 
     // The Scene view panel's image size from last frame.
     [[nodiscard]] ImVec2 GetSceneViewSize() const { return sceneView.GetSize(); }

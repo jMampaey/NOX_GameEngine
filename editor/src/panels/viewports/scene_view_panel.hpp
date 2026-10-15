@@ -16,12 +16,14 @@
 #include "view_mode.hpp"
 #include "billboard_icons.hpp"
 #include "billboards.hpp"
-#include "gizmo_shapes.hpp"
+#include "light_gizmos.hpp"
 #include <cstdint>
 #include <functional>
 #include <vector>
 #include <imgui.h>
 #include <d3d12.h>
+
+#include "user_settings.hpp"
 
 // ── SceneViewPanel ──────────────────────────────────────────────────────────
 // Displays the offscreen render target and drives the editor camera.
@@ -34,7 +36,7 @@
 // Resume, Step, Stop. While playing or paused the image gets a coloured border
 // and the toolbar says so, so edits made during Play — which Stop throws away —
 // are never mistaken for real ones. On its right: the view mode dropdown and
-// the gizmo controls.
+// the gizmo controls, with the Show dropdown (icons, light ranges) between them.
 
 class SceneViewPanel : public EditorPanel {
 public:
@@ -107,18 +109,15 @@ public:
     // (EditorSessionState::sceneViewMode) by EditorUI.
     ViewMode viewMode = ViewMode::Lit;
 
-    // Billboards (roadmap: Editor billboards, step 3): an icon for every
-    // light, camera and other mesh-less entity with a component. Size in
-    // pixels at 100% scaling (times the DPI scale), alpha behind geometry,
-    // and the categories shown. Step 6 moves these into a user settings
-    // struct and a Show menu.
-    float                       billboardSize        = 32.f;
-    float                       billboardHiddenAlpha = 0.35f;
-    nox::editor::BillboardFilter billboardFilter;
-
-    // Gizmos (step 5): the selected light's or camera's shape is always drawn;
-    // with this on, every light's shape too (dimmer). Step 6 makes it a setting.
-    bool alwaysShowLightRanges = false;
+    // Billboards and gizmos (roadmap: Editor billboards, step 6): icon size,
+    // hidden alpha, the categories shown and "always show light ranges" live in
+    // the user settings (EditorBillboardSettings). The view reads them through
+    // this pointer every frame and its Show menu writes them, so a change is
+    // saved with the other preferences. Without it, the defaults apply.
+    void SetBillboardSettings(EditorBillboardSettings* settings) { m_billboardSettings = settings; }
+    [[nodiscard]] const EditorBillboardSettings& BillboardSettings() const {
+        return m_billboardSettings ? *m_billboardSettings : m_defaultBillboards;
+    }
 
     // Returns the content region size measured last frame.
     [[nodiscard]] ImVec2 GetSize() const { return m_lastSize; }
@@ -172,6 +171,10 @@ private:
     // The selected entity's gizmo, its toolbar and W / E / R
     void DrawGizmo(const ImVec2& imageMin, const ImVec2& imageSize);
 
+    // The toolbar's Show dropdown: icon categories and light ranges
+    void DrawShowMenu();
+    [[nodiscard]] static float ShowMenuWidth();
+
     // Rebuilds the billboard icon atlas when the icon size (DPI) or the set
     // of component icons changed. Outside the renderer's frame (Update)
     void UpdateBillboardAtlas();
@@ -210,6 +213,8 @@ private:
     // textures at its Shutdown. m_atlasCell / m_atlasCodepoints are what the
     // last build attempt used, successful or not, so a missing font is
     // reported once and not retried every frame.
+    EditorBillboardSettings*        m_billboardSettings = nullptr; // EditorUI's; see SetBillboardSettings
+    EditorBillboardSettings         m_defaultBillboards;           // used without them (tests, tools)
     nox::editor::BillboardIconAtlas m_iconAtlas;
     float                           m_atlasCell = 0.f;
     std::vector<uint32_t>           m_atlasCodepoints;

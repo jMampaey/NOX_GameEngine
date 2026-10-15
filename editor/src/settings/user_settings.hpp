@@ -2,6 +2,7 @@
 
 #include "settings.hpp"
 #include "types.hpp"
+#include "billboards.hpp" // BillboardFilter
 
 #include <string>
 #include <vector>
@@ -45,6 +46,20 @@ struct EditorThemeSettings {
 };
 NOX_SETTINGS(EditorThemeSettings, "settings.Editor.Theme", User, "Editor/Appearance", uiScale)
 
+// Scene view billboards and gizmos (roadmap: Editor billboards, step 6).
+// The Scene view's Show dropdown writes the four switches; size and hidden
+// alpha are in Preferences. SceneViewPanel reads them every frame.
+struct EditorBillboardSettings {
+    float size                  = 32.f;  // icon pixels at 100% scaling; multiplied by the DPI scale
+    float hiddenAlpha           = 0.35f; // opacity of icons behind other geometry
+    bool  showLights            = true;
+    bool  showCameras           = true;
+    bool  showOther             = true;  // other mesh-less entities, e.g. game components on an empty
+    bool  alwaysShowLightRanges = false; // every light's gizmo, not only the selected one's
+};
+NOX_SETTINGS(EditorBillboardSettings, "settings.Editor.Billboards", User, "Editor/Billboards",
+             size, hiddenAlpha, showLights, showCameras, showOther, alwaysShowLightRanges)
+
 NOX_META(EditorCameraSettings) {
     r.Meta(&EditorCameraSettings::moveSpeed).Range(0.1f, 500.f).Tooltip("Fly speed, units per second");
     r.Meta(&EditorCameraSettings::fastSpeed).Range(0.1f, 2000.f).Tooltip("Fly speed while holding Shift");
@@ -72,6 +87,16 @@ NOX_META(EditorThemeSettings) {
     r.Meta(&EditorThemeSettings::uiScale).Range(0.5f, 3.f).Tooltip("Editor UI size; takes effect after a restart");
 }
 
+NOX_META(EditorBillboardSettings) {
+    r.Meta(&EditorBillboardSettings::size).Range(16.f, 128.f).Tooltip("Icon size in pixels, at 100% Windows scaling");
+    r.Meta(&EditorBillboardSettings::hiddenAlpha).Range(0.f, 1.f).Tooltip("Opacity of icons behind other geometry");
+    r.Meta(&EditorBillboardSettings::showLights).Tooltip("Icons for directional lights, point lights and environments");
+    r.Meta(&EditorBillboardSettings::showCameras).Tooltip("Icons for cameras");
+    r.Meta(&EditorBillboardSettings::showOther).Tooltip("Icons for other entities without a mesh");
+    r.Meta(&EditorBillboardSettings::alwaysShowLightRanges)
+        .Tooltip("Draw every light's range and direction, not only the selected one's");
+}
+
 namespace UserSettings {
 
     // %APPDATA%/Nox/user_settings.json; empty if APPDATA isn't set (then
@@ -81,6 +106,7 @@ namespace UserSettings {
     // Settings → editor objects. Cheap; called every frame.
     void ApplyToCamera(const SettingsRegistry& settings, EditorCamera& camera);
     OutlineStyle OutlineFrom(const SettingsRegistry& settings);
+    nox::editor::BillboardFilter BillboardFilterFrom(const EditorBillboardSettings& settings);
 
     // The settings window (Phase 21, Step 4): a type shows if it is in the
     // scope and has at least one field that isn't Hidden
