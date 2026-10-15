@@ -14,10 +14,16 @@
 #include "picking.hpp"
 #include "editor_commands.hpp"
 #include "view_mode.hpp"
+#include "billboard_icons.hpp"
+#include "billboards.hpp"
+#include "light_gizmos.hpp"
+#include <cstdint>
 #include <functional>
 #include <vector>
 #include <imgui.h>
 #include <d3d12.h>
+
+#include "user_settings.hpp"
 
 // ── SceneViewPanel ──────────────────────────────────────────────────────────
 // Displays the offscreen render target and drives the editor camera.
@@ -30,13 +36,13 @@
 // Resume, Step, Stop. While playing or paused the image gets a coloured border
 // and the toolbar says so, so edits made during Play — which Stop throws away —
 // are never mistaken for real ones. On its right: the view mode dropdown and
-// the gizmo controls.
+// the gizmo controls, with the Show dropdown (icons, light ranges) between them.
 
 class SceneViewPanel : public EditorPanel {
 public:
     // The Scene view: the scene through the editor camera, with editor
-    // overlays (debug draw, gizmos, the selection outline). Renders into the
-    // renderer's DEFAULT_VIEW. The Game view is GameViewPanel.
+    // overlays (debug draw, gizmos, the selection outline, billboards).
+    // Renders into the renderer's DEFAULT_VIEW. The Game view is GameViewPanel.
     SceneViewPanel() : EditorPanel("Scene") {}
 
     void SetOffscreenHandles(const D3D12_CPU_DESCRIPTOR_HANDLE cpu, const D3D12_GPU_DESCRIPTOR_HANDLE gpu) {
@@ -54,8 +60,9 @@ public:
     // Optional: without it the Play toolbar isn't shown
     void SetPlayController(PlayController* play) { m_play = play; }
 
-    // Picking: a left click on the image selects the entity under the mouse
-    // (closest mesh bounding box). In a hierarchy the first click selects the
+    // Picking: a left click on the image selects the entity under the mouse:
+    // a billboard icon if one is there (that entity itself), else the
+    // closest mesh bounding box. In a hierarchy the first click selects the
     // root, each further click one level deeper towards the mesh that was
     // hit, and Alt+click the hit mesh itself (Picking::SelectInHierarchy).
     // Needs the scene and the mesh registry; onEntityPicked receives the
@@ -102,6 +109,16 @@ public:
     // (EditorSessionState::sceneViewMode) by EditorUI.
     ViewMode viewMode = ViewMode::Lit;
 
+    // Billboards and gizmos (roadmap: Editor billboards, step 6): icon size,
+    // hidden alpha, the categories shown and "always show light ranges" live in
+    // the user settings (EditorBillboardSettings). The view reads them through
+    // this pointer every frame and its Show menu writes them, so a change is
+    // saved with the other preferences. Without it, the defaults apply.
+    void SetBillboardSettings(EditorBillboardSettings* settings) { m_billboardSettings = settings; }
+    [[nodiscard]] const EditorBillboardSettings& BillboardSettings() const {
+        return m_billboardSettings ? *m_billboardSettings : m_defaultBillboards;
+    }
+
     // Returns the content region size measured last frame.
     [[nodiscard]] ImVec2 GetSize() const { return m_lastSize; }
 
@@ -112,7 +129,9 @@ public:
 
     // Moves the editor camera (fly mode, mouse lock). Before BeginFrame.
     // Also keeps the renderer's debug text at the editor's DPI scale
-    // (IRenderer::SetDebugTextScale, which must be called outside a frame).
+    // (IRenderer::SetDebugTextScale, which must be called outside a frame)
+    // and the billboard icon atlas in step with the DPI scale and the
+    // registered components (rebuilt only when either changes).
     void Update(float deltaTime);
 
     // After BeginView(DEFAULT_VIEW): sets the editor camera's matrices and
@@ -120,8 +139,9 @@ public:
     void ApplyCamera() const;
 
     // Editor-only rendering into the Scene view: the selection outline (the
-    // selected entity and its children). Call between BeginView(DEFAULT_VIEW)
-    // and EndView, after the scene and before debug lines.
+    // selected entity and its children), the light and camera gizmos, then
+    // the billboards. Call between
+    // BeginView(DEFAULT_VIEW) and EndView, after the scene and before debug lines.
     void DrawSceneOverlays() const;
 
     // Look of the selection outline. widthPixels is at 100% scaling and is
@@ -151,6 +171,25 @@ private:
     // The selected entity's gizmo, its toolbar and W / E / R
     void DrawGizmo(const ImVec2& imageMin, const ImVec2& imageSize);
 
+    // The toolbar's Show dropdown: icon categories and light ranges
+    void DrawShowMenu();
+    [[nodiscard]] static float ShowMenuWidth();
+
+    // Rebuilds the billboard icon atlas when the icon size (DPI) or the set
+    // of component icons changed. Outside the renderer's frame (Update)
+    void UpdateBillboardAtlas();
+
+    // The billboards, after the gizmo shapes (DrawSceneOverlays)
+    void DrawBillboards() const;
+
+    // Light ranges, light directions and camera frustums (DrawSceneOverlays)
+    void DrawGizmoShapes() const;
+
+    // The entity whose billboard is under the mouse (nearest to the camera
+    // if several overlap), or INVALID_ENTITY. HandlePicking tries this before
+    // the mesh bounds
+    [[nodiscard]] EntityID PickBillboard(const ImVec2& imageMin, const ImVec2& imageSize) const;
+
     EditorCommands* m_commands     = nullptr;
     bool            m_gizmoMerging = false; // a gizmo drag's undo merge is open
 
@@ -169,4 +208,23 @@ private:
     bool         m_hovered = false;
     bool         m_visible = true;
     MouseCapture m_mouseCapture; // active while flying; hides + locks the cursor
+
+    // Billboards. The atlas texture is freed with the renderer's other
+    // textures at its Shutdown. m_atlasCell / m_atlasCodepoints are what the
+    // last build attempt used, successful or not, so a missing font is
+    // reported once and not retried every frame.
+    EditorBillboardSettings*        m_billboardSettings = nullptr; // EditorUI's; see SetBillboardSettings
+    EditorBillboardSettings         m_defaultBillboards;           // used without them (tests, tools)
+    nox::editor::BillboardIconAtlas m_iconAtlas;
+    float                           m_atlasCell = 0.f;
+    std::vector<uint32_t>           m_atlasCodepoints;
+    mutable std::vector<nox::editor::EntityBillboard> m_billboards; // reused between frames
+    mutable std::vector<Billboard>                    m_billboardItems;
+
+    // Gizmo shapes, reused between frames: one entity's shapes, and the line
+    // points for the selection and for the other lights
+    mutable std::vector<nox::editor::GizmoShape> m_gizmoShapes;
+    mutable std::vector<vec3>                    m_gizmoSelectedLines;
+    mutable std::vector<vec3>                    m_gizmoOtherLines;
+    mutable std::vector<EntityID>                m_gizmoEntities;
 };

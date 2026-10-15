@@ -33,6 +33,14 @@ OutlineStyle OutlineFrom(const SettingsRegistry& settings) {
     return style;
 }
 
+nox::editor::BillboardFilter BillboardFilterFrom(const EditorBillboardSettings& settings) {
+    nox::editor::BillboardFilter filter;
+    filter.lights  = settings.showLights;
+    filter.cameras = settings.showCameras;
+    filter.other   = settings.showOther;
+    return filter;
+}
+
 bool ShowsInWindow(const SettingsEntry& entry, const SettingsScope scope) {
     if (entry.scope != scope) return false;
     for (uint32_t i = 0; i < entry.info->fieldCount; ++i)

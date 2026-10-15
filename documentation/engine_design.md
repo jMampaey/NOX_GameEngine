@@ -476,7 +476,7 @@ with a warning. Collider sizes come from the component, not the entity's scale.
 
 | Panel | Purpose |
 |---|---|
-| **Scene** view | Editor camera, picking, gizmos, selection outline, debug draw, Play toolbar |
+| **Scene** view | Editor camera, picking, gizmos, selection outline, billboards and light / camera gizmos, debug draw, Play toolbar |
 | **Game** view | The scene through its primary camera; takes game input while playing |
 | **Scene Tree** | Hierarchy; create, rename, duplicate, delete, reparent; drop target for meshes and materials |
 | **Inspector** | Every component, drawn generically from reflection; Add Component; lockable |
@@ -489,8 +489,8 @@ with a warning. Collider sizes come from the component, not the entity's scale.
 The editor's `main.cpp` is "host + UI": module lifetime comes from `EngineHost`, and
 everything else is panels and editor systems. Editor logic that can be tested without
 ImGui lives in plain classes (`SceneEdit`, `ComponentEdit`, `ContentBrowserModel`,
-`Picking`, `MaterialEditor`, `UndoStack`, `EditorIcons`, ...); panels only draw and
-forward actions.
+`Picking`, `MaterialEditor`, `UndoStack`, `EditorIcons`, `Billboards`, `Gizmos`, ...);
+panels only draw and forward actions.
 
 Every panel derives from `EditorPanel`, which has two names: `GetLabel()` is the plain
 name ("Scene Tree"), used for saved state such as the open panels in `imgui.ini`;
@@ -560,9 +560,11 @@ returns false when its target is gone.
 - **Fly camera:** hold the right mouse button. The cursor is hidden and locked, and
   rotation uses raw mouse deltas, so it never stops at a screen edge. Focus loss
   always releases the cursor.
-- **Picking:** a click (not a drag) casts a ray through the letterboxed image and
-  tests each mesh's bounds in the entity's local space, so rotated and scaled boxes
-  are exact. Empty space clears the selection.
+- **Picking:** a click (not a drag) first tests the billboard icons
+  ([Billboards and gizmos](#billboards-and-gizmos)); a hit selects that entity itself.
+  Otherwise it casts a ray through the letterboxed image and tests each mesh's bounds
+  in the entity's local space, so rotated and scaled boxes are exact. Empty space
+  clears the selection.
 - **Gizmos (ImGuizmo):** W / E / R for move, rotate, scale; World / Local toggle; hold
   Ctrl to snap (steps in Preferences). ImGuizmo assumes a right-handed view, so the
   view and projection are mirrored around Z before they're passed in. The result is
@@ -570,8 +572,61 @@ returns false when its target is gone.
   non-uniform scale gives a sheared world matrix whose shear is lost (as in most engines).
 - **Selection outline:** the selected entity and its children, drawn in the Scene
   view only (see Rendering).
+- **Billboards and light / camera gizmos:** icons for mesh-less entities and wireframe
+  shapes for lights and cameras, Scene view only
+  ([Billboards and gizmos](#billboards-and-gizmos)).
+- **Toolbar:** Play controls on the left; the view mode, the **Show** dropdown and the
+  gizmo controls on the right.
 - **Debug-draw showcase:** an entity with `nox.DebugShowcase` makes the editor draw
   every debug-draw primitive around it, in Edit mode too.
+
+### Billboards and gizmos
+
+Lights, cameras and other entities without a mesh would be invisible in the Scene
+view. They get a camera-facing **icon** (a billboard) that can be clicked, and the
+selected light or camera shows its **shape**. None of it is drawn in the Game view or
+`nox_game.exe`: the Scene view draws it as editor overlays, and nothing else calls
+it.
+
+| Decision | Choice | Why / rejected |
+|---|---|---|
+| Who draws | A generic `IRenderer::DrawBillboards(texture, items, count, hiddenAlpha)` ([Billboards](#billboards) in Rendering). The renderer knows nothing about editor icons. | ImGui over the image rejected: it can't be depth-tested, so icons would show through walls. |
+| Icon texture | The editor bakes the Lucide glyphs components use into one RGBA atlas with `stb_truetype` and uploads it linear. | Reuses the editor's icon set; `lucide.ttf` stays out of the renderer. |
+| Which entities | No `nox.Mesh` (a mesh is visible already) and at least one component besides `nox.Transform`. A plain empty gets no icon, like Unreal. | |
+| Which icon | The Scene Tree's: `EditorIcons::ForEntity`, so cameras and lights come first. | |
+| Look | 32 px at 100% scaling × the DPI scale, white, the selected entity's in the accent colour. Faded (alpha 0.35) where it is behind geometry, like the selection outline. | |
+| Picking | Before mesh bounds: the drawn square under the cursor, nearest to the camera wins, and it selects the entity itself (no drill-down: the icon names one entity). Hidden categories can't be picked. | GPU ID-buffer picking stays an open item; it would replace the rect test. |
+| Shapes | Directional light: a 2 m arrow along the direction the light travels. Point light: its range as a wire sphere (three circles). Camera: its frustum at its field of view, to 3 m or its far plane, at 16:9, with a triangle on top for "up". The selection's shapes always; every light's (dimmer) with *Always Show Light Ranges*. | Drawn with `IRenderer::DrawDebugLines` directly, not through `IDebugDraw`'s queue, so the Game view's Debug toggle never shows them. |
+
+**Code** (`editor/src/scene/`, all unit-tested without ImGui or a GPU):
+
+- `billboard_icons`: `BillboardCodepoints(registry)` (every registered component's
+  icon plus the `Entity` fallback), `BakeIconAtlas` and `BillboardIconAtlas`, which
+  owns the texture and answers `UvFor(glyph)`.
+  - Grid of square cells with a 1 px empty border, so linear filtering never pulls in
+    a neighbour. White everywhere with the glyph's coverage in alpha, so the tint
+    colours it.
+  - stb_truetype is compiled `STBTT_STATIC` in that one file: ImGui and the renderer's
+    debug text have their own copies.
+- `billboards`: `Classify` (qualifies? which icon, which category: Camera wins over
+  Light over Other), `Collect` (every shown entity at its world position, in
+  `EntityID` order), `ToRendererItems`, and picking (`ProjectToPixel`, `PickAt`).
+  Picking uses the same projection and whole-pixel snapping as the shader, so what you
+  see is exactly what you can click.
+- `gizmo_shapes` (shape, per-entity lookup, lines), with the shapes themselves in
+  `light_gizmos` and `camera_gizmos`.
+
+**Atlas lifetime:** the Scene view rebuilds the atlas in its `Update` (outside the
+renderer's frame) only when the icon size × DPI or the set of component icons changes,
+so a `game.dll` reload with new `.Icon()`s just works. A failed build (font missing)
+is logged once, and the view then shows no icons. The texture is released with the
+renderer's other textures at shutdown.
+
+**Settings:** `EditorBillboardSettings` (user, *Editor/Billboards*): size (16–128),
+hidden alpha, show lights / cameras / other, always show light ranges (off). The
+Scene view reads them through a pointer `EditorUI` hands it each frame, and its
+**Show** dropdown writes the four switches directly, so they autosave with the other
+preferences. Size and opacity are in Preferences.
 
 ### Content Browser
 
@@ -650,11 +705,11 @@ Three kinds of persistent settings, each with its own owner and file:
 Icons are glyphs from the **Lucide** icon font (ISC licence), in
 `editor/resources/fonts/lucide.ttf` next to its licence. They are used for Content
 Browser tiles, panel tabs, Scene Tree rows, Inspector component headers, the Play and
-gizmo toolbars, and menu items.
+gizmo toolbars, menu items, and the Scene view's billboards.
 
 | Decision | Choice |
 |---|---|
-| Font or textures | An icon font: crisp at any DPI, tinted like text, no D3D12 texture work. Full-colour images (rendered thumbnails, billboards in the 3D view) will be textures *next to* the font, not instead of it. |
+| Font or textures | An icon font: crisp at any DPI, tinted like text, no D3D12 texture work. Where the renderer needs a texture (billboards in the 3D view), the editor bakes the same glyphs into one ([Billboards and gizmos](#billboards-and-gizmos)); rendered thumbnails will be textures next to the font. |
 | Icon set | Lucide: a thin outline style that fits the flat theme, with the engine icons later work needs (cameras, lights, 3D transform tools). Considered: Font Awesome Free (weaker 3D icons), Material Symbols (much larger font). |
 | Where the file lives | Editor resource, not an asset: copied to `bin/resources/` and found relative to the editor exe. |
 | Atlas size | Only the icons in `editor_icons.cpp`'s table are baked into the atlas, not the whole font. Adding an icon is one line in that table. |
@@ -689,15 +744,16 @@ dependency, so it is unit-tested.
 - `ByName("lightbulb")`: icons by Lucide name, for component metadata; `nullptr` for a
   name that isn't in the table (it isn't in the atlas either).
 - `ForComponent(info)`: the component's `Icon(...)`, or `Entity`.
-- `ForEntity(components)`: a Scene Tree row shows the icon of the entity's **main**
-  component: the first match in `kMainComponentPriority` (Camera, CharacterController,
-  Mesh, RigidBody), else the first component with an icon, never `nox.Transform` (every
-  entity has one), else `Entity`. New engine components that should win (lights) are
-  added to that list.
+- `ForEntity(components)`: a Scene Tree row (and a billboard) shows the icon of the
+  entity's **main** component: the first match in `kMainComponentPriority` (Camera,
+  DirectionalLight, PointLight, Environment, CharacterController, Mesh, RigidBody),
+  else the first component with an icon, never `nox.Transform` (every entity has one),
+  else `Entity`. New engine components that should win are added to that list.
 
 **Without the font file** the editor still starts: one warning in the Console,
 `IconsLoaded()` is false, and every place that shows an icon falls back to its text
-label (Content Browser tiles show the kind's initial in a frame).
+label (Content Browser tiles show the kind's initial in a frame). The Scene view then
+shows no billboards.
 
 `icons_lucide.hpp` is generated from Lucide's `font/codepoints.json` and never edited
 by hand; regenerate it whenever `lucide.ttf` is updated.
@@ -851,6 +907,7 @@ BeginFrame
     -- tonemap --      at the first overlay, or at EndView
     DrawOutline        overlays: straight into the display target, exact colours
     DrawDebugLines
+    DrawBillboards     editor icons (Scene view only)
     DrawDebugText      labels, last: on top of the lines
   EndView
   SubmitCommandList    e.g. ImGui (timed as "Editor UI")
@@ -993,6 +1050,31 @@ world-space point, inside the view, in every host (Scene view, Game view, `nox_g
 - **Budget:** `MAX_DEBUG_TEXT_GLYPHS` per frame, shared by all views; a label that
   doesn't fit is dropped whole.
 
+### Billboards
+
+`IRenderer::DrawBillboards(texture, items, count, hiddenAlpha)` draws camera-facing
+icons from one texture: the editor's light and camera icons
+([Billboards and gizmos](#billboards-and-gizmos)). The renderer knows nothing about
+what the texture holds; each `Billboard` (`shared/include/core/billboard.hpp`) is a
+world position, a size in pixels, a UV rect and a tint.
+
+- **Same technique as debug text:** one instance per item, a 4-vertex strip built in
+  the vertex shader. The anchor is projected, snapped to a whole pixel and pulled 5 cm
+  towards the camera; the square is added in pixels, so the size is constant at any
+  distance and every pixel has the anchor's depth. An item behind the camera isn't drawn.
+- **Two passes, neither writes depth:** the parts behind scene geometry first (depth
+  `GREATER`, alpha × `hiddenAlpha`, skipped at 0), then the visible parts (`LESS_EQUAL`,
+  full alpha). The same "hidden" look as the selection outline.
+- Linear-clamp sampling (the drawn size need not match the baked cell), alpha-blended.
+  The texture is the caller's (`UploadTexture`, linear for an icon atlas); an invalid or
+  destroyed one draws nothing.
+- **CPU half** in `billboard_layout.hpp` (no D3D12, tested in `engine.tests`): whole-pixel
+  squares (an odd size puts the extra pixel right / below), size 1–512, skipped items
+  (non-finite position, alpha 0), budget clamping.
+- **Budget:** `MAX_BILLBOARDS` (4096) per frame, shared by all views; items past it are
+  dropped. Its own pass in the GPU timings.
+- The code is in `d3d12_renderer_billboards.cpp`, beside `d3d12_renderer.cpp`.
+
 ### Debug drawing
 
 `engine.debugdraw` owns everything debug-visual: shapes queued from anywhere during the
@@ -1008,6 +1090,8 @@ shapes age once.
   player don't.
 - The editor draws no labels of its own: what the views show is what the renderer drew.
   `GetLabels()` stays for tools that want to list them.
+- The Scene view's light and camera gizmos don't go through this module: they call
+  `DrawDebugLines` directly, so the Game view's Debug toggle never shows them.
 
 ### Debugging
 
@@ -1019,10 +1103,10 @@ before the device.
 the CPU never waits on the GPU.
 - Frame time (`GetLastGPUFrameTimeMs`): the first timestamp of the frame to the last.
 - Per pass (`GetPassTimings`, the Performance panel's "GPU passes" table): Scene,
-  Tonemap, Outline, Debug lines, Debug text and Editor UI, summed over the views and
-  averaged over 30 frames. Each view writes a timestamp whenever its pass changes
-  ("marks", `gpu_timing.hpp`); a pass's time is the sum of its intervals, and an end
-  mark keeps the gaps between views out. Lists handed to `SubmitCommandList` are
+  Tonemap, Outline, Debug lines, Debug text, Billboards and Editor UI, summed over the
+  views and averaged over 30 frames. Each view writes a timestamp whenever its pass
+  changes ("marks", `gpu_timing.hpp`); a pass's time is the sum of its intervals, and an
+  end mark keeps the gaps between views out. Lists handed to `SubmitCommandList` are
   already closed, so they are timed by two one-query lists around them. At most 64
   marks a frame; a pass mark always leaves room for its view's end mark. "Other" in the
   panel is what no pass covers: back-buffer clear, barriers, gaps between lists.
@@ -1103,6 +1187,9 @@ directly; tests of a module load its real DLL, the same way the hosts do.
   expects the two components in `test_reflection.cpp` that are invalid on purpose. A
   test of an invalid description builds it directly (`ComponentMetaBuilder`,
   `FieldMeta`) instead of declaring another broken `NOX_COMPONENT`.
+- **View space is left-handed, +Z forward** (D3D): with an identity view the camera
+  looks down +Z. Entities and cameras look down their local −Z, which `camera_math.hpp`
+  turns into view-space +Z. Tests that build a view by hand put "in front" at +Z.
 - doctest's `MESSAGE` with an inline expression mangles it: build the text first.
 
 ### Static analysis

@@ -24,18 +24,16 @@ Rules for everything on this list:
 
 | | What | Needs first |
 |---|---|---|
-| 1 | [Editor billboards & light gizmos](#editor-billboards--light-gizmos) | — |
-| 2 | [PBR materials](#pbr-materials) | — |
-| 3 | [Material editor (Unreal-style)](#material-editor-unreal-style) | PBR materials |
-| 4 | [glTF import](#gltf-import) | PBR materials |
-| 5 | [Skeletal animation](#skeletal-animation) | glTF import |
+| 1 | [PBR materials](#pbr-materials) | — |
+| 2 | [Material editor (Unreal-style)](#material-editor-unreal-style) | PBR materials |
+| 3 | [glTF import](#gltf-import) | PBR materials |
+| 4 | [Skeletal animation](#skeletal-animation) | glTF import |
 | — | [Prefabs](#prefabs) | — (slot in when needed) |
 | — | [Depth prepass](#depth-prepass) | — (slot in when needed; before Shadows or SSAO) |
 | — | [Shadows](#shadows) | — (slot in when needed) |
 
 **Why this order:**
-- **Billboards reuse the editor icons:** they are the same Lucide icons, drawn in the scene ([Editor icons](engine_design.md#editor-icons)).
-- **Billboards first:** scenes now have lights with no visible mesh; they need to be seen and clicked in the Scene view. Lighting is done (see [Lighting](engine_design.md#lighting)), so PBR has the light data, HDR target, tonemap and sRGB textures it builds on.
+- **PBR first:** Lighting is done (see [Lighting](engine_design.md#lighting)), so PBR has the light data, HDR target, tonemap and sRGB textures it builds on. Lights and cameras are visible and clickable in the Scene view ([Billboards and gizmos](engine_design.md#billboards-and-gizmos)).
 - **The material editor after PBR**, so it's designed around the real parameter set instead of texture + tint.
 - **glTF before animation:** animation needs a source format with skins and clips; OBJ has neither.
 
@@ -51,24 +49,9 @@ Pick these up between larger items, or fold them into the item noted.
 - [ ] Lighting defaults: the components still start at sun 3, point light 5, ambient 0.5, brighter than looks right with the ACES fit (scenes use sun 1, ambient 0.3). Lower them and update `test_lighting.cpp`.
 - [ ] Toasts for a duplicate component name / hash collision and for unknown components in a loaded scene. Needs a way for `RegisterAllComponents` errors inside `game.dll` to reach the editor — e.g. a result list the editor reads after `LoadGame`.
 - [ ] Scene Tree: expand to reveal a picked child.
-- [ ] Ray-vs-triangle or GPU ID-buffer picking for overlapping / hollow meshes — useful once levels get dense; an ID buffer also picks billboards for free (see Editor billboards).
+- [ ] Ray-vs-triangle or GPU ID-buffer picking for overlapping / hollow meshes — useful once levels get dense; an ID buffer would also replace the billboards' screen-rect test ([Billboards and gizmos](engine_design.md#billboards-and-gizmos)).
 - [ ] Doxygen `@todo confirm` items (the generated Todo List page): texture upload rule in `IRenderer` and the loaders, three `IScene` buffer questions, `DropMismatchedComponentTypes` after the hot-reload snapshot.
 - *Known limit, no action:* gizmo on a child of a rotated, non-uniformly scaled parent loses shear. `PhysicsModule::Shutdown` global state (revisit only for a "restart simulation" feature).
-
----
-
-## Editor billboards & light gizmos
-
-**Goal:** entities without a visible mesh (lights, cameras, empties with gameplay components) show a camera-facing icon in the Scene view that can be clicked to select them, plus shape gizmos for lights.
-
-**Design questions to settle:**
-- **Rendering:** screen-aligned quads using an icon atlas texture (the texture half of the hybrid in [Editor icons](engine_design.md#editor-icons): Lucide glyphs rasterised into a texture, or the font atlas texture itself), constant pixel size (like the outline width), depth-tested with a faded "behind geometry" mode, Scene view only, never in `nox_game.exe`.
-- **Which icon:** from component metadata (`r.Icon`), with a priority when an entity has several (light > camera > other): extends `EditorIcons::kMainComponentPriority`.
-- **Picking:** test billboard screen rects before mesh bounds, or switch picking to a GPU ID buffer, which handles billboards, meshes and the hollow-mesh case in one go (open item).
-- **Light gizmos through debug draw:** directional = arrow along its direction; point = range sphere (wireframe, only when selected or always faint). Camera = frustum.
-- User settings: billboard size, show/hide per category (Show menu in the Scene view toolbar, like Unreal's).
-
-**Done when:** every light and camera is visible and clickable in the Scene view; selecting a point light shows its range; nothing of this appears in the Game view or `nox_game.exe`.
 
 ---
 
@@ -203,3 +186,4 @@ Not scheduled yet; ideas that would help the engine and the hack-and-slash game.
 | Separate pitch speed for the follow camera's stick look | `stickSpeed` turns up / down as fast as left / right | Small, any time |
 | Remap entity references inside a duplicated subtree | A duplicated camera still follows the original target | With Prefabs |
 | Render interpolation for fixed-step bodies and characters | Smooth motion at frame rates above the physics rate | If 60 Hz steps look stuttery |
+| Camera gizmo at the Game view's aspect | The frustum gizmo assumes 16:9; the Game view's real size (or a project setting) would make it exact | Small, any time |

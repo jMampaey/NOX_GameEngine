@@ -9,7 +9,9 @@
 #include "log.hpp"
 #include "selection_outline.hpp"
 #include "editor_theme.hpp"
+#include "component_registry.hpp"
 
+#include <cmath>
 #include <string>
 
 void SceneViewPanel::Draw() {
@@ -25,14 +27,17 @@ void SceneViewPanel::Draw() {
         return;
     }
 
-    // Same toolbar as the Game view, plus the view mode and the gizmo
-    // controls on the right
-    const float trailingWidth =
-        ViewModeCombo::Width() + ImGui::GetStyle().ItemSpacing.x + SceneGizmo::ControlsWidth();
+    // Same toolbar as the Game view, plus the view mode, the Show dropdown and
+    // the gizmo controls on the right
+    const float spacing       = ImGui::GetStyle().ItemSpacing.x;
+    const float trailingWidth = ViewModeCombo::Width() + spacing + ShowMenuWidth() + spacing +
+                                SceneGizmo::ControlsWidth();
     PlayToolbar::Draw(
         m_play,
         [this] {
             ViewModeCombo::Draw("##SceneViewMode", &viewMode);
+            ImGui::SameLine();
+            DrawShowMenu();
             ImGui::SameLine();
             gizmo.DrawControls();
         },
@@ -73,6 +78,37 @@ void SceneViewPanel::Draw() {
     if (!IsOpen()) m_hovered = false;
 }
 
+float SceneViewPanel::ShowMenuWidth() {
+    return ImGui::CalcTextSize("Show").x + ImGui::GetStyle().FramePadding.x * 2.f;
+}
+
+void SceneViewPanel::DrawShowMenu() {
+    // Writes the user settings directly (they autosave), so the choice
+    // survives a restart. Checkboxes, not menu items: the popup stays open
+    // while several are toggled
+    EditorBillboardSettings& s = m_billboardSettings ? *m_billboardSettings : m_defaultBillboards;
+
+    if (ImGui::Button("Show###SceneShow")) ImGui::OpenPopup("##SceneShowMenu");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Editor icons and gizmos in the Scene view");
+
+    if (ImGui::BeginPopup("##SceneShowMenu")) {
+        ImGui::SeparatorText("Icons");
+        ImGui::Checkbox("Lights", &s.showLights);
+        ImGui::Checkbox("Cameras", &s.showCameras);
+        ImGui::Checkbox("Other", &s.showOther);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Other entities without a mesh, e.g. game components");
+
+        ImGui::SeparatorText("Gizmos");
+        ImGui::Checkbox("Always Show Light Ranges", &s.alwaysShowLightRanges);
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Every light's range and direction, not only the selected one's");
+
+        ImGui::Separator();
+        ImGui::TextDisabled("Icon size and opacity: Edit > Preferences > Editor > Billboards");
+        ImGui::EndPopup();
+    }
+}
+
 void SceneViewPanel::Update(const float deltaTime) {
     // Debug text at the editor's DPI scale, like the rest of the UI. Here
     // because this runs outside the renderer's frame, where a new scale (a
@@ -84,6 +120,9 @@ void SceneViewPanel::Update(const float deltaTime) {
             m_debugTextScale = dpi;
         }
     }
+
+    // Outside the frame as well: a rebuild uploads a texture and may destroy the old one
+    UpdateBillboardAtlas();
 
     if (!m_platform || !m_renderer) return;
 
@@ -111,6 +150,26 @@ void SceneViewPanel::Update(const float deltaTime) {
     camera.Update(m_platform, deltaTime, flying, dx, dy);
 }
 
+void SceneViewPanel::UpdateBillboardAtlas() {
+    if (!m_renderer || !m_scene) return;
+    const ComponentRegistry* registry = m_scene->GetComponentRegistry();
+    if (!registry) return;
+
+    // Baked at the size it is drawn at: sharp at 100% and at any DPI scale
+    const float cell = nox::editor::ClampIconCellPixels(BillboardSettings().size * nox::editor::GetDpiScale());
+
+    // A game.dll reload can bring components with new icons. Cheap enough per
+    // frame: the registry holds at most a few hundred types
+    std::vector<uint32_t> codepoints = nox::editor::BillboardCodepoints(*registry);
+    if (cell == m_atlasCell && codepoints == m_atlasCodepoints) return;
+
+    m_atlasCell       = cell;
+    m_atlasCodepoints = std::move(codepoints);
+    if (m_iconAtlas.BuildFromFile(m_renderer, nox::editor::EditorIconFontPath(), m_atlasCodepoints, cell))
+        Log::Info("Billboards: icon atlas baked, {} icons at {:.0f} px", m_iconAtlas.Cells().size(), cell);
+    // On failure BuildFromFile logged why; the view simply shows no icons
+}
+
 void SceneViewPanel::HandlePicking(const ImVec2& imageMin, const ImVec2& imageSize, const bool imageHovered) {
     // Arm on a left press over the image itself — not the toolbars, the black
     // bars or a gizmo handle — and not while flying the camera
@@ -127,6 +186,14 @@ void SceneViewPanel::HandlePicking(const ImVec2& imageMin, const ImVec2& imageSi
     if (ImGui::GetIO().MouseDragMaxDistanceSqr[ImGuiMouseButton_Left] > threshold * threshold) return;
     if (!imageHovered || !m_scene || !m_meshes || !m_renderer || !onEntityPicked) return;
 
+    // Billboards first (step 4): an icon is drawn over whatever is behind it,
+    // so a click on it means its entity. That entity itself, not its root: a
+    // lamp under a "Room" parent is what you clicked, not the room
+    if (const EntityID icon = PickBillboard(imageMin, imageSize); icon != INVALID_ENTITY) {
+        onEntityPicked(icon);
+        return;
+    }
+
     const Ray ray = MouseRay(imageMin, imageSize);
 
     const auto bounds = [this](const AssetID& mesh, vec3* outMin, vec3* outMax) {
@@ -139,6 +206,25 @@ void SceneViewPanel::HandlePicking(const ImVec2& imageMin, const ImVec2& imageSi
     const EntityID hit      = Picking::PickEntity(m_scene, ray, bounds);
     const EntityID selected = getSelected ? getSelected() : INVALID_ENTITY;
     onEntityPicked(Picking::SelectInHierarchy(m_scene, hit, selected, ImGui::GetIO().KeyAlt));
+}
+
+EntityID SceneViewPanel::PickBillboard(const ImVec2& imageMin, const ImVec2& imageSize) const {
+    // Only icons that are drawn can be clicked: no atlas, no icons. Hidden
+    // categories are left out by Collect, so they can't be picked either
+    if (!m_scene || !m_iconAtlas.IsReady()) return INVALID_ENTITY;
+
+    nox::editor::Billboards::Collect(m_scene, UserSettings::BillboardFilterFrom(BillboardSettings()), m_billboards);
+    if (m_billboards.empty()) return INVALID_ENTITY;
+
+    // The view's render target is the image's size in whole pixels (main.cpp
+    // resizes it to it), and the shader works in those pixels
+    const float  width  = std::floor(imageSize.x);
+    const float  height = std::floor(imageSize.y);
+    const ImVec2 mouse  = ImGui::GetMousePos();
+    const float  aspect = height > 0.f ? width / height : 1.f;
+    return nox::editor::Billboards::PickAt(m_billboards, mouse.x - imageMin.x, mouse.y - imageMin.y,
+                                           camera.GetViewMatrix(), EditorCamera::GetProjMatrix(aspect), width,
+                                           height, m_iconAtlas.CellPixels());
 }
 
 Ray SceneViewPanel::MouseRay(const ImVec2& imageMin, const ImVec2& imageSize) const {
@@ -284,16 +370,73 @@ void SceneViewPanel::DrawGizmo(const ImVec2& imageMin, const ImVec2& imageSize) 
 }
 
 void SceneViewPanel::DrawSceneOverlays() const {
-    if (!m_renderer || !m_scene || !m_meshes) return;
+    if (!m_renderer || !m_scene) return;
 
     const EntityID selected = getSelected ? getSelected() : INVALID_ENTITY;
-    if (selected == INVALID_ENTITY) return;
+    if (selected != INVALID_ENTITY && m_meshes) {
+        OutlineStyle style = outlineStyle;
+        style.widthPixels *= nox::editor::GetDpiScale();
 
-    OutlineStyle style = outlineStyle;
-    style.widthPixels *= nox::editor::GetDpiScale();
+        SelectionOutline::Draw(
+            m_scene, [this](const AssetID& mesh) { return m_meshes->Get(mesh); }, m_renderer, selected, style);
+    }
 
-    SelectionOutline::Draw(
-        m_scene, [this](const AssetID& mesh) { return m_meshes->Get(mesh); }, m_renderer, selected, style);
+    // Then the shapes, and the icons last: an icon stays readable on top of a
+    // selected mesh or a light's range lines
+    DrawGizmoShapes();
+    DrawBillboards();
+}
+
+void SceneViewPanel::DrawGizmoShapes() const {
+    namespace Gizmos = nox::editor::Gizmos;
+    m_gizmoSelectedLines.clear();
+    m_gizmoOtherLines.clear();
+
+    const EntityID selected = getSelected ? getSelected() : INVALID_ENTITY;
+    if (selected != INVALID_ENTITY) {
+        Gizmos::ShapesFor(m_scene, selected, m_gizmoShapes);
+        for (const nox::editor::GizmoShape& shape : m_gizmoShapes) Gizmos::AppendLines(shape, m_gizmoSelectedLines);
+    }
+
+    // Every other light, when asked for
+    if (BillboardSettings().alwaysShowLightRanges) {
+        m_gizmoEntities.resize(m_scene->GetAllEntities(nullptr, 0));
+        m_gizmoEntities.resize(m_gizmoEntities.empty() ? 0
+                                   : m_scene->GetAllEntities(m_gizmoEntities.data(),
+                                                             static_cast<uint32_t>(m_gizmoEntities.size())));
+        for (const EntityID entity : m_gizmoEntities) {
+            if (entity == selected) continue;
+            Gizmos::ShapesFor(m_scene, entity, m_gizmoShapes);
+            for (const nox::editor::GizmoShape& shape : m_gizmoShapes)
+                if (Gizmos::IsLight(shape)) Gizmos::AppendLines(shape, m_gizmoOtherLines);
+        }
+    }
+
+    // Always visible, drawn through walls: a range is about what it reaches,
+    // not what is in front of it. Warm yellow, the selection brighter
+    const vec3 kSelected = {1.f, 0.85f, 0.35f};
+    const vec3 kOther    = {0.55f, 0.47f, 0.2f};
+    if (!m_gizmoOtherLines.empty())
+        m_renderer->DrawDebugLines(m_gizmoOtherLines.data(), static_cast<uint32_t>(m_gizmoOtherLines.size()), kOther,
+                                   false);
+    if (!m_gizmoSelectedLines.empty())
+        m_renderer->DrawDebugLines(m_gizmoSelectedLines.data(),
+                                   static_cast<uint32_t>(m_gizmoSelectedLines.size()), kSelected, false);
+}
+
+void SceneViewPanel::DrawBillboards() const {
+    if (!m_iconAtlas.IsReady()) return;
+
+    nox::editor::Billboards::Collect(m_scene, UserSettings::BillboardFilterFrom(BillboardSettings()), m_billboards);
+    if (m_billboards.empty()) return;
+
+    const EntityID selected = getSelected ? getSelected() : INVALID_ENTITY;
+    nox::editor::Billboards::ToRendererItems(m_billboards, m_iconAtlas, m_iconAtlas.CellPixels(), selected,
+                                             m_billboardItems);
+    if (m_billboardItems.empty()) return;
+
+    m_renderer->DrawBillboards(m_iconAtlas.Texture(), m_billboardItems.data(),
+                               static_cast<uint32_t>(m_billboardItems.size()), BillboardSettings().hiddenAlpha);
 }
 
 void SceneViewPanel::ApplyCamera() const {

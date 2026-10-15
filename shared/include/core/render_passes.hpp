@@ -16,11 +16,12 @@ enum class RenderPass : uint32_t {
     Outline    = 2, ///< DrawOutline: the selection outline's mask and edge passes.
     DebugLines = 3, ///< DrawDebugLines.
     DebugText  = 4, ///< DrawDebugText.
-    EditorUI   = 5, ///< Command lists handed to SubmitCommandList (the editor's ImGui); 0 in nox_game.exe.
+    Billboards = 5, ///< DrawBillboards: the editor's icons in the Scene view; 0 in nox_game.exe.
+    EditorUI   = 6, ///< Command lists handed to SubmitCommandList (the editor's ImGui); 0 in nox_game.exe.
 };
 
 /// The number of RenderPass values.
-inline constexpr uint32_t kRenderPassCount = 6;
+inline constexpr uint32_t kRenderPassCount = 7;
 
 /// The name shown in the Performance panel.
 constexpr const char* RenderPassLabel(const RenderPass pass) {
@@ -30,6 +31,7 @@ constexpr const char* RenderPassLabel(const RenderPass pass) {
         case RenderPass::Outline:    return "Outline";
         case RenderPass::DebugLines: return "Debug lines";
         case RenderPass::DebugText:  return "Debug text";
+        case RenderPass::Billboards: return "Billboards";
         case RenderPass::EditorUI:   return "Editor UI";
     }
     return "Unknown";
