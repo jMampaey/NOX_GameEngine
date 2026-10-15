@@ -2,6 +2,7 @@
 
 #include "i_module.hpp"
 #include "billboard.hpp"
+#include "culling_stats.hpp"
 #include "lighting.hpp"
 #include "types.hpp"
 #include "render_passes.hpp"
@@ -110,6 +111,27 @@ struct IRenderer : IModule {
     ///         the renderer can't time passes.
     virtual bool GetPassTimings(PassTimings* out) const {
         if (out) *out = PassTimings{};
+        return false;
+    }
+
+    /// Turns frustum culling of DrawMesh() on or off. On by default: a mesh
+    /// whose bounds (under its world matrix) lie outside the view's camera
+    /// is skipped. Off draws every mesh, for comparing; not saved anywhere.
+    /// Can be called at any time; it applies to the DrawMesh() calls after it.
+    /// @param enabled True to cull.
+    virtual void SetFrustumCulling(bool enabled) { (void) enabled; }
+
+    /// Whether frustum culling is on (see SetFrustumCulling()).
+    /// @return False for a renderer that doesn't cull.
+    [[nodiscard]] virtual bool IsFrustumCullingEnabled() const { return false; }
+
+    /// Meshes submitted, drawn and culled in the last finished frame, summed
+    /// over its views.
+    /// @param[out] out Receives the counts.
+    /// @return False (and @p out zeroed) before the first frame, or when the
+    ///         renderer doesn't cull.
+    virtual bool GetCullingStats(CullingStats* out) const {
+        if (out) *out = CullingStats{};
         return false;
     }
 
