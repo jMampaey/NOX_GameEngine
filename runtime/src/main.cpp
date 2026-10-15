@@ -18,11 +18,12 @@
 //   <root>/project.noxproject, <root>/scenes/..., <root>/assets/<uuid>.*
 //
 // Command line:
-//   --project <file>   project file; its folder is the content root
-//   --scene <path>     scene to open instead of the startup scene
-//                      (relative to the content root, or absolute)
-//   --frames <n>       exit after n frames, exit code 0 (CI smoke test)
-//   --debug-draw       load engine.debugdraw.dll and show its output
+//   --project <file>    project file; its folder is the content root
+//   --scene <path>      scene to open instead of the startup scene
+//                       (relative to the content root, or absolute)
+//   --frames <n>        exit after n frames, exit code 0 (CI smoke test)
+//   --debug-draw        load engine.debugdraw.dll and show its output
+//   --view-mode <name>  debug view mode: lit (default), unlit, lighting-only, normals
 //
 // Exit codes: 0 success, 1 startup failure (the reason is logged).
 
@@ -36,6 +37,7 @@
 #include "scene_assets.hpp"
 #include "scene_serializer.hpp"
 #include "settings.hpp"
+#include "view_mode.hpp"
 
 #include <cstdlib>
 #include <cstring>
@@ -53,7 +55,12 @@ struct Options {
     std::string scene;           // empty: the project's startup scene
     long long   frames    = -1;  // < 0: run until the window closes
     bool        debugDraw = false;
+    ViewMode    viewMode  = ViewMode::Lit;
 };
+
+constexpr const char* kUsage =
+    "Usage: nox_game [--project <file>] [--scene <path>] [--frames <n>] [--debug-draw] "
+    "[--view-mode lit|unlit|lighting-only|normals]";
 
 bool ParseOptions(const int argc, char** argv, Options& out) {
     for (int i = 1; i < argc; ++i) {
@@ -71,9 +78,15 @@ bool ParseOptions(const int argc, char** argv, Options& out) {
             }
         } else if (std::strcmp(arg, "--debug-draw") == 0) {
             out.debugDraw = true;
+        } else if (std::strcmp(arg, "--view-mode") == 0 && !last) {
+            const char* name = argv[++i];
+            if (!ViewModeFromName(name, &out.viewMode)) {
+                Log::Error("--view-mode: unknown mode '{}' (lit, unlit, lighting-only or normals)", name);
+                return false;
+            }
         } else {
             Log::Error("Unknown or incomplete argument '{}'", arg);
-            Log::Info("Usage: nox_game [--project <file>] [--scene <path>] [--frames <n>] [--debug-draw]");
+            Log::Info("{}", kUsage);
             return false;
         }
     }
@@ -180,6 +193,7 @@ struct Runtime {
             Log::Error("Could not create the game view");
             return false;
         }
+        if (options.viewMode != ViewMode::Lit) Log::Info("View mode: {}", ViewModeLabel(options.viewMode));
         return true;
     }
 
@@ -312,6 +326,7 @@ struct Runtime {
 
             renderer->BeginView(view);
             if (ApplyCamera(renderer, scene, width, height)) {
+                renderer->SetViewMode(options.viewMode); // per view: BeginView reset it to Lit
                 RenderSystem::Draw(scene, &host.meshes, &host.materials, &host.textures, renderer);
                 if (IDebugDraw* debugDraw = host.DebugDraw()) debugDraw->Render(dt);
             }

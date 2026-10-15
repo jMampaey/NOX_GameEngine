@@ -3,6 +3,9 @@
 #include "i_renderer.hpp"
 #include "linear_allocator.hpp"
 #include "debug_text.hpp"
+#include "gpu_constants.hpp"
+#include "gpu_timing.hpp"
+#include "upload_ring.hpp"
 
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
@@ -15,23 +18,45 @@
 using Microsoft::WRL::ComPtr;
 
 static constexpr uint32_t FRAME_COUNT = 2;
-static constexpr uint32_t TIMESTAMPS_PER_FRAME = 2;
+// Per frame: the frame's begin and end, then the pass marks (gpu_timing.hpp)
+static constexpr uint32_t FRAME_TIMESTAMPS     = 2;
+static constexpr uint32_t TIMESTAMPS_PER_FRAME = FRAME_TIMESTAMPS + nox::render::kMaxPassMarks;
 static constexpr uint32_t MAX_PENDING_LISTS = 16;
 static constexpr uint32_t MAX_MESHES = 1024;
 static constexpr uint32_t MAX_DEBUG_LINE_VERTS = 1u << 18; // per frame, all views (262144 points, 3 MB)
 static constexpr uint32_t MAX_DEBUG_TEXT_GLYPHS = 1u << 14; // per frame, all views (16384 glyphs, 1.8 MB with shadows)
 static constexpr uint32_t MAX_VIEWS = 4; // Scene view, Game view, room to spare
 
+// Constant-buffer upload ring: bytes per frame in flight, all views. Every
+// draw takes one 256-byte slot (DrawConstants, 144 bytes, rounded up to the
+// CBV alignment) and every view one FrameConstants slot plus its point-light
+// list (at most 64 * 32 bytes): 4 MB is ~16k draws a frame. Past it, draws are skipped and logged once per frame.
+static constexpr uint64_t CONSTANT_RING_BYTES_PER_FRAME = 4ull * 1024 * 1024;
+
+// Scene colour format: meshes render linear light into it; the tonemap pass
+// turns it into the view's display target (VIEW_FORMAT)
+static constexpr DXGI_FORMAT HDR_FORMAT  = DXGI_FORMAT_R16G16B16A16_FLOAT;
+static constexpr DXGI_FORMAT VIEW_FORMAT = DXGI_FORMAT_R8G8B8A8_UNORM;
+
 // ── Offscreen view ─────────────────────────────────────────────────────────
 // One render target (colour + depth) with its own command list. Panels sample
 // the colour target through a copy of srvHeap's descriptor.
+//
+// A frame of a view: meshes draw into `hdr` (linear, HDR_FORMAT) and depth;
+// the tonemap pass then writes `target` (display colour, VIEW_FORMAT) from
+// `hdr`, and the overlays (outline, debug lines, debug text) draw on top of
+// `target`, still testing against the same depth buffer.
 struct RenderView {
     ComPtr<ID3D12Resource>            target;
     ComPtr<ID3D12DescriptorHeap>      rtvHeap;
     ComPtr<ID3D12DescriptorHeap>      srvHeap; // CPU-only: copy source for the caller's shader-visible heap
+    // Scene colour before tonemapping. SRV in the shared texture heap at
+    // HDR_SRV_SLOT_BASE + view index
+    ComPtr<ID3D12Resource>            hdr;
+    ComPtr<ID3D12DescriptorHeap>      hdrRtvHeap;
     ComPtr<ID3D12Resource>            depth;
     // Selection mask for DrawOutline (R8G8: R = selection visible, G = covered
-    // at all). SRV lives in the shared texture heap at MAX_TEXTURES + view index
+    // at all). SRV lives in the shared texture heap at OUTLINE_MASK_SLOT_BASE + view index
     ComPtr<ID3D12Resource>            mask;
     ComPtr<ID3D12DescriptorHeap>      maskRtvHeap;
     ComPtr<ID3D12DescriptorHeap>      dsvHeap;
@@ -60,9 +85,12 @@ struct GPUMesh {
 static constexpr uint32_t MAX_TEXTURES = 256;
 
 // Fixed slots in the shader-visible texture heap after the texture pool:
-// one outline-mask SRV per view, then the debug font atlas
-static constexpr uint32_t DEBUG_TEXT_ATLAS_SLOT = MAX_TEXTURES + MAX_VIEWS;
-static constexpr uint32_t TEXTURE_HEAP_SIZE     = DEBUG_TEXT_ATLAS_SLOT + 1;
+// one outline-mask SRV per view, one HDR scene-colour SRV per view, then the
+// debug font atlas
+static constexpr uint32_t OUTLINE_MASK_SLOT_BASE = MAX_TEXTURES;
+static constexpr uint32_t HDR_SRV_SLOT_BASE      = OUTLINE_MASK_SLOT_BASE + MAX_VIEWS;
+static constexpr uint32_t DEBUG_TEXT_ATLAS_SLOT  = HDR_SRV_SLOT_BASE + MAX_VIEWS;
+static constexpr uint32_t TEXTURE_HEAP_SIZE      = DEBUG_TEXT_ATLAS_SLOT + 1;
 
 struct GPUTexture {
     ComPtr<ID3D12Resource>      resource;
@@ -108,8 +136,11 @@ public:
     [[nodiscard]] void* GetDevice() const override;
     [[nodiscard]] uint32_t GetFrameIndex() const override { return m_frameIndex; }
     [[nodiscard]] float GetLastGPUFrameTimeMs() const override { return m_lastGPUFrameTimeMs; }
+    bool GetPassTimings(PassTimings* out) const override;
 
     void SetCamera(const mat4& view, const mat4& proj) override;
+    void SetLighting(const SceneLighting& lighting) override;
+    void SetViewMode(ViewMode mode) override;
 
     void GetCurrentRTV(void* outCpuHandle) const override;
     void GetOffscreenSRV(void* outCpuHandle, void* outGpuHandle) const override;
@@ -127,7 +158,7 @@ public:
     void DrawDebugText(const vec3& anchor, const char* text, const vec3& color, bool depthTest) override;
     void SetDebugTextScale(float scale) override;
 
-    TextureHandle UploadTexture(const uint8_t* rgba, uint32_t width, uint32_t height) override;
+    TextureHandle UploadTexture(const uint8_t* rgba, uint32_t width, uint32_t height, bool srgb = true) override;
     void DestroyTexture(TextureHandle texture) override;
 
 private:
@@ -157,6 +188,12 @@ private:
     ID3D12GraphicsCommandList* m_currentList = nullptr;
     ViewHandle                 m_currentView = INVALID_VIEW;
 
+    // The current view's phase: false while meshes draw into its HDR target,
+    // true once TonemapCurrentView has run (overlays draw into the display
+    // target). DrawMesh after that is dropped with one warning per frame.
+    bool m_viewTonemapped = false;
+    bool m_lateMeshWarned = false;
+
     // PresentView: copied over the back buffer in EndFrame (Phase 22)
     ViewHandle m_presentView          = INVALID_VIEW;
     bool       m_presentSizeWarned    = false; // log a size mismatch once, not every frame
@@ -175,6 +212,52 @@ private:
     float m_lastGPUFrameTimeMs = 0.f;
     bool m_timestampsReady = false;
 
+    // Per-pass timing (Lighting step 7): the marks recorded into each frame
+    // slot (a RenderPass or kPassMarkEnd per timestamp after the frame's two),
+    // read back when the slot comes round again. m_currentPass is the open
+    // view's pass, kPassMarkEnd outside a view.
+    uint32_t m_passMarks[FRAME_COUNT][nox::render::kMaxPassMarks] = {};
+    uint32_t m_passMarkCount[FRAME_COUNT] = {};
+    uint32_t m_currentPass = nox::render::kPassMarkEnd;
+    nox::render::PassTimingAverager m_passTimings;
+
+    // Ends the open view's pass and starts `pass` (a RenderPass value, or
+    // kPassMarkEnd): one timestamp on the current list. Same pass: nothing.
+    void MarkPass(uint32_t pass);
+    void MarkPass(RenderPass pass) { MarkPass(static_cast<uint32_t>(pass)); }
+
+    // Editor UI timing: a list handed to SubmitCommandList was recorded (and
+    // closed) by its owner, so its timestamps go in two tiny lists around it,
+    // one query each. Up to kMaxTimedSubmits lists a frame are timed; more
+    // are still drawn, untimed. Same per-frame allocator pattern as the
+    // transition list.
+    static constexpr uint32_t kMaxTimedSubmits = 4;
+    static constexpr uint32_t kStampLists      = kMaxTimedSubmits * 2;
+    ComPtr<ID3D12CommandAllocator>    m_stampAllocators[kStampLists][FRAME_COUNT];
+    ComPtr<ID3D12GraphicsCommandList> m_stampLists[kStampLists];
+    uint32_t                          m_stampListsUsed = 0; // this frame
+
+    // Records one pass mark into the next stamp list and returns it (closed),
+    // or nullptr when none is free
+    ID3D12CommandList* RecordStampList(uint32_t mark);
+
+    // ── Constant buffers (upload ring) ─────────────────────────────────────
+    // One persistently mapped UPLOAD buffer per frame in flight, each carved
+    // up by its own UploadRing. m_constantRings[m_frameIndex] is reset in
+    // BeginFrame: EndFrame has already waited on that frame's fence, so the
+    // GPU is done with what the previous use of that slot wrote.
+    // m_frameConstantsAddress is the current view's FrameConstants (b0); 0
+    // means "not written yet": BeginView and SetCamera clear it and the next
+    // draw writes it (EnsureFrameConstants).
+    ComPtr<ID3D12Resource>      m_constantBuffers[FRAME_COUNT];
+    void*                       m_constantMapped[FRAME_COUNT] = {};
+    nox::render::UploadRing     m_constantRings[FRAME_COUNT];
+    D3D12_GPU_VIRTUAL_ADDRESS   m_frameConstantsAddress  = 0;
+    // The current view's point lights (t1), written together with the frame
+    // constants; only valid while m_frameConstantsAddress is non-zero
+    D3D12_GPU_VIRTUAL_ADDRESS   m_pointLightsAddress     = 0;
+    bool                        m_constantOverflowWarned = false; // once per frame
+
     // ── Mesh pipeline ──────────────────────────────────────────────────────
     ComPtr<ID3D12RootSignature> m_rootSignature;
     ComPtr<ID3D12PipelineState> m_meshPSO;
@@ -190,6 +273,16 @@ private:
     ComPtr<ID3D12RootSignature> m_outlineEdgeRootSig;
     ComPtr<ID3D12PipelineState> m_outlineEdgePSO;
     GPUMesh m_meshes[MAX_MESHES];
+
+    // ── Tonemap pipeline ───────────────────────────────────────────────────
+    // Full-screen triangle, HDR SRV in, display colour out (tonemap.hlsl).
+    // m_exposureEV comes from nox.Environment (SetLighting). m_viewMode is the
+    // open view's debug view mode (SetViewMode), back to Lit at BeginView:
+    // Unlit and Normals skip exposure and ACES in this pass.
+    ComPtr<ID3D12RootSignature> m_tonemapRootSig;
+    ComPtr<ID3D12PipelineState> m_tonemapPSO;
+    float                       m_exposureEV = 0.f;
+    ViewMode                    m_viewMode   = ViewMode::Lit;
 
     // ── Debug draw pipeline ────────────────────────────────────────────────
     // Solid-colour line-list pipeline used by DrawDebugLines. Two PSOs share
@@ -240,6 +333,12 @@ private:
     mat4 m_viewMatrix = {};
     mat4 m_projMatrix = {};
 
+    // Lighting set via SetLighting(), copied: m_lighting.pointLights points
+    // into m_pointLights. Read when a view's frame constants are written
+    // (Lighting step 5); the exposure drives the tonemap already
+    SceneLighting           m_lighting;
+    std::vector<PointLight> m_pointLights;
+
     // ── State ──────────────────────────────────────────────────────────────
     uint32_t m_rtvDescriptorSize = 0;
     uint32_t m_frameIndex = 0;
@@ -277,17 +376,36 @@ private:
         return view < MAX_VIEWS && m_views[view].alive;
     }
     bool CreateTimestampQueryHeap();
+    bool CreateConstantBuffers();
     bool CreateMeshPipeline();
     bool CreateDebugPipeline();
     bool CreateOutlinePipeline();
+    bool CreateTonemapPipeline();
     bool CreateDebugTextPipeline();
+
+    // Ends the current view's scene phase: tonemaps its HDR target into the
+    // display target and leaves that (plus depth) bound for the overlays.
+    // Once per view; later calls do nothing. Called by the first overlay
+    // draw, or by EndView when there is none.
+    void TonemapCurrentView();
 
     // Reads the debug font next to the DLL (once) and bakes it at
     // 16 px * m_debugTextScale into m_debugTextAtlas. False leaves debug text off.
     bool BakeDebugTextAtlas();
 
-    // World/view/proj/normal root constants for the mesh root signature (slot 0)
-    void SetMeshConstants(ID3D12GraphicsCommandList* list, const mat4& worldMatrix) const;
+    // The current view's FrameConstants (b0) and point lights (t1, culled
+    // against this view): written into this frame's ring on first use after
+    // BeginView / SetCamera / SetLighting. False when the ring is full
+    // (logged) or outside BeginView/EndView.
+    bool EnsureFrameConstants();
+
+    // Writes one draw's DrawConstants (b1) into this frame's ring.
+    // @return Its GPU address, or 0 when the ring is full (logged).
+    D3D12_GPU_VIRTUAL_ADDRESS PushDrawConstants(const mat4& worldMatrix, uint32_t tint);
+
+    // Logs a full constant ring once per frame
+    void ReportConstantOverflow();
+
     bool CreateTextureHeap();
     bool CreateWhiteTexture();
     void WaitForGPU();
@@ -297,8 +415,9 @@ private:
     ComPtr<ID3D12Resource> UploadToGPU(const void* data, uint64_t byteSize, D3D12_RESOURCE_STATES finalState);
 
     // Creates a 2D texture (one mip) and uploads tightly packed pixels into
-    // it; it ends in PIXEL_SHADER_RESOURCE. Used by UploadTexture (RGBA8) and
-    // the debug font atlas (R8). Waits for the GPU like every upload.
+    // it; it ends in PIXEL_SHADER_RESOURCE. Used by UploadTexture (RGBA8,
+    // UNORM or UNORM_SRGB: same bytes, the format decides how they're read)
+    // and the debug font atlas (R8). Waits for the GPU like every upload.
     ComPtr<ID3D12Resource> UploadTexture2D(const uint8_t* pixels, uint32_t width, uint32_t height,
                                            DXGI_FORMAT format, uint32_t bytesPerPixel);
 

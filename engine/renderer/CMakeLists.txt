@@ -7,6 +7,14 @@ target_sources(engine.renderer PRIVATE
         src/d3d12_renderer.cpp
         src/debug_text.hpp
         src/debug_text.cpp          # debug font atlas + text layout (no D3D12, tested in engine.tests)
+        src/upload_ring.hpp
+        src/upload_ring.cpp         # per-frame constant allocator (no D3D12, tested in engine.tests)
+        src/gpu_constants.hpp       # C++ side of mesh_shader.hlsl's cbuffers (tested in engine.tests)
+        src/color_math.hpp          # CPU copy of shaders/color_common.hlsl (tested in engine.tests)
+        src/lighting_math.hpp       # CPU copy of shaders/lighting_common.hlsl (tested in engine.tests)
+        src/gpu_timing.hpp          # per-pass GPU time arithmetic (tested in engine.tests)
+        src/light_culling.hpp
+        src/light_culling.cpp       # point lights per view: frustum + nearest 64 (tested in engine.tests)
 )
 
 # stb_truetype.h comes with vcpkg's stb, next to stb_image.h (the cooker finds the same folder)
@@ -33,7 +41,9 @@ target_compile_definitions(engine.renderer PRIVATE
         ENGINE_RENDERER_EXPORTS
 )
 
-# Copy all shaders to bin directory alongside the renderer DLL
+# Copy all shaders to bin directory alongside the renderer DLL. Includes too
+# (color_common.hlsl): D3DCompileFromFile resolves #include next to the shader.
+# A new .hlsl file needs a CMake reload to be picked up by the glob.
 file(GLOB RENDERER_SHADERS "${CMAKE_CURRENT_SOURCE_DIR}/src/shaders/*.hlsl")
 foreach(SHADER ${RENDERER_SHADERS})
     get_filename_component(SHADER_NAME ${SHADER} NAME)

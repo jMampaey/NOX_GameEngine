@@ -13,6 +13,7 @@
 #include "mesh_registry.hpp"
 #include "picking.hpp"
 #include "editor_commands.hpp"
+#include "view_mode.hpp"
 #include <functional>
 #include <vector>
 #include <imgui.h>
@@ -28,7 +29,8 @@
 // A toolbar above the image drives Play mode (PlayController): Play, Pause /
 // Resume, Step, Stop. While playing or paused the image gets a coloured border
 // and the toolbar says so, so edits made during Play — which Stop throws away —
-// are never mistaken for real ones.
+// are never mistaken for real ones. On its right: the view mode dropdown and
+// the gizmo controls.
 
 class SceneViewPanel : public EditorPanel {
 public:
@@ -95,6 +97,11 @@ public:
     // or saved editor settings can change them
     SceneGizmo gizmo;
 
+    // What this view shows (Lighting step 7): the toolbar's dropdown sets it,
+    // ApplyCamera hands it to the renderer. Kept in the editor state
+    // (EditorSessionState::sceneViewMode) by EditorUI.
+    ViewMode viewMode = ViewMode::Lit;
+
     // Returns the content region size measured last frame.
     [[nodiscard]] ImVec2 GetSize() const { return m_lastSize; }
 
@@ -108,7 +115,8 @@ public:
     // (IRenderer::SetDebugTextScale, which must be called outside a frame).
     void Update(float deltaTime);
 
-    // After BeginView(DEFAULT_VIEW): sets the editor camera's matrices
+    // After BeginView(DEFAULT_VIEW): sets the editor camera's matrices and
+    // this view's view mode
     void ApplyCamera() const;
 
     // Editor-only rendering into the Scene view: the selection outline (the

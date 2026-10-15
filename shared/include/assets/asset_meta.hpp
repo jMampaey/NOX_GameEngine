@@ -17,9 +17,27 @@
 /// }
 /// @endcode
 ///
+/// A texture's meta also carries its import settings:
+/// @code{.json}
+/// {
+///   "uuid": "...",
+///   "type": "texture",
+///   "srgb": true,
+///   "metaVersion": 1
+/// }
+/// @endcode
+///
+/// **Import settings** (textures only, all optional when reading):
+/// - `"srgb"` (bool, default true): the pixels are sRGB-encoded colour, e.g.
+///   albedo or UI art. Set it to false for data textures (normal maps,
+///   roughness, masks). Changing it makes the .meta newer than the cooked
+///   file, so the asset is re-cooked.
+///
 /// **Reading**
-/// - Unknown extra fields are ignored, so future importer settings (sRGB,
-///   mesh scale, OBJ handedness override, ...) don't break older readers.
+/// - Unknown extra fields are ignored, so future importer settings (mesh
+///   scale, OBJ handedness override, ...) don't break older readers.
+/// - A known setting with the wrong JSON type is Malformed, not ignored: a
+///   typo like `"srgb": "false"` must not silently mean true.
 /// - A file written by a newer engine (metaVersion > ASSET_META_VERSION) is
 ///   reported separately from a broken one. The caller must leave it alone
 ///   rather than regenerate it: regenerating would give the asset a new UUID
@@ -35,12 +53,16 @@
 /// nlohmann-json is used only inside that file and never leaks into a header.
 
 /// The .meta format version this engine writes, and the newest it reads.
+/// Adding an optional setting doesn't change it: older readers ignore it.
 constexpr uint32_t ASSET_META_VERSION = 1;
 
 /// Contents of a .meta file.
 struct AssetMeta {
     AssetID   id   = INVALID_ASSET;   ///< The asset's permanent ID.
     AssetType type = AssetType::Mesh; ///< The asset's type.
+    /// Textures only: sRGB-encoded colour (true) or linear data (false).
+    /// Ignored, and not written, for other types.
+    bool      srgb = true;
 };
 
 /// Outcome of ReadMeta().

@@ -11,9 +11,9 @@ class EditorCamera;
 // ── Editor state (Phase 21, Step 3) ────────────────────────────────────────
 //
 // Where this checkout's editor was left: the open scene, the editor camera
-// per scene, the Content Browser's folder and tile size. Stored in
-// <repo>/.nox/editor_state.json (SettingsScope::EditorState, .gitignore'd);
-// the dock layout is ImGui's own .nox/imgui.ini next to it.
+// per scene, the Content Browser's folder and tile size, each view's view
+// mode. Stored in <repo>/.nox/editor_state.json (SettingsScope::EditorState,
+// .gitignore'd); the dock layout is ImGui's own .nox/imgui.ini next to it.
 //
 // Settings structs have no arrays, so the camera history is ten fixed slots
 // (scene0..9, position0..9, angles0..9), most recent first — 30 fields, just
@@ -24,16 +24,20 @@ class EditorCamera;
 constexpr uint32_t kMaxPath = 260;
 
 struct EditorSessionState {
-    char  lastScene[kMaxPath]     = {}; // absolute, '/' separators; empty = none
-    char  contentFolder[kMaxPath] = {}; // relative to the asset source root; empty = root
-    float tileSize                = 80.f; // at 100% scaling
+    char     lastScene[kMaxPath]     = {}; // absolute, '/' separators; empty = none
+    char     contentFolder[kMaxPath] = {}; // relative to the asset source root; empty = root
+    float    tileSize                = 80.f; // at 100% scaling
+    uint32_t sceneViewMode           = 0; // ViewMode of the Scene view (view_mode.hpp); bad values read as Lit
+    uint32_t gameViewMode            = 0; // ViewMode of the Game view
 };
 NOX_SETTINGS(EditorSessionState, "settings.EditorState.Session", EditorState, "Editor State",
-             lastScene, contentFolder, tileSize)
+             lastScene, contentFolder, tileSize, sceneViewMode, gameViewMode)
 NOX_META(EditorSessionState) {
     r.Meta(&EditorSessionState::lastScene).Hidden();
     r.Meta(&EditorSessionState::contentFolder).Hidden();
     r.Meta(&EditorSessionState::tileSize).Range(48.f, 160.f).Hidden();
+    r.Meta(&EditorSessionState::sceneViewMode).Hidden();
+    r.Meta(&EditorSessionState::gameViewMode).Hidden();
 }
 
 struct EditorCameraHistory {

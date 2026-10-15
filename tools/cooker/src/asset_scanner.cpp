@@ -296,11 +296,16 @@ AssetScanResult AssetScanner::Scan(AssetTable& table) const {
         if (keepsId(found[i], found[*owner])) std::swap(winner, loser);
         *owner = winner;
 
-        const AssetID oldId = found[loser].id;
-        AssetMeta renewed;
+        // Only the UUID changes: the copy keeps its import settings (a copied
+        // normal map must stay "srgb": false). The meta was read fine in step 1;
+        // should it have changed since, the defaults stand in
+        const std::string loserMeta = SourcePath(found[loser].relative) + kMetaExtension;
+        const AssetID     oldId     = found[loser].id;
+        AssetMeta         renewed;
+        if (ReadMeta(loserMeta.c_str(), &renewed) != MetaReadResult::Ok) renewed = AssetMeta{};
         renewed.id   = AssetID::Generate();
         renewed.type = found[loser].type;
-        if (!WriteMeta((SourcePath(found[loser].relative) + kMetaExtension).c_str(), renewed)) {
+        if (!WriteMeta(loserMeta.c_str(), renewed)) {
             warn("'" + found[loser].relative + "' duplicates the UUID of '" + found[winner].relative +
                  "' and its .meta could not be rewritten - asset skipped");
             continue;
@@ -392,6 +397,7 @@ bool AssetScanner::Cook(const AssetChange& change) const {
         return false;
     }
 
+    // CookByType reads the source's .meta for its import settings (textures: sRGB)
     const std::string source = SourcePath(change.sourcePath);
     return CookByType(change.type, source.c_str(), change.id, cooked.c_str());
 }

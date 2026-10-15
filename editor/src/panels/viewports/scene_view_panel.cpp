@@ -1,6 +1,7 @@
 ﻿#include "scene_view_panel.hpp"
 #include "panel_utils.hpp"
 #include "play_toolbar.hpp"
+#include "view_mode_combo.hpp"
 #include "math.hpp"
 #include "picking.hpp"
 #include "scene_edit.hpp"
@@ -24,8 +25,18 @@ void SceneViewPanel::Draw() {
         return;
     }
 
-    // Same toolbar as the Game view, plus the gizmo controls on the right
-    PlayToolbar::Draw(m_play, [this] { gizmo.DrawControls(); }, SceneGizmo::ControlsWidth());
+    // Same toolbar as the Game view, plus the view mode and the gizmo
+    // controls on the right
+    const float trailingWidth =
+        ViewModeCombo::Width() + ImGui::GetStyle().ItemSpacing.x + SceneGizmo::ControlsWidth();
+    PlayToolbar::Draw(
+        m_play,
+        [this] {
+            ViewModeCombo::Draw("##SceneViewMode", &viewMode);
+            ImGui::SameLine();
+            gizmo.DrawControls();
+        },
+        trailingWidth);
 
     // Fixed aspect ratio: black bars fill the rest; the render target (and the
     // camera's aspect) use only the image's size
@@ -290,4 +301,6 @@ void SceneViewPanel::ApplyCamera() const {
     // With several views, SetCamera belongs after BeginView — each view has its own camera
     const float aspect = m_lastSize.y > 0.f ? m_lastSize.x / m_lastSize.y : 1.f;
     m_renderer->SetCamera(camera.GetViewMatrix(), camera.GetProjMatrix(aspect));
+    // ...and its own view mode (BeginView reset it to Lit)
+    m_renderer->SetViewMode(viewMode);
 }

@@ -1,7 +1,10 @@
 ﻿#pragma once
 
 #include "i_module.hpp"
+#include "lighting.hpp"
 #include "types.hpp"
+#include "render_passes.hpp"
+#include "view_mode.hpp"
 
 /// @file
 /// Renderer module interface (engine.renderer, Direct3D 12).
@@ -20,7 +23,10 @@
 ///   Clear(r, g, b)
 ///   BeginView(view)                // once per view per frame, any number of views
 ///     SetCamera(view, proj)        // after BeginView, before any DrawMesh
-///     DrawMesh(...)                // zero or more
+///     SetLighting(lighting)        // before any DrawMesh (RenderSystem::Draw does both)
+///     SetViewMode(mode)            // optional, before any DrawMesh: debug view modes
+///     DrawMesh(...)                // zero or more: the scene phase
+///     DrawOutline(...)             // overlays: the first one ends the scene phase
 ///     DrawDebugLines(...)
 ///     DrawDebugText(...)
 ///   EndView()
@@ -30,6 +36,12 @@
 /// EndFrame()
 /// @endcode
 ///
+/// - **Scene and overlay phases:** DrawMesh() renders linear light into the
+///   view's HDR target. The first overlay call (DrawOutline(), DrawDebugLines()
+///   or DrawDebugText()) — or EndView() if there is none — tonemaps it into the
+///   view's colour target; overlays then draw on top of that with their exact
+///   colours, still depth-tested against the scene. A DrawMesh() after an
+///   overlay in the same view is dropped (one warning per frame).
 /// - BeginOffscreen() / EndOffscreen() are BeginView(DEFAULT_VIEW) / EndView().
 /// - The debug-line budget (MAX_DEBUG_LINE_VERTS) and the debug-text glyph
 ///   budget (MAX_DEBUG_TEXT_GLYPHS) are shared by all views in a frame.
@@ -86,12 +98,24 @@ struct IRenderer : IModule {
     /// @return Milliseconds, or 0 on the first frame.
     [[nodiscard]] virtual float GetLastGPUFrameTimeMs() const = 0;
 
+    /// GPU time per pass (scene, tonemap, outline, debug lines, debug text),
+    /// summed over the views of a frame and averaged over the last 30 frames.
+    /// Read back a frame or two late, so it never waits for the GPU.
+    /// @param[out] out Receives the times.
+    /// @return False (and @p out zeroed) before anything was measured, or when
+    ///         the renderer can't time passes.
+    virtual bool GetPassTimings(PassTimings* out) const {
+        if (out) *out = PassTimings{};
+        return false;
+    }
+
     /// @}
 
     /// @name Views
-    /// Each view is its own offscreen render target (colour + depth) with its
-    /// own size; ImGui panels sample them. The renderer creates DEFAULT_VIEW
-    /// in Init(); more views (e.g. a Game view) come from CreateView().
+    /// Each view is its own offscreen render target (colour + depth, plus an
+    /// HDR scene target the colour target is tonemapped from) with its own
+    /// size; ImGui panels sample the colour target. The renderer creates
+    /// DEFAULT_VIEW in Init(); more views (e.g. a Game view) come from CreateView().
     /// @{
 
     /// Creates a new view. Must be called outside BeginFrame/EndFrame.
@@ -130,7 +154,7 @@ struct IRenderer : IModule {
     /// @param view View to record into.
     virtual void BeginView(ViewHandle view) = 0;
 
-    /// Ends recording into the current view.
+    /// Ends recording into the current view, tonemapping it first if no overlay did.
     virtual void EndView() = 0;
 
     /// Copies a view's SRV into a slot of the caller's shader-visible heap, e.g. ImGui's SRV heap.
@@ -208,7 +232,32 @@ struct IRenderer : IModule {
     /// @param proj Projection matrix (row-major).
     virtual void SetCamera(const mat4& view, const mat4& proj) = 0;
 
-    /// Draws a mesh.
+    /// Sets the lighting used by the DrawMesh() calls that follow, until the next SetLighting().
+    ///
+    /// Call after BeginView() and before the view's first DrawMesh();
+    /// RenderSystem::Draw does this for every view. The data is copied
+    /// (point lights included), so @p lighting only needs to live for the
+    /// call. The renderer picks the point lights each view can see (at most
+    /// 64, the nearest first). The exposure also sets the view's tonemap.
+    /// Before any call the default SceneLighting applies: no lights, default
+    /// environment.
+    /// @param lighting The frame's lights and environment, in world space.
+    virtual void SetLighting(const SceneLighting& lighting) = 0;
+
+    /// Sets what the open view shows (debug view modes): the lit scene, the
+    /// albedo, the lighting alone or the normals. Per view: BeginView() resets
+    /// it to ViewMode::Lit, so a view that never calls this is always lit.
+    ///
+    /// Call after BeginView() and before the view's first DrawMesh(). Does
+    /// nothing outside BeginView() / EndView(), or for a value out of range.
+    /// Overlays (outline, debug lines and text) are unaffected.
+    /// @param mode What to show.
+    virtual void SetViewMode(ViewMode mode) { (void) mode; }
+
+    /// Draws a mesh into the view's scene (HDR) target.
+    ///
+    /// Scene phase only: after an overlay call in the same view the mesh is
+    /// dropped, with one warning per frame (see the call-sequence contract).
     /// @param mesh        Mesh to draw.
     /// @param worldMatrix World transform (row-major).
     /// @param material    Surface appearance; defaults to the white fallback texture, no tint.
@@ -217,10 +266,11 @@ struct IRenderer : IModule {
 
     /// Draws an outline around a group of meshes, e.g. the selected entity and its children.
     ///
-    /// Drawn on top of what's already in the view. Call after the scene has
-    /// been drawn (the outline is dimmed where the scene's depth hides the
-    /// meshes) and before anything that should stay on top of it, such as
-    /// debug lines. The outline has a constant pixel width at any distance.
+    /// An overlay: ends the view's scene phase. Drawn on top of what's
+    /// already in the view. Call after the scene has been drawn (the outline
+    /// is dimmed where the scene's depth hides the meshes) and before anything
+    /// that should stay on top of it, such as debug lines. The outline has a
+    /// constant pixel width at any distance.
     /// @param meshes        Array of @p count meshes.
     /// @param worldMatrices Array of @p count world transforms, matching @p meshes.
     /// @param count         Number of meshes.
@@ -230,8 +280,9 @@ struct IRenderer : IModule {
 
     /// Draws world-space line segments as a line list.
     ///
-    /// Segments are points[0]-points[1], points[2]-points[3], and so on. Points
-    /// are copied immediately. Lines past the per-frame budget are dropped silently.
+    /// An overlay: ends the view's scene phase. Segments are points[0]-points[1],
+    /// points[2]-points[3], and so on. Points are copied immediately. Lines past
+    /// the per-frame budget are dropped silently.
     /// @param points     Array of @p pointCount points.
     /// @param pointCount Number of points; should be even (a trailing odd point is ignored).
     /// @param color      Line colour.
@@ -242,10 +293,11 @@ struct IRenderer : IModule {
 
     /// Draws a line of debug text at a world-space point.
     ///
-    /// The text is centred on the anchor's position on screen and has a
-    /// constant pixel size at any distance (16 px times SetDebugTextScale()),
-    /// with a 1 px black drop shadow. Text is copied immediately. ASCII 32-126
-    /// only (anything else draws as `?`), at most 63 characters, one line.
+    /// An overlay: ends the view's scene phase. The text is centred on the
+    /// anchor's position on screen and has a constant pixel size at any
+    /// distance (16 px times SetDebugTextScale()), with a 1 px black drop
+    /// shadow. Text is copied immediately. ASCII 32-126 only (anything else
+    /// draws as `?`), at most 63 characters, one line.
     ///
     /// Every pixel of the text uses the anchor's depth, so with @p depthTest
     /// the whole label is hidden or shown by what lies between the camera and
@@ -325,8 +377,13 @@ struct IRenderer : IModule {
     /// @param rgba   `width * height * 4` bytes of RGBA8 data; only needs to live for the call.
     /// @param width  Image width in pixels.
     /// @param height Image height in pixels.
+    /// @param srgb   True for sRGB-encoded colour (albedo, UI art): sampled
+    ///               through an sRGB view, so shaders read linear values.
+    ///               False for data (normal maps, roughness, masks): sampled
+    ///               as stored. TextureLoader passes the cooked file's flag.
     /// @return The new texture, or INVALID_TEXTURE on failure.
-    virtual TextureHandle UploadTexture(const uint8_t* rgba, uint32_t width, uint32_t height) = 0;
+    virtual TextureHandle UploadTexture(const uint8_t* rgba, uint32_t width, uint32_t height,
+                                        bool srgb = true) = 0;
 
     /// Frees a texture's GPU resources. Safe with INVALID_TEXTURE.
     ///

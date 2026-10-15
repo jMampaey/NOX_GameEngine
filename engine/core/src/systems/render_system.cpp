@@ -1,13 +1,102 @@
 ﻿#include "render_system.hpp"
 #include "math.hpp"
 
+#include <algorithm>
 #include <vector>
 
 namespace RenderSystem {
 
+    namespace {
+        // Every entity with component T, in EntityID order. Reuses `out`
+        template <typename T>
+        void EntitiesWith(IScene* scene, std::vector<EntityID>& out) {
+            out.resize(scene->GetEntitiesWith(ComponentID<T>(), nullptr, 0));
+            const uint32_t count =
+                out.empty() ? 0 : scene->GetEntitiesWith(ComponentID<T>(), out.data(), static_cast<uint32_t>(out.size()));
+            out.resize(count);
+            std::sort(out.begin(), out.end()); // "the lowest EntityID" must not depend on storage order
+        }
+    }
+
+    LightingCounts CollectLighting(IScene* scene, std::vector<PointLight>* pointLights, SceneLighting* out) {
+        LightingCounts counts;
+        if (!out) return counts;
+        *out = SceneLighting{};
+        if (pointLights) pointLights->clear();
+        if (!scene) return counts;
+
+        static std::vector<EntityID> entities; // reused between frames
+
+        // -- Directional light: the lowest EntityID ---------------------------
+        EntitiesWith<DirectionalLightComponent>(scene, entities);
+        counts.directionalLights = static_cast<uint32_t>(entities.size());
+        for (const EntityID entity : entities) {
+            const DirectionalLightComponent* light = scene->Get<DirectionalLightComponent>(entity);
+            if (!light) continue;
+
+            mat4 world;
+            scene->GetWorldTransform(entity, &world);
+            // Row 2 is the local Z axis in world space (times scale): the light
+            // travels along -Z, like a camera on the same entity looks
+            const vec3 direction = Math::Normalize(vec3{-world.m[2][0], -world.m[2][1], -world.m[2][2]});
+
+            out->hasDirectional       = true;
+            out->directionalDirection = direction.x == 0.f && direction.y == 0.f && direction.z == 0.f
+                                            ? vec3{0.f, -1.f, 0.f} // zero scale: straight down
+                                            : direction;
+            out->directionalColor     = light->color;
+            out->directionalIntensity = light->intensity;
+            break;
+        }
+
+        // -- Environment: the lowest EntityID, else the defaults --------------
+        EntitiesWith<EnvironmentComponent>(scene, entities);
+        counts.environments = static_cast<uint32_t>(entities.size());
+        for (const EntityID entity : entities) {
+            const EnvironmentComponent* environment = scene->Get<EnvironmentComponent>(entity);
+            if (!environment) continue;
+            out->skyColor         = environment->skyColor;
+            out->groundColor      = environment->groundColor;
+            out->ambientIntensity = environment->ambientIntensity;
+            out->exposure         = environment->exposure;
+            break;
+        }
+
+        // -- Point lights: all of them; the renderer culls per view -----------
+        EntitiesWith<PointLightComponent>(scene, entities);
+        counts.pointLights = static_cast<uint32_t>(entities.size());
+        if (pointLights) {
+            pointLights->reserve(entities.size());
+            for (const EntityID entity : entities) {
+                const PointLightComponent* light = scene->Get<PointLightComponent>(entity);
+                if (!light) continue;
+
+                mat4 world;
+                scene->GetWorldTransform(entity, &world);
+
+                PointLight point;
+                point.position  = {world.m[3][0], world.m[3][1], world.m[3][2]};
+                point.range     = light->range;
+                point.color     = light->color;
+                point.intensity = light->intensity;
+                pointLights->push_back(point);
+            }
+            out->pointLights     = pointLights->empty() ? nullptr : pointLights->data();
+            out->pointLightCount = static_cast<uint32_t>(pointLights->size());
+        }
+        return counts;
+    }
+
     void Draw(IScene* scene, const MeshRegistry* meshes, const MaterialRegistry* materials,
               const TextureRegistry* textures, IRenderer* renderer) {
         if (!scene || !meshes || !renderer) return;
+
+        // Lighting first: the renderer writes it into the view's frame
+        // constants at the view's first draw
+        static std::vector<PointLight> pointLights; // reused between frames
+        SceneLighting                  lighting;
+        CollectLighting(scene, &pointLights, &lighting);
+        renderer->SetLighting(lighting);
 
         // Reused between frames — no allocation once the scene has stopped growing
         static std::vector<EntityID> entities;
@@ -37,6 +126,16 @@ namespace RenderSystem {
             scene->GetWorldTransform(entity, &world);
             renderer->DrawMesh(mesh, world, material);
         }
+    }
+
+    uint32_t LightingWarningTracker::Update(const LightingCounts& counts) {
+        uint32_t now = kNoLightingWarning;
+        if (counts.directionalLights > 1) now |= kSeveralDirectionalLights;
+        if (counts.environments > 1) now |= kSeveralEnvironments;
+
+        const uint32_t started = now & ~m_active;
+        m_active               = now;
+        return started;
     }
 
 } // namespace RenderSystem

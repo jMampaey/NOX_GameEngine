@@ -51,6 +51,10 @@ struct RecordingRenderer : IRenderer {
     Vertex   firstVertex     = {};
     uint32_t firstIndex      = UINT32_MAX;
 
+    // Colour space of every accepted UploadTexture, in call order (Lighting
+    // step 3: the loader passes the cooked file's sRGB flag)
+    std::vector<bool> textureSrgb;
+
     // ── Resources ──────────────────────────────────────────────────────────
     MeshHandle UploadMesh(const Vertex* vertices, const uint32_t vertexCount, const uint32_t* indices,
                           const uint32_t indexCount) override {
@@ -63,9 +67,11 @@ struct RecordingRenderer : IRenderer {
         return nextMesh++;
     }
 
-    TextureHandle UploadTexture(const uint8_t* pixels, const uint32_t width, const uint32_t height) override {
+    TextureHandle UploadTexture(const uint8_t* pixels, const uint32_t width, const uint32_t height,
+                                const bool srgb = true) override {
         if (!pixels || width == 0 || height == 0) return INVALID_TEXTURE;
         ++textureUploads;
+        textureSrgb.push_back(srgb);
         return nextTexture++;
     }
 
@@ -82,6 +88,28 @@ struct RecordingRenderer : IRenderer {
     }
     void SetDebugTextScale(const float scale) override { debugTextScale = scale; }
     void SetCamera(const mat4&, const mat4&) override {}
+
+    // Records every SetLighting, with its point lights copied (the caller's
+    // array only lives for the call, as with the real renderer)
+    void SetLighting(const SceneLighting& value) override {
+        ++lightingCalls;
+        lighting = value;
+        pointLights.assign(value.pointLights,
+                           value.pointLights ? value.pointLights + value.pointLightCount : value.pointLights);
+        lighting.pointLights = pointLights.empty() ? nullptr : pointLights.data();
+    }
+    uint32_t                lightingCalls = 0;
+
+    SceneLighting           lighting;     // the last SetLighting
+    std::vector<PointLight> pointLights;  // its point lights
+
+    // The last SetViewMode, and how often it was called
+    void SetViewMode(const ViewMode mode) override {
+        ++viewModeCalls;
+        viewMode = mode;
+    }
+    uint32_t viewModeCalls = 0;
+    ViewMode viewMode      = ViewMode::Lit;
 
     // ── Lifecycle / frame — no-ops ─────────────────────────────────────────
     bool Init(void*, uint32_t, uint32_t) override { return true; }

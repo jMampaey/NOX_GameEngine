@@ -3,6 +3,7 @@
 #include "camera_math.hpp"
 #include "panel_utils.hpp"
 #include "play_toolbar.hpp"
+#include "view_mode_combo.hpp"
 
 #include <cstdint>
 
@@ -47,6 +48,7 @@ bool GameViewPanel::ApplyCamera() const {
     mat4 view, proj;
     if (!m_renderer || !GetCameraMatrices(&view, &proj)) return false;
     m_renderer->SetCamera(view, proj);
+    m_renderer->SetViewMode(viewMode); // this view's own (BeginView reset it to Lit)
     return true;
 }
 
@@ -149,13 +151,16 @@ void GameViewPanel::Draw() {
     }
 
     // Same toolbar as the Scene view, so docked side by side the images line up,
-    // with the Game view's own "Debug" toggle on the right
+    // with the Game view's own view mode and "Debug" toggle on the right
     const char* debugLabel = "Debug";
     const float debugWidth = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x +
                              ImGui::CalcTextSize(debugLabel).x;
+    const float trailingWidth = ViewModeCombo::Width() + ImGui::GetStyle().ItemSpacing.x + debugWidth;
     PlayToolbar::Draw(
         m_play,
         [&] {
+            ViewModeCombo::Draw("##GameViewMode", &viewMode);
+            ImGui::SameLine();
             ImGui::BeginDisabled(!m_debugDraw);
             ImGui::Checkbox(debugLabel, &showDebugDraw);
             ImGui::EndDisabled();
@@ -163,7 +168,7 @@ void GameViewPanel::Draw() {
                 ImGui::SetTooltip("Show debug rendering (physics, shapes, labels) in the Game view.\n"
                                   "The Debug menu picks which categories are drawn.");
         },
-        debugWidth);
+        trailingWidth);
 
     ImVec2 size = ImGui::GetContentRegionAvail();
     if (size.x < 1.f) size.x = 1.f;

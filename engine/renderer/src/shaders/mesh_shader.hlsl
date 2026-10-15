@@ -1,25 +1,69 @@
-// ── Bindings ───────────────────────────────────────────────────────────────
-// b0 (slot 0): 60 root constants — world(16) + view(16) + proj(16) + normalMat(12), vertex-only
-// b1 (slot 2):  1 root constant  — packed RGBA tint uint32, pixel-only
-// t0 (slot 1): mesh texture SRV  — white 1x1 fallback when not bound
+// -- Bindings ---------------------------------------------------------------
+// b0 (slot 0): root CBV - FrameConstants, once per view (gpu_constants.hpp)
+// t0 (slot 1): mesh texture SRV - white 1x1 fallback when not bound
+// b1 (slot 2): root CBV - DrawConstants, once per draw (gpu_constants.hpp)
+// t1 (slot 3): root SRV - the view's point lights (GpuPointLight[])
 // s0          : linear wrap sampler (static)
+//
+// The constant buffers and the light list live in the renderer's per-frame
+// upload ring. Their layout must match gpu_constants.hpp field for field.
+//
+// Output is LINEAR scene colour into the view's HDR target; the tonemap pass
+// (tonemap.hlsl) turns it into display colour. Every colour input is authored
+// in sRGB and must be linear before any lighting maths: vertex colours and
+// tints (colour pickers) are decoded here, colour textures by their _SRGB
+// view, light and ambient colours on the CPU.
+//
+// Lighting is per pixel: plain forward, one directional light, up to 64
+// point lights (light_culling.hpp), hemisphere ambient. The maths is in
+// lighting_common.hlsl.
+//
+// Debug view modes (gViewMode, set per view): 0 Lit, 1 Unlit (albedo),
+// 2 Lighting only (albedo = white), 3 Normals (n * 0.5 + 0.5). Unlit and
+// Normals skip the tonemap's exposure and ACES, so they are written here in
+// linear form of the exact colour the pass will sRGB-encode back.
 
-cbuffer PerDraw : register(b0) {
-    row_major float4x4 gWorld;
+#include "color_common.hlsl"
+#include "lighting_common.hlsl"
+
+cbuffer Frame : register(b0) {
     row_major float4x4 gView;
     row_major float4x4 gProj;
-    // Inverse-transpose of gWorld's upper 3x3, precomputed on the CPU.
-    // Correctly transforms normals under non-uniform scale. Each row is
-    // padded to float4 by cbuffer layout rules (12 DWORDs total, c12..c14).
-    row_major float3x3 gNormalMat;
+    row_major float4x4 gViewProj;      // gView * gProj
+    float3             gCameraPos;     // world space
+    uint               gPointLightCount;
+
+    float3             gLightDir;      // towards the directional light, unit
+    uint               gViewMode;      // ViewMode (view_mode.hpp)
+    float3             gLightColor;    // linear * intensity; 0 = no light
+    float              gFramePad2;
+
+    float3             gAmbientSky;    // linear * ambient intensity
+    float              gFramePad3;
+    float3             gAmbientGround;
+    float              gFramePad4;
 };
 
-cbuffer PerMaterial : register(b1) {
-    uint gTintPacked; // RGBA8 packed — unpacked in PS
+cbuffer Draw : register(b1) {
+    row_major float4x4 gWorld;
+    // Inverse-transpose of gWorld's upper 3x3 (upper 3x3 of this matrix).
+    // Correct for non-uniform scale: for scale diag(2,1,1) the normal tilts
+    // away from the stretched axis.
+    row_major float4x4 gNormalMat;
+    uint               gTintPacked; // RGBA8, R in the low byte
+    uint3              gDrawPad;
 };
 
-Texture2D    gTexture : register(t0);
-SamplerState gSampler : register(s0);
+struct PointLight {
+    float3 position;
+    float  range;
+    float3 color;   // linear * intensity
+    float  pad;
+};
+
+Texture2D                    gTexture     : register(t0);
+StructuredBuffer<PointLight> gPointLights : register(t1);
+SamplerState                 gSampler     : register(s0);
 
 struct VSIn {
     float3 pos    : POSITION;
@@ -29,40 +73,65 @@ struct VSIn {
 };
 
 struct VSOut {
-    float4 pos   : SV_POSITION;
-    float2 uv    : TEXCOORD0;
-    float4 col   : COLOR;       // vertex colour * diffuse light
+    float4 pos      : SV_POSITION;
+    float3 worldPos : POSITION1;
+    float3 normal   : NORMAL;   // world space, not normalised (interpolated)
+    float2 uv       : TEXCOORD0;
+    float4 col      : COLOR;    // linear vertex colour
 };
 
 VSOut VSMain(VSIn v) {
-    float4 world = mul(float4(v.pos, 1.0f), gWorld);
-    float4 view  = mul(world, gView);
-    float4 clip  = mul(view,  gProj);
-
-    // Transform the normal using the inverse-transpose of the world matrix's upper 3x3.
-    // This is correct for non-uniform scale: for scale diag(2,1,1), the normal is
-    // tilted away from the stretched axis (diag(0.5,1,1) applied as a row-vector transform),
-    // not left unchanged as column-normalisation incorrectly does.
-    float3 lightDir = normalize(float3(0.5f, 1.0f, -0.5f));
-    float3 n        = normalize(mul(v.normal, gNormalMat));
-    float  ndotl    = saturate(dot(n, lightDir));
-    float  light    = 0.2f + 0.8f * ndotl;
+    const float4 world = mul(float4(v.pos, 1.0f), gWorld);
 
     VSOut o;
-    o.pos = clip;
-    o.uv  = v.uv;
-    o.col = float4(v.colour.rgb * light, v.colour.a);
+    o.pos      = mul(world, gViewProj);
+    o.worldPos = world.xyz;
+    o.normal   = mul(v.normal, (float3x3)gNormalMat);
+    o.uv       = v.uv;
+    o.col      = float4(SrgbToLinear(v.colour.rgb), v.colour.a);
     return o;
 }
 
 float4 PSMain(VSOut v) : SV_TARGET {
-    // Unpack RGBA8 tint — shift and normalise each channel
+    // Unpack RGBA8 tint - shift and normalise each channel
     float4 tint;
     tint.r = ((gTintPacked >> 0)  & 0xFF) / 255.0f;
     tint.g = ((gTintPacked >> 8)  & 0xFF) / 255.0f;
     tint.b = ((gTintPacked >> 16) & 0xFF) / 255.0f;
     tint.a = ((gTintPacked >> 24) & 0xFF) / 255.0f;
+    tint.rgb = SrgbToLinear(tint.rgb);
 
-    float4 texSample = gTexture.Sample(gSampler, v.uv);
-    return texSample * v.col * tint;
+    // Already linear: colour textures have _SRGB views, so the sampler decodes
+    // (and filters in linear space); data textures are stored linear
+    const float4 texSample = gTexture.Sample(gSampler, v.uv);
+    float4       albedo    = texSample * v.col * tint;
+
+    // A degenerate normal (zero-area or bad data) gets the ambient only
+    const float  nLenSq = dot(v.normal, v.normal);
+    const float3 n      = nLenSq > 1e-12 ? v.normal * rsqrt(nLenSq) : float3(0.0, 1.0, 0.0);
+
+    if (gViewMode == 1) return albedo;                                     // Unlit
+    if (gViewMode == 3) return float4(SrgbToLinear(n * 0.5 + 0.5), 1.0);   // Normals
+    if (gViewMode == 2) albedo.rgb = float3(1.0, 1.0, 1.0);                // Lighting only
+    const float3 toEye  = gCameraPos - v.worldPos;
+    const float3 view   = toEye * rsqrt(max(dot(toEye, toEye), 1e-12));
+
+    float3 lit = HemisphereAmbient(n, gAmbientSky, gAmbientGround) * albedo.rgb;
+
+    // Directional light (colour 0 when the scene has none)
+    lit += Brdf(n, view, gLightDir, albedo.rgb) * gLightColor;
+
+    // Point lights, culled and capped on the CPU
+    [loop] for (uint i = 0; i < gPointLightCount; ++i) {
+        const PointLight light = gPointLights[i];
+        const float3 toLight   = light.position - v.worldPos;
+        const float  distSq    = dot(toLight, toLight);
+        if (distSq >= light.range * light.range) continue;
+
+        const float  dist = sqrt(distSq);
+        const float3 l    = dist > 1e-6 ? toLight / dist : n;
+        lit += Brdf(n, view, l, albedo.rgb) * light.color * PointLightFalloff(dist, light.range);
+    }
+
+    return float4(lit, albedo.a);
 }

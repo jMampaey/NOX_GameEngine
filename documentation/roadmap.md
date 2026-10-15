@@ -24,22 +24,22 @@ Rules for everything on this list:
 
 | | What | Needs first |
 |---|---|---|
-| 1 | [Lighting: directional & point](#lighting-directional--point) | — |
-| 2 | [Editor billboards & light gizmos](#editor-billboards--light-gizmos) | Lighting |
-| 3 | [PBR materials](#pbr-materials) | Lighting |
-| 4 | [Material editor (Unreal-style)](#material-editor-unreal-style) | PBR materials |
-| 5 | [glTF import](#gltf-import) | PBR materials |
-| 6 | [Skeletal animation](#skeletal-animation) | glTF import |
+| 1 | [Editor billboards & light gizmos](#editor-billboards--light-gizmos) | — |
+| 2 | [PBR materials](#pbr-materials) | — |
+| 3 | [Material editor (Unreal-style)](#material-editor-unreal-style) | PBR materials |
+| 4 | [glTF import](#gltf-import) | PBR materials |
+| 5 | [Skeletal animation](#skeletal-animation) | glTF import |
 | — | [Prefabs](#prefabs) | — (slot in when needed) |
-| — | [Shadows](#shadows) | Lighting (slot in when needed) |
+| — | [Depth prepass](#depth-prepass) | — (slot in when needed; before Shadows or SSAO) |
+| — | [Shadows](#shadows) | — (slot in when needed) |
 
 **Why this order:**
 - **Billboards reuse the editor icons:** they are the same Lucide icons, drawn in the scene ([Editor icons](engine_design.md#editor-icons)).
-- **Lighting before billboards and PBR:** lights are the main thing billboards exist for, and PBR needs light data to shade with. Lighting also brings the renderer groundwork (constant buffers, HDR target, tonemap, sRGB) that PBR relies on.
+- **Billboards first:** scenes now have lights with no visible mesh; they need to be seen and clicked in the Scene view. Lighting is done (see [Lighting](engine_design.md#lighting)), so PBR has the light data, HDR target, tonemap and sRGB textures it builds on.
 - **The material editor after PBR**, so it's designed around the real parameter set instead of texture + tint.
 - **glTF before animation:** animation needs a source format with skins and clips; OBJ has neither.
 
-The rendering line (Lighting → PBR → Material editor) and the animation line (glTF → Skeletal animation) don't depend on each other. Prefabs and Shadows can slot in wherever they become the bottleneck.
+The rendering line (PBR → Material editor) and the animation line (glTF → Skeletal animation) don't depend on each other. Prefabs and Shadows can slot in wherever they become the bottleneck.
 
 ---
 
@@ -48,36 +48,12 @@ The rendering line (Lighting → PBR → Material editor) and the animation line
 Pick these up between larger items, or fold them into the item noted.
 
 - [ ] Debug-draw render regression test (`DrawDebugLines` clamping at `MAX_DEBUG_LINE_VERTS`, depth vs. no-depth PSO) — with `RecordingRenderer`.
-- [ ] Per-pass GPU timing → with **Lighting** (the frame gets several passes there).
+- [ ] Lighting defaults: the components still start at sun 3, point light 5, ambient 0.5, brighter than looks right with the ACES fit (scenes use sun 1, ambient 0.3). Lower them and update `test_lighting.cpp`.
 - [ ] Toasts for a duplicate component name / hash collision and for unknown components in a loaded scene. Needs a way for `RegisterAllComponents` errors inside `game.dll` to reach the editor — e.g. a result list the editor reads after `LoadGame`.
 - [ ] Scene Tree: expand to reveal a picked child.
 - [ ] Ray-vs-triangle or GPU ID-buffer picking for overlapping / hollow meshes — useful once levels get dense; an ID buffer also picks billboards for free (see Editor billboards).
 - [ ] Doxygen `@todo confirm` items (the generated Todo List page): texture upload rule in `IRenderer` and the loaders, three `IScene` buffer questions, `DropMismatchedComponentTypes` after the hot-reload snapshot.
 - *Known limit, no action:* gizmo on a child of a rotated, non-uniformly scaled parent loses shear. `PhysicsModule::Shutdown` global state (revisit only for a "restart simulation" feature).
-
----
-
-## Lighting: directional & point
-
-**Goal:** scenes are lit by real lights. `nox.DirectionalLight` (colour, intensity, direction from the entity's rotation) and `nox.PointLight` (colour, intensity, range), reflected components like any other.
-
-**Renderer groundwork (first, before lights):** the current mesh path uses root constants and a texture × tint pixel shader. Lighting needs:
-- **Per-frame constant buffer** (camera, light data) and a **per-draw** buffer, replacing root constants; per-frame ring-buffered upload heaps sized for frames in flight.
-- **HDR render target** (`R16G16B16A16_FLOAT`) + a **tonemap pass** (ACES or similar) into the back buffer / view target, with exposure. Lights with physical-ish intensities blow out an 8-bit target. The runtime's `PresentView` path gets the same tonemap.
-- **Correct colour spaces:** colour textures sampled as sRGB, data textures (normal/roughness, for PBR) as linear. Needs an sRGB flag in texture `.meta` import settings and cooked format.
-- Per-pass GPU timing (open item) — the frame now has several passes.
-- Debug lines, debug text and the outline are drawn after tonemapping, straight into the LDR view target (their colours are exact, not exposed) — or their PSOs move to the HDR format; decide which.
-
-**Design questions to settle:**
-- **Forward vs. deferred.** For directional + a modest number of point lights, plain **forward** shading with a light list in a structured buffer is simplest and handles transparency later. Clustered/tiled forward is the upgrade path if light counts grow. Recommendation to evaluate: forward, max N point lights per frame (e.g. 64), light culling by distance on the CPU.
-- **Shading model for now.** Write the light loop so the BRDF is one function — Lambert + Blinn-Phong now, GGX with PBR — so PBR doesn't touch the light code.
-- **Ambient.** A scene-level ambient colour (or hemisphere sky/ground colours) so unlit sides aren't black; IBL comes with PBR.
-- **Where scene-wide settings live** (ambient, exposure): a `nox.Environment` component on one entity, or scene-level data in `.noxscene` next to `entities`.
-- Debug views: unlit, lighting only, normals.
-
-**Rough steps:** CB groundwork + `RecordingRenderer` updates → HDR + tonemap → sRGB import setting → light components + `RenderSystem` collects lights → shader light loop → ambient / environment → debug view modes.
-
-**Done when:** the default scene is lit by a directional light and a few coloured point lights, editable in the Inspector, saved with the scene, identical in the Scene view, the Game view and `nox_game.exe`.
 
 ---
 
@@ -174,6 +150,22 @@ Pick these up between larger items, or fold them into the item noted.
 - Content Browser: drag an entity from the Scene Tree into the browser to create a prefab.
 
 **Done when:** an enemy prefab placed five times updates all five when its health changes in the prefab, except the one with an override, and `game.dll` spawns instances at runtime.
+
+---
+
+## Depth prepass
+
+**Goal:** split the scene pass into a depth-only pass and a shading pass, so every visible pixel is shaded once and lighting gets its own GPU time.
+
+**Why:** in forward shading the light loop runs for every pixel of every mesh, including ones later covered by something closer (overdraw), and lighting can't be timed apart from the rest of the scene pass. A depth prepass fixes both, and it's the usual first step for shadows (same depth-only pipeline), SSAO and clustered forward.
+
+**Design questions to settle:**
+- **Pipelines:** a depth-only PSO (vertex shader only, no pixel shader, no colour target), then the mesh PSO with depth test `EQUAL` and depth write off. The vertex shaders must give bit-identical depth (reuse `VSMain`, like the outline mask).
+- **Cost vs. gain:** an extra pass over the geometry. Measure with the Performance panel on a dense scene (the character test) before and after; keep it switchable (a project or user setting) until it is clearly a win.
+- **Alpha-tested materials** (later, with PBR's masked mode) need the texture in the prepass too.
+- **Timing:** new passes "Depth prepass" and "Shading" in `RenderPass`; Shading is then almost all lighting.
+
+**Done when:** the Performance panel shows Depth prepass and Shading separately, the image is identical with the prepass on and off, and `nox_game.exe` renders the same.
 
 ---
 

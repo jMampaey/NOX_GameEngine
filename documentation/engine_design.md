@@ -217,7 +217,7 @@ binary files named by UUID, in the build's `bin/assets`:
 | Asset | Source | Cooked |
 |---|---|---|
 | Mesh | `.obj` | `<uuid>.noxmesh`: header + vertices + indices; two reads, no parsing |
-| Texture | `.png` / `.jpg` / `.tga` | `<uuid>.noxtex`: header + RGBA8 pixels |
+| Texture | `.png` / `.jpg` / `.tga` | `<uuid>.noxtex` (v3): 48-byte header with flags (`NOX_TEX_FLAG_SRGB`) + RGBA8 pixels |
 | Material | `.noxmat` (small JSON: texture UUID, tint) | `<uuid>.noxmtl`: one fixed 48-byte record |
 | Scene | `.noxscene` (JSON) | Not cooked; copied as-is |
 
@@ -230,6 +230,11 @@ binary files named by UUID, in the build's `bin/assets`:
   no re-cook**.
 - The OBJ importer detects left-handed files and converts them, and flips V for
   D3D's top-left texture origin.
+- **Texture colour space** is an import setting: `"srgb": true` (the default) in the
+  texture's `.meta`, always written so it can be edited. Colour textures stay sRGB and
+  get `_SRGB` views, so the sampler decodes and filters in linear space; data textures
+  (normal, roughness, for PBR) set it to `false`. A non-bool value makes the `.meta`
+  malformed. Changing it recooks the texture (the `.meta` is newer than the cooked file).
 
 **Editor resources are not assets.** The editor's own files (the icon font and its
 licence) live in `editor/resources/` and are copied next to the editor exe
@@ -838,17 +843,26 @@ the older `BeginOffscreen` / `EndOffscreen` calls use it.
 
 ```
 BeginFrame
-  BeginView(view)      once per view per frame
+  BeginView(view)      once per view per frame; view mode back to Lit
     SetCamera          before any draw
-    DrawMesh ...
-    DrawOutline        after the scene, before debug lines
+    SetLighting        before any DrawMesh (RenderSystem::Draw does both)
+    SetViewMode        optional: debug view modes
+    DrawMesh ...       scene phase: linear colour into the view's HDR target
+    -- tonemap --      at the first overlay, or at EndView
+    DrawOutline        overlays: straight into the display target, exact colours
     DrawDebugLines
     DrawDebugText      labels, last: on top of the lines
   EndView
-  SubmitCommandList    e.g. ImGui
+  SubmitCommandList    e.g. ImGui (timed as "Editor UI")
   PresentView(view)    optional, hosts without ImGui
 EndFrame
 ```
+
+Each view has an `R16G16B16A16_FLOAT` **HDR target** and an `R8G8B8A8` display target.
+Meshes draw linear light into the HDR target; the **tonemap pass** turns it into
+display colour (see [Lighting](#lighting)). It runs once per view, lazily: at the first
+overlay call, or at `EndView` when there is none. A `DrawMesh` after an overlay is
+dropped with one warning, because the scene has already been tonemapped.
 
 ### Frame-safety contract
 
@@ -860,13 +874,89 @@ EndFrame
 
 ### Meshes and materials
 
-- One pipeline for meshes: root constants for the matrices, a texture table and a
-  packed RGBA tint. HLSL cbuffers use `row_major`; all matrices are row-major with
-  row vectors (`p' = p * M`).
-- Untextured meshes sample a 1×1 white fallback texture.
+One pipeline for meshes (`mesh_shader.hlsl`). Its root signature:
+
+| Slot | Register | What |
+|---|---|---|
+| 0 | `b0` root CBV | `FrameConstants` (272 bytes), once per view: view, proj, view-proj, camera position, point-light count, directional light, ambient sky / ground, view mode |
+| 1 | `t0` table | The mesh texture; a 1×1 white fallback when there is none |
+| 2 | `b1` root CBV | `DrawConstants` (144 bytes), once per draw: world, normal matrix (inverse-transpose, in a full `mat4`), packed tint |
+| 3 | `t1` root SRV | The view's point lights, a `StructuredBuffer` of 32-byte `GpuPointLight` |
+
+- **Upload ring:** constants and the light list live in one persistently mapped UPLOAD
+  buffer per frame in flight (`UploadRing`, 4 MB), a bump allocator with 256-byte
+  alignment, reset in `BeginFrame` after that frame's fence. Root CBVs and the root SRV
+  point straight into it, so constants need no descriptors. A full ring skips the
+  remaining draws and logs once per frame.
+- The C++ layouts are `gpu_constants.hpp`; `static_assert`s and `engine.tests` pin every
+  offset, so the HLSL and C++ can't drift apart silently.
+- HLSL cbuffers use `row_major`; all matrices are row-major with row vectors
+  (`p' = p * M`).
+- Every colour input is authored in sRGB and decoded before any maths: tints and vertex
+  colours in the shader, colour textures by their `_SRGB` view, light and ambient colours
+  once per view on the CPU.
 - Uploads use their own command allocator and list, never the frame's.
-- The shader is found next to `engine.renderer.dll` by absolute path.
+- Shaders are compiled at runtime from files next to `engine.renderer.dll` (found by
+  absolute path), so they can be edited without rebuilding. `CompileShaderFile` reads
+  them itself and strips a UTF-8 BOM (fxc fails on one); `#include`s resolve next to the
+  DLL through the same handler. Shader files are ASCII.
 - Mesh bounds are computed at upload, so picking needs no format change.
+
+### Lighting
+
+Plain **forward** shading: every pixel of every mesh runs the light loop. Clustered
+forward is the upgrade path; it would change how the light list is built, not the loop.
+
+**Components** (structs in `shared/include/core/lighting.hpp`, reflection in
+`engine/scene/src/components/`):
+
+| Component | Fields | Notes |
+|---|---|---|
+| `nox.DirectionalLight` | colour, intensity | Travels along the entity's world -Z (rotate the entity to aim it). Only one is used: the lowest `EntityID`. |
+| `nox.PointLight` | colour, intensity, range | At the entity's world position (children follow their parent). |
+| `nox.Environment` | sky colour, ground colour, ambient intensity, exposure (EV) | Scene-wide settings on one entity; the lowest `EntityID` wins, none means the defaults. IBL, sky and fog go here later. |
+
+Colours are packed RGBA8 sRGB, edited with the colour picker like material tints.
+
+**Collection:** `RenderSystem::CollectLighting` builds a world-space `SceneLighting`
+each frame (it also counts each component type) and `RenderSystem::Draw` hands it to
+`IRenderer::SetLighting`. The renderer copies the point lights and, per view, culls
+them against the frustum (sphere vs. planes) and keeps the **nearest 64**
+(`kMaxPointLightsPerView`, `light_culling.cpp`).
+
+**Shading** (`lighting_common.hlsl`, CPU copy `lighting_math.hpp`):
+- `Brdf(n, v, l, albedo)`: Lambert + Blinn-Phong (fixed strength 0.25, power 32), times
+  N·L. It is the only function PBR replaces.
+- Point falloff: inverse square, windowed to exactly 0 at the range (UE4):
+  `saturate(1 - (d/r)^4)^2 / (d^2 + 1)`. Exactly 0 at the range is what makes culling by
+  range correct.
+- Hemisphere ambient: ground colour facing down, sky colour facing up, blended on the
+  normal's Y.
+- Units: colour × intensity is what a surface facing the light receives (no 1/π). A
+  white surface facing a sun of intensity 1 gets 1.0 before the tonemap.
+
+**Tonemap** (`tonemap.hlsl`, CPU copy `color_math.hpp`): exposure `2^EV`, then
+Narkowicz's fitted ACES curve (negative input clamped first), then the exact sRGB
+encode. The fit runs a little bright, so scenes look right at roughly sun 1, ambient
+0.3. Swapping the curve (Hill's ACES fit, AgX, Khronos PBR Neutral) means changing
+`AcesFitted` in both files.
+
+**Editor warnings:** several directional lights or several environments give a warning
+toast once when it starts (`RenderSystem::LightingWarningTracker`), again after it was
+fixed and comes back, and when a scene that has it is opened.
+
+**Debug view modes** (`ViewMode`, `view_mode.hpp`), per view: `IRenderer::SetViewMode`
+after `BeginView`, which resets it to Lit. The value is `FrameConstants::viewMode`.
+
+| Mode | Shows | Tonemap |
+|---|---|---|
+| Lit | The normal image | Yes |
+| Unlit | Albedo: texture × vertex colour × tint | No: exact colours, sRGB encode only |
+| Lighting Only | The lighting on a white surface | Yes |
+| Normals | World normals, `n * 0.5 + 0.5` | No |
+
+The Scene and Game view toolbars each have a dropdown, kept in `.nox/editor_state.json`;
+`nox_game.exe --view-mode <lit|unlit|lighting-only|normals>`.
 
 ### Selection outline
 
@@ -923,7 +1013,22 @@ shapes age once.
 
 In Debug builds the D3D12 debug layer is on, and shutdown ends with
 `ReportLiveDeviceObjects` (CLion's Debug console). Every device object is released
-before the device. GPU frame time comes from timestamp queries, read back a frame later.
+before the device.
+
+**GPU timing:** timestamp queries, read back in `BeginFrame` for the same frame slot, so
+the CPU never waits on the GPU.
+- Frame time (`GetLastGPUFrameTimeMs`): the first timestamp of the frame to the last.
+- Per pass (`GetPassTimings`, the Performance panel's "GPU passes" table): Scene,
+  Tonemap, Outline, Debug lines, Debug text and Editor UI, summed over the views and
+  averaged over 30 frames. Each view writes a timestamp whenever its pass changes
+  ("marks", `gpu_timing.hpp`); a pass's time is the sum of its intervals, and an end
+  mark keeps the gaps between views out. Lists handed to `SubmitCommandList` are
+  already closed, so they are timed by two one-query lists around them. At most 64
+  marks a frame; a pass mark always leaves room for its view's end mark. "Other" in the
+  panel is what no pass covers: back-buffer clear, barriers, gaps between lists.
+- Lighting has no row of its own: in forward shading it runs inside the Scene pass.
+  Compare Scene in Lit and Unlit for its cost (a depth prepass would split it out; see
+  the roadmap).
 
 ---
 
@@ -945,7 +1050,7 @@ camera means a black window and one warning. Exit code 0, or 1 with the reason l
 `nox_game.exe` runs straight from the build.
 
 **Command line:** `--project <dir>`, `--scene <path>`, `--frames <n>` (exit 0 after n
-frames, for CI), `--debug-draw`.
+frames, for CI), `--debug-draw`, `--view-mode <lit|unlit|lighting-only|normals>`.
 
 ### Packaging
 

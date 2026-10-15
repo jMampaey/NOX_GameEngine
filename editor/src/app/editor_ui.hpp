@@ -30,9 +30,11 @@
 #include "i_platform.hpp"
 #include "i_scripting.hpp"
 #include "i_debug_draw.hpp"
+#include "lighting.hpp"
 #include "notifications.hpp"
 #include "debug_showcase.hpp"
 #include "play_controller.hpp"
+#include "render_system.hpp"
 #include "scene_document.hpp"
 #include "undo_stack.hpp"
 #include "editor_commands.hpp"
@@ -102,7 +104,7 @@ struct EditorUI {
 
     // ── Convenience forwarding setters ────────────────────────────────────
     void SetScene(IScene* scene) {
-        m_scene = scene; // ReportMissingAssets walks it
+        m_scene = scene; // ReportMissingAssets and CheckLighting walk it
         sceneTree.SetScene(scene);
         inspector.SetScene(scene);
         gameView.SetScene(scene);
@@ -118,6 +120,7 @@ struct EditorUI {
     void SetRenderer(IRenderer* renderer) {
         sceneView.SetRenderer(renderer);
         gameView.SetRenderer(renderer);
+        performance.SetRenderer(renderer); // GPU time per pass
     }
 
     void SetPlatform(IPlatform* platform) { sceneView.SetPlatform(platform); }
@@ -291,6 +294,15 @@ private:
 
     // Toasts the result of an Open, plus missing-asset warnings on success
     void NotifySceneOpened(const SceneResult& result);
+
+    // Lighting (step 6): every frame, a warning toast when the scene starts
+    // having several directional lights or environments (only the first of
+    // each is used). Once per problem, not per frame: LightingWarningTracker.
+    // Reset when the document's scene is replaced, so an opened scene that
+    // already has the problem still warns.
+    void CheckLighting();
+    RenderSystem::LightingWarningTracker m_lightingWarnings;
+    std::vector<PointLight>              m_lightingScratch; // CollectLighting's storage, reused every frame
 
     // ── Notification sources ──────────────────────────────────────────────
     // Asset event subscribers (main thread, via AssetWatcher::FlushEvents)

@@ -62,6 +62,20 @@ bool CookMesh(const char* src, const AssetID id, const char* dst) {
 bool CookTexture(const char* src, const AssetID id, const char* dst) {
     if (!src || !dst) return false;
 
+    // Import settings from "<src>.meta". No meta (a test or a bare CLI cook)
+    // or one that can't be read: the defaults. ReadMeta logs a broken one;
+    // ResolveSourceMeta has already refused those for the UUID-based cooks
+    AssetMeta meta;
+    char      metaPath[1024];
+    if (MakeMetaPath(metaPath, sizeof(metaPath), src) && ReadMeta(metaPath, &meta) == MetaReadResult::Ok &&
+        meta.type == AssetType::Texture)
+        return CookTexture(src, id, dst, meta.srgb);
+    return CookTexture(src, id, dst, AssetMeta{}.srgb);
+}
+
+bool CookTexture(const char* src, const AssetID id, const char* dst, const bool srgb) {
+    if (!src || !dst) return false;
+
     int width = 0, height = 0, channels = 0;
     uint8_t* pixels = stbi_load(src, &width, &height, &channels, 4);
     if (!pixels) {
@@ -82,6 +96,7 @@ bool CookTexture(const char* src, const AssetID id, const char* dst) {
     header.width   = static_cast<uint32_t>(width);
     header.height  = static_cast<uint32_t>(height);
     header.id      = id;
+    header.flags   = srgb ? NOX_TEX_FLAG_SRGB : 0u;
 
     const uint64_t pixelBytes = static_cast<uint64_t>(width) * height * 4;
     bool ok = true;
@@ -95,7 +110,7 @@ bool CookTexture(const char* src, const AssetID id, const char* dst) {
         return false;
     }
 
-    Log::Info("[cooker] {} -> {} ({}x{} RGBA8)", src, dst, width, height);
+    Log::Info("[cooker] {} -> {} ({}x{} RGBA8, {})", src, dst, width, height, srgb ? "sRGB" : "linear");
     return true;
 }
 
@@ -224,7 +239,7 @@ bool CookMaterial(const char* src, const AssetID id, const char* dst) {
 bool CookByType(const AssetType type, const char* src, const AssetID id, const char* dst) {
     switch (type) {
         case AssetType::Mesh:     return CookMesh(src, id, dst);
-        case AssetType::Texture:  return CookTexture(src, id, dst);
+        case AssetType::Texture:  return CookTexture(src, id, dst); // import settings from <src>.meta
         case AssetType::Material: return CookMaterial(src, id, dst);
     }
     Log::Error("[cooker] '{}': unknown asset type {}", src ? src : "", static_cast<uint32_t>(type));

@@ -3685,6 +3685,42 @@
           "collisionRadius": 0.25
         }
       }
+    },
+    {
+      "name": "Sun",
+      "uuid": "5ba1cb8c-0365-4d7b-9967-8e73c3c43511",
+      "parent": -1,
+      "order": 159,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 10.0, 0.0],
+          "rotation": [-50.0, 30.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.DirectionalLight": {
+          "color": "FFE6F4FF",
+          "intensity": 1.0
+        }
+      }
+    },
+    {
+      "name": "Environment",
+      "uuid": "45d9d2cd-19c9-45b1-818c-b1be7f53cd58",
+      "parent": -1,
+      "order": 160,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.Environment": {
+          "skyColor": "FFCCA68C",
+          "groundColor": "FF333840",
+          "ambientIntensity": 0.3,
+          "exposure": 0.0
+        }
+      }
     }
   ]
 }
