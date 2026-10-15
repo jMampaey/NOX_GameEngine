@@ -4,6 +4,7 @@
 #include "linear_allocator.hpp"
 #include "debug_text.hpp"
 #include "gpu_constants.hpp"
+#include "gpu_timing.hpp"
 #include "upload_ring.hpp"
 
 #define WIN32_LEAN_AND_MEAN
@@ -17,7 +18,9 @@
 using Microsoft::WRL::ComPtr;
 
 static constexpr uint32_t FRAME_COUNT = 2;
-static constexpr uint32_t TIMESTAMPS_PER_FRAME = 2;
+// Per frame: the frame's begin and end, then the pass marks (gpu_timing.hpp)
+static constexpr uint32_t FRAME_TIMESTAMPS     = 2;
+static constexpr uint32_t TIMESTAMPS_PER_FRAME = FRAME_TIMESTAMPS + nox::render::kMaxPassMarks;
 static constexpr uint32_t MAX_PENDING_LISTS = 16;
 static constexpr uint32_t MAX_MESHES = 1024;
 static constexpr uint32_t MAX_DEBUG_LINE_VERTS = 1u << 18; // per frame, all views (262144 points, 3 MB)
@@ -133,6 +136,7 @@ public:
     [[nodiscard]] void* GetDevice() const override;
     [[nodiscard]] uint32_t GetFrameIndex() const override { return m_frameIndex; }
     [[nodiscard]] float GetLastGPUFrameTimeMs() const override { return m_lastGPUFrameTimeMs; }
+    bool GetPassTimings(PassTimings* out) const override;
 
     void SetCamera(const mat4& view, const mat4& proj) override;
     void SetLighting(const SceneLighting& lighting) override;
@@ -207,6 +211,20 @@ private:
     uint64_t m_gpuTimestampFreq = 0;
     float m_lastGPUFrameTimeMs = 0.f;
     bool m_timestampsReady = false;
+
+    // Per-pass timing (Lighting step 7): the marks recorded into each frame
+    // slot (a RenderPass or kPassMarkEnd per timestamp after the frame's two),
+    // read back when the slot comes round again. m_currentPass is the open
+    // view's pass, kPassMarkEnd outside a view.
+    uint32_t m_passMarks[FRAME_COUNT][nox::render::kMaxPassMarks] = {};
+    uint32_t m_passMarkCount[FRAME_COUNT] = {};
+    uint32_t m_currentPass = nox::render::kPassMarkEnd;
+    nox::render::PassTimingAverager m_passTimings;
+
+    // Ends the open view's pass and starts `pass` (a RenderPass value, or
+    // kPassMarkEnd): one timestamp on the current list. Same pass: nothing.
+    void MarkPass(uint32_t pass);
+    void MarkPass(RenderPass pass) { MarkPass(static_cast<uint32_t>(pass)); }
 
     // ── Constant buffers (upload ring) ─────────────────────────────────────
     // One persistently mapped UPLOAD buffer per frame in flight, each carved

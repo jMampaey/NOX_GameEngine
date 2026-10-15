@@ -12,6 +12,7 @@ target_sources(engine.renderer PRIVATE
         src/gpu_constants.hpp       # C++ side of mesh_shader.hlsl's cbuffers (tested in engine.tests)
         src/color_math.hpp          # CPU copy of shaders/color_common.hlsl (tested in engine.tests)
         src/lighting_math.hpp       # CPU copy of shaders/lighting_common.hlsl (tested in engine.tests)
+        src/gpu_timing.hpp          # per-pass GPU time arithmetic (tested in engine.tests)
         src/light_culling.hpp
         src/light_culling.cpp       # point lights per view: frustum + nearest 64 (tested in engine.tests)
 )

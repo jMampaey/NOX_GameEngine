@@ -3,6 +3,7 @@
 #include "i_module.hpp"
 #include "lighting.hpp"
 #include "types.hpp"
+#include "render_passes.hpp"
 #include "view_mode.hpp"
 
 /// @file
@@ -96,6 +97,17 @@ struct IRenderer : IModule {
     /// Returns the GPU time of the previous frame.
     /// @return Milliseconds, or 0 on the first frame.
     [[nodiscard]] virtual float GetLastGPUFrameTimeMs() const = 0;
+
+    /// GPU time per pass (scene, tonemap, outline, debug lines, debug text),
+    /// summed over the views of a frame and averaged over the last 30 frames.
+    /// Read back a frame or two late, so it never waits for the GPU.
+    /// @param[out] out Receives the times.
+    /// @return False (and @p out zeroed) before anything was measured, or when
+    ///         the renderer can't time passes.
+    virtual bool GetPassTimings(PassTimings* out) const {
+        if (out) *out = PassTimings{};
+        return false;
+    }
 
     /// @}
 

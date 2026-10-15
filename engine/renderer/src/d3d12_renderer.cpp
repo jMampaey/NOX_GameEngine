@@ -243,7 +243,17 @@ void D3D12Renderer::BeginFrame() {
         if (end > begin) {
             m_lastGPUFrameTimeMs = static_cast<float>(end - begin) / static_cast<float>(m_gpuTimestampFreq) * 1000.f;
         }
+
+        // This slot's pass marks, from the same frame
+        if (m_passMarkCount[m_frameIndex] > 0) {
+            float passMs[kRenderPassCount] = {};
+            nox::render::SumPassTimes(m_passMarks[m_frameIndex], &m_timestampData[base + FRAME_TIMESTAMPS],
+                                      m_passMarkCount[m_frameIndex], m_gpuTimestampFreq, passMs);
+            m_passTimings.Add(passMs, m_lastGPUFrameTimeMs);
+        }
     }
+    m_passMarkCount[m_frameIndex] = 0; // this frame records its own
+    m_currentPass                 = nox::render::kPassMarkEnd;
 
     // Reset per-frame scratch — all temporary allocations from last frame
     // are reclaimed in one go, with no individual frees needed.
@@ -405,6 +415,8 @@ void D3D12Renderer::BeginView(const ViewHandle view) {
     m_currentView = view;
     m_viewTonemapped = false;
     m_viewMode       = ViewMode::Lit; // per view: SetViewMode follows if the view wants another
+    m_currentPass    = nox::render::kPassMarkEnd;
+    MarkPass(RenderPass::Scene);
 
     // Each view writes its own FrameConstants (its camera follows in SetCamera)
     m_frameConstantsAddress = 0;
@@ -416,6 +428,7 @@ void D3D12Renderer::EndView() {
 
     // A view without overlays still needs its scene in the display target
     TonemapCurrentView();
+    MarkPass(nox::render::kPassMarkEnd); // before the close: the view's last timestamp
 
     TransitionBarrier(m_currentList, v.target.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET,
                       D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
@@ -495,8 +508,10 @@ void D3D12Renderer::EndFrame() {
     const uint32_t ts_base = m_frameIndex * TIMESTAMPS_PER_FRAME;
     if (m_timestampHeap && m_timestampReadback) {
         m_transitionList->EndQuery(m_timestampHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, ts_base + 1);
+        // Only the queries this frame wrote: the frame's two and its pass marks
         m_transitionList->ResolveQueryData(m_timestampHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, ts_base,
-                                           TIMESTAMPS_PER_FRAME, m_timestampReadback.Get(), ts_base * sizeof(uint64_t));
+                                           FRAME_TIMESTAMPS + m_passMarkCount[m_frameIndex],
+                                           m_timestampReadback.Get(), ts_base * sizeof(uint64_t));
         m_timestampsReady = true;
     }
 
@@ -1466,6 +1481,24 @@ void D3D12Renderer::SetLighting(const SceneLighting& lighting) {
     m_frameConstantsAddress = 0;
 }
 
+void D3D12Renderer::MarkPass(const uint32_t pass) {
+    if (!m_currentList || !m_timestampHeap || pass == m_currentPass) return;
+    uint32_t& used = m_passMarkCount[m_frameIndex];
+    // Full: this view keeps timing into its current pass (the end mark always fits)
+    if (!nox::render::PassMarkFits(used, pass)) return;
+
+    const uint32_t query = m_frameIndex * TIMESTAMPS_PER_FRAME + FRAME_TIMESTAMPS + used;
+    m_currentList->EndQuery(m_timestampHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, query);
+    m_passMarks[m_frameIndex][used++] = pass;
+    m_currentPass                     = pass;
+}
+
+bool D3D12Renderer::GetPassTimings(PassTimings* out) const {
+    if (!out) return false;
+    *out = m_passTimings.Average();
+    return out->frames > 0;
+}
+
 void D3D12Renderer::SetViewMode(const ViewMode mode) {
     if (!m_currentList || static_cast<uint32_t>(mode) >= kViewModeCount) return;
     if (mode == m_viewMode) return;
@@ -1696,6 +1729,7 @@ void D3D12Renderer::DrawOutline(const MeshHandle* meshes, const mat4* worldMatri
     if (!m_currentList || !meshes || !worldMatrices || count == 0) return;
     if (!m_outlineMaskVisiblePSO || !m_outlineMaskCoveredPSO || !m_outlineEdgePSO) return;
     TonemapCurrentView(); // an overlay: the scene phase ends here
+    MarkPass(RenderPass::Outline);
     if (!EnsureFrameConstants()) return; // ring full (logged)
 
     RenderView& v = m_views[m_currentView];
@@ -1842,6 +1876,7 @@ bool D3D12Renderer::CreateTonemapPipeline() {
 void D3D12Renderer::TonemapCurrentView() {
     if (!m_currentList || m_viewTonemapped) return;
     m_viewTonemapped = true;
+    MarkPass(RenderPass::Tonemap); // the overlay that called this marks its own pass next
 
     RenderView&                v    = m_views[m_currentView];
     ID3D12GraphicsCommandList* list = m_currentList;
@@ -2199,6 +2234,7 @@ void D3D12Renderer::DrawDebugLines(const vec3* points, uint32_t pointCount, cons
     ID3D12PipelineState* pso = depthTest ? m_debugPSODepth.Get() : m_debugPSO.Get();
     if (!m_currentList || !pso || !points) return; // outside BeginView/EndView
     TonemapCurrentView(); // an overlay: the scene phase ends here
+    MarkPass(RenderPass::DebugLines);
     vec3* dst = m_debugLineMapped[m_frameIndex];
     if (!dst) return;
 
@@ -2508,6 +2544,7 @@ void D3D12Renderer::DrawDebugText(const vec3& anchor, const char* text, const ve
     ID3D12PipelineState* pso = depthTest ? m_debugTextPSODepth.Get() : m_debugTextPSO.Get();
     if (!m_currentList || !pso || !text || !m_debugFont.IsValid() || !m_debugTextAtlas) return;
     TonemapCurrentView(); // an overlay: the scene phase ends here
+    MarkPass(RenderPass::DebugText);
     DebugTextInstance* dst = m_debugTextMapped[m_frameIndex];
     if (!dst) return;
 

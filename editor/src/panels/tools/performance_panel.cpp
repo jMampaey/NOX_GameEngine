@@ -48,5 +48,54 @@ void PerformancePanel::Draw() {
     ImGui::PlotLines("##gpu", m_gpuSamples, HISTORY, m_offset, gpu_overlay, 0.f, gpu_max,
                      ImVec2(ImGui::GetContentRegionAvail().x, 55.f));
 
+    DrawPassTimings();
+
     ImGui::End();
+}
+
+void PerformancePanel::DrawPassTimings() const {
+    if (!m_renderer) return;
+
+    ImGui::Spacing();
+    ImGui::SeparatorText("GPU passes");
+
+    PassTimings timings;
+    if (!m_renderer->GetPassTimings(&timings)) {
+        ImGui::TextDisabled("No pass timings yet");
+        return;
+    }
+
+    // Pass, time, share of the frame. What isn't in a pass (ImGui, copies,
+    // the gap between views) is the "Other" row, so the rows add up.
+    constexpr ImGuiTableFlags flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV |
+                                      ImGuiTableFlags_SizingStretchProp;
+    if (!ImGui::BeginTable("##passes", 3, flags)) return;
+    ImGui::TableSetupColumn("Pass", ImGuiTableColumnFlags_WidthStretch, 2.f);
+    ImGui::TableSetupColumn("ms", ImGuiTableColumnFlags_WidthStretch, 1.f);
+    ImGui::TableSetupColumn("%", ImGuiTableColumnFlags_WidthStretch, 1.f);
+    ImGui::TableHeadersRow();
+
+    const auto row = [&](const char* name, const float ms, const bool dim) {
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        if (dim) ImGui::TextDisabled("%s", name);
+        else ImGui::TextUnformatted(name);
+        ImGui::TableNextColumn();
+        ImGui::Text("%.3f", ms);
+        ImGui::TableNextColumn();
+        if (timings.frameMs > 0.f) ImGui::Text("%.0f", ms / timings.frameMs * 100.f);
+        else ImGui::TextDisabled("-");
+    };
+
+    float passes = 0.f;
+    for (uint32_t i = 0; i < kRenderPassCount; ++i) {
+        const float ms = timings.ms[i];
+        passes += ms;
+        row(RenderPassLabel(static_cast<RenderPass>(i)), ms, ms <= 0.f);
+    }
+    const float other = timings.frameMs > passes ? timings.frameMs - passes : 0.f;
+    row("Other", other, true);
+
+    ImGui::EndTable();
+    ImGui::TextDisabled("Averaged over the last %u frames, all views", timings.frames);
 }

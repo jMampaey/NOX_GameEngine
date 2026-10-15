@@ -120,6 +120,7 @@ struct EditorUI {
     void SetRenderer(IRenderer* renderer) {
         sceneView.SetRenderer(renderer);
         gameView.SetRenderer(renderer);
+        performance.SetRenderer(renderer); // GPU time per pass
     }
 
     void SetPlatform(IPlatform* platform) { sceneView.SetPlatform(platform); }

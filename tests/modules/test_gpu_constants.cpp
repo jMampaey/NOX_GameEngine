@@ -1,6 +1,7 @@
 ﻿#include <doctest/doctest.h>
 #include "gpu_constants.hpp"
 #include "view_mode.hpp"
+#include "gpu_timing.hpp"
 #include "math.hpp"
 
 #include <cmath>
@@ -401,5 +402,113 @@ TEST_SUITE("View modes") {
         CHECK(static_cast<uint32_t>(ViewMode::Unlit) == 1);
         CHECK(static_cast<uint32_t>(ViewMode::LightingOnly) == 2);
         CHECK(static_cast<uint32_t>(ViewMode::Normals) == 3);
+    }
+}
+
+// ── GPU pass timing (Lighting, step 7) ─────────────────────────────────────
+
+TEST_SUITE("GPU pass timing") {
+    using nox::render::kMaxPassMarks;
+    using nox::render::kPassMarkEnd;
+    using nox::render::PassMarkFits;
+    using nox::render::PassTimingAverager;
+    using nox::render::SumPassTimes;
+
+    constexpr uint32_t P(const RenderPass pass) { return static_cast<uint32_t>(pass); }
+
+    TEST_CASE("Each mark's pass runs until the next mark") {
+        // 1000 ticks per second: one tick is 1 ms
+        const uint32_t marks[] = {P(RenderPass::Scene), P(RenderPass::Tonemap), P(RenderPass::Outline),
+                                  P(RenderPass::DebugLines), kPassMarkEnd};
+        const uint64_t ticks[] = {100, 105, 106, 108, 109};
+        float          ms[kRenderPassCount] = {};
+        SumPassTimes(marks, ticks, 5, 1000, ms);
+        CHECK(ms[P(RenderPass::Scene)] == doctest::Approx(5.f));
+        CHECK(ms[P(RenderPass::Tonemap)] == doctest::Approx(1.f));
+        CHECK(ms[P(RenderPass::Outline)] == doctest::Approx(2.f));
+        CHECK(ms[P(RenderPass::DebugLines)] == doctest::Approx(1.f));
+        CHECK(ms[P(RenderPass::DebugText)] == 0.f);
+    }
+
+    TEST_CASE("Two views add up per pass, and the gap between them counts for nothing") {
+        const uint32_t marks[] = {P(RenderPass::Scene), P(RenderPass::Tonemap), kPassMarkEnd,
+                                  P(RenderPass::Scene), P(RenderPass::Tonemap), kPassMarkEnd};
+        const uint64_t ticks[] = {0, 4, 5, 50, 53, 54}; // 45 ticks between the views
+        float          ms[kRenderPassCount] = {};
+        SumPassTimes(marks, ticks, 6, 1000, ms);
+        CHECK(ms[P(RenderPass::Scene)] == doctest::Approx(7.f));
+        CHECK(ms[P(RenderPass::Tonemap)] == doctest::Approx(2.f));
+    }
+
+    TEST_CASE("Switching back to a pass adds to it") {
+        const uint32_t marks[] = {P(RenderPass::DebugLines), P(RenderPass::DebugText), P(RenderPass::DebugLines),
+                                  kPassMarkEnd};
+        const uint64_t ticks[] = {0, 2, 3, 7};
+        float          ms[kRenderPassCount] = {};
+        SumPassTimes(marks, ticks, 4, 1000, ms);
+        CHECK(ms[P(RenderPass::DebugLines)] == doctest::Approx(6.f));
+        CHECK(ms[P(RenderPass::DebugText)] == doctest::Approx(1.f));
+    }
+
+    TEST_CASE("Backwards timestamps, unknown passes and no frequency add nothing") {
+        const uint32_t marks[] = {P(RenderPass::Scene), 99u, kPassMarkEnd};
+        const uint64_t ticks[] = {10, 5, 20};
+        float          ms[kRenderPassCount] = {};
+        SumPassTimes(marks, ticks, 3, 1000, ms);
+        for (const float value : ms) CHECK(value == 0.f);
+
+        const uint32_t ok[]   = {P(RenderPass::Scene), kPassMarkEnd};
+        const uint64_t okT[]  = {0, 10};
+        SumPassTimes(ok, okT, 2, 0, ms);
+        CHECK(ms[0] == 0.f);
+        SumPassTimes(nullptr, okT, 2, 1000, ms);
+        SumPassTimes(ok, okT, 1, 1000, ms); // one mark: no interval
+        CHECK(ms[0] == 0.f);
+    }
+
+    TEST_CASE("Ticks convert with the GPU's frequency") {
+        const uint32_t marks[] = {P(RenderPass::Scene), kPassMarkEnd};
+        const uint64_t ticks[] = {0, 25000000}; // a quarter second at 100 MHz
+        float          ms[kRenderPassCount] = {};
+        SumPassTimes(marks, ticks, 2, 100000000, ms);
+        CHECK(ms[0] == doctest::Approx(250.f));
+    }
+
+    TEST_CASE("A pass mark always leaves room for its view's end mark") {
+        CHECK(PassMarkFits(0, P(RenderPass::Scene)));
+        CHECK(PassMarkFits(kMaxPassMarks - 2, P(RenderPass::Scene)));
+        CHECK_FALSE(PassMarkFits(kMaxPassMarks - 1, P(RenderPass::Scene)));
+        CHECK(PassMarkFits(kMaxPassMarks - 1, kPassMarkEnd));
+        CHECK_FALSE(PassMarkFits(kMaxPassMarks, kPassMarkEnd));
+    }
+
+    TEST_CASE("The average covers the frames so far, then the last 30") {
+        PassTimingAverager averager;
+        CHECK(averager.Average().frames == 0);
+
+        float ms[kRenderPassCount] = {};
+        ms[0] = 2.f;
+        averager.Add(ms, 4.f);
+        ms[0] = 4.f;
+        averager.Add(ms, 6.f);
+        PassTimings t = averager.Average();
+        CHECK(t.frames == 2);
+        CHECK(t.Of(RenderPass::Scene) == doctest::Approx(3.f));
+        CHECK(t.frameMs == doctest::Approx(5.f));
+
+        // 30 more frames of 10 ms push the first two out
+        ms[0] = 10.f;
+        for (uint32_t i = 0; i < PassTimingAverager::kWindow; ++i) averager.Add(ms, 10.f);
+        t = averager.Average();
+        CHECK(t.frames == PassTimingAverager::kWindow);
+        CHECK(t.Of(RenderPass::Scene) == doctest::Approx(10.f));
+
+        averager.Reset();
+        CHECK(averager.Average().frames == 0);
+    }
+
+    TEST_CASE("Every pass has a label") {
+        for (uint32_t i = 0; i < kRenderPassCount; ++i)
+            CHECK(std::string(RenderPassLabel(static_cast<RenderPass>(i))) != "Unknown");
     }
 }
