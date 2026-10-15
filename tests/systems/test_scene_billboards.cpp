@@ -242,7 +242,7 @@ TEST_SUITE("Scene billboards") {
         }
     }
 
-    TEST_CASE("Renderer items: an icon the atlas lacks uses the fallback; no atlas, no items") {
+    TEST_CASE("Renderer items: an icon the atlas lacks uses the fallback, and no atlas gives no items") {
         const std::vector<uint8_t> ttf = LoadLucide();
         REQUIRE_FALSE(ttf.empty());
 

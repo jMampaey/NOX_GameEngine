@@ -45,7 +45,7 @@ TEST_SUITE("Billboard settings") {
         CHECK_FALSE(defaults.alwaysShowLightRanges);
     }
 
-    TEST_CASE("Size and hidden alpha are limited; the defaults are inside the limits") {
+    TEST_CASE("Size and hidden alpha are limited, and the defaults are inside the limits") {
         Settings s;
         const SettingsEntry* entry = s.settings.Find("settings.Editor.Billboards");
         REQUIRE(entry != nullptr);
