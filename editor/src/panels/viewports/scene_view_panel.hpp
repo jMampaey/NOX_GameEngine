@@ -179,8 +179,13 @@ private:
     // at imageMin / imageSize (the matrices the view was rendered with)
     [[nodiscard]] Ray MouseRay(const ImVec2& imageMin, const ImVec2& imageSize) const;
 
-    // The selected entity's gizmo, its toolbar and W / E / R
+    // The selected entity's gizmo, its toolbar and W / E / R; with several
+    // top-most entities selected, the group's (DrawGroupGizmo)
     void DrawGizmo(const ImVec2& imageMin, const ImVec2& imageSize);
+
+    // One gizmo for several entities at their average position (Multi-select,
+    // step 5). A whole drag is one undo step (RecordComponentEdits on release).
+    void DrawGroupGizmo(const std::vector<EntityID>& group, const ImVec2& imageMin, const ImVec2& imageSize);
 
     // The toolbar's Show dropdown: icon categories and light ranges
     void DrawShowMenu();
@@ -206,6 +211,11 @@ private:
 
     EditorCommands* m_commands     = nullptr;
     bool            m_gizmoMerging = false; // a gizmo drag's undo merge is open
+
+    // Group gizmo: a drag is under way, and every entity's transform from
+    // before it (recorded as one step when it ends)
+    bool                                         m_groupDragging = false;
+    std::vector<EditorCommands::ComponentBefore> m_groupBefore;
 
     D3D12_CPU_DESCRIPTOR_HANDLE m_offscreenCpu = {};
     D3D12_GPU_DESCRIPTOR_HANDLE m_offscreenSrv = {};

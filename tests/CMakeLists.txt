@@ -49,6 +49,7 @@ target_sources(engine.tests PRIVATE
         "${CMAKE_SOURCE_DIR}/editor/src/scene/light_gizmos.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/scene/camera_gizmos.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/scene/selection.cpp"   # Multi-select
+        "${CMAKE_SOURCE_DIR}/editor/src/scene/group_transform.cpp" # Multi-select: the group gizmo's maths
 
         # engine sources under test (pure CPU code from a module)
         "${CMAKE_SOURCE_DIR}/engine/renderer/src/debug_text.cpp"

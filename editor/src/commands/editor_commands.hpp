@@ -67,6 +67,20 @@ public:
     bool RecordComponentEdit(EntityID entity, const ComponentInfo& info, const std::vector<unsigned char>& before,
                              const char* label = nullptr);
 
+    // RecordComponentEdit for several entities at once, as ONE step (the
+    // group gizmo, Multi-select step 5): each entry is an entity and its
+    // component's value from before the change; the scene holds the after
+    // values. Entities whose value didn't change are left out; if none
+    // changed, nothing is recorded. If any new value fails Validate, every
+    // entity gets its `before` value back and false is returned.
+    // label: the whole step's label, e.g. "Move 3 entities".
+    struct ComponentBefore {
+        EntityID                   entity = INVALID_ENTITY;
+        std::vector<unsigned char> value;
+    };
+    bool RecordComponentEdits(const std::vector<ComponentBefore>& befores, const ComponentInfo& info,
+                              const std::string& label);
+
     // Adds the component with its default value. False if the entity already
     // has it or the scene refuses the layout.
     bool AddComponent(EntityID entity, const ComponentInfo& info);

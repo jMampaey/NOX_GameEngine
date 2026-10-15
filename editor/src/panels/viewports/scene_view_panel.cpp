@@ -335,8 +335,17 @@ void SceneViewPanel::HandleAssetDrop(const ImVec2& imageMin, const ImVec2& image
 void SceneViewPanel::DrawGizmo(const ImVec2& imageMin, const ImVec2& imageSize) {
     const bool flying = m_mouseCapture.IsActive();
 
-    // Handles for the selection's primary, with the matrices the view was
-    // rendered with (the group follows in Multi-select step 5)
+    // Several top-most entities selected: one gizmo for the whole group, at
+    // their average position (Multi-select, step 5)
+    if (const std::vector<EntityID> group = GroupTransform::TopMost(m_scene, SelectedEntities()); group.size() > 1) {
+        DrawGroupGizmo(group, imageMin, imageSize);
+        if (m_hovered && !flying) gizmo.HandleShortcuts();
+        return;
+    }
+    // A group drag can't outlive its group (the selection changed under it)
+    m_groupDragging = false;
+
+    // Handles for the selected entity, with the matrices the view was rendered with
     if (const EntityID selected = getSelected ? getSelected() : INVALID_ENTITY; selected != INVALID_ENTITY) {
         const float aspect = imageSize.y > 0.f ? imageSize.x / imageSize.y : 1.f;
         gizmo.SetEnabled(!flying); // no handle grabs while flying
@@ -374,6 +383,40 @@ void SceneViewPanel::DrawGizmo(const ImVec2& imageMin, const ImVec2& imageSize) 
 
     // W also flies the camera: switch modes only when hovered and not flying
     if (m_hovered && !flying) gizmo.HandleShortcuts();
+}
+
+void SceneViewPanel::DrawGroupGizmo(const std::vector<EntityID>& group, const ImVec2& imageMin,
+                                    const ImVec2& imageSize) {
+    const bool flying = m_mouseCapture.IsActive();
+    gizmo.SetEnabled(!flying);
+
+    // Before a drag: every entity's transform, so the whole drag can be
+    // recorded as one undo step when it ends
+    const ComponentInfo* transform = m_commands ? m_commands->FindInfo("nox.Transform") : nullptr;
+    if (!m_groupDragging) {
+        m_groupBefore.clear();
+        if (transform)
+            for (const EntityID entity : group) m_groupBefore.push_back({entity, m_commands->CaptureComponent(entity, *transform)});
+    }
+
+    const float    aspect  = imageSize.y > 0.f ? imageSize.x / imageSize.y : 1.f;
+    const EntityID primary = getSelected ? getSelected() : INVALID_ENTITY;
+    if (gizmo.ManipulateGroup(m_scene, group, primary, camera.GetViewMatrix(), EditorCamera::GetProjMatrix(aspect),
+                              imageMin, imageSize))
+        if (onTransformEdited)
+            for (const EntityID entity : group) onTransformEdited(entity); // dirty, physics bodies while playing
+
+    // Released: the drag becomes one step ("Move 3 entities")
+    const bool dragging = SceneGizmo::IsUsing();
+    if (m_groupDragging && !dragging && transform) {
+        const char* verb = gizmo.GetOperation() == SceneGizmo::Operation::Rotate ? "Rotate"
+                         : gizmo.GetOperation() == SceneGizmo::Operation::Scale  ? "Scale"
+                                                                                 : "Move";
+        m_commands->RecordComponentEdits(m_groupBefore, *transform,
+                                         std::string(verb) + " " + std::to_string(group.size()) + " entities");
+        m_groupBefore.clear();
+    }
+    m_groupDragging = dragging;
 }
 
 const std::vector<EntityID>& SceneViewPanel::SelectedEntities() const {

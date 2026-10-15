@@ -461,6 +461,35 @@ bool EditorCommands::RecordComponentEdit(const EntityID entity, const ComponentI
                                                             std::move(after), std::move(text)));
 }
 
+bool EditorCommands::RecordComponentEdits(const std::vector<ComponentBefore>& befores, const ComponentInfo& info,
+                                          const std::string& label) {
+    if (!m_scene) return false;
+
+    auto group = std::make_unique<EditCommands::Composite>(label);
+    bool valid = true;
+    for (const ComponentBefore& before : befores) {
+        if (before.value.size() != info.size) continue;
+        std::vector<unsigned char> after = CaptureComponent(before.entity, info);
+        if (after.empty() || after == before.value) continue;
+
+        ValidationError error;
+        if (!ValidateComponent(info, after.data(), error)) valid = false;
+        group->Add(std::make_unique<EditCommands::SetComponent>(*m_scene, m_scene->GetEntityUUID(before.entity), info,
+                                                                before.value, std::move(after), label));
+    }
+
+    if (!valid) { // one rejected value: the whole drag is undone
+        ValidationError error;
+        for (const ComponentBefore& before : befores)
+            if (before.value.size() == info.size)
+                ComponentEdit::Commit(*m_scene, before.entity, info, before.value.data(), error);
+        return false;
+    }
+    if (group->Empty()) return false;
+    // Execute writes the after values, which the scene already holds: harmless
+    return Run(std::move(group));
+}
+
 bool EditorCommands::AddComponent(const EntityID entity, const ComponentInfo& info) {
     if (!m_scene || m_scene->HasComponent(entity, info.id)) return false;
     std::string label = "Add " + EditCommands::ShortComponentName(info.name) + " to \"" +
