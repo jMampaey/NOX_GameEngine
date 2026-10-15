@@ -46,6 +46,7 @@ target_sources(engine.tests PRIVATE
         modules/test_light_culling.cpp       # Lighting: point lights per view, frustum test, nearest 64 (no GPU)
         modules/test_frustum.cpp             # Frustum culling: planes, spheres, oriented boxes (no GPU)
         modules/test_mesh_culling.cpp        # Frustum culling: DrawMesh decision, counters, toggle, RecordingRenderer
+        systems/test_culling_summary.cpp     # Frustum culling: the Performance panel's culling line and switch
         modules/test_scene.cpp
         modules/test_scene_components.cpp
         modules/test_scripting.cpp

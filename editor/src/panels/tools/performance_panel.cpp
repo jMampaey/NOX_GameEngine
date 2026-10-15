@@ -1,4 +1,5 @@
 ﻿#include "performance_panel.hpp"
+#include "culling_summary.hpp"
 #include <imgui.h>
 #include <cstdio>
 
@@ -49,6 +50,7 @@ void PerformancePanel::Draw() {
                      ImVec2(ImGui::GetContentRegionAvail().x, 55.f));
 
     DrawPassTimings();
+    DrawCulling();
 
     ImGui::End();
 }
@@ -98,4 +100,25 @@ void PerformancePanel::DrawPassTimings() const {
 
     ImGui::EndTable();
     ImGui::TextDisabled("Averaged over the last %u frames, all views", timings.frames);
+}
+
+void PerformancePanel::DrawCulling() const {
+    if (!m_renderer) return;
+
+    ImGui::Spacing();
+    ImGui::SeparatorText("Frustum culling");
+
+    // Not saved: the renderer starts every run with culling on
+    bool enabled = m_renderer->IsFrustumCullingEnabled();
+    if (ImGui::Checkbox("Cull meshes outside the camera", &enabled)) m_renderer->SetFrustumCulling(enabled);
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Turn off to compare GPU times. Not saved: culling is on again next run.");
+
+    CullingStats stats;
+    if (!m_renderer->GetCullingStats(&stats)) {
+        ImGui::TextDisabled("No culling counts yet");
+        return;
+    }
+    ImGui::TextUnformatted(CullingSummary::Text(stats, enabled).c_str());
+    ImGui::TextDisabled("Last frame, all views");
 }
