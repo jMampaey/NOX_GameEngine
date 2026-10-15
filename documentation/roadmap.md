@@ -24,16 +24,18 @@ Rules for everything on this list:
 
 | | What | Needs first |
 |---|---|---|
-| 1 | [PBR materials](#pbr-materials) | — |
-| 2 | [Material editor (Unreal-style)](#material-editor-unreal-style) | PBR materials |
-| 3 | [glTF import](#gltf-import) | PBR materials |
-| 4 | [Skeletal animation](#skeletal-animation) | glTF import |
+| 1 | [Frustum culling](#frustum-culling) | — (in progress) |
+| 2 | [PBR materials](#pbr-materials) | — |
+| 3 | [Material editor (Unreal-style)](#material-editor-unreal-style) | PBR materials |
+| 4 | [glTF import](#gltf-import) | PBR materials |
+| 5 | [Skeletal animation](#skeletal-animation) | glTF import |
 | — | [Prefabs](#prefabs) | — (slot in when needed) |
 | — | [Depth prepass](#depth-prepass) | — (slot in when needed; before Shadows or SSAO) |
 | — | [Shadows](#shadows) | — (slot in when needed) |
 
 **Why this order:**
-- **PBR first:** Lighting is done (see [Lighting](engine_design.md#lighting)), so PBR has the light data, HDR target, tonemap and sRGB textures it builds on. Lights and cameras are visible and clickable in the Scene view ([Billboards and gizmos](engine_design.md#billboards-and-gizmos)).
+- **Frustum culling first:** a small, self-contained renderer item picked up before PBR. It reuses the mesh bounds and the light-culling frustum test that already exist.
+- **PBR next:** Lighting is done (see [Lighting](engine_design.md#lighting)), so PBR has the light data, HDR target, tonemap and sRGB textures it builds on. Lights and cameras are visible and clickable in the Scene view ([Billboards and gizmos](engine_design.md#billboards-and-gizmos)).
 - **The material editor after PBR**, so it's designed around the real parameter set instead of texture + tint.
 - **glTF before animation:** animation needs a source format with skins and clips; OBJ has neither.
 
@@ -52,6 +54,33 @@ Pick these up between larger items, or fold them into the item noted.
 - [ ] Ray-vs-triangle or GPU ID-buffer picking for overlapping / hollow meshes — useful once levels get dense; an ID buffer would also replace the billboards' screen-rect test ([Billboards and gizmos](engine_design.md#billboards-and-gizmos)).
 - [ ] Doxygen `@todo confirm` items (the generated Todo List page): texture upload rule in `IRenderer` and the loaders, three `IScene` buffer questions, `DropMismatchedComponentTypes` after the hot-reload snapshot.
 - *Known limit, no action:* gizmo on a child of a rotated, non-uniformly scaled parent loses shear. `PhysicsModule::Shutdown` global state (revisit only for a "restart simulation" feature).
+
+---
+
+## Frustum culling
+
+**Goal:** meshes outside a view's camera are not drawn, in every host (Scene view, Game view, `nox_game.exe`), with no change to game code.
+
+| Decision | Choice | Why / rejected |
+|---|---|---|
+| Where | Inside the renderer, in `DrawMesh`: the mesh's local bounds (computed at upload) under its world matrix, against the view's frustum. A culled mesh writes no constants and records no draw. | No `IRenderer` change, every host gets it. Culling in `RenderSystem` rejected: it would query bounds per draw and redo the camera maths per view. |
+| Test | An oriented box (local AABB under the world matrix, exact for rotation, scale and shear) against the six planes. Conservative: a box near a frustum corner may still draw; nothing visible is ever culled. Non-finite input is never culled. | |
+| Code | `Frustum` (`frustum.hpp/.cpp`, no D3D12): planes extracted once per `SetCamera`, `IntersectsSphere`, `IntersectsBox`. Light culling uses it too, so there is one plane-extraction routine. | |
+| Outline | Not culled: one entity, and an off-screen outline draws nothing anyway. | |
+| Stats | Per frame, summed over views: meshes submitted, drawn, culled. Shown in the Performance panel. | |
+| Toggle | `SetFrustumCulling(bool)`, **always on** by default; a Performance panel checkbox for comparing, **not saved**. | A saved setting rejected: too easy to leave off by accident. |
+
+### Steps
+
+Each step leaves a working editor and a green `nox_game.exe --frames 120`.
+
+1. **`Frustum` + `IntersectsBox`.** Light culling moves onto it.
+   *Tests:* planes, inside / outside / across an edge, scale, rotation, off-centre bounds, inverted bounds, non-finite input, flat boxes; the light-culling tests stay green.
+2. **Renderer.** Cull in `DrawMesh`, the counters and the toggle; `RecordingRenderer` gets the toggle and counters.
+   *Tests:* culling decisions through the CPU path, counters per frame and summed over views, toggle off draws everything.
+3. **Performance panel.** Drawn / culled counts and the checkbox.
+
+**Done when:** the Performance panel shows meshes culled as the camera turns away, the image is identical with culling on and off, and `nox_game.exe` renders the same.
 
 ---
 
@@ -168,7 +197,6 @@ Not scheduled yet; ideas that would help the engine and the hack-and-slash game.
 
 | Item | Why it helps | When it fits |
 |---|---|---|
-| Frustum culling (+ bounds per entity) | Free performance as levels grow; uses mesh bounds already in the renderer | With Lighting or Shadows |
 | Physics triggers, collision events, editable layer matrix | Hitboxes / hurtboxes, pickups, damage zones; layers and queries already exist | Before combat |
 | Multi-select in the editor | Move/delete several entities; outline already supports it | Any time |
 | Audio components (`nox.AudioSource`, listener on the camera) | `IAudio` exists but nothing in the scene uses it | Any time |
