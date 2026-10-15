@@ -41,6 +41,23 @@
           "tintOverride": "FFFFFFFF"
         }
       }
+    },
+    {
+      "name": "Sun",
+      "uuid": "89fe6ec9-349c-4e8b-83ae-58e4227f9f55",
+      "parent": -1,
+      "order": 2,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 10.0, 0.0],
+          "rotation": [-50.0, 30.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.DirectionalLight": {
+          "color": "FFE6F4FF",
+          "intensity": 1.0
+        }
+      }
     }
   ]
 }

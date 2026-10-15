@@ -34,6 +34,23 @@
           "primary": true
         }
       }
+    },
+    {
+      "name": "Sun",
+      "uuid": "64f60686-9fe8-4c58-bb89-64706a42bdc9",
+      "parent": -1,
+      "order": 2,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 10.0, 0.0],
+          "rotation": [-50.0, 30.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.DirectionalLight": {
+          "color": "FFE6F4FF",
+          "intensity": 1.0
+        }
+      }
     }
   ]
 }

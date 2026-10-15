@@ -511,6 +511,42 @@
           "layer": "Auto"
         }
       }
+    },
+    {
+      "name": "Sun",
+      "uuid": "71314941-0c84-40ef-a3ac-1686c2e0c3cf",
+      "parent": -1,
+      "order": 18,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 10.0, 0.0],
+          "rotation": [-50.0, 30.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.DirectionalLight": {
+          "color": "FFE6F4FF",
+          "intensity": 1.0
+        }
+      }
+    },
+    {
+      "name": "Environment",
+      "uuid": "68b3ab9f-0c95-4214-a305-23ebc1dda471",
+      "parent": -1,
+      "order": 19,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.Environment": {
+          "skyColor": "FFCCA68C",
+          "groundColor": "FF333840",
+          "ambientIntensity": 0.3,
+          "exposure": 0.0
+        }
+      }
     }
   ]
 }

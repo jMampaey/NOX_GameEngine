@@ -1,0 +1,470 @@
+{
+  "format": "noxscene",
+  "version": 4,
+  "entities": [
+    {
+      "name": "Camera",
+      "uuid": "4c953005-44da-43e1-aa65-783664d1a1e5",
+      "parent": -1,
+      "order": 0,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 6.0, 16.0],
+          "rotation": [-20.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.Camera": {
+          "fovYDegrees": 60.0,
+          "nearPlane": 0.1,
+          "farPlane": 1000.0,
+          "primary": true
+        }
+      }
+    },
+    {
+      "name": "Sun",
+      "uuid": "4d86b53b-9763-40b5-8a21-7b91f24ba342",
+      "parent": -1,
+      "order": 1,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 10.0, 0.0],
+          "rotation": [-50.0, 30.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.DirectionalLight": {
+          "color": "FFE6F4FF",
+          "intensity": 1.0
+        }
+      }
+    },
+    {
+      "name": "Environment",
+      "uuid": "6a2d8afc-152b-4936-8221-bb4adf56b5c1",
+      "parent": -1,
+      "order": 2,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.Environment": {
+          "skyColor": "FFCCA68C",
+          "groundColor": "FF333840",
+          "ambientIntensity": 0.3,
+          "exposure": 0.0
+        }
+      }
+    },
+    {
+      "name": "Floor",
+      "uuid": "b9c9ad2e-3b13-4a94-840b-610d1470c7a4",
+      "parent": -1,
+      "order": 3,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [2.4, 1.0, 2.4]
+        },
+        "nox.Mesh": {
+          "mesh": "0900a0ed-5798-4027-b34f-94868db7b885"
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "White Cube",
+      "uuid": "aca7b103-1443-423e-8797-ab1b61b1e2e8",
+      "parent": -1,
+      "order": 4,
+      "components": {
+        "nox.Transform": {
+          "position": [-6.0, 0.5, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.5, 1.0, 1.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+        },
+        "nox.Material": {
+          "material": "7ed1dc14-d6d0-4337-bd67-7cb1f8c0c1cd",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "Red Cube",
+      "uuid": "51a36fdd-a595-4171-85d3-6008807c4556",
+      "parent": -1,
+      "order": 5,
+      "components": {
+        "nox.Transform": {
+          "position": [-2.0, 0.5, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.5, 1.0, 1.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+        },
+        "nox.Material": {
+          "material": "7ed1dc14-d6d0-4337-bd67-7cb1f8c0c1cd",
+          "tintOverride": "FF0000FF"
+        }
+      }
+    },
+    {
+      "name": "Green Cube",
+      "uuid": "f78db94c-8675-48b2-8454-007747e799f1",
+      "parent": -1,
+      "order": 6,
+      "components": {
+        "nox.Transform": {
+          "position": [2.0, 0.5, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.5, 1.0, 1.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+        },
+        "nox.Material": {
+          "material": "7ed1dc14-d6d0-4337-bd67-7cb1f8c0c1cd",
+          "tintOverride": "FF00FF00"
+        }
+      }
+    },
+    {
+      "name": "Blue Cube",
+      "uuid": "df8c2267-e082-4b55-b0d0-e3e349291997",
+      "parent": -1,
+      "order": 7,
+      "components": {
+        "nox.Transform": {
+          "position": [6.0, 0.5, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.5, 1.0, 1.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+        },
+        "nox.Material": {
+          "material": "7ed1dc14-d6d0-4337-bd67-7cb1f8c0c1cd",
+          "tintOverride": "FFFF0000"
+        }
+      }
+    },
+    {
+      "name": "Checker Cube (sRGB texture)",
+      "uuid": "de6ecf2a-ecad-4731-9552-ea4b379ad405",
+      "parent": -1,
+      "order": 8,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 1.0, -4.0],
+          "rotation": [0.0, 25.0, 0.0],
+          "scale": [2.0, 2.0, 2.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+        },
+        "nox.Material": {
+          "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "Stretched Cube (normal matrix)",
+      "uuid": "89382760-632e-4240-aec0-6eacd94f9696",
+      "parent": -1,
+      "order": 9,
+      "components": {
+        "nox.Transform": {
+          "position": [-6.0, 0.75, -4.0],
+          "rotation": [0.0, 30.0, 0.0],
+          "scale": [4.0, 1.5, 1.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+        },
+        "nox.Material": {
+          "material": "7ed1dc14-d6d0-4337-bd67-7cb1f8c0c1cd",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "Tilted Cube (ambient faces)",
+      "uuid": "b10f735e-bc0f-4ee3-8da9-266699ff0fd0",
+      "parent": -1,
+      "order": 10,
+      "components": {
+        "nox.Transform": {
+          "position": [6.0, 1.5, -4.0],
+          "rotation": [35.0, 45.0, 0.0],
+          "scale": [1.5, 1.5, 1.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+        },
+        "nox.Material": {
+          "material": "7ed1dc14-d6d0-4337-bd67-7cb1f8c0c1cd",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "Lamp On Tilted Cube",
+      "uuid": "94ca89f0-1406-403a-b47f-3a8141ed5150",
+      "parent": 10,
+      "order": 0,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 1.2, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.PointLight": {
+          "color": "FF2080FF",
+          "intensity": 3.0,
+          "range": 4.0
+        }
+      }
+    },
+    {
+      "name": "Back Wall",
+      "uuid": "9eb206c8-07e6-4fd7-95d0-f4c6ff270567",
+      "parent": -1,
+      "order": 11,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 2.0, -9.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [18.0, 4.0, 0.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+        },
+        "nox.Material": {
+          "material": "7ed1dc14-d6d0-4337-bd67-7cb1f8c0c1cd",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "Red Lamp",
+      "uuid": "af5161d0-019f-4a0a-a057-e6a2804e7802",
+      "parent": -1,
+      "order": 12,
+      "components": {
+        "nox.Transform": {
+          "position": [-5.0, 1.5, -7.8],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.PointLight": {
+          "color": "FF0000FF",
+          "intensity": 4.0,
+          "range": 5.0
+        }
+      }
+    },
+    {
+      "name": "Blue Lamp",
+      "uuid": "70235f29-66f9-450c-9c40-1343118bdae1",
+      "parent": -1,
+      "order": 13,
+      "components": {
+        "nox.Transform": {
+          "position": [5.0, 1.5, -7.8],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.PointLight": {
+          "color": "FFFF2000",
+          "intensity": 4.0,
+          "range": 5.0
+        }
+      }
+    },
+    {
+      "name": "Green Lamp (falloff on floor)",
+      "uuid": "307ce28c-877e-45c1-ae29-a2edb9bdfef3",
+      "parent": -1,
+      "order": 14,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.6, 4.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.PointLight": {
+          "color": "FF40FF40",
+          "intensity": 3.0,
+          "range": 3.0
+        }
+      }
+    },
+    {
+      "name": "Lamp Row",
+      "uuid": "db003fc2-a4f0-41db-aee9-be085f7492d4",
+      "parent": -1,
+      "order": 15,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.0, 8.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "name": "Small Lamp 1",
+      "uuid": "0dee8df7-ef54-4bb3-baaa-84c34f195ecc",
+      "parent": 16,
+      "order": 0,
+      "components": {
+        "nox.Transform": {
+          "position": [-7.0, 0.3, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.PointLight": {
+          "color": "FFFFFFFF",
+          "intensity": 1.5,
+          "range": 1.5
+        }
+      }
+    },
+    {
+      "name": "Small Lamp 2",
+      "uuid": "029b38ef-64b0-4209-a4f9-97f60656acdc",
+      "parent": 16,
+      "order": 1,
+      "components": {
+        "nox.Transform": {
+          "position": [-5.0, 0.3, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.PointLight": {
+          "color": "FFFFFFFF",
+          "intensity": 1.5,
+          "range": 1.5
+        }
+      }
+    },
+    {
+      "name": "Small Lamp 3",
+      "uuid": "00433ea8-5c01-40e9-b72e-3d1796cf4cd2",
+      "parent": 16,
+      "order": 2,
+      "components": {
+        "nox.Transform": {
+          "position": [-3.0, 0.3, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.PointLight": {
+          "color": "FFFFFFFF",
+          "intensity": 1.5,
+          "range": 1.5
+        }
+      }
+    },
+    {
+      "name": "Small Lamp 4",
+      "uuid": "0522d126-0edd-48b7-a2e9-130f5fc2a472",
+      "parent": 16,
+      "order": 3,
+      "components": {
+        "nox.Transform": {
+          "position": [-1.0, 0.3, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.PointLight": {
+          "color": "FFFFFFFF",
+          "intensity": 1.5,
+          "range": 1.5
+        }
+      }
+    },
+    {
+      "name": "Small Lamp 5",
+      "uuid": "d0d718b0-b3e8-42e0-bad5-cb11cfb9fe83",
+      "parent": 16,
+      "order": 4,
+      "components": {
+        "nox.Transform": {
+          "position": [1.0, 0.3, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.PointLight": {
+          "color": "FFFFFFFF",
+          "intensity": 1.5,
+          "range": 1.5
+        }
+      }
+    },
+    {
+      "name": "Small Lamp 6",
+      "uuid": "58bb6257-0569-40bd-a967-5ea5292dea3e",
+      "parent": 16,
+      "order": 5,
+      "components": {
+        "nox.Transform": {
+          "position": [3.0, 0.3, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.PointLight": {
+          "color": "FFFFFFFF",
+          "intensity": 1.5,
+          "range": 1.5
+        }
+      }
+    },
+    {
+      "name": "Small Lamp 7",
+      "uuid": "caac4979-89b6-49ee-af1b-9b888c6da539",
+      "parent": 16,
+      "order": 6,
+      "components": {
+        "nox.Transform": {
+          "position": [5.0, 0.3, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.PointLight": {
+          "color": "FFFFFFFF",
+          "intensity": 1.5,
+          "range": 1.5
+        }
+      }
+    },
+    {
+      "name": "Small Lamp 8",
+      "uuid": "7d327e4b-9a98-4dd3-a041-c549f906c175",
+      "parent": 16,
+      "order": 7,
+      "components": {
+        "nox.Transform": {
+          "position": [7.0, 0.3, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.PointLight": {
+          "color": "FFFFFFFF",
+          "intensity": 1.5,
+          "range": 1.5
+        }
+      }
+    }
+  ]
+}
