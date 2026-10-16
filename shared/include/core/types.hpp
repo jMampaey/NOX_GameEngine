@@ -6,6 +6,8 @@
 // runtime handles
 #include "asset_id.hpp"
 #include "entity_uuid.hpp"
+// MaterialAlphaMode, used by Material below
+#include "nox_mat.hpp"
 
 /// @file
 /// Basic engine types shared across every module: IDs and handles, vectors
@@ -85,14 +87,43 @@ struct Vertex {
 };
 static_assert(sizeof(Vertex) == 52, "Vertex must be 52 bytes with no padding (input layout and .noxmesh)");
 
-/// Surface appearance for IRenderer::DrawMesh.
+/// Surface appearance for IRenderer::DrawMesh: a material asset
+/// (MaterialData, nox_mat.hpp) with its textures resolved to GPU handles.
+///
+/// Built by MaterialRegistry::Resolve; RenderSystem multiplies nox.Material's
+/// tintOverride into #tint. Every texture may be INVALID_TEXTURE: the renderer
+/// then binds that slot's neutral default (white for base colour,
+/// metallic-roughness, occlusion and emissive; flat (0.5, 0.5, 1) for the
+/// normal map), so an empty slot changes nothing. The default value is a
+/// white, half-rough dielectric.
 struct Material {
-    /// Texture from IRenderer::UploadTexture, or INVALID_TEXTURE for the white
-    /// 1x1 fallback (the mesh renders with the tint colour only).
+    /// Base colour texture (sRGB), from IRenderer::UploadTexture.
     TextureHandle texture = INVALID_TEXTURE;
-    /// RGBA8 packed multiplier applied to the texture sample in the pixel
-    /// shader. 0xFFFFFFFF (white) is no tint; use PackRGBA() from math.hpp.
+    /// RGBA8 packed base colour factor, multiplied with the base colour
+    /// texture. 0xFFFFFFFF (white) is no tint; use PackRGBA() from math.hpp.
     uint32_t tint = 0xFFFFFFFF;
+    // texture and tint stay first, in this order: `Material{handle, tint}`
+    // brace lists written before the PBR fields existed keep their meaning
+
+    /// @name The other textures
+    /// @{
+    TextureHandle metallicRoughnessTexture = INVALID_TEXTURE; ///< G roughness, B metallic.
+    TextureHandle normalTexture            = INVALID_TEXTURE; ///< Tangent space, +Y.
+    TextureHandle occlusionTexture         = INVALID_TEXTURE; ///< R occlusion.
+    TextureHandle emissiveTexture          = INVALID_TEXTURE; ///< sRGB.
+    /// @}
+
+    /// @name Factors (see MaterialData for the ranges)
+    /// @{
+    float             metallic          = 0.f;
+    float             roughness         = 0.5f;
+    float             normalStrength    = 1.f;
+    float             occlusionStrength = 1.f;
+    uint32_t          emissive          = 0xFFFFFFFF; ///< Packed RGBA8, sRGB.
+    float             emissiveIntensity = 0.f;
+    MaterialAlphaMode alphaMode         = MaterialAlphaMode::Opaque;
+    float             alphaCutoff       = 0.5f;
+    /// @}
 };
 
 /// @name Physics

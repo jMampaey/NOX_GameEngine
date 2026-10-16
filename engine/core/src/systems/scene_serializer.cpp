@@ -42,8 +42,9 @@ constexpr size_t kMaxSceneFileSize = 64u * 1024u * 1024u;
 // ── Intermediate form ──────────────────────────────────────────────────────
 
 // A v1 / v2 file's materials table entry (Phase 19: materials are assets
-// now; the table is only read, for migration)
-struct MaterialData {
+// now; the table is only read, for migration). Not called MaterialData: that
+// is the material asset's data (nox_mat.hpp, reached through types.hpp).
+struct LegacyMaterialData {
     std::string name;
     AssetID     texture = INVALID_ASSET;
     uint32_t    tint    = 0xFFFFFFFF;
@@ -93,8 +94,8 @@ struct EntityData {
 };
 
 struct SceneData {
-    std::vector<MaterialData> materials; // v1 / v2 files only
-    std::vector<EntityData>   entities;
+    std::vector<LegacyMaterialData> materials; // v1 / v2 files only
+    std::vector<EntityData>         entities;
 };
 
 // ── Results ────────────────────────────────────────────────────────────────
@@ -404,7 +405,7 @@ SceneResult Parse(const char* text, const size_t length, const ComponentRegistry
             const Json& m = (*materials)[i];
             if (!m.is_object()) return Fail("materials[%zu]: not an object", i);
 
-            MaterialData material;
+            LegacyMaterialData material;
             if (const auto name = m.find("name"); name != m.end()) {
                 if (!name->is_string()) return Fail("materials[%zu].name: not a string", i);
                 material.name = name->get_ref<const std::string&>();
@@ -724,7 +725,7 @@ SceneResult LoadFromString(const char* text, const size_t length, IScene* scene,
 
     if (!data.materials.empty()) {
         if (legacy) {
-            for (const MaterialData& m : data.materials) legacy->materials.push_back({m.name, m.texture, m.tint});
+            for (const LegacyMaterialData& m : data.materials) legacy->materials.push_back({m.name, m.texture, m.tint});
             legacy->references = std::move(references);
         } else {
             Log::Warning("Scene load: the file's {} old-style material(s) are not assets yet - open it in the "

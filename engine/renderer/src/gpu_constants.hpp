@@ -19,13 +19,16 @@
 //
 //   b0  FrameConstants  once per view (written at the view's first draw after
 //                       BeginView / SetCamera)
-//   b1  DrawConstants   once per draw
-//   t1  GpuPointLight[] once per view, next to its FrameConstants (a root
+//   b1  DrawConstants   once per draw: transform and material factors
+//   t5  GpuPointLight[] once per view, next to its FrameConstants (a root
 //                       SRV on a StructuredBuffer, straight into the ring)
+//   t0-t4               the material's textures (descriptor tables)
 //
-// Every colour here is already linear and multiplied by its intensity: the
-// sRGB decode happens once per view on the CPU, not per pixel. Exposure is
-// not here: it belongs to the tonemap pass.
+// Every lighting colour here is already linear and multiplied by its
+// intensity: the sRGB decode happens once per view on the CPU, not per pixel.
+// Material colours stay packed sRGB (one uint each) and are decoded in the
+// shader, like the tint always was. Exposure is not here: it belongs to the
+// tonemap pass.
 
 namespace nox::render {
 
@@ -34,7 +37,7 @@ namespace nox::render {
         mat4  proj;
         mat4  viewProj;       // view * proj, so the VS does one transform for the camera
         vec3     cameraPosition;  // world space
-        uint32_t pointLightCount; // entries in t1 the shader reads (<= kMaxPointLightsPerView)
+        uint32_t pointLightCount; // entries in t5 the shader reads (<= kMaxPointLightsPerView)
 
         // Directional light: unit vector from a surface TOWARDS the light (the
         // opposite of the way it travels). Colour 0 when there is none.
@@ -50,7 +53,7 @@ namespace nox::render {
         float pad4;
     };
 
-    // One entry of the point-light StructuredBuffer (t1). 32 bytes: float4
+    // One entry of the point-light StructuredBuffer (t5). 32 bytes: float4
     // aligned, so the HLSL struct reads the same bytes on every driver.
     struct GpuPointLight {
         vec3  position;  // world space
@@ -66,7 +69,19 @@ namespace nox::render {
         // a float3x3 cbuffer member is 44 bytes and the next field would be
         // packed into its last register, a layout easy to get wrong on the CPU.
         mat4     normalMatrix;
-        uint32_t tint;        // packed RGBA8, R in the low byte (Math::PackRGBA)
+
+        // Material (PBR step 3): four 4-byte fields per 16-byte register
+        uint32_t tint;              // base colour factor, packed RGBA8, R in the low byte (Math::PackRGBA)
+        uint32_t emissive;          // packed RGBA8, sRGB
+        float    metallic;          // 0-1
+        float    roughness;         // 0-1, perceptual
+
+        float    normalStrength;    // 0 or more
+        float    occlusionStrength; // 0-1
+        float    emissiveIntensity; // 0 or more
+        float    alphaCutoff;       // 0-1, Mask only
+
+        uint32_t alphaMode;         // MaterialAlphaMode
         uint32_t pad[3];
     };
 
@@ -91,7 +106,16 @@ namespace nox::render {
     static_assert(offsetof(DrawConstants, world) == 0);
     static_assert(offsetof(DrawConstants, normalMatrix) == 64);
     static_assert(offsetof(DrawConstants, tint) == 128);
-    static_assert(sizeof(DrawConstants) == 144);
+    static_assert(offsetof(DrawConstants, emissive) == 132);
+    static_assert(offsetof(DrawConstants, metallic) == 136);
+    static_assert(offsetof(DrawConstants, roughness) == 140);
+    static_assert(offsetof(DrawConstants, normalStrength) == 144);
+    static_assert(offsetof(DrawConstants, occlusionStrength) == 148);
+    static_assert(offsetof(DrawConstants, emissiveIntensity) == 152);
+    static_assert(offsetof(DrawConstants, alphaCutoff) == 156);
+    static_assert(offsetof(DrawConstants, alphaMode) == 160);
+    static_assert(sizeof(DrawConstants) == 176);
+    static_assert(sizeof(DrawConstants) <= 256, "every draw takes one 256-byte CBV slot");
 
     /// Frame constants for a camera. The camera position is the translation
     /// row of the inverse view matrix.
@@ -156,10 +180,18 @@ namespace nox::render {
         return count;
     }
 
+    /// A material factor as the shader may use it: NaN becomes @p fallback,
+    /// and the value is clamped to [lo, hi]. The registry and editor already
+    /// keep materials valid; this keeps a bad value from reaching a pixel.
+    inline float SafeFactor(const float value, const float lo, const float hi, const float fallback) {
+        if (!(value == value)) return fallback;
+        return value < lo ? lo : (value > hi ? hi : value);
+    }
+
     /// Draw constants for one mesh: its world matrix, the normal matrix
     /// computed from it (one inverse per draw on the CPU, not per vertex) and
-    /// the packed tint.
-    inline DrawConstants MakeDrawConstants(const mat4& world, const uint32_t tint) {
+    /// the material's factors (its textures are bound separately).
+    inline DrawConstants MakeDrawConstants(const mat4& world, const Material& material) {
         DrawConstants c = {};
         c.world = world;
 
@@ -168,8 +200,26 @@ namespace nox::render {
         for (int r = 0; r < 3; ++r)
             for (int col = 0; col < 3; ++col) c.normalMatrix.m[r][col] = invTrans.m[r][col];
 
-        c.tint = tint;
+        c.tint              = material.tint;
+        c.emissive          = material.emissive;
+        c.metallic          = SafeFactor(material.metallic, 0.f, 1.f, 0.f);
+        c.roughness         = SafeFactor(material.roughness, 0.f, 1.f, 0.5f);
+        c.normalStrength    = SafeFactor(material.normalStrength, 0.f, 1.0e6f, 1.f);
+        c.occlusionStrength = SafeFactor(material.occlusionStrength, 0.f, 1.f, 1.f);
+        c.emissiveIntensity = SafeFactor(material.emissiveIntensity, 0.f, 1.0e6f, 0.f);
+        c.alphaCutoff       = SafeFactor(material.alphaCutoff, 0.f, 1.f, 0.5f);
+        c.alphaMode         = static_cast<uint32_t>(material.alphaMode) < MATERIAL_ALPHA_MODE_COUNT
+                                  ? static_cast<uint32_t>(material.alphaMode)
+                                  : static_cast<uint32_t>(MaterialAlphaMode::Opaque);
         return c;
+    }
+
+    /// Draw constants with the default material and this tint: for passes
+    /// that don't shade (the outline masks) and for older call sites.
+    inline DrawConstants MakeDrawConstants(const mat4& world, const uint32_t tint) {
+        Material material;
+        material.tint = tint;
+        return MakeDrawConstants(world, material);
     }
 
 } // namespace nox::render

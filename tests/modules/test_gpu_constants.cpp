@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-// ── GPU constants (roadmap: Lighting, steps 1 and 5) ───────────────────────
+// ── GPU constants (roadmap: Lighting, steps 1 and 5; PBR step 3) ───────────
 // The CPU side of mesh_shader.hlsl's constant buffers: the layout HLSL
 // expects, and the values the renderer writes for a camera, its lights and
 // a draw. Plus the CPU copy of lighting_common.hlsl (lighting_math.hpp).
@@ -64,17 +64,26 @@ TEST_SUITE("GpuConstants") {
         CHECK(offsetof(FrameConstants, ambientGround) == 256);
         CHECK(sizeof(FrameConstants) == 272);
 
-        // StructuredBuffer<PointLight> : register(t1) - two float3 + float
+        // StructuredBuffer<PointLight> : register(t5) - two float3 + float
         CHECK(offsetof(GpuPointLight, position) == 0);
         CHECK(offsetof(GpuPointLight, range) == 12);
         CHECK(offsetof(GpuPointLight, color) == 16);
         CHECK(sizeof(GpuPointLight) == 32);
 
-        // cbuffer Draw : register(b1) - two float4x4, then uint + uint3 pad
+        // cbuffer Draw : register(b1) - two float4x4, then the material: three
+        // registers of four 4-byte fields (the last one alphaMode + uint3 pad)
         CHECK(offsetof(DrawConstants, world) == 0);
         CHECK(offsetof(DrawConstants, normalMatrix) == 64);
         CHECK(offsetof(DrawConstants, tint) == 128);
-        CHECK(sizeof(DrawConstants) == 144);
+        CHECK(offsetof(DrawConstants, emissive) == 132);
+        CHECK(offsetof(DrawConstants, metallic) == 136);
+        CHECK(offsetof(DrawConstants, roughness) == 140);
+        CHECK(offsetof(DrawConstants, normalStrength) == 144);
+        CHECK(offsetof(DrawConstants, occlusionStrength) == 148);
+        CHECK(offsetof(DrawConstants, emissiveIntensity) == 152);
+        CHECK(offsetof(DrawConstants, alphaCutoff) == 156);
+        CHECK(offsetof(DrawConstants, alphaMode) == 160);
+        CHECK(sizeof(DrawConstants) == 176);
 
         // Every draw takes one 256-byte CBV slot; the frame (once per view) two
         CHECK(sizeof(FrameConstants) <= 512);
@@ -128,6 +137,70 @@ TEST_SUITE("GpuConstants") {
         const vec3          n = TransformNormal({1.f, 1.f, 0.f}, c.normalMatrix);
         CHECK(Near(n, {0.5f, 1.f, 0.f}));
         CHECK(n.y > n.x);
+    }
+}
+
+// ── Material factors in the draw constants (PBR step 3) ────────────────────
+
+TEST_SUITE("GpuConstants - material") {
+
+    TEST_CASE("Every material factor reaches the draw constants") {
+        Material m;
+        m.tint              = 0xFF102030;
+        m.emissive          = 0xFF00FF00;
+        m.metallic          = 1.f;
+        m.roughness         = 0.25f;
+        m.normalStrength    = 2.f;
+        m.occlusionStrength = 0.5f;
+        m.emissiveIntensity = 8.f;
+        m.alphaMode         = MaterialAlphaMode::Mask;
+        m.alphaCutoff       = 0.3f;
+
+        const DrawConstants c = MakeDrawConstants(Math::Identity(), m);
+        CHECK(c.tint == 0xFF102030u);
+        CHECK(c.emissive == 0xFF00FF00u);
+        CHECK(c.metallic == 1.f);
+        CHECK(c.roughness == 0.25f);
+        CHECK(c.normalStrength == 2.f);
+        CHECK(c.occlusionStrength == 0.5f);
+        CHECK(c.emissiveIntensity == 8.f);
+        CHECK(c.alphaMode == static_cast<uint32_t>(MaterialAlphaMode::Mask));
+        CHECK(c.alphaCutoff == 0.3f);
+        CHECK(c.pad[0] == 0u);
+        CHECK(c.pad[1] == 0u);
+        CHECK(c.pad[2] == 0u);
+    }
+
+    TEST_CASE("The tint-only overload is the default material with that tint") {
+        const DrawConstants c = MakeDrawConstants(Math::Identity(), 0xFF808080u);
+        const Material      defaults;
+        CHECK(c.tint == 0xFF808080u);
+        CHECK(c.metallic == defaults.metallic);
+        CHECK(c.roughness == defaults.roughness);
+        CHECK(c.normalStrength == 1.f);
+        CHECK(c.occlusionStrength == 1.f);
+        CHECK(c.emissiveIntensity == 0.f);
+        CHECK(c.alphaMode == static_cast<uint32_t>(MaterialAlphaMode::Opaque));
+    }
+
+    TEST_CASE("Bad factors never reach the shader") {
+        Material m;
+        m.metallic          = std::nanf("");
+        m.roughness         = 3.f;
+        m.normalStrength    = -1.f;
+        m.occlusionStrength = std::nanf("");
+        m.emissiveIntensity = -5.f;
+        m.alphaCutoff       = -0.5f;
+        m.alphaMode         = static_cast<MaterialAlphaMode>(9);
+
+        const DrawConstants c = MakeDrawConstants(Math::Identity(), m);
+        CHECK(c.metallic == 0.f);          // NaN: the default
+        CHECK(c.roughness == 1.f);         // clamped
+        CHECK(c.normalStrength == 0.f);
+        CHECK(c.occlusionStrength == 1.f); // NaN: the default
+        CHECK(c.emissiveIntensity == 0.f);
+        CHECK(c.alphaCutoff == 0.f);
+        CHECK(c.alphaMode == static_cast<uint32_t>(MaterialAlphaMode::Opaque));
     }
 }
 

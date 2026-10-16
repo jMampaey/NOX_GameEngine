@@ -1,12 +1,20 @@
 // -- Bindings ---------------------------------------------------------------
 // b0 (slot 0): root CBV - FrameConstants, once per view (gpu_constants.hpp)
-// t0 (slot 1): mesh texture SRV - white 1x1 fallback when not bound
 // b1 (slot 2): root CBV - DrawConstants, once per draw (gpu_constants.hpp)
-// t1 (slot 3): root SRV - the view's point lights (GpuPointLight[])
-// s0          : linear wrap sampler (static)
+// t0 (slot 1): base colour texture        - white 1x1 when the material has none
+// t1 (slot 4): metallic-roughness texture - white
+// t2 (slot 5): normal map                 - flat (0.5, 0.5, 1)
+// t3 (slot 6): occlusion texture          - white
+// t4 (slot 7): emissive texture           - white
+// t5 (slot 3): root SRV - the view's point lights (GpuPointLight[])
+// s0          : anisotropic wrap sampler (static)
 //
 // The constant buffers and the light list live in the renderer's per-frame
 // upload ring. Their layout must match gpu_constants.hpp field for field.
+//
+// PBR step 3b: every material slot and factor is bound, but only the base
+// colour is used yet, so the image is the same as before. GGX shading,
+// normal mapping, occlusion and emission arrive in step 4.
 //
 // Output is LINEAR scene colour into the view's HDR target; the tonemap pass
 // (tonemap.hlsl) turns it into display colour. Every colour input is authored
@@ -50,7 +58,19 @@ cbuffer Draw : register(b1) {
     // Correct for non-uniform scale: for scale diag(2,1,1) the normal tilts
     // away from the stretched axis.
     row_major float4x4 gNormalMat;
-    uint               gTintPacked; // RGBA8, R in the low byte
+
+    // Material factors (MaterialData, nox_mat.hpp)
+    uint               gTintPacked;        // base colour factor, RGBA8 sRGB, R in the low byte
+    uint               gEmissivePacked;    // RGBA8 sRGB
+    float              gMetallic;
+    float              gRoughness;
+
+    float              gNormalStrength;
+    float              gOcclusionStrength;
+    float              gEmissiveIntensity;
+    float              gAlphaCutoff;
+
+    uint               gAlphaMode;         // 0 Opaque, 1 Mask
     uint3              gDrawPad;
 };
 
@@ -61,15 +81,20 @@ struct PointLight {
     float  pad;
 };
 
-Texture2D                    gTexture     : register(t0);
-StructuredBuffer<PointLight> gPointLights : register(t1);
-SamplerState                 gSampler     : register(s0);
+Texture2D                    gBaseColorTex         : register(t0);
+Texture2D                    gMetallicRoughnessTex : register(t1);
+Texture2D                    gNormalTex            : register(t2);
+Texture2D                    gOcclusionTex         : register(t3);
+Texture2D                    gEmissiveTex          : register(t4);
+StructuredBuffer<PointLight> gPointLights          : register(t5);
+SamplerState                 gSampler              : register(s0);
 
 struct VSIn {
-    float3 pos    : POSITION;
-    float3 normal : NORMAL;
-    float2 uv     : TEXCOORD0;
-    float4 colour : COLOR;      // R8G8B8A8_UNORM unpacked to float4 by D3D
+    float3 pos     : POSITION;
+    float3 normal  : NORMAL;
+    float2 uv      : TEXCOORD0;
+    float4 colour  : COLOR;      // R8G8B8A8_UNORM unpacked to float4 by D3D
+    float4 tangent : TANGENT;    // xyz along +U, w handedness; read from step 4 on
 };
 
 struct VSOut {
@@ -79,6 +104,11 @@ struct VSOut {
     float2 uv       : TEXCOORD0;
     float4 col      : COLOR;    // linear vertex colour
 };
+
+// RGBA8 packed (R in the low byte) to float4, rgb still sRGB
+float4 UnpackRgba8(uint packed) {
+    return float4((packed >> 0) & 0xFF, (packed >> 8) & 0xFF, (packed >> 16) & 0xFF, (packed >> 24) & 0xFF) / 255.0f;
+}
 
 VSOut VSMain(VSIn v) {
     const float4 world = mul(float4(v.pos, 1.0f), gWorld);
@@ -93,17 +123,12 @@ VSOut VSMain(VSIn v) {
 }
 
 float4 PSMain(VSOut v) : SV_TARGET {
-    // Unpack RGBA8 tint - shift and normalise each channel
-    float4 tint;
-    tint.r = ((gTintPacked >> 0)  & 0xFF) / 255.0f;
-    tint.g = ((gTintPacked >> 8)  & 0xFF) / 255.0f;
-    tint.b = ((gTintPacked >> 16) & 0xFF) / 255.0f;
-    tint.a = ((gTintPacked >> 24) & 0xFF) / 255.0f;
-    tint.rgb = SrgbToLinear(tint.rgb);
+    float4 tint = UnpackRgba8(gTintPacked);
+    tint.rgb    = SrgbToLinear(tint.rgb);
 
     // Already linear: colour textures have _SRGB views, so the sampler decodes
     // (and filters in linear space); data textures are stored linear
-    const float4 texSample = gTexture.Sample(gSampler, v.uv);
+    const float4 texSample = gBaseColorTex.Sample(gSampler, v.uv);
     float4       albedo    = texSample * v.col * tint;
 
     // A degenerate normal (zero-area or bad data) gets the ambient only

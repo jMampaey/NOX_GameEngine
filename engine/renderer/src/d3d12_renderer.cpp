@@ -32,10 +32,15 @@ namespace {
 
     // Mesh root signature slots (CreateMeshPipeline). The outline mask PSOs
     // share this root signature.
-    constexpr UINT kMeshSlotFrame   = 0; // root CBV b0: FrameConstants
-    constexpr UINT kMeshSlotTexture = 1; // descriptor table t0
-    constexpr UINT kMeshSlotDraw    = 2; // root CBV b1: DrawConstants
-    constexpr UINT kMeshSlotLights  = 3; // root SRV t1: the view's point lights
+    constexpr UINT kMeshSlotFrame     = 0; // root CBV b0: FrameConstants
+    constexpr UINT kMeshSlotTexture   = 1; // descriptor table t0: base colour
+    constexpr UINT kMeshSlotDraw      = 2; // root CBV b1: DrawConstants
+    constexpr UINT kMeshSlotLights    = 3; // root SRV t5: the view's point lights
+    constexpr UINT kMeshSlotMetalRough = 4; // descriptor table t1: metallic-roughness
+    constexpr UINT kMeshSlotNormal    = 5; // descriptor table t2: normal map
+    constexpr UINT kMeshSlotOcclusion = 6; // descriptor table t3: occlusion
+    constexpr UINT kMeshSlotEmissive  = 7; // descriptor table t4: emissive
+    constexpr UINT kMeshRootParams    = 8;
 
     // The background of every view, as linear scene colour: sRGB (0.1, 0.1,
     // 0.15), the old display clear colour, decoded. It goes through the
@@ -704,7 +709,8 @@ void D3D12Renderer::Shutdown() {
     // then the texture heap
     for (auto& mesh: m_meshes) mesh = {};
     for (auto& texture: m_textures) texture = {};
-    m_whiteTexture = INVALID_TEXTURE;
+    m_whiteTexture      = INVALID_TEXTURE;
+    m_flatNormalTexture = INVALID_TEXTURE;
     m_debugTextAtlas.Reset();
     m_debugFont = {};
     m_srvHeap.Reset();
@@ -1217,9 +1223,9 @@ bool D3D12Renderer::EnsureFrameConstants() {
     return true;
 }
 
-D3D12_GPU_VIRTUAL_ADDRESS D3D12Renderer::PushDrawConstants(const mat4& worldMatrix, const uint32_t tint) {
+D3D12_GPU_VIRTUAL_ADDRESS D3D12Renderer::PushDrawConstants(const mat4& worldMatrix, const Material& material) {
     const nox::render::RingAllocation a =
-        m_constantRings[m_frameIndex].Push(nox::render::MakeDrawConstants(worldMatrix, tint));
+        m_constantRings[m_frameIndex].Push(nox::render::MakeDrawConstants(worldMatrix, material));
     if (!a.IsValid()) {
         ReportConstantOverflow();
         return 0;
@@ -1230,29 +1236,41 @@ D3D12_GPU_VIRTUAL_ADDRESS D3D12Renderer::PushDrawConstants(const mat4& worldMatr
 bool D3D12Renderer::CreateMeshPipeline() {
     // ── Root signature ─────────────────────────────────────────────────────
     // Slot 0: root CBV b0 — FrameConstants (camera), vertex + pixel
-    // Slot 1: descriptor table — 1 SRV (t0, texture), pixel-only
-    // Slot 2: root CBV b1 — DrawConstants (world, normal matrix, tint), vertex + pixel
-    // Slot 3: root SRV t1 — the view's point lights (StructuredBuffer), pixel-only
-    // Total DWORD cost: 2 + 1 + 2 + 2 = 7 (limit: 64). Root CBVs point straight
-    // into the upload ring, so no descriptors are needed for constants.
-    D3D12_ROOT_PARAMETER root_params[4] = {};
+    // Slot 1: descriptor table — t0, base colour texture, pixel-only
+    // Slot 2: root CBV b1 — DrawConstants (world, normal matrix, material factors), vertex + pixel
+    // Slot 3: root SRV t5 — the view's point lights (StructuredBuffer), pixel-only
+    // Slots 4-7: descriptor tables — t1 metallic-roughness, t2 normal, t3
+    //            occlusion, t4 emissive, pixel-only
+    // Each texture table points at that texture's own SRV in the texture
+    // heap: no per-draw descriptor copies. Total DWORD cost: 2 + 1 + 2 + 2 +
+    // 4 = 11 (limit: 64). Root CBVs point straight into the upload ring, so no
+    // descriptors are needed for constants. The slot numbers predate PBR
+    // step 3 (0-3), so the new tables go after them.
+    D3D12_ROOT_PARAMETER root_params[kMeshRootParams] = {};
 
     root_params[kMeshSlotFrame].ParameterType             = D3D12_ROOT_PARAMETER_TYPE_CBV;
     root_params[kMeshSlotFrame].Descriptor.ShaderRegister = 0; // b0
     root_params[kMeshSlotFrame].Descriptor.RegisterSpace  = 0;
     root_params[kMeshSlotFrame].ShaderVisibility          = D3D12_SHADER_VISIBILITY_ALL;
 
-    D3D12_DESCRIPTOR_RANGE srv_range = {};
-    srv_range.RangeType                         = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
-    srv_range.NumDescriptors                    = 1;
-    srv_range.BaseShaderRegister                = 0; // t0
-    srv_range.RegisterSpace                     = 0;
-    srv_range.OffsetInDescriptorsFromTableStart = 0;
-
-    root_params[kMeshSlotTexture].ParameterType                       = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-    root_params[kMeshSlotTexture].DescriptorTable.NumDescriptorRanges = 1;
-    root_params[kMeshSlotTexture].DescriptorTable.pDescriptorRanges   = &srv_range;
-    root_params[kMeshSlotTexture].ShaderVisibility                    = D3D12_SHADER_VISIBILITY_PIXEL;
+    // One single-SRV range per texture slot: t0-t4
+    D3D12_DESCRIPTOR_RANGE srv_ranges[5] = {};
+    for (UINT i = 0; i < 5; ++i) {
+        srv_ranges[i].RangeType                         = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+        srv_ranges[i].NumDescriptors                    = 1;
+        srv_ranges[i].BaseShaderRegister                = i;
+        srv_ranges[i].RegisterSpace                     = 0;
+        srv_ranges[i].OffsetInDescriptorsFromTableStart = 0;
+    }
+    const UINT textureSlots[5] = {kMeshSlotTexture, kMeshSlotMetalRough, kMeshSlotNormal, kMeshSlotOcclusion,
+                                  kMeshSlotEmissive};
+    for (UINT i = 0; i < 5; ++i) {
+        D3D12_ROOT_PARAMETER& param               = root_params[textureSlots[i]];
+        param.ParameterType                       = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+        param.DescriptorTable.NumDescriptorRanges = 1;
+        param.DescriptorTable.pDescriptorRanges   = &srv_ranges[i];
+        param.ShaderVisibility                    = D3D12_SHADER_VISIBILITY_PIXEL;
+    }
 
     root_params[kMeshSlotDraw].ParameterType             = D3D12_ROOT_PARAMETER_TYPE_CBV;
     root_params[kMeshSlotDraw].Descriptor.ShaderRegister = 1; // b1
@@ -1260,9 +1278,10 @@ bool D3D12Renderer::CreateMeshPipeline() {
     root_params[kMeshSlotDraw].ShaderVisibility          = D3D12_SHADER_VISIBILITY_ALL;
 
     // A root SRV, like the CBVs: points straight into the upload ring (a
-    // StructuredBuffer needs no descriptor this way)
+    // StructuredBuffer needs no descriptor this way). t5: t0-t4 are the
+    // material's textures
     root_params[kMeshSlotLights].ParameterType             = D3D12_ROOT_PARAMETER_TYPE_SRV;
-    root_params[kMeshSlotLights].Descriptor.ShaderRegister = 1; // t1
+    root_params[kMeshSlotLights].Descriptor.ShaderRegister = 5; // t5
     root_params[kMeshSlotLights].Descriptor.RegisterSpace  = 0;
     root_params[kMeshSlotLights].ShaderVisibility          = D3D12_SHADER_VISIBILITY_PIXEL;
 
@@ -1586,14 +1605,8 @@ void D3D12Renderer::DrawMesh(MeshHandle mesh, const mat4& worldMatrix, const Mat
 
     if (!EnsureFrameConstants()) return; // ring full (logged)
 
-    const D3D12_GPU_VIRTUAL_ADDRESS drawConstants = PushDrawConstants(worldMatrix, material.tint);
+    const D3D12_GPU_VIRTUAL_ADDRESS drawConstants = PushDrawConstants(worldMatrix, material);
     if (drawConstants == 0) return; // ring full (logged)
-
-    // Resolve texture — fall back to white if invalid or not alive
-    TextureHandle texSlot = m_whiteTexture;
-    if (material.texture != INVALID_TEXTURE && material.texture < MAX_TEXTURES
-        && m_textures[material.texture].alive && !m_textures[material.texture].pendingDestroy)
-        texSlot = material.texture;
 
     m_currentList->SetPipelineState(m_meshPSO.Get());
     m_currentList->SetGraphicsRootSignature(m_rootSignature.Get());
@@ -1604,8 +1617,7 @@ void D3D12Renderer::DrawMesh(MeshHandle mesh, const mat4& worldMatrix, const Mat
 
     ID3D12DescriptorHeap* heaps[] = {m_srvHeap.Get()};
     m_currentList->SetDescriptorHeaps(1, heaps);
-    if (texSlot != INVALID_TEXTURE && texSlot < MAX_TEXTURES)
-        m_currentList->SetGraphicsRootDescriptorTable(kMeshSlotTexture, m_textures[texSlot].gpuHandle);
+    BindMaterialTextures(m_currentList, &material); // each slot, or its default
 
     m_currentList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     m_currentList->IASetVertexBuffers(0, 1, &gm.vbv);
@@ -1800,7 +1812,7 @@ void D3D12Renderer::DrawOutline(const MeshHandle* meshes, const mat4* worldMatri
     // Each mesh's DrawConstants are written once and used by both mask
     // passes. The mask PS ignores the tint; white keeps the data obvious in
     // RenderDoc. 0 = skipped (dead mesh, or the ring is full)
-    constexpr uint32_t                      kWhite = 0xFFFFFFFF;
+    const Material                         kWhite; // the default material: white, nothing else
     std::vector<D3D12_GPU_VIRTUAL_ADDRESS> drawConstants(count, 0);
     for (uint32_t i = 0; i < count; ++i) {
         const MeshHandle mesh = meshes[i];
@@ -1824,8 +1836,8 @@ void D3D12Renderer::DrawOutline(const MeshHandle* meshes, const mat4* worldMatri
     list->SetGraphicsRootSignature(m_rootSignature.Get());
     list->SetGraphicsRootConstantBufferView(kMeshSlotFrame, m_frameConstantsAddress);
     list->SetGraphicsRootShaderResourceView(kMeshSlotLights, m_pointLightsAddress); // unread, never unset
-    // The mask PS reads no texture, but bind the white one so the table is never unset
-    list->SetGraphicsRootDescriptorTable(kMeshSlotTexture, m_textures[m_whiteTexture].gpuHandle);
+    // The mask PS reads no texture, but bind the defaults so no table is ever unset
+    BindMaterialTextures(list, nullptr);
     list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 
     ID3D12PipelineState* passes[] = {m_outlineMaskVisiblePSO.Get(), m_outlineMaskCoveredPSO.Get()};
@@ -1988,10 +2000,35 @@ bool D3D12Renderer::CreateTextureHeap() {
 }
 
 bool D3D12Renderer::CreateWhiteTexture() {
-    // 1.0 is 1.0 in either colour space; linear skips the decode
+    // 1.0 is 1.0 in either colour space; linear skips the decode. The default
+    // for base colour, metallic-roughness (factors pass through), occlusion
+    // (none) and emissive (the colour and intensity alone)
     const uint8_t white[4] = {255, 255, 255, 255};
     m_whiteTexture = UploadTexture(white, 1, 1, false);
-    return m_whiteTexture != INVALID_TEXTURE;
+
+    // The empty normal map: (0.5, 0.5, 1) decodes to +Z in tangent space, the
+    // vertex normal unchanged. 128 rather than 127.5: the 0.002 tilt is far
+    // below anything visible, and the shader renormalises
+    const uint8_t flat[4] = {128, 128, 255, 255};
+    m_flatNormalTexture = UploadTexture(flat, 1, 1, false);
+    return m_whiteTexture != INVALID_TEXTURE && m_flatNormalTexture != INVALID_TEXTURE;
+}
+
+D3D12_GPU_DESCRIPTOR_HANDLE D3D12Renderer::TextureOr(const TextureHandle texture, const TextureHandle fallback) const {
+    if (texture != INVALID_TEXTURE && texture < MAX_TEXTURES && m_textures[texture].alive &&
+        !m_textures[texture].pendingDestroy)
+        return m_textures[texture].gpuHandle;
+    return m_textures[fallback].gpuHandle;
+}
+
+void D3D12Renderer::BindMaterialTextures(ID3D12GraphicsCommandList* list, const Material* material) const {
+    const Material none;
+    const Material& m = material ? *material : none;
+    list->SetGraphicsRootDescriptorTable(kMeshSlotTexture, TextureOr(m.texture, m_whiteTexture));
+    list->SetGraphicsRootDescriptorTable(kMeshSlotMetalRough, TextureOr(m.metallicRoughnessTexture, m_whiteTexture));
+    list->SetGraphicsRootDescriptorTable(kMeshSlotNormal, TextureOr(m.normalTexture, m_flatNormalTexture));
+    list->SetGraphicsRootDescriptorTable(kMeshSlotOcclusion, TextureOr(m.occlusionTexture, m_whiteTexture));
+    list->SetGraphicsRootDescriptorTable(kMeshSlotEmissive, TextureOr(m.emissiveTexture, m_whiteTexture));
 }
 
 // ── Texture upload ──────────────────────────────────────────────────────────

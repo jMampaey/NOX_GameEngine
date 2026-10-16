@@ -150,12 +150,30 @@ bool MaterialRegistry::Set(const AssetID& id, const MaterialData& data) {
 }
 
 Material MaterialRegistry::Resolve(const AssetID& id, const TextureRegistry* textures) const {
-    Material material; // white fallback: INVALID_TEXTURE, tint FFFFFFFF
+    Material material; // white fallback: every texture INVALID_TEXTURE, default factors
     const MaterialData* data = Get(id);
     if (!data) return material;
 
-    material.tint = data->tint;
-    // Looked up every time — a texture hot reload issues a new handle
-    if (textures && data->texture.IsValid()) material.texture = textures->Get(data->texture);
+    material.tint              = data->tint;
+    material.metallic          = data->metallic;
+    material.roughness         = data->roughness;
+    material.normalStrength    = data->normalStrength;
+    material.occlusionStrength = data->occlusionStrength;
+    material.emissive          = data->emissive;
+    material.emissiveIntensity = data->emissiveIntensity;
+    material.alphaMode         = data->alphaMode;
+    material.alphaCutoff       = data->alphaCutoff;
+
+    // Looked up every time — a texture hot reload issues a new handle. An
+    // empty slot, or a texture not loaded yet, stays INVALID_TEXTURE: the
+    // renderer binds that slot's neutral default
+    auto handle = [textures](const AssetID& texture) {
+        return textures && texture.IsValid() ? textures->Get(texture) : INVALID_TEXTURE;
+    };
+    material.texture                  = handle(data->texture);
+    material.metallicRoughnessTexture = handle(data->metallicRoughnessTexture);
+    material.normalTexture            = handle(data->normalTexture);
+    material.occlusionTexture         = handle(data->occlusionTexture);
+    material.emissiveTexture          = handle(data->emissiveTexture);
     return material;
 }

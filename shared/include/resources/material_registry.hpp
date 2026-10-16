@@ -182,13 +182,14 @@ public:
     /// @return True if FlushPending() will (re)load it.
     [[nodiscard]] bool IsPending(const AssetID& id) const { return m_registry.IsPending(id); }
 
-    /// Returns what the renderer needs: the base colour texture's current
-    /// handle and the base colour factor. (PBR step 3b passes every slot.)
+    /// Returns what the renderer needs: every texture slot's current handle
+    /// and every factor.
     /// @param id       The material asset.
-    /// @param textures Registry to look the texture handle up in.
+    /// @param textures Registry to look the texture handles up in.
     /// @return The material. An invalid, unknown or unloaded material is the
-    ///         white fallback; an unloaded texture resolves to INVALID_TEXTURE
-    ///         (the renderer's white texture).
+    ///         default Material (white, half-rough dielectric); an empty or
+    ///         unloaded texture resolves to INVALID_TEXTURE (the renderer
+    ///         binds that slot's neutral default).
     [[nodiscard]] Material Resolve(const AssetID& id, const TextureRegistry* textures) const;
 
     /// Unloads one material and forgets it.

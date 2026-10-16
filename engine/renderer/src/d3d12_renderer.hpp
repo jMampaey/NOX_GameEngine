@@ -345,11 +345,13 @@ private:
     ComPtr<ID3D12GraphicsCommandList> m_uploadList;
 
     // ── Texture pool ────────────────────────────────────────────────────────
-    // Descriptor heap for all texture SRVs. Slot 0 is always the white fallback.
+    // Descriptor heap for all texture SRVs. Slot 0 is always the white
+    // fallback, slot 1 the flat normal map (CreateWhiteTexture).
     ComPtr<ID3D12DescriptorHeap> m_srvHeap;
     uint32_t                     m_srvDescriptorSize = 0;
     GPUTexture                   m_textures[MAX_TEXTURES];
-    TextureHandle                m_whiteTexture = INVALID_TEXTURE;
+    TextureHandle                m_whiteTexture      = INVALID_TEXTURE;
+    TextureHandle                m_flatNormalTexture = INVALID_TEXTURE; // (128, 128, 255): +Z, the empty normal map
 
     // Camera matrices set via SetCamera() — used by DrawMesh
     mat4 m_viewMatrix = {};
@@ -429,7 +431,17 @@ private:
 
     // Writes one draw's DrawConstants (b1) into this frame's ring.
     // @return Its GPU address, or 0 when the ring is full (logged).
-    D3D12_GPU_VIRTUAL_ADDRESS PushDrawConstants(const mat4& worldMatrix, uint32_t tint);
+    D3D12_GPU_VIRTUAL_ADDRESS PushDrawConstants(const mat4& worldMatrix, const Material& material);
+
+    // Binds the five material texture tables (t0-t4) of the mesh root
+    // signature: each slot's own SRV, or its neutral default when the handle
+    // is invalid, destroyed or about to be (white; flat normal for t2).
+    // nullptr binds every default (the outline masks read none, but a table
+    // left unset is invalid)
+    void BindMaterialTextures(ID3D12GraphicsCommandList* list, const Material* material) const;
+
+    // The texture's GPU handle if it can be sampled now, else the fallback's
+    [[nodiscard]] D3D12_GPU_DESCRIPTOR_HANDLE TextureOr(TextureHandle texture, TextureHandle fallback) const;
 
     // Logs a full constant ring once per frame
     void ReportConstantOverflow();
