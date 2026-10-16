@@ -116,7 +116,7 @@ bool WriteTextureMeta(const std::string& metaPath, const AssetID id, const Textu
 
 TEST_SUITE("Cooked asset headers") {
 
-    TEST_CASE("CookMesh writes a v3 header carrying the AssetID") {
+    TEST_CASE("CookMesh writes a v4 header carrying the AssetID") {
         ScratchDir dir("cooked_mesh_header");
         REQUIRE(WriteText(dir / "tri.obj", k_triangleObj));
 
@@ -126,7 +126,7 @@ TEST_SUITE("Cooked asset headers") {
         NoxMeshHeader header;
         REQUIRE(ReadHeader(dir / "tri.noxmesh", &header));
         CHECK(header.magic == NOX_MESH_MAGIC);
-        CHECK(header.version == 3);
+        CHECK(header.version == 4);
         CHECK(header.id == id);
         CHECK(header.vertexCount == 3);
     }
@@ -201,6 +201,18 @@ TEST_SUITE("Loaders check the AssetID") {
         memcpy(meshFile, &oldMesh, sizeof(oldMesh));
         REQUIRE(WriteFile(dir / "old.noxmesh", meshFile, sizeof(meshFile)));
         CHECK(MeshLoader::Load((dir / "old.noxmesh").c_str(), &r) == INVALID_MESH);
+
+        // v3 .noxmesh: today's 32-byte header, 36-byte vertices (no tangent).
+        // Only the version rejects it, so the scanner re-cooks it
+        NoxMeshHeader v3Mesh{};
+        v3Mesh.magic       = NOX_MESH_MAGIC;
+        v3Mesh.version     = 3;
+        v3Mesh.vertexCount = 3;
+        v3Mesh.indexCount  = 3;
+        uint8_t v3MeshFile[sizeof(NoxMeshHeader) + 3 * 36 + 3 * sizeof(uint32_t)] = {};
+        memcpy(v3MeshFile, &v3Mesh, sizeof(v3Mesh));
+        REQUIRE(WriteFile(dir / "v3.noxmesh", v3MeshFile, sizeof(v3MeshFile)));
+        CHECK(MeshLoader::Load((dir / "v3.noxmesh").c_str(), &r) == INVALID_MESH);
 
         // v1 .noxtex: the old 16-byte header followed by one pixel
         struct { uint32_t magic, version, width, height; } oldTex = {NOX_TEX_MAGIC, 1, 1, 1};

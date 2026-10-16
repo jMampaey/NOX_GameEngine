@@ -61,16 +61,29 @@ constexpr auto INVALID_TEXTURE = UINT32_MAX;
 
 /// @}
 
-/// Vertex layout: position, normal, UV and packed RGBA colour.
+/// Vertex layout: position, normal, UV, packed RGBA colour and tangent.
 ///
-/// Matches the input layout declared in the D3D12 PSO.
+/// 52 bytes, no padding. Matches the input layout declared in the D3D12 PSOs
+/// (POSITION 0, NORMAL 12, TEXCOORD 24, COLOR 32, TANGENT 36).
+///
+/// The tangent is new in PBR step 2 and sits last, so code that fills a
+/// Vertex field by field or with a brace list of the first four members still
+/// compiles; it is left zero there. Cooked meshes always have a unit tangent
+/// (MikkTSpace, in the cooker); a zero tangent means "none" and the shader
+/// falls back to an arbitrary frame.
 /// @warning Changing this layout requires incrementing NOX_MESH_VERSION in nox_mesh.hpp.
 struct Vertex {
     float position[3]; ///< Object-space XYZ.
     float normal[3];   ///< Object-space normal.
-    float uv[2];       ///< Texture coordinates (U, V).
+    float uv[2];       ///< Texture coordinates (U, V); V runs down (D3D).
     uint32_t colour;   ///< RGBA8 packed; use PackRGBA() from math.hpp.
+    /// Object-space tangent along +U (xyz) and handedness (w, +1 or -1). The
+    /// bitangent is `w * cross(normal, tangent.xyz)` and points along +V of
+    /// the texture as authored (V up), the direction of a +Y normal map's
+    /// green channel.
+    float tangent[4];
 };
+static_assert(sizeof(Vertex) == 52, "Vertex must be 52 bytes with no padding (input layout and .noxmesh)");
 
 /// Surface appearance for IRenderer::DrawMesh.
 struct Material {

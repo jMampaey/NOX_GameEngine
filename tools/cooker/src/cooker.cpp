@@ -1,6 +1,7 @@
 ﻿#include "cooker.hpp"
 #include "obj_parser.hpp"
 #include "texture_mips.hpp"
+#include "mesh_tangents.hpp"
 #include "nox_mesh.hpp"
 #include "nox_tex.hpp"
 #include "nox_mat.hpp"
@@ -30,6 +31,17 @@ bool CookMesh(const char* src, const AssetID id, const char* dst) {
         return false;
     }
 
+    // Tangents (MikkTSpace); splits vertices where a seam needs two tangents
+    std::vector<Vertex>   vertices;
+    std::vector<uint32_t> indices;
+    if (!MeshTangents::Generate(parser.vertices, parser.vertexCount, parser.indices, parser.indexCount, vertices,
+                                indices)) {
+        Log::Error("[cooker] '{}': tangent generation failed", src);
+        return false;
+    }
+    const auto vertexCount = static_cast<uint32_t>(vertices.size());
+    const auto indexCount  = static_cast<uint32_t>(indices.size());
+
     FILE* f = nullptr;
     if (fopen_s(&f, dst, "wb") != 0 || !f) {
         Log::Error("[cooker] cannot write '{}'", dst);
@@ -39,14 +51,14 @@ bool CookMesh(const char* src, const AssetID id, const char* dst) {
     NoxMeshHeader header{};
     header.magic       = NOX_MESH_MAGIC;
     header.version     = NOX_MESH_VERSION;
-    header.vertexCount = parser.vertexCount;
-    header.indexCount  = parser.indexCount;
+    header.vertexCount = vertexCount;
+    header.indexCount  = indexCount;
     header.id          = id;
 
     bool ok = true;
-    ok = ok && (fwrite(&header,         sizeof(header),   1,                  f) == 1);
-    ok = ok && (fwrite(parser.vertices, sizeof(Vertex),   parser.vertexCount, f) == parser.vertexCount);
-    ok = ok && (fwrite(parser.indices,  sizeof(uint32_t), parser.indexCount,  f) == parser.indexCount);
+    ok = ok && (fwrite(&header,         sizeof(header),   1,           f) == 1);
+    ok = ok && (fwrite(vertices.data(), sizeof(Vertex),   vertexCount, f) == vertexCount);
+    ok = ok && (fwrite(indices.data(),  sizeof(uint32_t), indexCount,  f) == indexCount);
     ok = (fclose(f) == 0) && ok;
 
     if (!ok) {
@@ -54,7 +66,10 @@ bool CookMesh(const char* src, const AssetID id, const char* dst) {
         return false;
     }
 
-    Log::Info("[cooker] {} -> {} ({} verts, {} indices)", src, dst, parser.vertexCount, parser.indexCount);
+    // The re-weld can also merge OBJ corners that were equal in value, so the
+    // count may go down as well as up
+    Log::Info("[cooker] {} -> {} ({} verts, {} indices; {} verts before tangents)", src, dst, vertexCount,
+              indexCount, parser.vertexCount);
     return true;
 }
 
