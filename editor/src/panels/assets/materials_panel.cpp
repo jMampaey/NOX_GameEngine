@@ -1,9 +1,10 @@
 ﻿#include "materials_panel.hpp"
+#include "material_fields.hpp"
 #include "editor_theme.hpp"
 #include "panel_utils.hpp"
 
 #include <imgui.h>
-#include <imgui_internal.h> // ImGui::GetActiveID: one undo step per tint drag
+#include <imgui_internal.h> // ImGui::GetActiveID: one undo step per drag
 
 #include <algorithm>
 #include <vector>
@@ -11,6 +12,21 @@
 namespace {
     const ImVec4 kWarningColor = {1.00f, 0.80f, 0.30f, 1.f}; // the toast colours
     const ImVec4 kInfoColor    = {0.55f, 0.80f, 1.00f, 1.f};
+
+    // A collapsible group, open the first time it is shown
+    bool Group(const char* label) { return ImGui::CollapsingHeader(label, ImGuiTreeNodeFlags_DefaultOpen); }
+
+    // The last item's tooltip
+    void Tooltip(const char* text) {
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", text);
+    }
+
+    // A 0-1 factor slider; true if it changed
+    bool Factor(const char* label, float* value, const char* tooltip) {
+        const bool changed = ImGui::SliderFloat(label, value, 0.f, 1.f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+        Tooltip(tooltip);
+        return changed;
+    }
 }
 
 void MaterialsPanel::Draw() {
@@ -43,7 +59,7 @@ void MaterialsPanel::DrawList() {
     // The selected material may have been deleted
     if (m_selected.IsValid() && !m_assetDatabase->Find(m_selected)) m_selected = INVALID_ASSET;
 
-    const float listHeight = std::max(120.f * nox::editor::GetDpiScale(), ImGui::GetContentRegionAvail().y * 0.4f);
+    const float listHeight = std::max(120.f * nox::editor::GetDpiScale(), ImGui::GetContentRegionAvail().y * 0.3f);
     // `true` = bordered: ImGui guarantees it equals ImGuiChildFlags_Border(s) in every version
     ImGui::BeginChild("material_list", {0.f, listHeight}, true);
     if (materials.empty()) ImGui::TextDisabled("No material assets. New ones are created in the Content Browser.");
@@ -69,6 +85,57 @@ void MaterialsPanel::DrawList() {
     ImGui::EndChild();
 }
 
+bool MaterialsPanel::DrawTextureSlot(const uint32_t slot, MaterialData& edited, const bool readOnly) {
+    const MaterialFields::TextureSlot& info    = MaterialFields::kTextureSlots[slot];
+    AssetID&                           texture = MaterialFields::Texture(edited, slot);
+    bool                               changed = false;
+
+    ImGui::PushID(static_cast<int>(slot));
+    const char*       none      = "(none)";
+    const std::string preview   = texture.IsValid() ? TextureName(texture) : std::string(none);
+    const bool        comboOpen = ImGui::BeginCombo(info.label, preview.c_str());
+    if (!comboOpen) Tooltip(info.tooltip);
+
+    // A texture dropped from the Content Browser. Only on the closed combo (an
+    // open one has already begun its popup window), and only when editable.
+    if (!comboOpen && !readOnly) {
+        AssetDragPayload drop;
+        AssetID          dropped;
+        if (PanelUtils::AssetDropTarget(
+                [](const AssetDragPayload& p) { return AssetDragDrop::AcceptsField(p, AssetType::Texture, nullptr); },
+                &drop) &&
+            AssetDragDrop::AcceptsField(drop, AssetType::Texture, &dropped)) {
+            texture = dropped;
+            changed = true;
+        }
+    }
+
+    if (comboOpen) {
+        if (ImGui::Selectable(none, !texture.IsValid())) {
+            texture = INVALID_ASSET;
+            changed = true;
+        }
+        std::vector<const AssetRecord*> textures;
+        m_assetDatabase->ForEach(AssetType::Texture, [&](const AssetRecord& r) { textures.push_back(&r); });
+        std::sort(textures.begin(), textures.end(),
+                  [](const AssetRecord* a, const AssetRecord* b) { return a->sourcePath < b->sourcePath; });
+        for (size_t i = 0; i < textures.size(); ++i) {
+            ImGui::PushID(static_cast<int>(i)); // two assets may share a file name
+            if (ImGui::Selectable(AssetDatabase::DisplayName(*textures[i]).c_str(), textures[i]->id == texture)) {
+                texture = textures[i]->id;
+                changed = true;
+            }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", textures[i]->sourcePath.c_str());
+            ImGui::PopID();
+        }
+        ImGui::EndCombo();
+    }
+    if (texture.IsValid() && !m_assetDatabase->Find(texture))
+        ImGui::TextColored(kWarningColor, "The texture asset no longer exists - the slot's default is used");
+    ImGui::PopID();
+    return changed;
+}
+
 void MaterialsPanel::DrawDetails() {
     const AssetRecord* record = m_selected.IsValid() ? m_assetDatabase->Find(m_selected) : nullptr;
     if (!record) {
@@ -86,85 +153,13 @@ void MaterialsPanel::DrawDetails() {
         return;
     }
 
-    const bool readOnly = !m_editor->IsEditable();
-    MaterialData edited = *loaded;
-    bool         changed = false;
+    const bool   readOnly = !m_editor->IsEditable();
+    MaterialData edited   = *loaded;
+    bool         changed  = false;
 
-    ImGui::BeginDisabled(readOnly);
-
-    // ── Texture: any texture asset ─────────────────────────────────────────
-    const char* none    = "(none)";
-    const std::string preview = edited.texture.IsValid() ? TextureName(edited.texture) : std::string(none);
-    const bool comboOpen = ImGui::BeginCombo("Texture", preview.c_str());
-
-    // A texture dropped from the Content Browser. Only on the closed combo (an
-    // open one has already begun its popup window), and only when editable.
-    if (!comboOpen && !readOnly) {
-        AssetDragPayload drop;
-        AssetID          dropped;
-        if (PanelUtils::AssetDropTarget(
-                [](const AssetDragPayload& p) { return AssetDragDrop::AcceptsField(p, AssetType::Texture, nullptr); },
-                &drop) &&
-            AssetDragDrop::AcceptsField(drop, AssetType::Texture, &dropped)) {
-            edited.texture = dropped;
-            changed        = true;
-        }
-    }
-
-    if (comboOpen) {
-        if (ImGui::Selectable(none, !edited.texture.IsValid())) {
-            edited.texture = INVALID_ASSET;
-            changed        = true;
-        }
-        std::vector<const AssetRecord*> textures;
-        m_assetDatabase->ForEach(AssetType::Texture, [&](const AssetRecord& r) { textures.push_back(&r); });
-        std::sort(textures.begin(), textures.end(),
-                  [](const AssetRecord* a, const AssetRecord* b) { return a->sourcePath < b->sourcePath; });
-        for (size_t i = 0; i < textures.size(); ++i) {
-            ImGui::PushID(static_cast<int>(i)); // two assets may share a file name
-            if (ImGui::Selectable(AssetDatabase::DisplayName(*textures[i]).c_str(), textures[i]->id == edited.texture)) {
-                edited.texture = textures[i]->id;
-                changed        = true;
-            }
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", textures[i]->sourcePath.c_str());
-            ImGui::PopID();
-        }
-        ImGui::EndCombo();
-    }
-    if (edited.texture.IsValid() && !m_assetDatabase->Find(edited.texture))
-        ImGui::TextColored(kWarningColor, "The texture asset no longer exists - drawn untextured");
-
-    // ── Tint ───────────────────────────────────────────────────────────────
-    float rgba[4];
-    PanelUtils::UnpackTint(edited.tint, rgba);
-    if (ImGui::ColorEdit4("Tint", rgba)) {
-        edited.tint = PanelUtils::PackTint(rgba);
-        changed     = true;
-    }
-    ImGui::EndDisabled();
-
-    // A refused edit (a reload is pending) is simply sent again next frame.
-    // Through the commands it is an undo step; a drag is one step.
-    if (changed) {
-        if (m_commands) {
-            if (const ImGuiID active = ImGui::GetActiveID(); active != 0) {
-                m_commands->BeginMerge(active);
-                m_mergeId = active;
-            }
-            m_commands->EditMaterial(m_selected, edited, AssetDatabase::DisplayName(*record));
-        } else {
-            m_editor->Edit(m_selected, edited);
-        }
-    }
-    if (m_mergeId != 0 && ImGui::GetActiveID() != m_mergeId) {
-        if (m_commands) m_commands->EndMerge();
-        m_mergeId = 0;
-    }
-
-    // ── Save / Revert and what state it is in ──────────────────────────────
+    // ── Save / Revert and what state it is in (above the fields: always visible)
     const bool dirty  = m_editor->IsDirty(m_selected);
     const bool saving = m_editor->IsSaving(m_selected);
-    ImGui::Dummy({0.f, 4.f * nox::editor::GetDpiScale()});
 
     ImGui::BeginDisabled(readOnly || !dirty);
     if (ImGui::Button("Save")) m_editor->Save(m_selected);
@@ -183,6 +178,97 @@ void MaterialsPanel::DrawDetails() {
         ImGui::TextColored(kWarningColor,
                            "The file changed on disk. Save overwrites it with your edits; Revert loads the disk version.");
         ImGui::PopTextWrapPos();
+    }
+    ImGui::Dummy({0.f, 4.f * nox::editor::GetDpiScale()});
+
+    // ── The fields, in groups ──────────────────────────────────────────────
+    ImGui::BeginChild("material_fields");
+    ImGui::BeginDisabled(readOnly);
+
+    if (Group("Base Colour")) {
+        changed |= DrawTextureSlot(0, edited, readOnly);
+        float rgba[4];
+        PanelUtils::UnpackTint(edited.tint, rgba);
+        if (ImGui::ColorEdit4("Tint", rgba, ImGuiColorEditFlags_AlphaPreviewHalf)) {
+            edited.tint = PanelUtils::PackTint(rgba);
+            changed     = true;
+        }
+        Tooltip("Base colour, multiplied with the texture. Alpha is the material's alpha (used by Mask).");
+    }
+
+    if (Group("Surface")) {
+        changed |= DrawTextureSlot(1, edited, readOnly);
+        changed |= Factor("Metallic", &edited.metallic, "0 = dielectric (plastic, stone), 1 = metal.");
+        changed |= Factor("Roughness", &edited.roughness, "0 = mirror-smooth, 1 = fully rough.");
+    }
+
+    if (Group("Normal")) {
+        changed |= DrawTextureSlot(2, edited, readOnly);
+        if (ImGui::SliderFloat("Normal Strength", &edited.normalStrength, 0.f, 2.f, "%.3f")) changed = true;
+        Tooltip("Scales the normal map's bumps; 0 = flat. Ctrl+click to type a value above 2.");
+    }
+
+    if (Group("Occlusion")) {
+        changed |= DrawTextureSlot(3, edited, readOnly);
+        changed |= Factor("Occlusion Strength", &edited.occlusionStrength,
+                          "How much the occlusion texture darkens ambient light; 0 = none.");
+    }
+
+    if (Group("Emission")) {
+        changed |= DrawTextureSlot(4, edited, readOnly);
+        float rgba[4];
+        PanelUtils::UnpackTint(edited.emissive, rgba);
+        if (ImGui::ColorEdit3("Emissive Colour", rgba)) {
+            rgba[3]         = 1.f; // alpha is unused; keep it opaque
+            edited.emissive = PanelUtils::PackTint(rgba);
+            changed         = true;
+        }
+        if (ImGui::DragFloat("Emissive Intensity", &edited.emissiveIntensity, 0.05f, 0.f,
+                             MaterialFields::kMaxEmissiveIntensity, "%.2f", ImGuiSliderFlags_AlwaysClamp))
+            changed = true;
+        Tooltip("Light the surface gives off, in the same units as light intensity; 0 = none.");
+    }
+
+    if (Group("Alpha")) {
+        if (ImGui::BeginCombo("Alpha Mode", MaterialFields::AlphaModeLabel(edited.alphaMode))) {
+            for (uint32_t i = 0; i < MATERIAL_ALPHA_MODE_COUNT; ++i) {
+                const auto mode = static_cast<MaterialAlphaMode>(i);
+                if (ImGui::Selectable(MaterialFields::AlphaModeLabel(mode), mode == edited.alphaMode) &&
+                    mode != edited.alphaMode) {
+                    edited.alphaMode = mode;
+                    changed          = true;
+                }
+            }
+            ImGui::EndCombo();
+        }
+        Tooltip("Opaque ignores alpha. Mask cuts away pixels whose alpha is below the cutoff (foliage, fences).");
+        if (edited.alphaMode == MaterialAlphaMode::Mask)
+            changed |= Factor("Alpha Cutoff", &edited.alphaCutoff, "Pixels with alpha below this are not drawn.");
+    }
+
+    ImGui::EndDisabled();
+    ImGui::EndChild();
+
+    // Typed values (Ctrl+click) are not clamped by ImGui: keep the material
+    // valid, or the editor would refuse the edit
+    if (changed) MaterialFields::Clamp(edited);
+
+    // A refused edit (a reload is pending) is simply sent again next frame.
+    // Through the commands it is an undo step; a drag is one step.
+    if (changed) {
+        if (m_commands) {
+            if (const ImGuiID active = ImGui::GetActiveID(); active != 0) {
+                m_commands->BeginMerge(active);
+                m_mergeId = active;
+            }
+            m_commands->EditMaterial(m_selected, edited, AssetDatabase::DisplayName(*record));
+        } else {
+            m_editor->Edit(m_selected, edited);
+        }
+    }
+    if (m_mergeId != 0 && ImGui::GetActiveID() != m_mergeId) {
+        if (m_commands) m_commands->EndMerge();
+        m_mergeId = 0;
     }
 }
 
