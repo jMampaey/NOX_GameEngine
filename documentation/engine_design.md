@@ -478,7 +478,7 @@ with a warning. Collider sizes come from the component, not the entity's scale.
 |---|---|
 | **Scene** view | Editor camera, picking, gizmos, selection outline, billboards and light / camera gizmos, debug draw, Play toolbar |
 | **Game** view | The scene through its primary camera; takes game input while playing |
-| **Scene Tree** | Hierarchy; create, rename, duplicate, delete, reparent; drop target for meshes and materials |
+| **Scene Tree** | Hierarchy and the editor's [selection](#selection); create, rename, duplicate, delete, drag to reparent; drop target for meshes and materials |
 | **Inspector** | Every component, drawn generically from reflection; Add Component; lockable |
 | **Content Browser** | Browse, create, rename, move, delete and import assets and scenes; drag source |
 | **Assets** | Flat asset list, Recook All, Clean Orphaned Files, watcher warnings |
@@ -489,8 +489,8 @@ with a warning. Collider sizes come from the component, not the entity's scale.
 The editor's `main.cpp` is "host + UI": module lifetime comes from `EngineHost`, and
 everything else is panels and editor systems. Editor logic that can be tested without
 ImGui lives in plain classes (`SceneEdit`, `ComponentEdit`, `ContentBrowserModel`,
-`Picking`, `MaterialEditor`, `UndoStack`, `EditorIcons`, `Billboards`, `Gizmos`, ...);
-panels only draw and forward actions.
+`Picking`, `Selection`, `GroupTransform`, `MaterialEditor`, `UndoStack`, `EditorIcons`,
+`Billboards`, `Gizmos`, ...); panels only draw and forward actions.
 
 **Views render only when seen.** The main loop renders the Scene view only while
 its panel is open and not a hidden tab (`SceneViewPanel::IsVisible`), and the Game
@@ -542,25 +542,75 @@ Ctrl+Shift+Z). The Edit menu names the step: *Undo Move "Box"*.
 - **All edits go through `EditorCommands`.** No panel calls an `IScene` setter or
   `MaterialEditor` for an edit.
 - **A few generic commands** cover everything through reflection: set / add / remove
-  component, create / delete subtree, edit material, and composite (several as one
-  step). New component types need nothing.
+  component, create / delete subtree, reparent, edit material, and composite (several
+  as one step). New component types need nothing.
 - **Commands store plain data:** entity UUIDs and bytes, never an `EntityID` or a
   pointer. A delete keeps the subtree as text and restores it with the same UUIDs, so
   earlier commands on those entities still work.
+- **Several entities, one step:** `DeleteSubtrees`, `DuplicateAll` and `Reparent` take
+  a list, drop entries whose ancestor is also in it, and record one composite step. A
+  multi-delete records its subtrees from the last sibling place to the first, so the
+  undo (which runs the other way) puts each back at a place that already exists. A
+  reparent keeps world transforms and stores, for every parent involved, its children's
+  order before and after, so undo and redo restore the hierarchy exactly.
 - **Merging:** a drag (slider, gizmo) is one step; a drag that ends where it started
   records nothing.
 - **One global history** for scene and material edits, limited to 200 steps or 64 MB.
   A new edit after an undo drops the redo list. New, Open and scene reloads clear it.
 - **A step whose target is gone** (an asset deleted meanwhile) fails cleanly with a
   Warning toast and is dropped.
-- **Not undo steps:** settings edits, material Save / Revert, and Content Browser file
-  operations.
+- **Not undo steps:** selecting, settings edits, material Save / Revert, and Content
+  Browser file operations.
 
 To make a new kind of edit undoable: if it's a component value, call
 `EditorCommands::SetComponent` (or `RecordComponentEdit` if the value was already
-written); if it creates entities, `RecordCreated`; for drags, `BeginMerge` /
-`EndMerge`. Anything else gets its own `ICommand` that stores UUIDs and bytes and
-returns false when its target is gone.
+written, `RecordComponentEdits` for several entities at once); if it creates entities,
+`RecordCreated`; for drags, `BeginMerge` / `EndMerge`. Anything else gets its own
+`ICommand` that stores UUIDs and bytes and returns false when its target is gone.
+
+### Selection
+
+The editor has one selection of any number of entities, shared by the Scene Tree, the
+Scene view and the Inspector.
+
+| Decision | Choice | Why / rejected |
+|---|---|---|
+| Model | `Selection` (`editor/src/scene/selection.hpp`, no ImGui): an ordered list of `EntityID`s plus a **primary**, the entity clicked last. Owned by the Scene Tree (`SceneTreePanel::GetSelection`); the Scene view reads it through `getSelection`. `GetSelected()` / `getSelected` return the primary. | `EntityID`s, not UUIDs: Play / Stop, opening a scene and undo of a delete already clear or rebuild the selection. Owned by the tree rather than `EditorUI` so every existing `SetSelected` call kept working. |
+| Clicks | Click: only that entity. Ctrl+click: toggle it (tree and viewport). Shift+click: in the tree the rows between the primary and the clicked one, in visible order; in the viewport add it. Ctrl+A: everything; Escape: nothing (Scene Tree focused). A plain click on empty space clears; with Ctrl or Shift held it keeps the selection. | Unity / Unreal conventions. |
+| Viewport picking | A plain click drills down a hierarchy from the primary (root first, one level per click; Alt: the hit itself). With Ctrl or Shift held there is no drilling: the click adds or toggles the root (Alt: the hit). | Drilling from the primary while building a selection would toggle children of the wrong entity. |
+| Hierarchy | Operations act on the **top-most** selected entities: a child whose ancestor is also selected is deleted, copied, moved and reparented with its parent, not twice. | |
+| Inspector | Shows the primary, with "N entities selected" above it. | Editing a field on every selected entity at once is a backlog item. |
+| Overlays | One outline for every selected entity and its children; every selected billboard in the accent colour; every selected light / camera shows its shape. | |
+| Commands | Delete, Duplicate and drag-to-reparent work on the whole selection, each one undo step. Right-clicking an unselected row acts on that row only. Duplicate selects the copies. | |
+| Stale entries | Entities that no longer exist are dropped every frame (`Selection::Prune` in the Scene Tree's `Tick`, and right after a Delete or an undo / redo); if the primary goes, the last remaining entry becomes primary. | |
+
+**Scene Tree clicks are tracked by hand** (press on a row, release on the same row
+without dragging), not with `IsItemDeactivated`: ImGui's `TreeNode` refuses a click on
+its label while Ctrl, Shift or Alt is held, so the item never activates. Pressing and
+dragging a row still starts an entity drag (to an Inspector field, or onto another row
+to reparent).
+
+**Reparenting in the tree:** drop a row on another row to move it, and the rest of the
+selection if it is selected, under that entity; drop it on empty space to make it a
+root. World transforms are kept (Unity, Unreal), the moved entities become the new
+parent's last children, and a drop into its own subtree does nothing. The window-wide
+drop target loses to a row's because ImGui gives a drop to the smallest target under
+the mouse.
+
+**Group gizmo:** with two or more top-most entities selected, the gizmo moves, rotates
+and scales them as a group (`GroupTransform`, `editor/src/scene/group_transform.hpp`):
+
+| Decision | Choice | Why / rejected |
+|---|---|---|
+| Pivot | The average of the top-most selected entities' world positions. With one entity selected, that entity (the single-entity path is unchanged). | Primary as pivot rejected: the handle sits on one corner of the group. Bounds centre rejected: lights and empties have no bounds. |
+| Axes | World mode: world axes. Local mode: the primary's rotation, scale removed. Scale is always along the pivot's axes. | |
+| Applying a drag | ImGuizmo edits a virtual pivot matrix. Its change `delta = inverse(startPivot) * currentPivot` (row vectors) is applied to every entity's world matrix **as captured when the drag started**, and turned back into a local transform under its parent with `Math::DecomposeTRS`. A move writes positions; a rotate positions and rotations; a scale positions and scales. | Accumulating each frame's change rejected: float error drifts over a long drag. |
+| Pivot during a drag | Fixed where the drag started; between drags it follows the group. | |
+| Undo | The whole drag is one step: every entity's `nox.Transform` from before the drag, recorded on release with `EditorCommands::RecordComponentEdits` ("Move 3 entities"). A value that fails `Validate` puts the whole drag back. | |
+
+A group in World mode containing rotated entities can't be scaled exactly: the result
+would need shear, which a TRS transform can't hold (the same limit as a child of a
+rotated, non-uniformly scaled parent).
 
 ### Scene view tools
 
@@ -570,15 +620,17 @@ returns false when its target is gone.
 - **Picking:** a click (not a drag) first tests the billboard icons
   ([Billboards and gizmos](#billboards-and-gizmos)); a hit selects that entity itself.
   Otherwise it casts a ray through the letterboxed image and tests each mesh's bounds
-  in the entity's local space, so rotated and scaled boxes are exact. Empty space
-  clears the selection.
+  in the entity's local space, so rotated and scaled boxes are exact. Ctrl and Shift
+  build a multi-selection ([Selection](#selection)); a plain click on empty space
+  clears it.
 - **Gizmos (ImGuizmo):** W / E / R for move, rotate, scale; World / Local toggle; hold
   Ctrl to snap (steps in Preferences). ImGuizmo assumes a right-handed view, so the
   view and projection are mirrored around Z before they're passed in. The result is
   turned back into local values with `Math::DecomposeTRS`. A parent with rotation and
   non-uniform scale gives a sheared world matrix whose shear is lost (as in most engines).
-- **Selection outline:** the selected entity and its children, drawn in the Scene
-  view only (see Rendering).
+  Several selected entities get one gizmo at their centre ([Selection](#selection)).
+- **Selection outline:** every selected entity and its children, in one outline, drawn
+  in the Scene view only (see Rendering).
 - **Billboards and light / camera gizmos:** icons for mesh-less entities and wireframe
   shapes for lights and cameras, Scene view only
   ([Billboards and gizmos](#billboards-and-gizmos)).
@@ -591,8 +643,8 @@ returns false when its target is gone.
 
 Lights, cameras and other entities without a mesh would be invisible in the Scene
 view. They get a camera-facing **icon** (a billboard) that can be clicked, and the
-selected light or camera shows its **shape**. None of it is drawn in the Game view or
-`nox_game.exe`: the Scene view draws it as editor overlays, and nothing else calls
+selected lights and cameras show their **shape**. None of it is drawn in the Game view
+or `nox_game.exe`: the Scene view draws it as editor overlays, and nothing else calls
 it.
 
 | Decision | Choice | Why / rejected |
@@ -601,9 +653,9 @@ it.
 | Icon texture | The editor bakes the Lucide glyphs components use into one RGBA atlas with `stb_truetype` and uploads it linear. | Reuses the editor's icon set; `lucide.ttf` stays out of the renderer. |
 | Which entities | No `nox.Mesh` (a mesh is visible already) and at least one component besides `nox.Transform`. A plain empty gets no icon, like Unreal. | |
 | Which icon | The Scene Tree's: `EditorIcons::ForEntity`, so cameras and lights come first. | |
-| Look | 32 px at 100% scaling × the DPI scale, white, the selected entity's in the accent colour. Faded (alpha 0.35) where it is behind geometry, like the selection outline. | |
+| Look | 32 px at 100% scaling × the DPI scale, white, every selected entity's in the accent colour. Faded (alpha 0.35) where it is behind geometry, like the selection outline. | |
 | Picking | Before mesh bounds: the drawn square under the cursor, nearest to the camera wins, and it selects the entity itself (no drill-down: the icon names one entity). Hidden categories can't be picked. | GPU ID-buffer picking stays an open item; it would replace the rect test. |
-| Shapes | Directional light: a 2 m arrow along the direction the light travels. Point light: its range as a wire sphere (three circles). Camera: its frustum at its field of view, to 3 m or its far plane, at 16:9, with a triangle on top for "up". The selection's shapes always; every light's (dimmer) with *Always Show Light Ranges*. | Drawn with `IRenderer::DrawDebugLines` directly, not through `IDebugDraw`'s queue, so the Game view's Debug toggle never shows them. |
+| Shapes | Directional light: a 2 m arrow along the direction the light travels. Point light: its range as a wire sphere (three circles). Camera: its frustum at its field of view, to 3 m or its far plane, at 16:9, with a triangle on top for "up". Every selected entity's shapes always; every other light's (dimmer) with *Always Show Light Ranges*. | Drawn with `IRenderer::DrawDebugLines` directly, not through `IDebugDraw`'s queue, so the Game view's Debug toggle never shows them. |
 
 **Code** (`editor/src/scene/`, all unit-tested without ImGui or a GPU):
 
@@ -617,9 +669,9 @@ it.
     debug text have their own copies.
 - `billboards`: `Classify` (qualifies? which icon, which category: Camera wins over
   Light over Other), `Collect` (every shown entity at its world position, in
-  `EntityID` order), `ToRendererItems`, and picking (`ProjectToPixel`, `PickAt`).
-  Picking uses the same projection and whole-pixel snapping as the shader, so what you
-  see is exactly what you can click.
+  `EntityID` order), `ToRendererItems` (one selected entity or a list), and picking
+  (`ProjectToPixel`, `PickAt`). Picking uses the same projection and whole-pixel
+  snapping as the shader, so what you see is exactly what you can click.
 - `gizmo_shapes` (shape, per-entity lookup, lines), with the shapes themselves in
   `light_gizmos` and `camera_gizmos`.
 
@@ -657,7 +709,7 @@ preferences. Size and opacity are in Preferences.
 | Drop target | Accepts | Result |
 |---|---|---|
 | Inspector asset field | Exactly one asset of the field's type | Sets the field (an undo step) |
-| Scene view, empty space | Meshes | One entity per mesh, at the cursor's hit point, the ground plane, or in front of the camera |
+| Scene view, empty space | Meshes | One entity per mesh, at the cursor's hit point, the ground plane, or in front of the camera; all of them selected |
 | Scene view, entity under the cursor | One material | Assigns it |
 | Scene Tree entity | One mesh or one material | Assigns it |
 | Materials panel texture slot | One texture | Sets the texture |
@@ -1059,6 +1111,9 @@ A mask-and-edge technique with a constant pixel width at any distance:
 2. **Edge pass:** a full-screen triangle; every pixel outside the silhouette searches a
    disc for it and draws the outline, dimmed where the selection is hidden.
 
+The editor passes every selected entity's meshes in one `DrawOutline` call
+(`SelectionOutline`, each entity once), so a multi-selection is one outline.
+
 ### Debug text
 
 `IRenderer::DrawDebugText(anchor, text, color, depthTest)` draws one line of text at a
@@ -1202,6 +1257,14 @@ Tests are grouped by what they test: `core/`, `modules/`, `resources/`, `assets/
 `systems/`, `soak/`, plus `support/` for shared helpers. Tests link the OBJECT libraries
 directly; tests of a module load its real DLL, the same way the hosts do.
 `engine.tests` depends on every DLL it loads, so a stale DLL can't give garbage results.
+
+**Test files are picked up automatically** (`file(GLOB ... CONFIGURE_DEPENDS)`, like the
+editor's sources): every `.cpp` in the unit-test folders goes into `engine.tests` and
+every `.cpp` in `soak/` into `engine.soak`, so a new test file needs no CMake edit. The
+code under test that lives outside `tests/` (pure-logic editor files, CPU-only renderer
+files) stays a hand-written list in `tests/CMakeLists.txt`: most editor files need
+ImGui, ImGuizmo or D3D12, which the tests don't link. A new pure-logic file with tests
+gets one line there.
 
 ### Rules
 

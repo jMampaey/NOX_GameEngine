@@ -11,6 +11,7 @@
 #include "editor_theme.hpp"
 #include "component_registry.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <string>
 
@@ -202,10 +203,15 @@ void SceneViewPanel::HandlePicking(const ImVec2& imageMin, const ImVec2& imageSi
     };
 
     // Root first, each further click one level deeper; Alt+click picks the
-    // hit itself (Picking::SelectInHierarchy)
+    // hit itself (Picking::SelectInHierarchy). With Ctrl or Shift held
+    // (Multi-select) there is no drilling down from the primary: the click
+    // adds or toggles the root, so Ctrl+clicking a second object under the
+    // primary's parent toggles that object's root rather than a child
+    const ImGuiIO& io       = ImGui::GetIO();
+    const bool     building = io.KeyCtrl || io.KeyShift;
     const EntityID hit      = Picking::PickEntity(m_scene, ray, bounds);
-    const EntityID selected = getSelected ? getSelected() : INVALID_ENTITY;
-    onEntityPicked(Picking::SelectInHierarchy(m_scene, hit, selected, ImGui::GetIO().KeyAlt));
+    const EntityID selected = building ? INVALID_ENTITY : (getSelected ? getSelected() : INVALID_ENTITY);
+    onEntityPicked(Picking::SelectInHierarchy(m_scene, hit, selected, io.KeyAlt));
 }
 
 EntityID SceneViewPanel::PickBillboard(const ImVec2& imageMin, const ImVec2& imageSize) const {
@@ -329,7 +335,17 @@ void SceneViewPanel::HandleAssetDrop(const ImVec2& imageMin, const ImVec2& image
 void SceneViewPanel::DrawGizmo(const ImVec2& imageMin, const ImVec2& imageSize) {
     const bool flying = m_mouseCapture.IsActive();
 
-    // Handles for the selection, with the matrices the view was rendered with
+    // Several top-most entities selected: one gizmo for the whole group, at
+    // their average position (Multi-select, step 5)
+    if (const std::vector<EntityID> group = GroupTransform::TopMost(m_scene, SelectedEntities()); group.size() > 1) {
+        DrawGroupGizmo(group, imageMin, imageSize);
+        if (m_hovered && !flying) gizmo.HandleShortcuts();
+        return;
+    }
+    // A group drag can't outlive its group (the selection changed under it)
+    m_groupDragging = false;
+
+    // Handles for the selected entity, with the matrices the view was rendered with
     if (const EntityID selected = getSelected ? getSelected() : INVALID_ENTITY; selected != INVALID_ENTITY) {
         const float aspect = imageSize.y > 0.f ? imageSize.x / imageSize.y : 1.f;
         gizmo.SetEnabled(!flying); // no handle grabs while flying
@@ -369,16 +385,58 @@ void SceneViewPanel::DrawGizmo(const ImVec2& imageMin, const ImVec2& imageSize) 
     if (m_hovered && !flying) gizmo.HandleShortcuts();
 }
 
+void SceneViewPanel::DrawGroupGizmo(const std::vector<EntityID>& group, const ImVec2& imageMin,
+                                    const ImVec2& imageSize) {
+    const bool flying = m_mouseCapture.IsActive();
+    gizmo.SetEnabled(!flying);
+
+    // Before a drag: every entity's transform, so the whole drag can be
+    // recorded as one undo step when it ends
+    const ComponentInfo* transform = m_commands ? m_commands->FindInfo("nox.Transform") : nullptr;
+    if (!m_groupDragging) {
+        m_groupBefore.clear();
+        if (transform)
+            for (const EntityID entity : group) m_groupBefore.push_back({entity, m_commands->CaptureComponent(entity, *transform)});
+    }
+
+    const float    aspect  = imageSize.y > 0.f ? imageSize.x / imageSize.y : 1.f;
+    const EntityID primary = getSelected ? getSelected() : INVALID_ENTITY;
+    if (gizmo.ManipulateGroup(m_scene, group, primary, camera.GetViewMatrix(), EditorCamera::GetProjMatrix(aspect),
+                              imageMin, imageSize))
+        if (onTransformEdited)
+            for (const EntityID entity : group) onTransformEdited(entity); // dirty, physics bodies while playing
+
+    // Released: the drag becomes one step ("Move 3 entities")
+    const bool dragging = SceneGizmo::IsUsing();
+    if (m_groupDragging && !dragging && transform) {
+        const char* verb = gizmo.GetOperation() == SceneGizmo::Operation::Rotate ? "Rotate"
+                         : gizmo.GetOperation() == SceneGizmo::Operation::Scale  ? "Scale"
+                                                                                 : "Move";
+        m_commands->RecordComponentEdits(m_groupBefore, *transform,
+                                         std::string(verb) + " " + std::to_string(group.size()) + " entities");
+        m_groupBefore.clear();
+    }
+    m_groupDragging = dragging;
+}
+
+const std::vector<EntityID>& SceneViewPanel::SelectedEntities() const {
+    if (getSelection) return getSelection();
+    m_singleSelection.clear();
+    if (getSelected)
+        if (const EntityID selected = getSelected(); selected != INVALID_ENTITY) m_singleSelection.push_back(selected);
+    return m_singleSelection;
+}
+
 void SceneViewPanel::DrawSceneOverlays() const {
     if (!m_renderer || !m_scene) return;
 
-    const EntityID selected = getSelected ? getSelected() : INVALID_ENTITY;
-    if (selected != INVALID_ENTITY && m_meshes) {
+    // Every selected entity and its children, in one outline (Multi-select)
+    if (const std::vector<EntityID>& selection = SelectedEntities(); !selection.empty() && m_meshes) {
         OutlineStyle style = outlineStyle;
         style.widthPixels *= nox::editor::GetDpiScale();
 
         SelectionOutline::Draw(
-            m_scene, [this](const AssetID& mesh) { return m_meshes->Get(mesh); }, m_renderer, selected, style);
+            m_scene, [this](const AssetID& mesh) { return m_meshes->Get(mesh); }, m_renderer, selection, style);
     }
 
     // Then the shapes, and the icons last: an icon stays readable on top of a
@@ -392,8 +450,10 @@ void SceneViewPanel::DrawGizmoShapes() const {
     m_gizmoSelectedLines.clear();
     m_gizmoOtherLines.clear();
 
-    const EntityID selected = getSelected ? getSelected() : INVALID_ENTITY;
-    if (selected != INVALID_ENTITY) {
+    // Every selected light and camera shows its shape (Multi-select)
+    const std::vector<EntityID>& selection = SelectedEntities();
+    for (const EntityID selected : selection) {
+        if (selected == INVALID_ENTITY) continue;
         Gizmos::ShapesFor(m_scene, selected, m_gizmoShapes, m_gameViewAspect);
         for (const nox::editor::GizmoShape& shape : m_gizmoShapes) Gizmos::AppendLines(shape, m_gizmoSelectedLines);
     }
@@ -405,7 +465,7 @@ void SceneViewPanel::DrawGizmoShapes() const {
                                    : m_scene->GetAllEntities(m_gizmoEntities.data(),
                                                              static_cast<uint32_t>(m_gizmoEntities.size())));
         for (const EntityID entity : m_gizmoEntities) {
-            if (entity == selected) continue;
+            if (std::find(selection.begin(), selection.end(), entity) != selection.end()) continue;
             Gizmos::ShapesFor(m_scene, entity, m_gizmoShapes, m_gameViewAspect);
             for (const nox::editor::GizmoShape& shape : m_gizmoShapes)
                 if (Gizmos::IsLight(shape)) Gizmos::AppendLines(shape, m_gizmoOtherLines);
@@ -430,8 +490,8 @@ void SceneViewPanel::DrawBillboards() const {
     nox::editor::Billboards::Collect(m_scene, UserSettings::BillboardFilterFrom(BillboardSettings()), m_billboards);
     if (m_billboards.empty()) return;
 
-    const EntityID selected = getSelected ? getSelected() : INVALID_ENTITY;
-    nox::editor::Billboards::ToRendererItems(m_billboards, m_iconAtlas, m_iconAtlas.CellPixels(), selected,
+    // Every selected entity's icon in the accent colour (Multi-select)
+    nox::editor::Billboards::ToRendererItems(m_billboards, m_iconAtlas, m_iconAtlas.CellPixels(), SelectedEntities(),
                                              m_billboardItems);
     if (m_billboardItems.empty()) return;
 

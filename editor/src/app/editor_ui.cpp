@@ -446,14 +446,19 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
         {"Reset Layout", "Dock every panel back where it starts on a fresh install, and reopen the default panels",
          "Put every panel back in the default layout?\nYour current layout is replaced.", [this] { ResetLayout(); }});
 
-    // Clicking in the Scene view selects like clicking in the Scene Tree;
-    // a click on empty space clears the selection
-    sceneView.onEntityPicked = [this](const EntityID entity) { sceneTree.SetSelected(entity); };
+    // Clicking in the Scene view selects like clicking in the Scene Tree
+    // (Multi-select): Ctrl toggles, Shift adds, a plain click on empty space
+    // clears. The tree reveals the primary.
+    sceneView.onEntityPicked = [this](const EntityID entity) {
+        const ImGuiIO& pickIo = ImGui::GetIO();
+        sceneTree.GetSelection().Click(entity, pickIo.KeyCtrl, pickIo.KeyShift);
+        sceneTree.RevealPrimary();
+    };
 
-    // Meshes dropped from the Content Browser became entities: select the
-    // last one (the selection is a single entity) and mark the scene dirty
+    // Meshes dropped from the Content Browser became entities: select all of
+    // them (the last one is primary) and mark the scene dirty
     sceneView.onEntitiesCreated = [this](const std::vector<EntityID>& created) {
-        sceneTree.SetSelected(created.back());
+        sceneTree.SelectAll(created);
         if (m_document) m_document->MarkDirty();
     };
 
@@ -466,10 +471,15 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
     // Double-clicking a material tile edits it in the Materials panel
     contentBrowser.onOpenMaterial = [this](const AssetID id) { materials.Select(id); };
 
-    // The gizmo edits the Scene Tree's selection, with the same follow-up as
+    // The gizmo edits the selection's primary, with the same follow-up as
     // an Inspector transform edit: mark the scene dirty, and while playing
     // move the entity's physics body along
     sceneView.getSelected       = [this] { return sceneTree.GetSelected(); };
+    // ...and the outline, billboard tint and light / camera shapes cover the
+    // whole selection (Multi-select, step 3)
+    sceneView.getSelection = [this]() -> const std::vector<EntityID>& {
+        return sceneTree.GetSelection().Entities();
+    };
     sceneView.onTransformEdited = [this](const EntityID entity) {
         if (m_play) m_play->OnTransformEdited(entity);
         if (m_document) m_document->MarkDirty();
@@ -1113,10 +1123,9 @@ void EditorUI::UndoRedo(const bool undo) {
         notifications.Push(ToastType::Warning, undo ? "Could not undo" : "Could not redo",
                            result.label + " - what it changed no longer exists; the step was dropped");
 
-    // An undone create (or redone delete) can take the selection with it
-    if (const EntityID selected = sceneTree.GetSelected();
-        selected != INVALID_ENTITY && m_scene && !m_scene->GetEntityUUID(selected).IsValid())
-        sceneTree.SetSelected(INVALID_ENTITY);
+    // An undone create (or redone delete) can take selected entities with it:
+    // drop them now, before the panels draw (the Scene Tree's Tick also does)
+    sceneTree.GetSelection().Prune(m_scene);
 }
 
 bool EditorUI::HasUnsavedWork() const {

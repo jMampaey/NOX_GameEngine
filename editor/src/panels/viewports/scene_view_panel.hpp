@@ -65,6 +65,8 @@ public:
     // closest mesh bounding box. In a hierarchy the first click selects the
     // root, each further click one level deeper towards the mesh that was
     // hit, and Alt+click the hit mesh itself (Picking::SelectInHierarchy).
+    // With Ctrl or Shift held (Multi-select) there is no drilling down: the
+    // click adds or toggles the root (Alt: the hit itself).
     // Needs the scene and the mesh registry; onEntityPicked receives the
     // entity, or INVALID_ENTITY for a click on empty space.
     void SetScene(IScene* scene) { m_scene = scene; }
@@ -77,7 +79,7 @@ public:
     // material — where the cursor ray hits the scene, else on the ground
     // plane y = 0, else 10 m in front of the camera; several meshes side by
     // side. Refused while playing and for anything that isn't only meshes.
-    // onEntitiesCreated receives them (EditorUI selects one and marks the
+    // onEntitiesCreated receives them (EditorUI selects them and marks the
     // scene dirty).
     std::function<void(const std::vector<EntityID>&)> onEntitiesCreated;
 
@@ -88,12 +90,17 @@ public:
     // (EditorUI selects it and marks the scene dirty). Not while playing.
     std::function<void(EntityID)> onMaterialAssigned;
 
-    // Gizmo: translate / rotate / scale the selected entity in the Scene view.
-    // getSelected returns the current selection; onTransformEdited is called
+    // Gizmo: translate / rotate / scale the selection's primary in the Scene
+    // view. getSelected returns the primary; onTransformEdited is called
     // after every gizmo change (mark the scene dirty, move the physics body
     // while playing) — the same contract as the Inspector's transform fields.
     std::function<EntityID()>     getSelected;
     std::function<void(EntityID)> onTransformEdited;
+
+    // Every selected entity (Multi-select, step 3): the outline, the
+    // billboard tint and the light / camera shapes cover all of them.
+    // Without it, only getSelected's entity counts.
+    std::function<const std::vector<EntityID>&()> getSelection;
 
     // Gizmo drags, material drops and mesh drops go on the undo stack through
     // these (Phase 20): one step per drag or drop. Without them the view still
@@ -142,7 +149,7 @@ public:
     // this view's view mode
     void ApplyCamera() const;
 
-    // Editor-only rendering into the Scene view: the selection outline (the
+    // Editor-only rendering into the Scene view: the selection outline (every
     // selected entity and its children), the light and camera gizmos, then
     // the billboards. Call between
     // BeginView(DEFAULT_VIEW) and EndView, after the scene and before debug lines.
@@ -172,8 +179,13 @@ private:
     // at imageMin / imageSize (the matrices the view was rendered with)
     [[nodiscard]] Ray MouseRay(const ImVec2& imageMin, const ImVec2& imageSize) const;
 
-    // The selected entity's gizmo, its toolbar and W / E / R
+    // The selected entity's gizmo, its toolbar and W / E / R; with several
+    // top-most entities selected, the group's (DrawGroupGizmo)
     void DrawGizmo(const ImVec2& imageMin, const ImVec2& imageSize);
+
+    // One gizmo for several entities at their average position (Multi-select,
+    // step 5). A whole drag is one undo step (RecordComponentEdits on release).
+    void DrawGroupGizmo(const std::vector<EntityID>& group, const ImVec2& imageMin, const ImVec2& imageSize);
 
     // The toolbar's Show dropdown: icon categories and light ranges
     void DrawShowMenu();
@@ -189,6 +201,9 @@ private:
     // Light ranges, light directions and camera frustums (DrawSceneOverlays)
     void DrawGizmoShapes() const;
 
+    // Every selected entity: getSelection's, else getSelected's one
+    [[nodiscard]] const std::vector<EntityID>& SelectedEntities() const;
+
     // The entity whose billboard is under the mouse (nearest to the camera
     // if several overlap), or INVALID_ENTITY. HandlePicking tries this before
     // the mesh bounds
@@ -196,6 +211,11 @@ private:
 
     EditorCommands* m_commands     = nullptr;
     bool            m_gizmoMerging = false; // a gizmo drag's undo merge is open
+
+    // Group gizmo: a drag is under way, and every entity's transform from
+    // before it (recorded as one step when it ends)
+    bool                                         m_groupDragging = false;
+    std::vector<EditorCommands::ComponentBefore> m_groupBefore;
 
     D3D12_CPU_DESCRIPTOR_HANDLE m_offscreenCpu = {};
     D3D12_GPU_DESCRIPTOR_HANDLE m_offscreenSrv = {};
@@ -232,4 +252,6 @@ private:
     mutable std::vector<vec3>                    m_gizmoSelectedLines;
     mutable std::vector<vec3>                    m_gizmoOtherLines;
     mutable std::vector<EntityID>                m_gizmoEntities;
+
+    mutable std::vector<EntityID> m_singleSelection; // SelectedEntities without getSelection
 };
