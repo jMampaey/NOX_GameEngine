@@ -39,30 +39,35 @@ bool CookTexture(const char* src, AssetID id, const char* dst, TextureUsage usag
 // Shorthand: srgb = true is TextureUsage::Color, false is TextureUsage::Data.
 bool CookTexture(const char* src, AssetID id, const char* dst, bool srgb);
 
-// Cook a single .noxmat material source to a .noxmtl binary (Phase 19).
+// Cook a single .noxmat material source (version 1 or 2) to a .noxmtl v2
+// binary (Phase 19; PBR step 3).
 bool CookMaterial(const char* src, AssetID id, const char* dst);
 
 // The cook for this asset type — the one place that maps a type to its
 // pipeline, so callers don't each pick between Mesh and Texture.
 bool CookByType(AssetType type, const char* src, AssetID id, const char* dst);
 
-// ── Material source (.noxmat, Phase 19) ────────────────────────────────────
+// ── Material source (.noxmat, Phase 19; PBR fields since PBR step 3) ──────
 // Parsing and writing the JSON live here so the cooker, the watcher's
-// material requests (Step 4) and the tests share one implementation.
+// material requests and the tests share one implementation. The format is
+// documented in nox_mat.hpp.
 
-struct MaterialSource {
-    AssetID  texture = INVALID_ASSET; // null in the file
-    uint32_t tint    = 0xFFFFFFFF;
-};
+// A material as read from or written to a .noxmat: the same struct the
+// registry holds, so nothing is lost between disk and memory.
+using MaterialSource = MaterialData;
 
-// Parse .noxmat text. False with *error (if non-null) naming the problem:
-// not JSON, not an object, wrong "format", missing or newer "version",
-// a malformed texture UUID, a tint that isn't 8 hex digits, an unknown key.
-// "texture" and "tint" may be left out (null, FFFFFFFF).
+// Parse .noxmat text, version 1 or 2. False with *error (if non-null)
+// naming the problem: not JSON, not an object, wrong "format", missing or
+// newer "version", an unknown key (for that version), a malformed texture
+// UUID or colour, a number of the wrong type or out of range, an unknown
+// alphaMode. Every other key may be left out (its default). Version 1's
+// "texture" and "tint" become the base colour texture and factor.
 bool ParseMaterialSource(const std::string& text, MaterialSource* out, std::string* error);
 
-// The canonical .noxmat text for a material (stable key order, uppercase
-// tint, trailing newline) — what the editor writes.
+// The canonical .noxmat text for a material: always version 2, every key in
+// a fixed order, uppercase colours, floats in their shortest exact form,
+// trailing newline. What the editor writes; parsing it back gives the same
+// material and writing that again the same bytes.
 std::string WriteMaterialSource(const MaterialSource& material);
 
 // ── UUID-based cooking (Phase 13) ──────────────────────────────────────────

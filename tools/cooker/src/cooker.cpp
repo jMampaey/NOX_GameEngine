@@ -11,6 +11,7 @@
 #include <stb_image.h>
 #include <nlohmann/json.hpp>
 
+#include <charconv>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -150,7 +151,7 @@ bool CookTexture(const char* src, const AssetID id, const char* dst, const Textu
 // ── Material source (.noxmat) ──────────────────────────────────────────────
 
 namespace {
-    bool ParseHexTint(const std::string& text, uint32_t* out) {
+    bool ParseHexColor(const std::string& text, uint32_t* out) {
         if (text.size() != 8) return false;
         uint32_t value = 0;
         for (const char c : text) {
@@ -169,6 +170,82 @@ namespace {
         if (error) *error = std::move(message);
         return false;
     }
+
+    // The keys each source version may contain
+    constexpr const char* kKeysV1[] = {"format", "version", "texture", "tint"};
+    constexpr const char* kKeysV2[] = {"format",           "version",           "baseColor",
+                                       "baseColorTexture", "metallic",          "roughness",
+                                       "metallicRoughnessTexture",              "normalTexture",
+                                       "normalStrength",   "occlusionTexture",  "occlusionStrength",
+                                       "emissive",         "emissiveIntensity", "emissiveTexture",
+                                       "alphaMode",        "alphaCutoff"};
+
+    template<size_t N>
+    bool IsKnownKey(const std::string& key, const char* const (&keys)[N]) {
+        for (const char* known : keys)
+            if (key == known) return true;
+        return false;
+    }
+
+    // An optional texture key: UUID or null. Missing leaves *out alone
+    bool ReadTexture(const nlohmann::json& json, const char* key, AssetID* out, std::string* error) {
+        const auto it = json.find(key);
+        if (it == json.end() || it->is_null()) return true;
+        AssetID id;
+        if (!it->is_string() || !AssetID::FromString(it->get_ref<const std::string&>().c_str(), &id))
+            return Fail(error, std::string("\"") + key + "\" must be a UUID or null");
+        if (!id.IsValid()) return Fail(error, std::string("\"") + key + "\": use null for no texture, not the zero UUID");
+        *out = id;
+        return true;
+    }
+
+    // An optional colour key: 8 hex digits. Missing leaves *out alone
+    bool ReadColor(const nlohmann::json& json, const char* key, uint32_t* out, std::string* error) {
+        const auto it = json.find(key);
+        if (it == json.end()) return true;
+        if (!it->is_string() || !ParseHexColor(it->get_ref<const std::string&>(), out))
+            return Fail(error, std::string("\"") + key + "\" must be 8 hex digits (RRGGBBAA as packed)");
+        return true;
+    }
+
+    // An optional number key. Missing leaves *out alone; the range is checked
+    // afterwards for the whole material (IsValidMaterial)
+    bool ReadNumber(const nlohmann::json& json, const char* key, float* out, std::string* error) {
+        const auto it = json.find(key);
+        if (it == json.end()) return true;
+        if (!it->is_number()) return Fail(error, std::string("\"") + key + "\" must be a number");
+        *out = static_cast<float>(it->get<double>());
+        return true;
+    }
+
+    const char* AlphaModeName(const MaterialAlphaMode mode) {
+        switch (mode) {
+            case MaterialAlphaMode::Opaque: return "opaque";
+            case MaterialAlphaMode::Mask:   return "mask";
+        }
+        return "opaque";
+    }
+
+    // Shortest text that reads back as the same float ("0.5", "1", "0.1"), so
+    // a load and a save of an unchanged material change no byte
+    std::string FloatText(const float value) {
+        char       buffer[32];
+        const auto result = std::to_chars(buffer, buffer + sizeof(buffer), value);
+        return std::string(buffer, result.ptr);
+    }
+
+    std::string TextureText(const AssetID& id) {
+        if (!id.IsValid()) return "null";
+        char text[AssetID::kStringSize];
+        id.ToString(text, sizeof(text));
+        return std::string("\"") + text + "\"";
+    }
+
+    std::string ColorText(const uint32_t color) {
+        char text[11];
+        snprintf(text, sizeof(text), "\"%08X\"", color);
+        return text;
+    }
 }
 
 bool ParseMaterialSource(const std::string& text, MaterialSource* out, std::string* error) {
@@ -178,12 +255,6 @@ bool ParseMaterialSource(const std::string& text, MaterialSource* out, std::stri
     const nlohmann::json json = nlohmann::json::parse(text, nullptr, /*allow_exceptions=*/false);
     if (json.is_discarded()) return Fail(error, "not valid JSON");
     if (!json.is_object()) return Fail(error, "expected a JSON object");
-
-    for (auto it = json.begin(); it != json.end(); ++it) {
-        const std::string& key = it.key();
-        if (key != "format" && key != "version" && key != "texture" && key != "tint")
-            return Fail(error, "unknown key '" + key + "'");
-    }
 
     const auto format = json.find("format");
     if (format == json.end() || !format->is_string() || format->get_ref<const std::string&>() != "noxmat")
@@ -198,18 +269,46 @@ bool ParseMaterialSource(const std::string& text, MaterialSource* out, std::stri
                                std::to_string(NOXMAT_SOURCE_VERSION) + ")");
     if (v == 0) return Fail(error, "\"version\" must be a positive integer");
 
+    // Each version has its own keys: a v1 key in a v2 file (or the other way
+    // round) is as wrong as a typo
+    for (auto it = json.begin(); it != json.end(); ++it) {
+        const bool known = v == 1 ? IsKnownKey(it.key(), kKeysV1) : IsKnownKey(it.key(), kKeysV2);
+        if (!known) return Fail(error, "unknown key '" + it.key() + "' in a version " + std::to_string(v) + " file");
+    }
+
     MaterialSource material;
-    if (const auto texture = json.find("texture"); texture != json.end() && !texture->is_null()) {
-        AssetID id;
-        if (!texture->is_string() || !AssetID::FromString(texture->get_ref<const std::string&>().c_str(), &id))
-            return Fail(error, "\"texture\" must be a UUID or null");
-        if (!id.IsValid()) return Fail(error, "\"texture\": use null for no texture, not the zero UUID");
-        material.texture = id;
+    if (v == 1) {
+        // texture -> base colour texture, tint -> base colour; the rest default
+        if (!ReadTexture(json, "texture", &material.texture, error)) return false;
+        if (!ReadColor(json, "tint", &material.tint, error)) return false;
+        *out = material;
+        return true;
     }
-    if (const auto tint = json.find("tint"); tint != json.end()) {
-        if (!tint->is_string() || !ParseHexTint(tint->get_ref<const std::string&>(), &material.tint))
-            return Fail(error, "\"tint\" must be 8 hex digits (RRGGBBAA as packed)");
+
+    if (!ReadColor(json, "baseColor", &material.tint, error)) return false;
+    if (!ReadTexture(json, "baseColorTexture", &material.texture, error)) return false;
+    if (!ReadNumber(json, "metallic", &material.metallic, error)) return false;
+    if (!ReadNumber(json, "roughness", &material.roughness, error)) return false;
+    if (!ReadTexture(json, "metallicRoughnessTexture", &material.metallicRoughnessTexture, error)) return false;
+    if (!ReadTexture(json, "normalTexture", &material.normalTexture, error)) return false;
+    if (!ReadNumber(json, "normalStrength", &material.normalStrength, error)) return false;
+    if (!ReadTexture(json, "occlusionTexture", &material.occlusionTexture, error)) return false;
+    if (!ReadNumber(json, "occlusionStrength", &material.occlusionStrength, error)) return false;
+    if (!ReadColor(json, "emissive", &material.emissive, error)) return false;
+    if (!ReadNumber(json, "emissiveIntensity", &material.emissiveIntensity, error)) return false;
+    if (!ReadTexture(json, "emissiveTexture", &material.emissiveTexture, error)) return false;
+    if (!ReadNumber(json, "alphaCutoff", &material.alphaCutoff, error)) return false;
+
+    if (const auto mode = json.find("alphaMode"); mode != json.end()) {
+        const std::string* name = mode->is_string() ? &mode->get_ref<const std::string&>() : nullptr;
+        if (name && *name == "opaque")    material.alphaMode = MaterialAlphaMode::Opaque;
+        else if (name && *name == "mask") material.alphaMode = MaterialAlphaMode::Mask;
+        else return Fail(error, "\"alphaMode\" must be \"opaque\" or \"mask\"");
     }
+
+    const char* badField = nullptr;
+    if (!IsValidMaterial(material, &badField))
+        return Fail(error, std::string("\"") + badField + "\" is out of range");
 
     *out = material;
     return true;
@@ -217,22 +316,30 @@ bool ParseMaterialSource(const std::string& text, MaterialSource* out, std::stri
 
 std::string WriteMaterialSource(const MaterialSource& material) {
     // Written by hand, not json.dump(): a fixed key order and layout keep
-    // diffs of material files to the line that changed
-    std::string texture = "null";
-    if (material.texture.IsValid()) {
-        char text[AssetID::kStringSize];
-        material.texture.ToString(text, sizeof(text));
-        texture = std::string("\"") + text + "\"";
-    }
-    char tint[9];
-    snprintf(tint, sizeof(tint), "%08X", material.tint);
-
-    return std::string("{\n") +
-           "  \"format\": \"noxmat\",\n"
-           "  \"version\": " + std::to_string(NOXMAT_SOURCE_VERSION) + ",\n" +
-           "  \"texture\": " + texture + ",\n" +
-           "  \"tint\": \"" + tint + "\"\n" +
-           "}\n";
+    // diffs of material files to the line that changed. Always version 2,
+    // always every key, so the file shows what can be set
+    std::string text = "{\n";
+    auto line = [&text](const char* key, const std::string& value, const bool last = false) {
+        text += std::string("  \"") + key + "\": " + value + (last ? "\n" : ",\n");
+    };
+    line("format", "\"noxmat\"");
+    line("version", std::to_string(NOXMAT_SOURCE_VERSION));
+    line("baseColor", ColorText(material.tint));
+    line("baseColorTexture", TextureText(material.texture));
+    line("metallic", FloatText(material.metallic));
+    line("roughness", FloatText(material.roughness));
+    line("metallicRoughnessTexture", TextureText(material.metallicRoughnessTexture));
+    line("normalTexture", TextureText(material.normalTexture));
+    line("normalStrength", FloatText(material.normalStrength));
+    line("occlusionTexture", TextureText(material.occlusionTexture));
+    line("occlusionStrength", FloatText(material.occlusionStrength));
+    line("emissive", ColorText(material.emissive));
+    line("emissiveIntensity", FloatText(material.emissiveIntensity));
+    line("emissiveTexture", TextureText(material.emissiveTexture));
+    line("alphaMode", std::string("\"") + AlphaModeName(material.alphaMode) + "\"");
+    line("alphaCutoff", FloatText(material.alphaCutoff), true);
+    text += "}\n";
+    return text;
 }
 
 // ── CookMaterial ───────────────────────────────────────────────────────────
@@ -256,12 +363,10 @@ bool CookMaterial(const char* src, const AssetID id, const char* dst) {
     }
 
     NoxMatFile cooked{};
-    cooked.magic    = NOX_MAT_MAGIC;
-    cooked.version  = NOX_MAT_VERSION;
-    cooked.id       = id;
-    cooked.texture  = material.texture;
-    cooked.tint     = material.tint;
-    cooked.reserved = 0;
+    cooked.magic   = NOX_MAT_MAGIC;
+    cooked.version = NOX_MAT_VERSION;
+    cooked.id      = id;
+    MaterialToCooked(material, cooked);
     if (!WriteFileAtomic(dst, &cooked, sizeof(cooked))) {
         Log::Error("[cooker] cannot write '{}'", dst);
         return false;

@@ -13,7 +13,8 @@
 // ── Materials as assets (Phase 19, Step 1) ─────────────────────────────────
 // The .noxmat source format, the .noxmtl cook, and materials going through the
 // same asset pipeline as meshes and textures (type detection, .meta, scanner,
-// stale-cook detection, orphans).
+// stale-cook detection, orphans). The version 2 (PBR) fields are covered in
+// test_material_v2.cpp; the version 1 files here must keep loading.
 
 namespace fs = std::filesystem;
 
@@ -48,7 +49,7 @@ namespace {
     bool ReadCooked(const fs::path& path, NoxMatFile* out) {
         FILE* f = nullptr;
         if (fopen_s(&f, path.string().c_str(), "rb") != 0 || !f) return false;
-        const bool ok = fread(out, sizeof(NoxMatFile), 1, f) == 1 && fgetc(f) == EOF; // exactly 48 bytes
+        const bool ok = fread(out, sizeof(NoxMatFile), 1, f) == 1 && fgetc(f) == EOF; // exactly one record
         fclose(f);
         return ok;
     }
@@ -61,6 +62,7 @@ namespace {
 
     constexpr const char* k_textureUuid = "e40e1c7a-5b2d-4f3e-9a10-2c3d4e5f6a7b";
 
+    // A version 1 source with these extra keys
     std::string Source(const std::string& body) { return "{ \"format\": \"noxmat\", \"version\": 1" + body + " }"; }
 
 } // namespace
@@ -86,7 +88,7 @@ TEST_SUITE("Material asset type") {
 
 TEST_SUITE("Material source (.noxmat)") {
 
-    TEST_CASE("A full file parses") {
+    TEST_CASE("A full version 1 file parses") {
         MaterialSource material;
         std::string    error;
         REQUIRE_MESSAGE(ParseMaterialSource(Source(std::string(", \"texture\": \"") + k_textureUuid +
@@ -126,6 +128,7 @@ TEST_SUITE("Material source (.noxmat)") {
             R"({ "format": "noxmat", "version": 1, "tint": "GGGGGGGG" })",
             R"({ "format": "noxmat", "version": 1, "tint": 4294967295 })",
             R"({ "format": "noxmat", "version": 1, "tnt": "FFFFFFFF" })",  // a typo isn't silently ignored
+            R"({ "format": "noxmat", "version": 1, "roughness": 0.5 })",   // a v2 key in a v1 file
         };
         for (const char* text : bad) {
             MaterialSource material;
@@ -138,31 +141,48 @@ TEST_SUITE("Material source (.noxmat)") {
     TEST_CASE("A file from a newer editor says so") {
         MaterialSource material;
         std::string    error;
-        CHECK_FALSE(ParseMaterialSource(R"({ "format": "noxmat", "version": 2 })", &material, &error));
+        CHECK_FALSE(ParseMaterialSource(R"({ "format": "noxmat", "version": 3 })", &material, &error));
         CHECK(error.find("newer") != std::string::npos);
     }
 
-    TEST_CASE("WriteMaterialSource is canonical and parses back") {
+    TEST_CASE("WriteMaterialSource is canonical version 2 and parses back") {
         MaterialSource material;
         material.texture = Uuid(k_textureUuid);
         material.tint    = 0x80FF00FF;
         const std::string text = WriteMaterialSource(material);
-        CHECK(text == std::string("{\n  \"format\": \"noxmat\",\n  \"version\": 1,\n  \"texture\": \"") + k_textureUuid +
-                          "\",\n  \"tint\": \"80FF00FF\"\n}\n");
+        CHECK(text == std::string("{\n"
+                                  "  \"format\": \"noxmat\",\n"
+                                  "  \"version\": 2,\n"
+                                  "  \"baseColor\": \"80FF00FF\",\n"
+                                  "  \"baseColorTexture\": \"") +
+                          k_textureUuid +
+                          "\",\n"
+                          "  \"metallic\": 0,\n"
+                          "  \"roughness\": 0.5,\n"
+                          "  \"metallicRoughnessTexture\": null,\n"
+                          "  \"normalTexture\": null,\n"
+                          "  \"normalStrength\": 1,\n"
+                          "  \"occlusionTexture\": null,\n"
+                          "  \"occlusionStrength\": 1,\n"
+                          "  \"emissive\": \"FFFFFFFF\",\n"
+                          "  \"emissiveIntensity\": 0,\n"
+                          "  \"emissiveTexture\": null,\n"
+                          "  \"alphaMode\": \"opaque\",\n"
+                          "  \"alphaCutoff\": 0.5\n"
+                          "}\n");
 
         MaterialSource back;
         std::string    error;
-        REQUIRE(ParseMaterialSource(text, &back, &error));
-        CHECK(back.texture == material.texture);
-        CHECK(back.tint == material.tint);
+        REQUIRE_MESSAGE(ParseMaterialSource(text, &back, &error), error);
+        CHECK(back == material);
 
-        CHECK(WriteMaterialSource({}).find("\"texture\": null") != std::string::npos);
+        CHECK(WriteMaterialSource({}).find("\"baseColorTexture\": null") != std::string::npos);
     }
 }
 
 TEST_SUITE("Material cook (.noxmtl)") {
 
-    TEST_CASE("CookMaterial writes the 48-byte header with id, texture and tint") {
+    TEST_CASE("CookMaterial writes one 144-byte record with id, texture and tint") {
         Scratch dir("material_cook");
         const fs::path source = dir.SrcFile("stone.noxmat");
         REQUIRE(WriteText(source, Source(std::string(", \"texture\": \"") + k_textureUuid + "\", \"tint\": \"11223344\"")));
@@ -170,6 +190,7 @@ TEST_SUITE("Material cook (.noxmtl)") {
         const AssetID  id     = AssetID::Generate();
         const fs::path cooked = dir.root / "stone.noxmtl";
         REQUIRE(CookMaterial(source.string().c_str(), id, cooked.string().c_str()));
+        CHECK(fs::file_size(cooked) == 144);
 
         NoxMatFile file{};
         REQUIRE(ReadCooked(cooked, &file));
@@ -178,6 +199,7 @@ TEST_SUITE("Material cook (.noxmtl)") {
         CHECK(file.id == id);
         CHECK(file.texture == Uuid(k_textureUuid));
         CHECK(file.tint == 0x11223344u);
+        CHECK(file.roughness == 0.5f); // a v1 source cooks with the PBR defaults
         CHECK(file.reserved == 0u);
     }
 
