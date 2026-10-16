@@ -1266,14 +1266,15 @@ bool D3D12Renderer::CreateMeshPipeline() {
     root_params[kMeshSlotLights].Descriptor.RegisterSpace  = 0;
     root_params[kMeshSlotLights].ShaderVisibility          = D3D12_SHADER_VISIBILITY_PIXEL;
 
-    // Static sampler — linear wrap at s0
+    // Static sampler — anisotropic wrap at s0: sharp textures at grazing
+    // angles now that every texture has mips (PBR step 1)
     D3D12_STATIC_SAMPLER_DESC sampler = {};
-    sampler.Filter           = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
+    sampler.Filter           = D3D12_FILTER_ANISOTROPIC;
     sampler.AddressU         = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
     sampler.AddressV         = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
     sampler.AddressW         = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
     sampler.MipLODBias       = 0.f;
-    sampler.MaxAnisotropy    = 1;
+    sampler.MaxAnisotropy    = 8;
     sampler.ComparisonFunc   = D3D12_COMPARISON_FUNC_ALWAYS;
     sampler.MinLOD           = 0.f;
     sampler.MaxLOD           = D3D12_FLOAT32_MAX;
@@ -1992,7 +1993,11 @@ bool D3D12Renderer::CreateWhiteTexture() {
 
 ComPtr<ID3D12Resource> D3D12Renderer::UploadTexture2D(const uint8_t* pixels, const uint32_t width,
                                                       const uint32_t height, const DXGI_FORMAT format,
-                                                      const uint32_t bytesPerPixel) {
+                                                      const uint32_t bytesPerPixel, const uint32_t mipCount) {
+    // 16 levels covers 32768x32768, past D3D12's 16384 limit
+    constexpr uint32_t kMaxMips = 16;
+    if (!pixels || width == 0 || height == 0 || mipCount == 0 || mipCount > kMaxMips) return nullptr;
+
     D3D12_HEAP_PROPERTIES defaultHeap = {};
     defaultHeap.Type = D3D12_HEAP_TYPE_DEFAULT;
 
@@ -2001,7 +2006,7 @@ ComPtr<ID3D12Resource> D3D12Renderer::UploadTexture2D(const uint8_t* pixels, con
     texDesc.Width            = width;
     texDesc.Height           = height;
     texDesc.DepthOrArraySize = 1;
-    texDesc.MipLevels        = 1;
+    texDesc.MipLevels        = static_cast<UINT16>(mipCount);
     texDesc.Format           = format;
     texDesc.SampleDesc       = {1, 0};
     texDesc.Layout           = D3D12_TEXTURE_LAYOUT_UNKNOWN;
@@ -2010,17 +2015,19 @@ ComPtr<ID3D12Resource> D3D12Renderer::UploadTexture2D(const uint8_t* pixels, con
     if (FAILED(m_device->CreateCommittedResource(
         &defaultHeap, D3D12_HEAP_FLAG_NONE, &texDesc,
         D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&texResource)))) {
-        printf("Renderer: texture CreateCommittedResource failed (%ux%u)\n", width, height);
+        printf("Renderer: texture CreateCommittedResource failed (%ux%u, %u mips)\n", width, height, mipCount);
         return nullptr;
     }
 
-    const uint64_t rowPitch = static_cast<uint64_t>(width) * bytesPerPixel;
-    // Row pitch in the upload heap must be a multiple of D3D12_TEXTURE_DATA_PITCH_ALIGNMENT
-    // (256 bytes). Any texture whose rows aren't a multiple of 256 bytes will
-    // render corrupted if the raw pitch is used — see F9.
-    const uint64_t alignedPitch = (rowPitch + D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1) &
-                                   ~static_cast<uint64_t>(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1);
-    const uint64_t uploadSize = alignedPitch * height;
+    // Where each level goes in the upload buffer. GetCopyableFootprints
+    // applies both alignment rules: row pitch a multiple of 256 bytes
+    // (D3D12_TEXTURE_DATA_PITCH_ALIGNMENT, the F9 bug) and each level's
+    // offset a multiple of 512 (D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT)
+    D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprints[kMaxMips] = {};
+    UINT                               rowCounts[kMaxMips]  = {};
+    UINT64                             rowSizes[kMaxMips]   = {};
+    UINT64                             uploadSize           = 0;
+    m_device->GetCopyableFootprints(&texDesc, 0, mipCount, 0, footprints, rowCounts, rowSizes, &uploadSize);
 
     D3D12_HEAP_PROPERTIES uploadHeap = {};
     uploadHeap.Type = D3D12_HEAP_TYPE_UPLOAD;
@@ -2043,37 +2050,46 @@ ComPtr<ID3D12Resource> D3D12Renderer::UploadTexture2D(const uint8_t* pixels, con
 
     void* mapped = nullptr;
     const D3D12_RANGE readRange = {0, 0};
-    uploadBuf->Map(0, &readRange, &mapped);
-    // Copy row-by-row so each row lands at alignedPitch intervals.
-    // A single memcpy(mapped, pixels, uploadSize) would pack source rows contiguously
-    // and leave the alignment padding filled with garbage — exactly the F9 bug.
-    auto* mappedBytes = static_cast<uint8_t*>(mapped);
-    for (uint32_t row = 0; row < height; ++row) {
-        memcpy(mappedBytes + row * alignedPitch,
-               pixels + static_cast<uint64_t>(row) * rowPitch,
-               rowPitch);
+    if (FAILED(uploadBuf->Map(0, &readRange, &mapped))) return nullptr;
+
+    // Row by row into each level's footprint: the source rows are tightly
+    // packed, the upload rows are padded to the pitch. A single memcpy
+    // would put the padding in the image (F9)
+    auto*          mappedBytes = static_cast<uint8_t*>(mapped);
+    const uint8_t* level       = pixels;
+    for (uint32_t mip = 0; mip < mipCount; ++mip) {
+        const uint32_t levelWidth  = (width >> mip) > 0 ? (width >> mip) : 1;
+        const uint32_t levelHeight = (height >> mip) > 0 ? (height >> mip) : 1;
+        const uint64_t rowPitch    = static_cast<uint64_t>(levelWidth) * bytesPerPixel;
+
+        uint8_t* dstLevel = mappedBytes + footprints[mip].Offset;
+        for (uint32_t row = 0; row < levelHeight; ++row) {
+            memcpy(dstLevel + static_cast<uint64_t>(row) * footprints[mip].Footprint.RowPitch,
+                   level + static_cast<uint64_t>(row) * rowPitch,
+                   rowPitch);
+        }
+        level += rowPitch * levelHeight;
     }
     uploadBuf->Unmap(0, nullptr);
 
     m_uploadAllocator->Reset();
     m_uploadList->Reset(m_uploadAllocator.Get(), nullptr);
 
-    D3D12_TEXTURE_COPY_LOCATION dst = {};
-    dst.pResource        = texResource.Get();
-    dst.Type             = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-    dst.SubresourceIndex = 0;
+    for (uint32_t mip = 0; mip < mipCount; ++mip) {
+        D3D12_TEXTURE_COPY_LOCATION dst = {};
+        dst.pResource        = texResource.Get();
+        dst.Type             = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+        dst.SubresourceIndex = mip;
 
-    D3D12_TEXTURE_COPY_LOCATION src = {};
-    src.pResource                          = uploadBuf.Get();
-    src.Type                               = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-    src.PlacedFootprint.Offset             = 0;
-    src.PlacedFootprint.Footprint.Format   = format;
-    src.PlacedFootprint.Footprint.Width    = width;
-    src.PlacedFootprint.Footprint.Height   = height;
-    src.PlacedFootprint.Footprint.Depth    = 1;
-    src.PlacedFootprint.Footprint.RowPitch = static_cast<UINT>(alignedPitch);
+        D3D12_TEXTURE_COPY_LOCATION src = {};
+        src.pResource       = uploadBuf.Get();
+        src.Type            = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+        src.PlacedFootprint = footprints[mip];
 
-    m_uploadList->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+        m_uploadList->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+    }
+
+    // TransitionBarrier covers every subresource, so all levels at once
     TransitionBarrier(m_uploadList.Get(), texResource.Get(),
                       D3D12_RESOURCE_STATE_COPY_DEST,
                       D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
@@ -2086,8 +2102,17 @@ ComPtr<ID3D12Resource> D3D12Renderer::UploadTexture2D(const uint8_t* pixels, con
     return texResource;
 }
 
-TextureHandle D3D12Renderer::UploadTexture(const uint8_t* rgba, uint32_t width, uint32_t height, const bool srgb) {
-    if (!rgba || width == 0 || height == 0) return INVALID_TEXTURE;
+TextureHandle D3D12Renderer::UploadTexture(const uint8_t* rgba, uint32_t width, uint32_t height, const bool srgb,
+                                           const uint32_t mipCount) {
+    if (!rgba || width == 0 || height == 0 || mipCount == 0) return INVALID_TEXTURE;
+
+    // No more levels than a full chain down to 1x1
+    uint32_t fullChain = 1;
+    for (uint32_t w = width, h = height; w > 1 || h > 1; ++fullChain) {
+        w = w > 1 ? w / 2 : 1;
+        h = h > 1 ? h / 2 : 1;
+    }
+    if (mipCount > fullChain) return INVALID_TEXTURE;
 
     uint32_t slot = INVALID_TEXTURE;
     for (uint32_t i = 0; i < MAX_TEXTURES; ++i) {
@@ -2103,7 +2128,7 @@ TextureHandle D3D12Renderer::UploadTexture(const uint8_t* rgba, uint32_t width, 
     // The bytes are identical; only how they are read differs
     const DXGI_FORMAT format = srgb ? DXGI_FORMAT_R8G8B8A8_UNORM_SRGB : DXGI_FORMAT_R8G8B8A8_UNORM;
 
-    ComPtr<ID3D12Resource> texResource = UploadTexture2D(rgba, width, height, format, 4);
+    ComPtr<ID3D12Resource> texResource = UploadTexture2D(rgba, width, height, format, 4, mipCount);
     if (!texResource) {
         printf("Renderer: UploadTexture failed\n");
         return INVALID_TEXTURE;
@@ -2118,7 +2143,7 @@ TextureHandle D3D12Renderer::UploadTexture(const uint8_t* rgba, uint32_t width, 
     srvDesc.Format                    = format;
     srvDesc.ViewDimension             = D3D12_SRV_DIMENSION_TEXTURE2D;
     srvDesc.Shader4ComponentMapping   = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-    srvDesc.Texture2D.MipLevels       = 1;
+    srvDesc.Texture2D.MipLevels       = mipCount; // every level
     m_device->CreateShaderResourceView(texResource.Get(), &srvDesc, cpuHandle);
 
     GPUTexture& t = m_textures[slot];
@@ -2127,7 +2152,8 @@ TextureHandle D3D12Renderer::UploadTexture(const uint8_t* rgba, uint32_t width, 
     t.gpuHandle = gpuHandle;
     t.alive     = true;
 
-    printf("Renderer: UploadTexture slot=%u %ux%u %s\n", slot, width, height, srgb ? "sRGB" : "linear");
+    printf("Renderer: UploadTexture slot=%u %ux%u %u mips %s\n", slot, width, height, mipCount,
+           srgb ? "sRGB" : "linear");
     return slot;
 }
 

@@ -165,7 +165,8 @@ public:
     void SetDebugTextScale(float scale) override;
     void DrawBillboards(TextureHandle texture, const Billboard* items, uint32_t count, float hiddenAlpha) override;
 
-    TextureHandle UploadTexture(const uint8_t* rgba, uint32_t width, uint32_t height, bool srgb = true) override;
+    TextureHandle UploadTexture(const uint8_t* rgba, uint32_t width, uint32_t height, bool srgb = true,
+                                uint32_t mipCount = 1) override;
     void DestroyTexture(TextureHandle texture) override;
 
 private:
@@ -441,12 +442,13 @@ private:
     // Returns the GPU resource; the upload heap is released after the copy.
     ComPtr<ID3D12Resource> UploadToGPU(const void* data, uint64_t byteSize, D3D12_RESOURCE_STATES finalState);
 
-    // Creates a 2D texture (one mip) and uploads tightly packed pixels into
-    // it; it ends in PIXEL_SHADER_RESOURCE. Used by UploadTexture (RGBA8,
-    // UNORM or UNORM_SRGB: same bytes, the format decides how they're read)
-    // and the debug font atlas (R8). Waits for the GPU like every upload.
+    // Creates a 2D texture and uploads tightly packed pixels into it, every
+    // mip level largest first; it ends in PIXEL_SHADER_RESOURCE. Used by
+    // UploadTexture (RGBA8, UNORM or UNORM_SRGB: same bytes, the format
+    // decides how they're read) and the debug font atlas (R8, one mip).
+    // Waits for the GPU like every upload.
     ComPtr<ID3D12Resource> UploadTexture2D(const uint8_t* pixels, uint32_t width, uint32_t height,
-                                           DXGI_FORMAT format, uint32_t bytesPerPixel);
+                                           DXGI_FORMAT format, uint32_t bytesPerPixel, uint32_t mipCount = 1);
 
     [[nodiscard]] D3D12_CPU_DESCRIPTOR_HANDLE CurrentRTV() const;
 

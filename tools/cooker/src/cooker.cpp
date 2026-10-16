@@ -1,5 +1,6 @@
 ﻿#include "cooker.hpp"
 #include "obj_parser.hpp"
+#include "texture_mips.hpp"
 #include "nox_mesh.hpp"
 #include "nox_tex.hpp"
 #include "nox_mat.hpp"
@@ -69,11 +70,17 @@ bool CookTexture(const char* src, const AssetID id, const char* dst) {
     char      metaPath[1024];
     if (MakeMetaPath(metaPath, sizeof(metaPath), src) && ReadMeta(metaPath, &meta) == MetaReadResult::Ok &&
         meta.type == AssetType::Texture)
-        return CookTexture(src, id, dst, meta.srgb);
-    return CookTexture(src, id, dst, AssetMeta{}.srgb);
+        return CookTexture(src, id, dst, meta.usage, meta.flipGreen);
+    const AssetMeta defaults;
+    return CookTexture(src, id, dst, defaults.usage, defaults.flipGreen);
 }
 
 bool CookTexture(const char* src, const AssetID id, const char* dst, const bool srgb) {
+    return CookTexture(src, id, dst, srgb ? TextureUsage::Color : TextureUsage::Data, false);
+}
+
+bool CookTexture(const char* src, const AssetID id, const char* dst, const TextureUsage usage,
+                 const bool flipGreen) {
     if (!src || !dst) return false;
 
     int width = 0, height = 0, channels = 0;
@@ -83,34 +90,45 @@ bool CookTexture(const char* src, const AssetID id, const char* dst, const bool 
         return false;
     }
 
-    FILE* f = nullptr;
-    if (fopen_s(&f, dst, "wb") != 0 || !f) {
-        Log::Error("[cooker] cannot write '{}'", dst);
-        stbi_image_free(pixels);
+    // Every level, largest first: the .noxtex v4 pixel layout
+    uint32_t mipCount = 0;
+    const std::vector<uint8_t> chain = TextureMips::BuildChain(pixels, static_cast<uint32_t>(width),
+                                                               static_cast<uint32_t>(height), usage, flipGreen,
+                                                               &mipCount);
+    stbi_image_free(pixels);
+    if (chain.empty()) {
+        Log::Error("[cooker] '{}': empty image", src);
         return false;
     }
 
     NoxTexHeader header{};
-    header.magic   = NOX_TEX_MAGIC;
-    header.version = NOX_TEX_VERSION;
-    header.width   = static_cast<uint32_t>(width);
-    header.height  = static_cast<uint32_t>(height);
-    header.id      = id;
-    header.flags   = srgb ? NOX_TEX_FLAG_SRGB : 0u;
+    header.magic    = NOX_TEX_MAGIC;
+    header.version  = NOX_TEX_VERSION;
+    header.width    = static_cast<uint32_t>(width);
+    header.height   = static_cast<uint32_t>(height);
+    header.id       = id;
+    header.flags    = (usage == TextureUsage::Color ? NOX_TEX_FLAG_SRGB : 0u) |
+                      (usage == TextureUsage::Normal ? NOX_TEX_FLAG_NORMAL : 0u);
+    header.mipCount = mipCount;
 
-    const uint64_t pixelBytes = static_cast<uint64_t>(width) * height * 4;
+    FILE* f = nullptr;
+    if (fopen_s(&f, dst, "wb") != 0 || !f) {
+        Log::Error("[cooker] cannot write '{}'", dst);
+        return false;
+    }
+
     bool ok = true;
-    ok = ok && (fwrite(&header, sizeof(header), 1,          f) == 1);
-    ok = ok && (fwrite(pixels,  1,              pixelBytes, f) == pixelBytes);
+    ok = ok && (fwrite(&header,      sizeof(header), 1,            f) == 1);
+    ok = ok && (fwrite(chain.data(), 1,              chain.size(), f) == chain.size());
     ok = (fclose(f) == 0) && ok;
-    stbi_image_free(pixels);
 
     if (!ok) {
         Log::Error("[cooker] failed to write '{}'", dst);
         return false;
     }
 
-    Log::Info("[cooker] {} -> {} ({}x{} RGBA8, {})", src, dst, width, height, srgb ? "sRGB" : "linear");
+    Log::Info("[cooker] {} -> {} ({}x{} RGBA8, {} mips, {}{})", src, dst, width, height, mipCount,
+              TextureUsageName(usage), flipGreen ? ", green flipped" : "");
     return true;
 }
 

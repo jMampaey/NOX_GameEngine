@@ -101,12 +101,12 @@ uint32_t CountFiles(const fs::path& dir, const char* extension) {
     return count;
 }
 
-// A texture .meta with this UUID and colour space
-bool WriteTextureMeta(const std::string& metaPath, const AssetID id, const bool srgb) {
+// A texture .meta with this UUID and usage
+bool WriteTextureMeta(const std::string& metaPath, const AssetID id, const TextureUsage usage) {
     AssetMeta meta;
-    meta.id   = id;
-    meta.type = AssetType::Texture;
-    meta.srgb = srgb;
+    meta.id    = id;
+    meta.type  = AssetType::Texture;
+    meta.usage = usage;
     return WriteMeta(metaPath.c_str(), meta);
 }
 
@@ -131,7 +131,7 @@ TEST_SUITE("Cooked asset headers") {
         CHECK(header.vertexCount == 3);
     }
 
-    TEST_CASE("CookTexture writes a v3 header carrying the AssetID and colour space") {
+    TEST_CASE("CookTexture writes a v4 header carrying the AssetID, colour space and mip count") {
         ScratchDir dir("cooked_tex_header");
         REQUIRE(WriteTga(dir / "white.tga"));
 
@@ -141,16 +141,16 @@ TEST_SUITE("Cooked asset headers") {
         NoxTexHeader header;
         REQUIRE(ReadHeader(dir / "white.noxtex", &header));
         CHECK(header.magic == NOX_TEX_MAGIC);
-        CHECK(header.version == 3);
+        CHECK(header.version == 4);
         CHECK(header.id == id);
         CHECK(header.width == 2);
         CHECK(header.flags == NOX_TEX_FLAG_SRGB); // no .meta: the default, colour
+        CHECK(header.mipCount == 2);              // 2x2 and 1x1
         CHECK(header.reserved[0] == 0);
         CHECK(header.reserved[1] == 0);
-        CHECK(header.reserved[2] == 0);
 
-        // Pixels follow the 48-byte header directly
-        CHECK(fs::file_size(dir / "white.noxtex") == sizeof(NoxTexHeader) + 2 * 2 * 4);
+        // Every level follows the 48-byte header directly, tightly packed
+        CHECK(fs::file_size(dir / "white.noxtex") == sizeof(NoxTexHeader) + 2 * 2 * 4 + 1 * 1 * 4);
     }
 }
 
@@ -210,7 +210,7 @@ TEST_SUITE("Loaders check the AssetID") {
         CHECK(TextureLoader::Load((dir / "old.noxtex").c_str(), &r) == INVALID_TEXTURE);
 
         // v2 .noxtex: the 32-byte header (with AssetID, no flags), then one
-        // pixel. Padded to the v3 header size, so only the version rejects it
+        // pixel. Padded to the current header size, so only the version rejects it
         struct { uint32_t magic, version, width, height; AssetID id; } v2Tex = {NOX_TEX_MAGIC, 2, 1, 1, {}};
         static_assert(sizeof(v2Tex) == 32);
         uint8_t v2File[sizeof(NoxTexHeader) + 4] = {};
@@ -218,12 +218,25 @@ TEST_SUITE("Loaders check the AssetID") {
         REQUIRE(WriteFile(dir / "v2.noxtex", v2File, sizeof(v2File)));
         CHECK(TextureLoader::Load((dir / "v2.noxtex").c_str(), &r) == INVALID_TEXTURE);
 
+        // v3 .noxtex: same 48-byte header (mipCount was reserved[0], zero),
+        // one level. Readable byte for byte, but only the version says the
+        // data has no mips: rejected, so the scanner re-cooks it
+        NoxTexHeader v3Tex{};
+        v3Tex.magic   = NOX_TEX_MAGIC;
+        v3Tex.version = 3;
+        v3Tex.width   = 1;
+        v3Tex.height  = 1;
+        uint8_t v3File[sizeof(NoxTexHeader) + 4] = {};
+        memcpy(v3File, &v3Tex, sizeof(v3Tex));
+        REQUIRE(WriteFile(dir / "v3.noxtex", v3File, sizeof(v3File)));
+        CHECK(TextureLoader::Load((dir / "v3.noxtex").c_str(), &r) == INVALID_TEXTURE);
+
         CHECK(r.meshUploads == 0);
         CHECK(r.textureUploads == 0);
     }
 }
 
-// ── Texture colour space (Lighting step 3) ─────────────────────────────────
+// ── Texture colour space (Lighting step 3, usage since PBR step 1) ─────────
 
 TEST_SUITE("Texture colour space") {
 
@@ -234,21 +247,26 @@ TEST_SUITE("Texture colour space") {
         NoxTexHeader header;
         REQUIRE(CookTexture((dir / "a.tga").c_str(), AssetID::Generate(), (dir / "srgb.noxtex").c_str(), true));
         REQUIRE(ReadHeader(dir / "srgb.noxtex", &header));
-        CHECK((header.flags & NOX_TEX_FLAG_SRGB) != 0);
+        CHECK(header.flags == NOX_TEX_FLAG_SRGB);
 
         REQUIRE(CookTexture((dir / "a.tga").c_str(), AssetID::Generate(), (dir / "linear.noxtex").c_str(), false));
         REQUIRE(ReadHeader(dir / "linear.noxtex", &header));
         CHECK(header.flags == 0);
+
+        REQUIRE(CookTexture((dir / "a.tga").c_str(), AssetID::Generate(), (dir / "normal.noxtex").c_str(),
+                            TextureUsage::Normal, false));
+        REQUIRE(ReadHeader(dir / "normal.noxtex", &header));
+        CHECK(header.flags == NOX_TEX_FLAG_NORMAL); // linear, no sRGB bit
     }
 
-    TEST_CASE("The cook reads srgb false from the source's .meta") {
+    TEST_CASE("The cook reads usage data from the source's .meta") {
         ScratchDir dir("tex_colour_meta");
-        REQUIRE(WriteTga(dir / "normal.tga"));
+        REQUIRE(WriteTga(dir / "rough.tga"));
         const AssetID id = AssetID::Generate();
-        REQUIRE(WriteTextureMeta(dir / "normal.tga.meta", id, false));
+        REQUIRE(WriteTextureMeta(dir / "rough.tga.meta", id, TextureUsage::Data));
 
         AssetID cookedId;
-        REQUIRE(CookSourceFile((dir / "normal.tga").c_str(), (dir / "cooked").c_str(), &cookedId));
+        REQUIRE(CookSourceFile((dir / "rough.tga").c_str(), (dir / "cooked").c_str(), &cookedId));
         CHECK(cookedId == id);
 
         NoxTexHeader header;
@@ -256,18 +274,34 @@ TEST_SUITE("Texture colour space") {
         CHECK(header.flags == 0);
 
         // The batch cook and the scanner go through the same CookByType
-        REQUIRE(CookByType(AssetType::Texture, (dir / "normal.tga").c_str(), id, (dir / "again.noxtex").c_str()));
+        REQUIRE(CookByType(AssetType::Texture, (dir / "rough.tga").c_str(), id, (dir / "again.noxtex").c_str()));
         REQUIRE(ReadHeader(dir / "again.noxtex", &header));
         CHECK(header.flags == 0);
     }
 
-    TEST_CASE("A new texture's .meta says srgb true and cooks as colour") {
+    TEST_CASE("A legacy srgb false meta still cooks as data") {
+        ScratchDir dir("tex_colour_legacy");
+        REQUIRE(WriteTga(dir / "old.tga"));
+        REQUIRE(WriteText(dir / "old.tga.meta",
+                          "{ \"uuid\": \"3f2a9c1e-7b4d-4e21-9a0f-5c8d2e6b1a47\", \"type\": \"texture\", "
+                          "\"srgb\": false, \"metaVersion\": 1 }"));
+
+        AssetID id;
+        REQUIRE(CookSourceFile((dir / "old.tga").c_str(), (dir / "cooked").c_str(), &id));
+        NoxTexHeader header;
+        REQUIRE(ReadHeader(CookedPath(dir / "cooked", id, AssetType::Texture), &header));
+        CHECK(header.flags == 0);
+    }
+
+    TEST_CASE("A new texture's .meta says usage color and cooks as colour") {
         ScratchDir dir("tex_colour_new_meta");
         REQUIRE(WriteTga(dir / "albedo.tga"));
 
         AssetID id;
         REQUIRE(CookSourceFile((dir / "albedo.tga").c_str(), (dir / "cooked").c_str(), &id));
-        CHECK(ReadAll(dir / "albedo.tga.meta").find("\"srgb\": true") != std::string::npos);
+        const std::string meta = ReadAll(dir / "albedo.tga.meta");
+        CHECK(meta.find("\"usage\": \"color\"") != std::string::npos);
+        CHECK(meta.find("\"flipGreen\": false") != std::string::npos);
 
         NoxTexHeader header;
         REQUIRE(ReadHeader(CookedPath(dir / "cooked", id, AssetType::Texture), &header));
@@ -288,14 +322,14 @@ TEST_SUITE("Texture colour space") {
         CHECK_FALSE(r.textureSrgb[1]);
     }
 
-    TEST_CASE("A copied data texture keeps srgb false when it gets a new UUID") {
+    TEST_CASE("A copied data texture keeps its usage when it gets a new UUID") {
         // The scanner renews the copy's UUID; the import settings must survive
         ScratchDir dir("tex_colour_duplicate");
         std::error_code error;
         fs::create_directories(dir.root / "src", error);
         REQUIRE(WriteTga(dir / "src/normal.tga"));
         const AssetID original = AssetID::Generate();
-        REQUIRE(WriteTextureMeta(dir / "src/normal.tga.meta", original, false));
+        REQUIRE(WriteTextureMeta(dir / "src/normal.tga.meta", original, TextureUsage::Normal));
 
         // Copy source + meta later, so the copy has the newer creation time
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -309,16 +343,16 @@ TEST_SUITE("Texture colour space") {
 
         AssetMeta copy;
         REQUIRE(ReadMeta((dir / "src/normal_copy.tga.meta").c_str(), &copy) == MetaReadResult::Ok);
-        CHECK(copy.id != original); // renewed
-        CHECK_FALSE(copy.srgb);     // but still data
+        CHECK(copy.id != original);                   // renewed
+        CHECK(copy.usage == TextureUsage::Normal);    // but still a normal map
 
         AssetMeta kept;
         REQUIRE(ReadMeta((dir / "src/normal.tga.meta").c_str(), &kept) == MetaReadResult::Ok);
         CHECK(kept.id == original);
-        CHECK_FALSE(kept.srgb);
+        CHECK(kept.usage == TextureUsage::Normal);
     }
 
-    TEST_CASE("Changing srgb in the .meta makes the texture stale") {
+    TEST_CASE("Changing usage in the .meta makes the texture stale") {
         ScratchDir dir("tex_colour_stale");
         std::error_code error;
         fs::create_directories(dir.root / "src", error);
@@ -333,7 +367,7 @@ TEST_SUITE("Texture colour space") {
         // Flip the setting (newer write time than the cooked file)
         AssetMeta meta;
         REQUIRE(ReadMeta((dir / "src/a.tga.meta").c_str(), &meta) == MetaReadResult::Ok);
-        meta.srgb = false;
+        meta.usage = TextureUsage::Data;
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
         REQUIRE(WriteMeta((dir / "src/a.tga.meta").c_str(), meta));
         fs::last_write_time(dir.root / "src/a.tga.meta", fs::file_time_type::clock::now() + std::chrono::hours(1),

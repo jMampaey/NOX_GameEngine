@@ -25,13 +25,18 @@
 // Cook a single .obj file to a .noxmesh binary.
 bool CookMesh(const char* src, AssetID id, const char* dst);
 
-// Cook a single image file (.png / .jpg / .jpeg / .tga) to a .noxtex binary.
-// The import settings come from "<src>.meta" (AssetMeta::srgb); without a
-// readable texture meta the defaults are used (sRGB colour).
+// Cook a single image file (.png / .jpg / .jpeg / .tga) to a .noxtex binary
+// with its full mip chain (TextureMips). The import settings come from
+// "<src>.meta" (AssetMeta::usage, AssetMeta::flipGreen); without a readable
+// texture meta the defaults are used (colour, green as is).
 bool CookTexture(const char* src, AssetID id, const char* dst);
 
-// Same, with the colour space given explicitly: srgb = true for colour data
-// (NOX_TEX_FLAG_SRGB is set), false for linear data such as normal maps.
+// Same, with the settings given explicitly. usage decides the colour space
+// (NOX_TEX_FLAG_SRGB for Color, NOX_TEX_FLAG_NORMAL for Normal) and how the
+// mips are averaged; flipGreen inverts green before the mips are built.
+bool CookTexture(const char* src, AssetID id, const char* dst, TextureUsage usage, bool flipGreen);
+
+// Shorthand: srgb = true is TextureUsage::Color, false is TextureUsage::Data.
 bool CookTexture(const char* src, AssetID id, const char* dst, bool srgb);
 
 // Cook a single .noxmat material source to a .noxmtl binary (Phase 19).

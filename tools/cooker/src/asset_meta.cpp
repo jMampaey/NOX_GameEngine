@@ -25,7 +25,7 @@ namespace {
 
 const char* AssetTypeName(const AssetType type) {
     switch (type) {
-        case AssetType::Mesh:    return "mesh";
+        case AssetType::Mesh:     return "mesh";
         case AssetType::Texture:  return "texture";
         case AssetType::Material: return "material";
     }
@@ -34,9 +34,26 @@ const char* AssetTypeName(const AssetType type) {
 
 bool AssetTypeFromName(const char* name, AssetType* out) {
     if (!name || !out) return false;
-    if (strcmp(name, "mesh") == 0)    { *out = AssetType::Mesh;    return true; }
+    if (strcmp(name, "mesh") == 0)     { *out = AssetType::Mesh;     return true; }
     if (strcmp(name, "texture") == 0)  { *out = AssetType::Texture;  return true; }
     if (strcmp(name, "material") == 0) { *out = AssetType::Material; return true; }
+    return false;
+}
+
+const char* TextureUsageName(const TextureUsage usage) {
+    switch (usage) {
+        case TextureUsage::Color:  return "color";
+        case TextureUsage::Data:   return "data";
+        case TextureUsage::Normal: return "normal";
+    }
+    return nullptr;
+}
+
+bool TextureUsageFromName(const char* name, TextureUsage* out) {
+    if (!name || !out) return false;
+    if (strcmp(name, "color") == 0)  { *out = TextureUsage::Color;  return true; }
+    if (strcmp(name, "data") == 0)   { *out = TextureUsage::Data;   return true; }
+    if (strcmp(name, "normal") == 0) { *out = TextureUsage::Normal; return true; }
     return false;
 }
 
@@ -106,11 +123,37 @@ MetaReadResult ReadMeta(const char* metaPath, AssetMeta* out) {
         return malformed("unknown \"type\" (expected \"mesh\", \"texture\" or \"material\")");
 
     // ── Import settings (optional) ─────────────────────────────────────────
-    // Missing: the default. Present with the wrong JSON type: malformed, so a
-    // hand-edit like "srgb": "false" can't silently mean true.
+    // Missing: the default. Present with the wrong JSON type or an unknown
+    // value: malformed, so a hand-edit like "srgb": "false" or
+    // "usage": "colour" can't silently mean the default. Checked for every
+    // type, applied to textures only.
+    const bool   isTexture = meta.type == AssetType::Texture;
+    TextureUsage usage     = TextureUsage::Color;
+    bool         hasUsage  = false;
+
+    if (const auto usageField = json.find("usage"); usageField != json.end()) {
+        if (!usageField->is_string() ||
+            !TextureUsageFromName(usageField->get_ref<const std::string&>().c_str(), &usage))
+            return malformed("\"usage\" must be \"color\", \"data\" or \"normal\"");
+        hasUsage = true;
+    }
+
+    // The setting "usage" replaced: still read, so older metas keep their
+    // colour space. "usage" wins when a file has both
     if (const auto srgb = json.find("srgb"); srgb != json.end()) {
         if (!srgb->is_boolean()) return malformed("\"srgb\" must be true or false");
-        if (meta.type == AssetType::Texture) meta.srgb = srgb->get<bool>();
+        if (!hasUsage) usage = srgb->get<bool>() ? TextureUsage::Color : TextureUsage::Data;
+    }
+
+    bool flipGreen = false;
+    if (const auto flip = json.find("flipGreen"); flip != json.end()) {
+        if (!flip->is_boolean()) return malformed("\"flipGreen\" must be true or false");
+        flipGreen = flip->get<bool>();
+    }
+
+    if (isTexture) {
+        meta.usage     = usage;
+        meta.flipGreen = flipGreen;
     }
 
     *out = meta;
@@ -125,15 +168,23 @@ bool WriteMeta(const char* metaPath, const AssetMeta& meta) {
     const char* typeName = AssetTypeName(meta.type);
     if (!typeName) return false;
 
+    const char* usageName = TextureUsageName(meta.usage);
+    if (meta.type == AssetType::Texture && !usageName) return false;
+
     char uuid[AssetID::kStringSize];
     meta.id.ToString(uuid, sizeof(uuid));
 
     // ordered_json keeps insertion order, so the file always reads
-    // uuid, type, [import settings], metaVersion — same bytes every time
+    // uuid, type, [import settings], metaVersion — same bytes every time.
+    // Import settings are always written (visible, so they can be edited);
+    // the legacy "srgb" never is
     nlohmann::ordered_json json;
     json["uuid"] = uuid;
     json["type"] = typeName;
-    if (meta.type == AssetType::Texture) json["srgb"] = meta.srgb; // always written: visible, so it can be edited
+    if (meta.type == AssetType::Texture) {
+        json["usage"]     = usageName;
+        json["flipGreen"] = meta.flipGreen;
+    }
     json["metaVersion"] = ASSET_META_VERSION;
     const std::string text = json.dump(2) + "\n";
 

@@ -22,22 +22,34 @@
 /// {
 ///   "uuid": "...",
 ///   "type": "texture",
-///   "srgb": true,
+///   "usage": "color",
+///   "flipGreen": false,
 ///   "metaVersion": 1
 /// }
 /// @endcode
 ///
 /// **Import settings** (textures only, all optional when reading):
-/// - `"srgb"` (bool, default true): the pixels are sRGB-encoded colour, e.g.
-///   albedo or UI art. Set it to false for data textures (normal maps,
-///   roughness, masks). Changing it makes the .meta newer than the cooked
-///   file, so the asset is re-cooked.
+/// - `"usage"` (`"color"` | `"data"` | `"normal"`, default `"color"`): what
+///   the pixels are. **color** (albedo, emissive, UI art) is sRGB-encoded:
+///   sampled through an sRGB view and its mips averaged in linear space.
+///   **data** (roughness, metallic, occlusion, masks) is sampled as stored.
+///   **normal** is a tangent-space normal map: linear, and every mip level is
+///   renormalised.
+/// - `"flipGreen"` (bool, default false): invert the green channel when
+///   cooking. The engine expects +Y (OpenGL / glTF) normal maps; set this for
+///   DirectX-style (-Y) ones.
+/// - `"srgb"` (bool): the setting `"usage"` replaced. Still read when there is
+///   no `"usage"`: true is color, false is data. Never written any more.
+///
+/// Changing a setting makes the .meta newer than the cooked file, so the
+/// asset is re-cooked.
 ///
 /// **Reading**
 /// - Unknown extra fields are ignored, so future importer settings (mesh
 ///   scale, OBJ handedness override, ...) don't break older readers.
-/// - A known setting with the wrong JSON type is Malformed, not ignored: a
-///   typo like `"srgb": "false"` must not silently mean true.
+/// - A known setting with the wrong JSON type or an unknown value is
+///   Malformed, not ignored: a typo like `"srgb": "false"` or
+///   `"usage": "colour"` must not silently mean the default.
 /// - A file written by a newer engine (metaVersion > ASSET_META_VERSION) is
 ///   reported separately from a broken one. The caller must leave it alone
 ///   rather than regenerate it: regenerating would give the asset a new UUID
@@ -56,13 +68,27 @@
 /// Adding an optional setting doesn't change it: older readers ignore it.
 constexpr uint32_t ASSET_META_VERSION = 1;
 
+/// What a texture's pixels are; decides colour space and mip filtering.
+enum class TextureUsage : uint8_t {
+    Color,  ///< sRGB-encoded colour: albedo, emissive, UI art.
+    Data,   ///< Linear data: roughness, metallic, occlusion, masks.
+    Normal, ///< Tangent-space normal map: linear, mips renormalised.
+};
+
 /// Contents of a .meta file.
 struct AssetMeta {
     AssetID   id   = INVALID_ASSET;   ///< The asset's permanent ID.
     AssetType type = AssetType::Mesh; ///< The asset's type.
-    /// Textures only: sRGB-encoded colour (true) or linear data (false).
-    /// Ignored, and not written, for other types.
-    bool      srgb = true;
+
+    /// Textures only: what the pixels are. Ignored, and not written, for other types.
+    TextureUsage usage = TextureUsage::Color;
+    /// Textures only: invert the green channel when cooking (DirectX-style
+    /// normal maps). Ignored, and not written, for other types.
+    bool flipGreen = false;
+
+    /// Whether the texture is sampled through an sRGB view.
+    /// @return True for TextureUsage::Color.
+    [[nodiscard]] bool IsSrgb() const { return usage == TextureUsage::Color; }
 };
 
 /// Outcome of ReadMeta().
@@ -84,6 +110,17 @@ const char* AssetTypeName(AssetType type);
 /// @return False if no type has that name.
 bool AssetTypeFromName(const char* name, AssetType* out);
 
+/// Returns the name used for a texture usage in .meta files.
+/// @param usage Texture usage.
+/// @return "color", "data" or "normal", or nullptr for an out-of-range value.
+const char* TextureUsageName(TextureUsage usage);
+
+/// Looks up a texture usage by name; the inverse of TextureUsageName() (exact, case-sensitive).
+/// @param name     Name to look up.
+/// @param[out] out Receives the usage; untouched on failure.
+/// @return False if no usage has that name.
+bool TextureUsageFromName(const char* name, TextureUsage* out);
+
 /// Builds the .meta path for a source file: `<sourcePath>.meta`.
 /// @param[out] out  Receives the path.
 /// @param size      Size of @p out.
@@ -100,6 +137,6 @@ MetaReadResult ReadMeta(const char* metaPath, AssetMeta* out);
 
 /// Writes a .meta file atomically (temp file, then replace).
 /// @param metaPath Path to the .meta file.
-/// @param meta     Contents to write; an invalid ID or unknown type is refused.
+/// @param meta     Contents to write; an invalid ID, unknown type or unknown usage is refused.
 /// @return False on any failure; the previous file, if any, is then left as it was.
 bool WriteMeta(const char* metaPath, const AssetMeta& meta);

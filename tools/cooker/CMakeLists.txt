@@ -19,6 +19,8 @@ add_library(engine.cooker.objects OBJECT
         src/package.cpp      # Phase 22: --package, a runnable game folder
         src/package.hpp
         src/stb_impl.cpp
+        src/texture_mips.cpp # PBR step 1: mip chains for .noxtex v4
+        src/texture_mips.hpp
 )
 
 find_path(STB_INCLUDE_DIRS "stb_image.h")

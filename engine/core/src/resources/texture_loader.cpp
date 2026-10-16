@@ -31,8 +31,18 @@ namespace TextureLoader {
 
         if (header.width == 0 || header.height == 0)     { fclose(f); return INVALID_TEXTURE; }
 
-        // ── Allocate pixel buffer ──────────────────────────────────────────────
-        const uint64_t pixelBytes = static_cast<uint64_t>(header.width) * header.height * 4;
+        // A mip count of 0 is a single level; more levels than a full chain
+        // has is a corrupt file (and would read past the real data)
+        const uint32_t mipCount = header.mipCount == 0 ? 1u : header.mipCount;
+        if (mipCount > NoxTexFullMipCount(header.width, header.height)) {
+            Log::Warning("[TextureLoader] '{}': {} mips is more than a {}x{} texture has - rejected", path,
+                         mipCount, header.width, header.height);
+            fclose(f);
+            return INVALID_TEXTURE;
+        }
+
+        // ── Allocate pixel buffer (every level) ────────────────────────────────
+        const uint64_t pixelBytes = NoxTexDataBytes(header.width, header.height, mipCount);
         auto* pixels = static_cast<uint8_t*>(malloc(pixelBytes));
         if (!pixels) { fclose(f); return INVALID_TEXTURE; }
 
@@ -48,7 +58,7 @@ namespace TextureLoader {
         // The colour space travels with the file: sRGB colour is sampled
         // through an sRGB view (shaders see linear values), data as stored
         const bool          srgb   = (header.flags & NOX_TEX_FLAG_SRGB) != 0;
-        const TextureHandle handle = renderer->UploadTexture(pixels, header.width, header.height, srgb);
+        const TextureHandle handle = renderer->UploadTexture(pixels, header.width, header.height, srgb, mipCount);
         free(pixels);
         return handle;
     }
