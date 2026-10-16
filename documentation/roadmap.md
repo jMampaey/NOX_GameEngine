@@ -24,16 +24,18 @@ Rules for everything on this list:
 
 | | What | Needs first |
 |---|---|---|
-| 1 | [PBR materials](#pbr-materials) | — |
-| 2 | [Material editor (Unreal-style)](#material-editor-unreal-style) | PBR materials |
-| 3 | [glTF import](#gltf-import) | PBR materials |
-| 4 | [Skeletal animation](#skeletal-animation) | glTF import |
+| 1 | [PBR materials](#pbr-materials) | — (in progress) |
+| 2 | [HDR environment maps and sky](#hdr-environment-maps-and-sky) | PBR materials |
+| 3 | [Material editor (Unreal-style)](#material-editor-unreal-style) | PBR materials |
+| 4 | [glTF import](#gltf-import) | PBR materials |
+| 5 | [Skeletal animation](#skeletal-animation) | glTF import |
 | — | [Prefabs](#prefabs) | — (slot in when needed) |
 | — | [Depth prepass](#depth-prepass) | — (slot in when needed; before Shadows or SSAO) |
 | — | [Shadows](#shadows) | — (slot in when needed) |
 
 **Why this order:**
 - **PBR first:** Lighting is done (see [Lighting](engine_design.md#lighting)), so PBR has the light data, HDR target, tonemap and sRGB textures it builds on. Lights and cameras are visible and clickable in the Scene view ([Billboards and gizmos](engine_design.md#billboards-and-gizmos)).
+- **HDR maps right after PBR:** the split-sum path is in place, only the ambient term changes; the material editor's preview then has a real environment to show.
 - **The material editor after PBR**, so it's designed around the real parameter set instead of texture + tint.
 - **glTF before animation:** animation needs a source format with skins and clips; OBJ has neither.
 
@@ -53,20 +55,54 @@ Pick these up between larger items, or fold them into the item noted.
 
 ## PBR materials
 
-**Goal:** physically based, metallic-roughness materials (the glTF model, also used by Unreal and Unity's standard shaders) lit by the directional and point lights.
+**Goal:** physically based metallic-roughness materials (the glTF model, also used by Unreal and Unity's standard shaders) lit by the existing directional light, point lights and environment. Existing scenes keep loading and look about the same.
 
-**Material parameters (`.noxmat` v2):** base colour (texture + factor), metallic & roughness (packed texture + factors), normal map (+ strength), ambient occlusion, emissive (texture + colour + intensity), plus alpha mode (opaque / masked with cutoff; blended later). v1 files load as base colour + defaults.
+| Decision | Choice | Why / rejected |
+|---|---|---|
+| BRDF | Cook-Torrance: GGX distribution, Smith-GGX height-correlated visibility, Schlick Fresnel; Lambert diffuse weighted by `(1 - F)(1 - metallic)`. F0 = 0.04 for dielectrics, the base colour for metals. Perceptual roughness (squared for alpha), clamped to >= 0.045. | Burley diffuse rejected: costs more, looks almost the same. UE4 / Filament is the reference the glTF samples are tuned for. |
+| Units | Unchanged: `colour x intensity` is what a surface facing the light receives, Lambert without 1/pi. The specular term is multiplied by pi to match, so lights and exposure don't change. | Physical units (lux, candela) rejected for now: every scene would need retuning. |
+| Parameters | Base colour (texture x factor); metallic-roughness (glTF packing: G roughness, B metallic) x two factors; normal map + strength; occlusion (R) + strength; emissive (texture x colour x intensity); alpha mode Opaque / Mask + cutoff. An ORM texture goes in both the occlusion and the metallic-roughness slot. | glTF's layout, so glTF import maps 1:1. Blended alpha later: needs sorting and its own pass. |
+| `.noxmat` v2 / `.noxmtl` v2 | JSON gains the fields; the cooked file becomes one fixed record (~128 bytes, 5 texture `AssetID`s + factors). v1 still loads: texture -> base colour texture, tint -> base colour factor, metallic 0, roughness 0.5. The editor writes v2 on the next Save. | No mass rewrite on disk. |
+| Texture binding | 5 root descriptor tables (t0-t4), each pointing at the texture's own existing SRV; no per-draw copies. Empty slots get 1x1 defaults: white (base colour, ORM, emissive), flat (0.5, 0.5, 1) for normals. | Bindless rejected for now: needs SM 6.6 and fxc -> DXC. A per-draw descriptor ring rejected: more code for nothing at this scale. |
+| Material constants | Folded into `DrawConstants` (b1, 144 -> ~208 bytes), pinned by `gpu_constants.hpp` asserts. | A separate b2 CBV rejected: one more root parameter and allocation per draw. |
+| Shader variants | Every slot always sampled; defaults make unused slots do nothing. Two PSOs: Opaque and Masked (`clip()`). | `discard` disables early-Z for the whole PSO, so Masked is separate. Compile-time permutations only if profiling asks. |
+| Tangents | `.noxmesh` v4: `Vertex` gains `float tangent[4]` (w = handedness), 36 -> 52 bytes, computed by MikkTSpace in the cooker. | Shader-derivative tangents rejected: baked normal maps assume MikkTSpace. |
+| Normal-map convention | +Y (OpenGL / glTF); a texture's `.meta` `"flipGreen": true` for DirectX-style maps, flipped by the cooker. | Per-material flip rejected: it's a property of the image. |
+| Texture usage | `.meta` `"usage": "color" \| "data" \| "normal"` replaces `"srgb"` (old `"srgb"` still read as color / data). color: sRGB view, mips averaged in linear space. data: linear. normal: linear, mips renormalised. | One setting so colour space and mip filtering can't disagree. |
+| Mipmaps | Full chain built by the cooker (2x2 box), `.noxtex` v4 (mip count in `reserved[0]`, every level after the header), `UploadTexture` takes the mips, 8x anisotropic wrap sampler. | Cooker-side keeps the runtime a straight copy. BC7 / BC5 compression: backlog. |
+| Ambient specular | The existing sky / ground hemisphere sampled along the reflection vector, weighted by Karis' analytic split-sum (`EnvBRDFApprox`). | Full IBL (HDR environment maps) is its own item, [HDR environment maps and sky](#hdr-environment-maps-and-sky). |
+| View modes | Base Colour (replaces Unlit), Roughness, Metallic, Ambient Occlusion; Normals shows the mapped normal. | |
+| Editing | Materials panel: every field in plain groups, drag-and-drop on each texture slot, all through `EditorCommands`. `nox.Material`'s `tintOverride` keeps multiplying the base colour. | The Unreal-style editor with a preview is the next item. |
 
-**Design questions to settle:**
-- **BRDF:** Cook-Torrance with GGX distribution, Smith-GGX geometry, Schlick Fresnel; Lambert diffuse. Energy conservation between diffuse and specular.
-- **Tangents for normal mapping:** vertex tangents in `.noxmesh` (format bump) generated in the cooker (MikkTSpace-compatible, so normal maps baked elsewhere look right), or derivatives in the shader as a stopgap.
-- **Texture pipeline:** mipmap generation in the cooker (needed — roughness and normal maps alias badly without mips), per-texture import settings in `.meta` (sRGB, normal-map flag, mips, later compression), `.noxtex` version bump. BC compression (BC7 / BC5 for normals) can be a later step.
-- **Image-based lighting:** without it, metals look black. Options in increasing cost: constant ambient → hemisphere ambient → environment cubemap with prefiltered specular + irradiance (split-sum with a BRDF LUT). Recommendation to evaluate: at least a prefiltered environment map from one HDR sky, computed at cook/load time.
-- **Shader variants:** a material without a normal map shouldn't pay for one — feature flags in the material, a small fixed set of PSOs, or one uber-shader with branches. Decide before the material editor adds more parameters.
+### Steps
 
-**Rough steps:** `.noxmat` v2 + migration → texture mips + import settings → mesh tangents → GGX shading + material constant buffer → IBL → PSO/variant handling → validation scene (a grid of spheres from rough to smooth, dielectric to metal).
+Each step leaves a working editor and a green `nox_game.exe` smoke test.
 
-**Done when:** the classic roughness × metallic sphere grid renders plausibly under a directional light and an environment, and existing scenes still load with their materials converted.
+1. **Texture pipeline.** `usage` and `flipGreen` in `.meta`, cooker mips, `.noxtex` v4, `UploadTexture` with mips, anisotropic sampler.
+   *Tests:* mip count and sizes for non-power-of-two images; sRGB averaging differs from linear; normal-map mips stay unit length; old `"srgb"` metas still read; v3 is recooked.
+2. **Tangents.** MikkTSpace in the cooker, `.noxmesh` v4, 52-byte `Vertex`, input layout.
+   *Tests:* a quad's tangent follows +U; mirrored UVs give w = -1; tangents unit length and perpendicular to the normal; v3 recooked.
+3. **Materials v2 (data only).** `.noxmat` / `.noxmtl` v2, v1 loading, `MaterialData`, the renderer's `Material`, `RenderSystem` resolving 5 textures, 5 root tables with defaults, Materials panel fields, undo. The image doesn't change yet.
+   *Tests:* v1 -> v2; v2 save -> load byte-identical; unknown keys still an error; `Resolve` with missing textures gives defaults; `DrawConstants` asserts.
+4. **GGX shading.** New `Brdf()` (HLSL and `lighting_math.hpp`), normal mapping, AO, emissive, view modes.
+   *Tests (CPU copy):* F0 0.04 / base colour for metals; no diffuse for metals; no NaN at roughness 0 or N.V 0; a white rough dielectric head-on gives about today's value.
+5. **Ambient specular.** Hemisphere + `EnvBRDFApprox`.
+   *Tests:* the CPU copy of `EnvBRDFApprox` against reference values; a metal under only ambient isn't black.
+6. **Alpha mask.** Masked PSO, routing by alpha mode, cutoff.
+   *Tests:* `RecordingRenderer` sees the mode; Opaque never takes the Masked path.
+7. **Validation scene.** `game/assets/scenes/pbr_validation.noxscene`: 5 x 5 spheres (roughness across, dielectric -> metal down) plus one normal-mapped textured mesh; the 25 materials generated once by a `tools/` script and committed.
+
+**Done when:** the sphere grid looks right next to the glTF sample viewer's spheres, metals aren't black, an existing scene loads and looks about the same, and `nox_game.exe` renders the validation scene.
+
+---
+
+## HDR environment maps and sky
+
+**Goal:** real image-based lighting and a visible sky from one HDR image, replacing the hemisphere ambient where a scene has one.
+
+**Design questions to settle:** an Environment asset (`.hdr` source via stb_image, cooked to a cubemap: prefiltered specular mips + irradiance as SH9 or a small cube); a BRDF LUT (generated once, or baked into the shader as a fit); `nox.Environment` gains an environment-map field (none = the hemisphere, as now); the skybox pass drawn behind the scene; cook-time cost and cache. Uses the PBR item's split-sum path, so only the ambient term changes.
+
+**Done when:** a metal sphere reflects the sky image at every roughness, the sky shows behind the scene in both views and `nox_game.exe`, and scenes without an environment map look as they did.
 
 ---
 
@@ -167,7 +203,6 @@ Not scheduled yet; ideas that would help the engine and the hack-and-slash game.
 | Physics triggers, collision events, editable layer matrix | Hitboxes / hurtboxes, pickups, damage zones; layers and queries already exist | Before combat |
 | Audio components (`nox.AudioSource`, listener on the camera) | `IAudio` exists but nothing in the scene uses it | Any time |
 | Particles / VFX (CPU first) | Hit sparks, slashes, dust — core hack-and-slash feel | After PBR |
-| Skybox / sky from the IBL environment | The environment map from PBR doubles as the background | With PBR |
 | Cooked binary scenes for `nox_game.exe` | Faster loads, no JSON parser in shipping builds | Any time |
 | Package only referenced assets | Smaller packaged builds; reference walk by reflection over `AssetID` fields | Any time |
 | Editor *Launch Standalone* button | Run the packaged game from the editor | Any time |
