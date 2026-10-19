@@ -269,6 +269,7 @@ private:
     // ── Mesh pipeline ──────────────────────────────────────────────────────
     ComPtr<ID3D12RootSignature> m_rootSignature;
     ComPtr<ID3D12PipelineState> m_meshPSO;
+    ComPtr<ID3D12PipelineState> m_meshMaskedPSO; // PSMain with NOX_ALPHA_MASK: Mask materials (PBR step 7)
     ComPtr<ID3DBlob>            m_meshVS; // kept for the outline mask PSOs: identical clip positions, no z-fighting
 
     // ── Outline pipeline (DrawOutline) ─────────────────────────────────────

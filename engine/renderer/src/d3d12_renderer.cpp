@@ -134,8 +134,11 @@ namespace {
     // BOM ("X3000: Illegal character" at 1,1), and editors on Windows add
     // one easily. Errors name the full path, like D3DCompileFromFile did.
     // A missing file returns ERROR_FILE_NOT_FOUND with no error blob.
+    // defines: optional, null-terminated D3D_SHADER_MACRO list (the Masked
+    // mesh pipeline builds PSMain with NOX_ALPHA_MASK=1)
     HRESULT CompileShaderFile(const wchar_t* fileName, const char* entryPoint, const char* target,
-                              ID3DBlob** outCode, ID3DBlob** outErrors) {
+                              ID3DBlob** outCode, ID3DBlob** outErrors,
+                              const D3D_SHADER_MACRO* defines = nullptr) {
         const std::wstring path = PathNextToRenderer(fileName);
 
         std::vector<uint8_t> bytes;
@@ -147,7 +150,7 @@ namespace {
         WideCharToMultiByte(CP_ACP, 0, path.c_str(), -1, sourceName, sizeof(sourceName), nullptr, nullptr);
 
         ShaderIncludeHandler includes;
-        return D3DCompile(bytes.data() + bom, bytes.size() - bom, sourceName, nullptr, &includes, entryPoint,
+        return D3DCompile(bytes.data() + bom, bytes.size() - bom, sourceName, defines, &includes, entryPoint,
                           target, kShaderCompileFlags, 0, outCode, outErrors);
     }
 }
@@ -730,6 +733,7 @@ void D3D12Renderer::Shutdown() {
     m_debugRootSig.Reset();
     m_meshVS.Reset();
     m_meshPSO.Reset();
+    m_meshMaskedPSO.Reset();
     m_rootSignature.Reset();
 
     // Timestamp queries
@@ -1384,6 +1388,22 @@ bool D3D12Renderer::CreateMeshPipeline() {
         return false;
     }
 
+    // ── Masked pipeline (PBR step 7): the same state, PSMain with the alpha
+    // test. Only Mask materials use it, so opaque draws keep early depth
+    // testing. Without it, Mask materials draw as opaque (logged here)
+    {
+        const D3D_SHADER_MACRO maskDefines[] = {{"NOX_ALPHA_MASK", "1"}, {nullptr, nullptr}};
+        ComPtr<ID3DBlob>       masked_ps, masked_err;
+        if (FAILED(CompileShaderFile(L"mesh_shader.hlsl", "PSMain", "ps_5_0", &masked_ps, &masked_err, maskDefines))) {
+            printf("Renderer: masked PS compile error: %s - Mask materials draw as opaque\n",
+                   masked_err ? static_cast<char*>(masked_err->GetBufferPointer()) : "file not found");
+        } else {
+            pso_desc.PS = {masked_ps->GetBufferPointer(), masked_ps->GetBufferSize()};
+            if (FAILED(m_device->CreateGraphicsPipelineState(&pso_desc, IID_PPV_ARGS(&m_meshMaskedPSO))))
+                printf("Renderer: masked mesh pipeline failed - Mask materials draw as opaque\n");
+        }
+    }
+
     printf("Renderer: mesh pipeline ready\n");
     return true;
 }
@@ -1608,7 +1628,10 @@ void D3D12Renderer::DrawMesh(MeshHandle mesh, const mat4& worldMatrix, const Mat
     const D3D12_GPU_VIRTUAL_ADDRESS drawConstants = PushDrawConstants(worldMatrix, material);
     if (drawConstants == 0) return; // ring full (logged)
 
-    m_currentList->SetPipelineState(m_meshPSO.Get());
+    // Opaque or Masked by the material's alpha mode (MeshPipelineFor)
+    const bool masked =
+        nox::render::MeshPipelineFor(material.alphaMode) == nox::render::MeshPipeline::Masked && m_meshMaskedPSO;
+    m_currentList->SetPipelineState(masked ? m_meshMaskedPSO.Get() : m_meshPSO.Get());
     m_currentList->SetGraphicsRootSignature(m_rootSignature.Get());
 
     m_currentList->SetGraphicsRootConstantBufferView(kMeshSlotFrame, m_frameConstantsAddress);

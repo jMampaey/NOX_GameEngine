@@ -24,22 +24,20 @@ Rules for everything on this list:
 
 | | What | Needs first |
 |---|---|---|
-| 1 | [PBR materials](#pbr-materials) | — (in progress) |
-| 2 | [HDR environment maps and sky](#hdr-environment-maps-and-sky) | PBR materials |
-| 3 | [Material editor (Unreal-style)](#material-editor-unreal-style) | PBR materials |
-| 4 | [glTF import](#gltf-import) | PBR materials |
-| 5 | [Skeletal animation](#skeletal-animation) | glTF import |
+| 1 | [HDR environment maps and sky](#hdr-environment-maps-and-sky) | — |
+| 2 | [Material editor (Unreal-style)](#material-editor-unreal-style) | — |
+| 3 | [glTF import](#gltf-import) | — |
+| 4 | [Skeletal animation](#skeletal-animation) | glTF import |
 | — | [Prefabs](#prefabs) | — (slot in when needed) |
 | — | [Depth prepass](#depth-prepass) | — (slot in when needed; before Shadows or SSAO) |
 | — | [Shadows](#shadows) | — (slot in when needed) |
 
 **Why this order:**
-- **PBR first:** Lighting is done (see [Lighting](engine_design.md#lighting)), so PBR has the light data, HDR target, tonemap and sRGB textures it builds on. Lights and cameras are visible and clickable in the Scene view ([Billboards and gizmos](engine_design.md#billboards-and-gizmos)).
-- **HDR maps right after PBR:** the split-sum path is in place, only the ambient term changes; the material editor's preview then has a real environment to show.
-- **The material editor after PBR**, so it's designed around the real parameter set instead of texture + tint.
-- **glTF before animation:** animation needs a source format with skins and clips; OBJ has neither.
+- **HDR maps first:** PBR is done ([Materials](engine_design.md#materials-pbr)), and its split-sum ambient is in place; only the environment term changes. Rough metals are the visible gap today (the hemisphere is a poor environment for them), and the material editor's preview then has a real environment to show.
+- **The material editor next**, built around the PBR parameter set that now exists.
+- **glTF before animation:** animation needs a source format with skins and clips; OBJ has neither. glTF's material model is the engine's, so materials map 1:1.
 
-The rendering line (PBR → Material editor) and the animation line (glTF → Skeletal animation) don't depend on each other. Prefabs and Shadows can slot in wherever they become the bottleneck.
+The rendering line (HDR maps → Material editor) and the animation line (glTF → Skeletal animation) don't depend on each other. Prefabs and Shadows can slot in wherever they become the bottleneck.
 
 ---
 
@@ -48,51 +46,10 @@ The rendering line (PBR → Material editor) and the animation line (glTF → Sk
 Pick these up between larger items, or fold them into the item noted.
 
 - [ ] Toasts for a duplicate component name / hash collision and for unknown components in a loaded scene. Needs a way for `RegisterAllComponents` errors inside `game.dll` to reach the editor — e.g. a result list the editor reads after `LoadGame`.
-- [ ] Ray-vs-triangle or GPU ID-buffer picking for overlapping / hollow meshes — useful once levels get dense; an ID buffer would also replace the billboards' screen-rect test ([Billboards and gizmos](engine_design.md#billboards-and-gizmos)).
+- [ ] Ray-vs-triangle or GPU ID-buffer picking for overlapping / hollow meshes — useful once levels get dense; an ID buffer would also replace the billboards' screen-rect test ([Billboards and gizmos](engine_design.md#billboards-and-gizmos)) and let clicks go through an alpha-masked material's holes.
+- [ ] Per-object selection outlines: with several entities selected, outline each one where it overlaps another selected entity (an ID per object in the outline mask instead of one shared bit). Today the selection is outlined as one shape ([Selection outline](engine_design.md#selection-outline)).
+- [ ] Alpha-masked detail that thins out with distance (chain-link fences, foliage): alpha-to-coverage, or mips that preserve alpha coverage in the cooker.
 - *Known limit, no action:* gizmo on a child of a rotated, non-uniformly scaled parent loses shear. `PhysicsModule::Shutdown` global state (revisit only for a "restart simulation" feature).
-
----
-
-## PBR materials
-
-**Goal:** physically based metallic-roughness materials (the glTF model, also used by Unreal and Unity's standard shaders) lit by the existing directional light, point lights and environment. Existing scenes keep loading and look about the same.
-
-| Decision | Choice | Why / rejected |
-|---|---|---|
-| BRDF | Cook-Torrance: GGX distribution, Smith-GGX height-correlated visibility, Schlick Fresnel; Lambert diffuse weighted by `(1 - F)(1 - metallic)`. F0 = 0.04 for dielectrics, the base colour for metals. Perceptual roughness (squared for alpha), clamped to >= 0.045. | Burley diffuse rejected: costs more, looks almost the same. UE4 / Filament is the reference the glTF samples are tuned for. |
-| Units | Unchanged: `colour x intensity` is what a surface facing the light receives, Lambert without 1/pi. The specular term is multiplied by pi to match, so lights and exposure don't change. | Physical units (lux, candela) rejected for now: every scene would need retuning. |
-| Parameters | Base colour (texture x factor); metallic-roughness (glTF packing: G roughness, B metallic) x two factors; normal map + strength; occlusion (R) + strength; emissive (texture x colour x intensity); alpha mode Opaque / Mask + cutoff. An ORM texture goes in both the occlusion and the metallic-roughness slot. | glTF's layout, so glTF import maps 1:1. Blended alpha later: needs sorting and its own pass. |
-| `.noxmat` v2 / `.noxmtl` v2 | JSON gains the fields; the cooked file becomes one fixed record (~128 bytes, 5 texture `AssetID`s + factors). v1 still loads: texture -> base colour texture, tint -> base colour factor, metallic 0, roughness 0.5. The editor writes v2 on the next Save. | No mass rewrite on disk. |
-| Texture binding | 5 root descriptor tables (t0-t4), each pointing at the texture's own existing SRV; no per-draw copies. Empty slots get 1x1 defaults: white (base colour, ORM, emissive), flat (0.5, 0.5, 1) for normals. | Bindless rejected for now: needs SM 6.6 and fxc -> DXC. A per-draw descriptor ring rejected: more code for nothing at this scale. |
-| Material constants | Folded into `DrawConstants` (b1, 144 -> ~208 bytes), pinned by `gpu_constants.hpp` asserts. | A separate b2 CBV rejected: one more root parameter and allocation per draw. |
-| Shader variants | Every slot always sampled; defaults make unused slots do nothing. Two PSOs: Opaque and Masked (`clip()`). | `discard` disables early-Z for the whole PSO, so Masked is separate. Compile-time permutations only if profiling asks. |
-| Tangents | `.noxmesh` v4: `Vertex` gains `float tangent[4]` (w = handedness), 36 -> 52 bytes, computed by MikkTSpace in the cooker. | Shader-derivative tangents rejected: baked normal maps assume MikkTSpace. |
-| Normal-map convention | +Y (OpenGL / glTF); a texture's `.meta` `"flipGreen": true` for DirectX-style maps, flipped by the cooker. | Per-material flip rejected: it's a property of the image. |
-| Texture usage | `.meta` `"usage": "color" \| "data" \| "normal"` replaces `"srgb"` (old `"srgb"` still read as color / data). color: sRGB view, mips averaged in linear space. data: linear. normal: linear, mips renormalised. | One setting so colour space and mip filtering can't disagree. |
-| Mipmaps | Full chain built by the cooker (2x2 box), `.noxtex` v4 (mip count in `reserved[0]`, every level after the header), `UploadTexture` takes the mips, 8x anisotropic wrap sampler. | Cooker-side keeps the runtime a straight copy. BC7 / BC5 compression: backlog. |
-| Ambient specular | The existing sky / ground hemisphere sampled along the reflection vector, weighted by Karis' analytic split-sum (`EnvBRDFApprox`). | Full IBL (HDR environment maps) is its own item, [HDR environment maps and sky](#hdr-environment-maps-and-sky). |
-| View modes | Base Colour (replaces Unlit), Roughness, Metallic, Ambient Occlusion; Normals shows the mapped normal. | |
-| Editing | Materials panel: every field in plain groups, drag-and-drop on each texture slot, all through `EditorCommands`. `nox.Material`'s `tintOverride` keeps multiplying the base colour. | The Unreal-style editor with a preview is the next item. |
-
-### Steps
-
-Each step leaves a working editor and a green `nox_game.exe` smoke test.
-
-1. **Texture pipeline.** `usage` and `flipGreen` in `.meta`, cooker mips, `.noxtex` v4, `UploadTexture` with mips, anisotropic sampler.
-   *Tests:* mip count and sizes for non-power-of-two images; sRGB averaging differs from linear; normal-map mips stay unit length; old `"srgb"` metas still read; v3 is recooked.
-2. **Tangents.** MikkTSpace in the cooker, `.noxmesh` v4, 52-byte `Vertex`, input layout.
-   *Tests:* a quad's tangent follows +U; mirrored UVs give w = -1; tangents unit length and perpendicular to the normal; v3 recooked.
-3. **Materials v2 (data only).** `.noxmat` / `.noxmtl` v2, v1 loading, `MaterialData`, the renderer's `Material`, `RenderSystem` resolving 5 textures, 5 root tables with defaults, Materials panel fields, undo. The image doesn't change yet.
-   *Tests:* v1 -> v2; v2 save -> load byte-identical; unknown keys still an error; `Resolve` with missing textures gives defaults; `DrawConstants` asserts.
-4. **GGX shading.** New `Brdf()` (HLSL and `lighting_math.hpp`), normal mapping, AO, emissive, view modes.
-   *Tests (CPU copy):* F0 0.04 / base colour for metals; no diffuse for metals; no NaN at roughness 0 or N.V 0; a white rough dielectric head-on gives about today's value.
-5. **Ambient specular.** Hemisphere + `EnvBRDFApprox`.
-   *Tests:* the CPU copy of `EnvBRDFApprox` against reference values; a metal under only ambient isn't black.
-6. **Alpha mask.** Masked PSO, routing by alpha mode, cutoff.
-   *Tests:* `RecordingRenderer` sees the mode; Opaque never takes the Masked path.
-7. **Validation scene.** `game/assets/scenes/pbr_validation.noxscene`: 5 x 5 spheres (roughness across, dielectric -> metal down) plus one normal-mapped textured mesh; the 25 materials generated once by a `tools/` script and committed.
-
-**Done when:** the sphere grid looks right next to the glTF sample viewer's spheres, metals aren't black, an existing scene loads and looks about the same, and `nox_game.exe` renders the validation scene.
 
 ---
 
@@ -100,9 +57,9 @@ Each step leaves a working editor and a green `nox_game.exe` smoke test.
 
 **Goal:** real image-based lighting and a visible sky from one HDR image, replacing the hemisphere ambient where a scene has one.
 
-**Design questions to settle:** an Environment asset (`.hdr` source via stb_image, cooked to a cubemap: prefiltered specular mips + irradiance as SH9 or a small cube); a BRDF LUT (generated once, or baked into the shader as a fit); `nox.Environment` gains an environment-map field (none = the hemisphere, as now); the skybox pass drawn behind the scene; cook-time cost and cache. Uses the PBR item's split-sum path, so only the ambient term changes.
+**Design questions to settle:** an Environment asset (`.hdr` source via stb_image, cooked to a cubemap: prefiltered specular mips + irradiance as SH9 or a small cube); a BRDF LUT (generated once, or keep `EnvBrdfApprox`); `nox.Environment` gains an environment-map field (none = the hemisphere, as now); the skybox pass drawn behind the scene; cook-time cost and cache. `AmbientLighting` (`lighting_common.hlsl`) is the one function that changes: the hemisphere lookups become cubemap samples.
 
-**Done when:** a metal sphere reflects the sky image at every roughness, the sky shows behind the scene in both views and `nox_game.exe`, and scenes without an environment map look as they did.
+**Done when:** a metal sphere in `pbr_validation.noxscene` reflects the sky image at every roughness, rough metals are no longer darker than the glTF sample viewer's, the sky shows behind the scene in both views and `nox_game.exe`, and scenes without an environment map look as they did.
 
 ---
 
@@ -112,7 +69,7 @@ Each step leaves a working editor and a green `nox_game.exe` smoke test.
 
 **Features to design:**
 - **Preview viewport** — its own render view, preview mesh selector (sphere, cube, plane, cylinder, or any mesh asset), orbit camera, preview light / environment toggle, background options.
-- **Details panel** — parameter groups (Base Colour, Surface, Normal, Emissive, Advanced) with collapsible headers, texture slots with **thumbnails**, drag-and-drop textures onto slots (already exists for one slot), a reset-to-default arrow per parameter that differs from default (Unreal's yellow arrow).
+- **Details panel** — the parameter groups exist (Base Colour, Surface, Normal, Occlusion, Emission, Alpha); add texture slot **thumbnails** and a reset-to-default arrow per parameter that differs from default (Unreal's yellow arrow).
 - **Material instances (consider):** a `.noxmat` can name a *parent* material and override only some parameters — Unreal's Material / Material Instance split. Changing the parent updates every child. Decide whether this belongs here or later.
 - **Rendered thumbnails** for materials (and meshes, textures) in the Content Browser — the preview renderer from this item, rendered into a small atlas and cached in `.nox/thumbnails/`. A tile shows its thumbnail when one exists and the `EditorIcons` glyph otherwise.
 - Several material editor windows open at once (one per material, as in Unreal), each with its own dirty `*`.
@@ -124,12 +81,13 @@ Each step leaves a working editor and a green `nox_game.exe` smoke test.
 
 ## glTF import
 
-**Goal:** import `.gltf` / `.glb` alongside `.obj`. OBJ has no skeletons, skins, animations, tangents or PBR materials, so skeletal animation needs a richer source format; glTF is the open standard, exported by Blender and most DCC tools, and its material model *is* the PBR one.
+**Goal:** import `.gltf` / `.glb` alongside `.obj`. OBJ has no skeletons, skins, animations or PBR materials, so skeletal animation needs a richer source format; glTF is the open standard, exported by Blender and most DCC tools, and its material model *is* the engine's ([Materials](engine_design.md#materials-pbr)).
 
 **Design questions to settle:**
 - Parser: a small, permissively licensed glTF loader from vcpkg (e.g. cgltf) inside `engine.cooker.objects`, like stb.
 - **One source file, several assets.** A `.glb` can hold meshes, materials, textures, a skeleton and animation clips. The current model is one source → one UUID. Options: sub-asset UUIDs stored in the source's `.meta` (Unity's approach), or import into separate source files. Decide early — it affects the scanner, database, Content Browser (expandable tiles), `.meta` format and `--package`.
 - Import settings in `.meta`: scale, up-axis, which parts to import, material generation (create `.noxmat` files or not).
+- Tangents: use the file's when present, else MikkTSpace in the cooker as for OBJ.
 - Static meshes first (multiple primitives → submeshes), then materials, then (with skeletal animation) skins and clips.
 
 **Done when:** a `.glb` dropped into the Content Browser produces a mesh with correct tangents and, optionally, PBR materials that look like they do in Blender.
@@ -177,7 +135,7 @@ Each step leaves a working editor and a green `nox_game.exe` smoke test.
 **Design questions to settle:**
 - **Pipelines:** a depth-only PSO (vertex shader only, no pixel shader, no colour target), then the mesh PSO with depth test `EQUAL` and depth write off. The vertex shaders must give bit-identical depth (reuse `VSMain`, like the outline mask).
 - **Cost vs. gain:** an extra pass over the geometry. Measure with the Performance panel on a dense scene (the character test) before and after; keep it switchable (a project or user setting) until it is clearly a win.
-- **Alpha-tested materials** (later, with PBR's masked mode) need the texture in the prepass too.
+- **Alpha-masked materials** need the base colour texture and the clip in the prepass too: a third, masked depth-only PSO, chosen by `MeshPipelineFor` like the shading pipelines ([Meshes and materials](engine_design.md#meshes-and-materials)).
 - **Timing:** new passes "Depth prepass" and "Shading" in `RenderPass`; Shading is then almost all lighting.
 
 **Done when:** the Performance panel shows Depth prepass and Shading separately, the image is identical with the prepass on and off, and `nox_game.exe` renders the same.
@@ -188,7 +146,7 @@ Each step leaves a working editor and a green `nox_game.exe` smoke test.
 
 **Goal:** shadows from the directional light (and later point lights), which matter a lot for reading depth in third-person combat.
 
-**Design questions to settle:** single shadow map fitted to the camera frustum first, then cascaded shadow maps (CSM) with stable cascades (no shimmering); PCF filtering; depth bias / normal offset; point-light shadows (cube maps) only for a few lights; shadow settings in project settings; skinned meshes cast shadows (skinning reused in the shadow pass).
+**Design questions to settle:** single shadow map fitted to the camera frustum first, then cascaded shadow maps (CSM) with stable cascades (no shimmering); PCF filtering; depth bias / normal offset; point-light shadows (cube maps) only for a few lights; shadow settings in project settings; skinned meshes cast shadows (skinning reused in the shadow pass); alpha-masked materials cast cut-out shadows (the masked depth-only PSO).
 
 **Done when:** the character casts a stable, soft-edged shadow from the sun at all camera distances, without acne or peter-panning.
 
@@ -202,7 +160,9 @@ Not scheduled yet; ideas that would help the engine and the hack-and-slash game.
 |---|---|---|
 | Physics triggers, collision events, editable layer matrix | Hitboxes / hurtboxes, pickups, damage zones; layers and queries already exist | Before combat |
 | Audio components (`nox.AudioSource`, listener on the camera) | `IAudio` exists but nothing in the scene uses it | Any time |
-| Particles / VFX (CPU first) | Hit sparks, slashes, dust — core hack-and-slash feel | After PBR |
+| Particles / VFX (CPU first) | Hit sparks, slashes, dust — core hack-and-slash feel | Any time |
+| Blended (transparent) materials | Glass, water, VFX; needs sorting and its own pass after the opaque scene | With Particles |
+| BC7 / BC5 texture compression in the cooker | Smaller packages and less VRAM; BC5 suits normal maps | Before levels get large |
 | Cooked binary scenes for `nox_game.exe` | Faster loads, no JSON parser in shipping builds | Any time |
 | Package only referenced assets | Smaller packaged builds; reference walk by reflection over `AssetID` fields | Any time |
 | Editor *Launch Standalone* button | Run the packaged game from the editor | Any time |

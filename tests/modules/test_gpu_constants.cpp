@@ -578,7 +578,7 @@ TEST_SUITE("Lighting math") {
     }
 }
 
-// ── Debug view modes (Lighting, step 7) ────────────────────────────────────
+// ── Debug view modes (Lighting, step 7; PBR step 7) ───────────────────────
 
 TEST_SUITE("View modes") {
 
@@ -600,14 +600,27 @@ TEST_SUITE("View modes") {
         CHECK(mode == ViewMode::Normals);
         CHECK(ViewModeFromName("Lighting-Only", &mode));
         CHECK(mode == ViewMode::LightingOnly);
+        CHECK(ViewModeFromName("BASE-COLOR", &mode));
+        CHECK(mode == ViewMode::BaseColor);
+        CHECK(ViewModeFromName("roughness", &mode));
+        CHECK(mode == ViewMode::Roughness);
+        CHECK(ViewModeFromName("Metallic", &mode));
+        CHECK(mode == ViewMode::Metallic);
+        CHECK(ViewModeFromName("ao", &mode));
+        CHECK(mode == ViewMode::AmbientOcclusion);
+    }
+
+    TEST_CASE("The old name unlit still reads as Base Colour") {
+        ViewMode mode = ViewMode::Lit;
         CHECK(ViewModeFromName("UNLIT", &mode));
-        CHECK(mode == ViewMode::Unlit);
+        CHECK(mode == ViewMode::BaseColor);
     }
 
     TEST_CASE("Unknown names, prefixes and null are refused and leave the value alone") {
         ViewMode mode = ViewMode::Normals;
         CHECK_FALSE(ViewModeFromName("lighting", &mode));
         CHECK_FALSE(ViewModeFromName("normalsx", &mode));
+        CHECK_FALSE(ViewModeFromName("base", &mode));
         CHECK_FALSE(ViewModeFromName("", &mode));
         CHECK_FALSE(ViewModeFromName(nullptr, &mode));
         CHECK_FALSE(ViewModeFromName("lit", nullptr));
@@ -616,24 +629,51 @@ TEST_SUITE("View modes") {
 
     TEST_CASE("A stored index out of range reads as Lit") {
         CHECK(ViewModeFromIndex(0) == ViewMode::Lit);
+        CHECK(ViewModeFromIndex(1) == ViewMode::BaseColor); // a saved Unlit
         CHECK(ViewModeFromIndex(3) == ViewMode::Normals);
+        CHECK(ViewModeFromIndex(6) == ViewMode::AmbientOcclusion);
         CHECK(ViewModeFromIndex(kViewModeCount) == ViewMode::Lit);
         CHECK(ViewModeFromIndex(0xFFFFFFFFu) == ViewMode::Lit);
     }
 
-    TEST_CASE("Only Unlit and Normals skip exposure and ACES") {
+    TEST_CASE("Only Lit and Lighting Only use exposure and ACES") {
         CHECK_FALSE(ViewModeSkipsTonemap(ViewMode::Lit));
-        CHECK(ViewModeSkipsTonemap(ViewMode::Unlit));
         CHECK_FALSE(ViewModeSkipsTonemap(ViewMode::LightingOnly));
+        CHECK(ViewModeSkipsTonemap(ViewMode::BaseColor));
         CHECK(ViewModeSkipsTonemap(ViewMode::Normals));
+        CHECK(ViewModeSkipsTonemap(ViewMode::Roughness));
+        CHECK(ViewModeSkipsTonemap(ViewMode::Metallic));
+        CHECK(ViewModeSkipsTonemap(ViewMode::AmbientOcclusion));
     }
 
     TEST_CASE("The shader's values are fixed") {
-        // mesh_shader.hlsl compares gViewMode with these numbers
+        // mesh_shader.hlsl compares gViewMode with these numbers, and the
+        // editor state stores them
         CHECK(static_cast<uint32_t>(ViewMode::Lit) == 0);
-        CHECK(static_cast<uint32_t>(ViewMode::Unlit) == 1);
+        CHECK(static_cast<uint32_t>(ViewMode::BaseColor) == 1);
         CHECK(static_cast<uint32_t>(ViewMode::LightingOnly) == 2);
         CHECK(static_cast<uint32_t>(ViewMode::Normals) == 3);
+        CHECK(static_cast<uint32_t>(ViewMode::Roughness) == 4);
+        CHECK(static_cast<uint32_t>(ViewMode::Metallic) == 5);
+        CHECK(static_cast<uint32_t>(ViewMode::AmbientOcclusion) == 6);
+        CHECK(kViewModeCount == 7);
+    }
+}
+
+// ── Mesh pipelines (PBR step 7) ────────────────────────────────────────────
+
+TEST_SUITE("Mesh pipelines") {
+    using nox::render::MeshPipeline;
+    using nox::render::MeshPipelineFor;
+
+    TEST_CASE("Mask materials take the Masked pipeline") {
+        CHECK(MeshPipelineFor(MaterialAlphaMode::Mask) == MeshPipeline::Masked);
+    }
+
+    TEST_CASE("Opaque never takes the Masked pipeline, nor does a bad alpha mode") {
+        CHECK(MeshPipelineFor(MaterialAlphaMode::Opaque) == MeshPipeline::Opaque);
+        CHECK(MeshPipelineFor(static_cast<MaterialAlphaMode>(7)) == MeshPipeline::Opaque);
+        CHECK(MeshPipelineFor(Material{}.alphaMode) == MeshPipeline::Opaque); // the default material
     }
 }
 

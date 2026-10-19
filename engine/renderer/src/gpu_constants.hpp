@@ -214,6 +214,18 @@ namespace nox::render {
         return c;
     }
 
+    /// The two mesh pipelines (PBR steps 6 and 7). The Masked one runs the
+    /// alpha test (`clip()` in mesh_shader.hlsl, built with NOX_ALPHA_MASK);
+    /// the Opaque one has no clip at all, so the GPU keeps early depth
+    /// testing for every opaque draw.
+    enum class MeshPipeline : uint32_t { Opaque, Masked };
+
+    /// Which pipeline draws a material. An alpha mode out of range is Opaque,
+    /// as in MakeDrawConstants.
+    inline MeshPipeline MeshPipelineFor(const MaterialAlphaMode mode) {
+        return mode == MaterialAlphaMode::Mask ? MeshPipeline::Masked : MeshPipeline::Opaque;
+    }
+
     /// Draw constants with the default material and this tint: for passes
     /// that don't shade (the outline masks) and for older call sites.
     inline DrawConstants MakeDrawConstants(const mat4& world, const uint32_t tint) {

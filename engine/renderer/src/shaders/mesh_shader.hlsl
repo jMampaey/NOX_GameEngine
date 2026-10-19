@@ -16,8 +16,11 @@
 // tangent-space normal maps, occlusion on the ambient term, emission.
 // PBR step 6: alpha mask - a Mask material discards pixels whose alpha
 // (base colour texture * vertex colour * tint) is below gAlphaCutoff, in
-// every view mode. PSMask, the selection outline's mask shader, cuts the same
-// pixels, so the outline follows the cut-out shape.
+// every view mode. PSMain only contains the clip when built with
+// NOX_ALPHA_MASK (the renderer's Masked pipeline): a pixel shader with clip()
+// can cost early depth testing, so opaque draws use a build without it.
+// PSMask, the selection outline's mask shader, always clips, so the outline
+// follows the cut-out shape.
 //
 // PBR step 5: ambient specular - the hemisphere seen along the reflection,
 // times the environment BRDF - so metals are lit by the ambient too.
@@ -36,11 +39,13 @@
 // occlusion - R (so one ORM texture can fill both slots); normal map -
 // tangent space, +Y.
 //
-// Debug view modes (gViewMode, set per view): 0 Lit, 1 Unlit (albedo),
-// 2 Lighting only (albedo = white), 3 Normals (the shading normal, normal
-// map included, n * 0.5 + 0.5). Unlit and
-// Normals skip the tonemap's exposure and ACES, so they are written here in
-// linear form of the exact colour the pass will sRGB-encode back.
+// Debug view modes (gViewMode, set per view, view_mode.hpp): 0 Lit,
+// 1 Base Colour (albedo), 2 Lighting only (albedo = white), 3 Normals (the
+// shading normal, normal map included, n * 0.5 + 0.5), 4 Roughness,
+// 5 Metallic, 6 Ambient Occlusion (each as grey: the value 0-1 is the shade
+// on screen). Every mode but Lit and Lighting only skips the tonemap's
+// exposure and ACES, so they are written here in linear form of the exact
+// colour the pass will sRGB-encode back.
 
 #include "color_common.hlsl"
 #include "lighting_common.hlsl"
@@ -154,7 +159,9 @@ float4 PSMain(VSOut v) : SV_TARGET {
     // (and filters in linear space); data textures are stored linear
     const float4 texSample = gBaseColorTex.Sample(gSampler, v.uv);
     float4       albedo    = texSample * v.col * tint;
+#if NOX_ALPHA_MASK
     AlphaMaskClip(albedo.a);
+#endif
 
     // Metallic (B) and roughness (G), each times its factor
     const float4 mr = gMetallicRoughnessTex.Sample(gSampler, v.uv);
@@ -170,16 +177,23 @@ float4 PSMain(VSOut v) : SV_TARGET {
     const float3 nSample = gNormalTex.Sample(gSampler, v.uv).rgb;
     const float3 n       = PerturbNormal(nGeom, v.tangent.xyz, v.tangent.w, nSample, gNormalStrength);
 
-    if (gViewMode == 1) return albedo;                                     // Unlit
-    if (gViewMode == 3) return float4(SrgbToLinear(n * 0.5 + 0.5), 1.0);   // Normals
-    if (gViewMode == 2) albedo.rgb = float3(1.0, 1.0, 1.0);                // Lighting only
+    // Ambient occlusion: darkens the ambient light only
+    const float occlusion = lerp(1.0, gOcclusionTex.Sample(gSampler, v.uv).r, saturate(gOcclusionStrength));
+
+    // Debug view modes. Values (0-1) as grey, in the linear form the tonemap
+    // pass encodes back to exactly that shade
+    if (gViewMode == 1) return albedo;                                                 // Base colour
+    if (gViewMode == 3) return float4(SrgbToLinear(n * 0.5 + 0.5), 1.0);               // Normals
+    if (gViewMode == 4) return float4(SrgbToLinear(surface.roughness.xxx), 1.0);       // Roughness
+    if (gViewMode == 5) return float4(SrgbToLinear(surface.metallic.xxx), 1.0);        // Metallic
+    if (gViewMode == 6) return float4(SrgbToLinear(occlusion.xxx), 1.0);               // Ambient occlusion
+    if (gViewMode == 2) albedo.rgb = float3(1.0, 1.0, 1.0);                            // Lighting only
     surface.albedo = albedo.rgb;
 
     const float3 toEye = gCameraPos - v.worldPos;
     const float3 view  = toEye * rsqrt(max(dot(toEye, toEye), 1e-12));
 
     // Ambient: hemisphere diffuse + specular, darkened by occlusion
-    const float occlusion = lerp(1.0, gOcclusionTex.Sample(gSampler, v.uv).r, saturate(gOcclusionStrength));
     float3 lit = AmbientLighting(n, view, surface, occlusion, gAmbientSky, gAmbientGround);
 
     // Directional light (colour 0 when the scene has none)

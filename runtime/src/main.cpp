@@ -23,7 +23,9 @@
 //                       (relative to the content root, or absolute)
 //   --frames <n>        exit after n frames, exit code 0 (CI smoke test)
 //   --debug-draw        load engine.debugdraw.dll and show its output
-//   --view-mode <name>  debug view mode: lit (default), unlit, lighting-only, normals
+//   --view-mode <name>  debug view mode: lit (default), base-color,
+//                       lighting-only, normals, roughness, metallic, ao
+//                       ("unlit" still means base-color)
 //
 // Exit codes: 0 success, 1 startup failure (the reason is logged).
 
@@ -60,7 +62,7 @@ struct Options {
 
 constexpr const char* kUsage =
     "Usage: nox_game [--project <file>] [--scene <path>] [--frames <n>] [--debug-draw] "
-    "[--view-mode lit|unlit|lighting-only|normals]";
+    "[--view-mode lit|base-color|lighting-only|normals|roughness|metallic|ao]";
 
 bool ParseOptions(const int argc, char** argv, Options& out) {
     for (int i = 1; i < argc; ++i) {
@@ -81,7 +83,9 @@ bool ParseOptions(const int argc, char** argv, Options& out) {
         } else if (std::strcmp(arg, "--view-mode") == 0 && !last) {
             const char* name = argv[++i];
             if (!ViewModeFromName(name, &out.viewMode)) {
-                Log::Error("--view-mode: unknown mode '{}' (lit, unlit, lighting-only or normals)", name);
+                Log::Error("--view-mode: unknown mode '{}' (lit, base-color, lighting-only, normals, roughness, "
+                           "metallic or ao)",
+                           name);
                 return false;
             }
         } else {

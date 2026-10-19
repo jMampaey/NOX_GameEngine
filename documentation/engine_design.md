@@ -78,7 +78,7 @@ libraries, because a DLL boundary would add cost without benefit:
 |---|---|---|
 | `engine.core.objects` | Allocators, ECS registry, event bus, asset IDs, file helpers, mesh / texture / material registries and loaders | Everything, including `game.dll` |
 | `engine.systems.objects` | Scene serializer, reflected JSON, settings, render system, physics sync, play session, engine host, project settings, input bindings | Editor, tests, `nox_game.exe`; **never `game.dll`** |
-| `engine.cooker.objects` | Cooker, OBJ parser, asset scanner, `.meta` files, packaging | Cooker, editor, tests |
+| `engine.cooker.objects` | Cooker, OBJ parser, asset scanner, `.meta` files, texture mips, mesh tangents (MikkTSpace), packaging | Cooker, editor, tests |
 | `engine.interfaces` | Header-only: everything in `shared/include` | Everything |
 
 `engine.systems.objects` is kept out of `game.dll` on purpose: an OBJECT library puts
@@ -193,9 +193,10 @@ the tag to set each line's level.
 
 ### Identity
 
-Every asset has a permanent **`AssetID`**: a random version-4 UUID, stored in a
-`.meta` sidecar file next to the source (`cube.obj` → `cube.obj.meta`) and committed
-to Git.
+Every asset has a permanent **`AssetID`**: a UUID, stored in a `.meta` sidecar file
+next to the source (`cube.obj` → `cube.obj.meta`) and committed to Git. The editor
+generates random version-4 UUIDs; any valid non-zero UUID works (the PBR validation
+generator derives version-5 ones from paths, so it can be re-run).
 
 | | `AssetID` | `MeshHandle` / `TextureHandle` |
 |---|---|---|
@@ -216,25 +217,46 @@ binary files named by UUID, in the build's `bin/assets`:
 
 | Asset | Source | Cooked |
 |---|---|---|
-| Mesh | `.obj` | `<uuid>.noxmesh`: header + vertices + indices; two reads, no parsing |
-| Texture | `.png` / `.jpg` / `.tga` | `<uuid>.noxtex` (v3): 48-byte header with flags (`NOX_TEX_FLAG_SRGB`) + RGBA8 pixels |
-| Material | `.noxmat` (small JSON: texture UUID, tint) | `<uuid>.noxmtl`: one fixed 48-byte record |
+| Mesh | `.obj` | `<uuid>.noxmesh` (v4): header + 52-byte vertices (position, normal, UV, colour, tangent) + indices; two reads, no parsing |
+| Texture | `.png` / `.jpg` / `.tga` | `<uuid>.noxtex` (v4): 48-byte header (flags, mip count) + RGBA8 pixels, every mip level after the header |
+| Material | `.noxmat` (JSON, version 2) | `<uuid>.noxmtl` (v2): one fixed 144-byte record |
 | Scene | `.noxscene` (JSON) | Not cooked; copied as-is |
 
 - Every cooked header carries a magic number, a version and the asset's `AssetID`.
   Loaders reject a wrong magic, an old version or a different ID, so a stray cooked
-  file is never loaded as the wrong asset.
+  file is never loaded as the wrong asset. (The material loader also still reads a
+  v1 record; the scanner re-cooks it anyway.)
 - Changing a format means bumping its version; the scanner re-cooks stale files
   automatically.
 - Because cooked names depend only on the UUID, **moving or renaming a source needs
   no re-cook**.
 - The OBJ importer detects left-handed files and converts them, and flips V for
   D3D's top-left texture origin.
-- **Texture colour space** is an import setting: `"srgb": true` (the default) in the
-  texture's `.meta`, always written so it can be edited. Colour textures stay sRGB and
-  get `_SRGB` views, so the sampler decodes and filters in linear space; data textures
-  (normal, roughness, for PBR) set it to `false`. A non-bool value makes the `.meta`
-  malformed. Changing it recooks the texture (the `.meta` is newer than the cooked file).
+- **Tangents** are computed by the cooker with MikkTSpace (`MeshTangents::Generate`),
+  `w` = handedness (bitangent sign; -1 where UVs are mirrored). Normal maps baked in
+  other tools assume MikkTSpace, so they look right.
+- **Mipmaps:** the cooker builds the full chain (2×2 box filter, odd sizes handled),
+  so the runtime upload is a straight copy. Compression (BC7 / BC5) is a backlog item.
+
+**Texture import settings** live in the texture's `.meta`, written in full so they
+can be edited:
+
+```json
+{ "uuid": "...", "type": "texture", "usage": "color", "flipGreen": false, "metaVersion": 1 }
+```
+
+| Setting | Values | Effect |
+|---|---|---|
+| `usage` | `color` (default) | sRGB: sampled through an `_SRGB` view (the sampler decodes and filters in linear space), mips averaged in linear space. Albedo, emissive, UI art. |
+| | `data` | Linear, as stored. Roughness / metallic / occlusion, masks. |
+| | `normal` | Linear; every mip level renormalised to unit length. Tangent-space normal maps. |
+| `flipGreen` | `false` (default) / `true` | Inverts green while cooking. The engine expects +Y (OpenGL / glTF) normal maps; set it for DirectX-style ones. |
+
+One `usage` setting instead of separate colour-space and filter switches, so they can't
+disagree. The older `"srgb": true / false` is still read (as color / data) when there is
+no `usage`, and never written. A setting of the wrong type or an unknown value makes the
+`.meta` malformed rather than silently meaning the default. Changing a setting recooks
+the texture (the `.meta` is newer than the cooked file).
 
 **Editor resources are not assets.** The editor's own files (the icon font and its
 licence) live in `editor/resources/` and are copied next to the editor exe
@@ -300,12 +322,14 @@ grow with the number of assets.
 - Main thread only.
 
 `FlushPending` runs once per frame before `BeginFrame`, in the order **meshes →
-materials → textures**, because a newly loaded material requests its texture.
+materials → textures**, because a newly loaded material requests its textures.
 
 Since handles change on reload, nothing stores a texture handle: a material stores
-its texture's `AssetID` and `MaterialRegistry::Resolve` looks the handle up on every
-draw. A missing or unloaded material draws with the white fallback. An entity's
-`tintOverride` is multiplied with the material's tint (`Math::CombineTint`).
+its textures' `AssetID`s and `MaterialRegistry::Resolve` looks every handle up on
+every draw (an empty or unloaded slot resolves to `INVALID_TEXTURE`, which the
+renderer replaces with that slot's default). A missing or unloaded material draws
+with the default material. An entity's `tintOverride` is multiplied with the
+material's base colour (`Math::CombineTint`), never with the emissive colour.
 
 **Known limits:** assets are never unloaded (no reference counting), and there's no
 dependency tracking.
@@ -482,15 +506,16 @@ with a warning. Collider sizes come from the component, not the entity's scale.
 | **Inspector** | Every component, drawn generically from reflection; Add Component; lockable |
 | **Content Browser** | Browse, create, rename, move, delete and import assets and scenes; drag source |
 | **Assets** | Flat asset list, Recook All, Clean Orphaned Files, watcher warnings |
-| **Materials** | Edit material assets: texture, tint, Save, Revert |
+| **Materials** | Edit material assets: every PBR parameter in groups, five texture slots, Save, Revert ([Material editing](#material-editing)) |
 | **Console** | Log output by level |
 | **Performance** | CPU and GPU frame times, GPU time per pass, frustum-culling counts and the culling switch |
 
 The editor's `main.cpp` is "host + UI": module lifetime comes from `EngineHost`, and
 everything else is panels and editor systems. Editor logic that can be tested without
 ImGui lives in plain classes (`SceneEdit`, `ComponentEdit`, `ContentBrowserModel`,
-`Picking`, `Selection`, `GroupTransform`, `MaterialEditor`, `UndoStack`, `EditorIcons`,
-`Billboards`, `Gizmos`, ...); panels only draw and forward actions.
+`Picking`, `Selection`, `GroupTransform`, `MaterialEditor`, `MaterialFields`,
+`UndoStack`, `EditorIcons`, `Billboards`, `Gizmos`, ...); panels only draw and forward
+actions.
 
 **Views render only when seen.** The main loop renders the Scene view only while
 its panel is open and not a hidden tab (`SceneViewPanel::IsVisible`), and the Game
@@ -622,7 +647,8 @@ rotated, non-uniformly scaled parent).
   Otherwise it casts a ray through the letterboxed image and tests each mesh's bounds
   in the entity's local space, so rotated and scaled boxes are exact. Ctrl and Shift
   build a multi-selection ([Selection](#selection)); a plain click on empty space
-  clears it.
+  clears it. Bounds ignore alpha masks: a click through a fence's holes selects the
+  fence.
 - **Gizmos (ImGuizmo):** W / E / R for move, rotate, scale; World / Local toggle; hold
   Ctrl to snap (steps in Preferences). ImGuizmo assumes a right-handed view, so the
   view and projection are mirrored around Z before they're passed in. The result is
@@ -630,7 +656,7 @@ rotated, non-uniformly scaled parent).
   non-uniform scale gives a sheared world matrix whose shear is lost (as in most engines).
   Several selected entities get one gizmo at their centre ([Selection](#selection)).
 - **Selection outline:** every selected entity and its children, in one outline, drawn
-  in the Scene view only (see Rendering).
+  in the Scene view only (see [Selection outline](#selection-outline)).
 - **Billboards and light / camera gizmos:** icons for mesh-less entities and wireframe
   shapes for lights and cameras, Scene view only
   ([Billboards and gizmos](#billboards-and-gizmos)).
@@ -712,7 +738,7 @@ preferences. Size and opacity are in Preferences.
 | Scene view, empty space | Meshes | One entity per mesh, at the cursor's hit point, the ground plane, or in front of the camera; all of them selected |
 | Scene view, entity under the cursor | One material | Assigns it |
 | Scene Tree entity | One mesh or one material | Assigns it |
-| Materials panel texture slot | One texture | Sets the texture |
+| Materials panel texture slot (any of the five) | One texture | Sets that slot (an undo step) |
 | Browser folder, breadcrumb | Anything | Move there |
 
 A refused drop shows a red outline, never a toast. **Rule:** copy an ImGui payload out
@@ -722,12 +748,27 @@ before `EndDragDropTarget`; its buffer is freed there.
 
 Materials are assets, so they're saved deliberately, not with the scene.
 
+- **The Materials panel** shows every parameter of the [material model](#materials-pbr)
+  in collapsible groups: Base Colour (texture, tint), Surface (metallic-roughness
+  texture, metallic, roughness), Normal (map, strength), Occlusion (texture,
+  strength), Emission (texture, colour, intensity) and Alpha (mode, cutoff — only for
+  Mask). Each texture slot is a combo of every texture asset plus "(none)", a drop
+  target, and a tooltip saying what an empty slot falls back to. Save / Revert stay
+  above the groups.
+- **Values are always valid:** sliders clamp, and `MaterialFields::Clamp`
+  (`editor/src/assets/material_fields.hpp`, no ImGui, tested) brings typed values
+  (Ctrl+click), NaN and infinity into range before an edit, so `MaterialEditor` never
+  refuses one. The slot table there is in the renderer's order (t0–t4).
+- **Undo:** `EditorCommands::EditMaterial` stores the whole `MaterialData` before and
+  after, so every parameter is undoable with no per-field command; a slider or colour
+  drag is one step.
 - Edits apply live (every entity using the material changes at once) and make the
   material **dirty**: dirty means its live data differs from what's on disk, so editing
   a value and back is clean again.
 - Ctrl+S saves the scene and every dirty material; the Materials panel saves or
   reverts one. A write goes through the watcher, and the material stays dirty until
-  that write is confirmed; edits made after Save stay dirty.
+  that write is confirmed; edits made after Save stay dirty. Saving always writes
+  `.noxmat` version 2.
 - **A file changed outside the editor while dirty:** the in-memory edit wins and a
   Warning toast says so; Revert takes the disk version. A clean material simply hot-reloads.
 - New materials get their UUID up front, so references can be written immediately.
@@ -754,9 +795,9 @@ Three kinds of persistent settings, each with its own owner and file:
   value keeps its default with a warning, unknown types and fields are kept and written
   back, and an unreadable file is backed up to `.bak` and never blocks startup.
 - **Editor state** restores the dock layout and open panels, the last scene, the editor
-  camera per scene and the Content Browser folder. Startup opens the last scene, else
-  the project's startup scene, else an empty scene. *Reset Layout* restores the
-  default docking.
+  camera per scene, the Content Browser folder and each view's view mode. Startup opens
+  the last scene, else the project's startup scene, else an empty scene. *Reset
+  Layout* restores the default docking.
 - Settings are engine and editor only for now; `game.dll` declares none.
 
 ### Editor icons
@@ -991,33 +1032,111 @@ dropped with one warning, because the scene has already been tonemapped.
 
 ### Meshes and materials
 
-One pipeline for meshes (`mesh_shader.hlsl`). Its root signature:
+Meshes are drawn by `mesh_shader.hlsl` (`VSMain`, `PSMain`). Its root signature:
 
 | Slot | Register | What |
 |---|---|---|
 | 0 | `b0` root CBV | `FrameConstants` (272 bytes), once per view: view, proj, view-proj, camera position, point-light count, directional light, ambient sky / ground, view mode |
-| 1 | `t0` table | The mesh texture; a 1×1 white fallback when there is none |
-| 2 | `b1` root CBV | `DrawConstants` (144 bytes), once per draw: world, normal matrix (inverse-transpose, in a full `mat4`), packed tint |
-| 3 | `t1` root SRV | The view's point lights, a `StructuredBuffer` of 32-byte `GpuPointLight` |
+| 1 | `t0` table | Base colour texture |
+| 2 | `b1` root CBV | `DrawConstants` (176 bytes), once per draw: world, normal matrix (inverse-transpose, in a full `mat4`), then the material factors: tint, emissive colour, metallic, roughness, normal strength, occlusion strength, emissive intensity, alpha cutoff, alpha mode |
+| 3 | `t5` root SRV | The view's point lights, a `StructuredBuffer` of 32-byte `GpuPointLight` |
+| 4–7 | `t1`–`t4` tables | Metallic-roughness, normal, occlusion and emissive textures |
 
+- **Texture slots:** each of the five tables points straight at the texture's own SRV
+  in the renderer's heap; nothing is copied per draw. An empty slot (`INVALID_TEXTURE`)
+  binds a 1×1 default that makes it do nothing: white for base colour,
+  metallic-roughness, occlusion and emissive, flat `(128, 128, 255)` for the normal
+  map. So the shader samples every slot every time, with no branches on "has a
+  texture". Bindless (SM 6.6, DXC) was rejected for now; a per-draw descriptor ring
+  would be more code for nothing at this scale.
+- **Two pipelines**, picked per draw by `MeshPipelineFor(material.alphaMode)`
+  (`gpu_constants.hpp`): **Opaque** (`PSMain` as written) and **Masked** (`PSMain`
+  compiled with `NOX_ALPHA_MASK=1`, which adds the `clip()`). A pixel shader that can
+  discard may lose early depth testing on some GPUs, so opaque draws never use one.
+  An alpha mode out of range is Opaque. If the Masked pipeline fails to build, Mask
+  materials draw as opaque and the log says so.
 - **Upload ring:** constants and the light list live in one persistently mapped UPLOAD
   buffer per frame in flight (`UploadRing`, 4 MB), a bump allocator with 256-byte
   alignment, reset in `BeginFrame` after that frame's fence. Root CBVs and the root SRV
   point straight into it, so constants need no descriptors. A full ring skips the
   remaining draws and logs once per frame.
 - The C++ layouts are `gpu_constants.hpp`; `static_assert`s and `engine.tests` pin every
-  offset, so the HLSL and C++ can't drift apart silently.
+  offset, so the HLSL and C++ can't drift apart silently. `MakeDrawConstants` passes
+  every factor through `SafeFactor`: NaN becomes the default and values are clamped, so
+  a bad value never reaches a pixel.
 - HLSL cbuffers use `row_major`; all matrices are row-major with row vectors
   (`p' = p * M`).
-- Every colour input is authored in sRGB and decoded before any maths: tints and vertex
-  colours in the shader, colour textures by their `_SRGB` view, light and ambient colours
-  once per view on the CPU.
+- Every colour input is authored in sRGB and decoded before any maths: tints, emissive
+  colours and vertex colours in the shader, colour textures by their `_SRGB` view,
+  light and ambient colours once per view on the CPU.
+- The input layout is the 52-byte `Vertex`: `POSITION`, `NORMAL`, `TEXCOORD`, `COLOR`
+  (RGBA8) and `TANGENT` (float4, w = bitangent sign) at offset 36.
+- Textures upload with their full mip chain (`UploadTexture(..., srgb, mipCount)`);
+  meshes sample through an 8× anisotropic wrap sampler.
 - Uploads use their own command allocator and list, never the frame's.
 - Shaders are compiled at runtime from files next to `engine.renderer.dll` (found by
   absolute path), so they can be edited without rebuilding. `CompileShaderFile` reads
-  them itself and strips a UTF-8 BOM (fxc fails on one); `#include`s resolve next to the
-  DLL through the same handler. Shader files are ASCII.
+  them itself and strips a UTF-8 BOM (fxc fails on one), takes optional defines (the
+  Masked build), and resolves `#include`s next to the DLL through the same handler.
+  Shader files are ASCII.
 - Mesh bounds are computed at upload, so picking and culling need no format change.
+
+### Materials (PBR)
+
+Physically based **metallic-roughness** materials: the glTF model, also used by Unreal
+and Unity's standard shaders, so glTF materials will map 1:1.
+
+**Parameters** (`MaterialData`, `shared/include/assets/nox_mat.hpp`; the renderer's
+`Material` in `types.hpp` holds the same factors with texture handles):
+
+| Group | Texture (slot) | Factors | Defaults |
+|---|---|---|---|
+| Base colour | sRGB (t0) | `baseColor` (packed RGBA8 sRGB; alpha is the material's alpha) | white |
+| Metallic / roughness | linear, glTF packing: roughness in G, metallic in B (t1) | `metallic`, `roughness` (perceptual), each × its channel | 0, 0.5 |
+| Normal | tangent space, +Y (t2) | `normalStrength` (scales the map's X and Y; 0 = flat) | 1 |
+| Occlusion | linear, R channel (t3) | `occlusionStrength` (0 = none) | 1 |
+| Emission | sRGB (t4) | `emissive` colour, `emissiveIntensity` (0 = none) | white, 0 |
+| Alpha | — | `alphaMode` Opaque / Mask, `alphaCutoff` | Opaque, 0.5 |
+
+An ORM texture (occlusion R, roughness G, metallic B) goes in both the occlusion and
+the metallic-roughness slot. Blended (transparent) materials are a backlog item: they
+need sorting and their own pass.
+
+**Files:**
+- `.noxmat` version 2: JSON with every key, written by the editor in a fixed order
+  (`format`, `version`, `baseColor`, `baseColorTexture`, `metallic`, `roughness`,
+  `metallicRoughnessTexture`, `normalTexture`, `normalStrength`, `occlusionTexture`,
+  `occlusionStrength`, `emissive`, `emissiveIntensity`, `emissiveTexture`,
+  `alphaMode`, `alphaCutoff`), so diffs show only what changed. Textures are UUIDs or
+  `null`. Unknown keys and out-of-range values are errors (`IsValidMaterial`).
+- **Version 1** (`texture`, `tint`) still loads: texture → base colour texture, tint →
+  base colour, everything else the defaults. The editor writes version 2 on the next
+  Save; nothing is rewritten in bulk.
+- `.noxmtl` version 2: one fixed 144-byte record (`NoxMatFile`: five texture
+  `AssetID`s and the factors), produced by `MaterialToCooked` and read by
+  `MaterialFromCooked`. The registry still reads a 48-byte v1 record.
+
+**Shading** (`mesh_shader.hlsl` with `lighting_common.hlsl`; CPU copy in
+`lighting_math.hpp`, tested in `engine.tests` — change both together):
+
+| Decision | Choice | Why / rejected |
+|---|---|---|
+| BRDF | Cook-Torrance: GGX distribution, height-correlated Smith-GGX visibility, Schlick Fresnel; Lambert diffuse weighted by `(1 - F)(1 - metallic)`, so diffuse and specular never add up to more light than came in. `F0 = lerp(0.04, baseColour, metallic)`; `alpha = roughness²`, roughness raised to at least 0.045. | Burley diffuse rejected: costs more, looks almost the same. UE4 / Filament is the reference the glTF samples are tuned for. |
+| Units | Unchanged from before PBR: `colour × intensity` is what a surface facing the light receives, Lambert without 1/π. The specular term is multiplied by π to match, so lights and exposure didn't need retuning. A rough white dielectric lit head-on reflects 0.97. | Physical units (lux, candela) rejected for now: every scene would need retuning. |
+| Edge cases | No specular when the camera is exactly opposite the light (no half vector); N·V clamped to 1e-4; light behind the surface adds nothing. | |
+| Normal mapping | Per-pixel TBN from the interpolated normal and the vertex tangent, re-orthogonalised (Gram-Schmidt); bitangent = `cross(N, T) × sign`, where the sign is the tangent's `w` times the sign of the world matrix's determinant (mirrored instances). A degenerate tangent falls back to the vertex normal. `PerturbNormal`. | Shader-derivative tangents rejected: baked normal maps assume MikkTSpace. |
+| Occlusion | `lerp(1, texture.r, strength)`, applied to ambient light only, never to direct light. | |
+| Emission | `texture × colour × intensity`, added after lighting; not occluded. | |
+| Ambient | The sky / ground hemisphere is the environment: diffuse ambient is the hemisphere at the normal; specular ambient is the hemisphere along the reflection, bent towards the normal as roughness rises (`SpecularDominantDir`, Frostbite), weighted by Karis' analytic split-sum `EnvBrdfApprox` (clamped to 0–1). Diffuse gets `(1 - env)`, so a white dielectric in a uniform environment reflects exactly that environment. Occlusion darkens diffuse fully and specular through `SpecularOcclusion` (Lagarde). | Full IBL from HDR environment maps is the next roadmap item; only `AmbientLighting` changes. Known limit: the analytic fit loses energy on rough metals, so they come out darker than in the glTF viewer. |
+| Alpha mask | In Mask mode, a pixel whose alpha (texture × vertex colour × tint) is below the cutoff is discarded, in every view mode, in the Masked pipeline only. | |
+
+**Validation scene:** `game/assets/scenes/pbr_validation.noxscene` — a 5 × 5 sphere grid
+(roughness 0.05 → 1 across, metallic 0 → 1 down), a normal-mapped sci-fi panel material
+on a sphere and a cube, an emissive sphere, an alpha-masked fence, a sun and two
+coloured point lights. Its materials, `.meta` files and the scene are generated by
+`tools/pbr_validation/make_pbr_validation.py` (standard library only; UUIDs derived
+from paths, so a re-run produces identical files); the meshes and textures under
+`game/assets/pbr_validation/` are committed.
 
 ### Frustum culling
 
@@ -1068,15 +1187,17 @@ them against the frustum (sphere vs. planes, `Frustum::IntersectsSphere`) and ke
 **nearest 64** (`kMaxPointLightsPerView`, `light_culling.cpp`).
 
 **Shading** (`lighting_common.hlsl`, CPU copy `lighting_math.hpp`):
-- `Brdf(n, v, l, albedo)`: Lambert + Blinn-Phong (fixed strength 0.25, power 32), times
-  N·L. It is the only function PBR replaces.
+- `Brdf(n, v, l, surface)`: the GGX BRDF of [Materials](#materials-pbr), times N·L.
+- `AmbientLighting(n, v, surface, ao, sky, ground)`: diffuse and specular hemisphere
+  ambient ([Materials](#materials-pbr)).
 - Point falloff: inverse square, windowed to exactly 0 at the range (UE4):
   `saturate(1 - (d/r)^4)^2 / (d^2 + 1)`. Exactly 0 at the range is what makes culling by
   range correct.
-- Hemisphere ambient: ground colour facing down, sky colour facing up, blended on the
-  normal's Y.
-- Units: colour × intensity is what a surface facing the light receives (no 1/π). A
-  white surface facing a sun of intensity 1 gets 1.0 before the tonemap.
+- Hemisphere: ground colour facing down, sky colour facing up, blended on the
+  direction's Y.
+- Units: colour × intensity is what a surface facing the light receives (no 1/π on
+  diffuse). A white rough surface facing a sun of intensity 1 gets about 1.0 before
+  the tonemap.
 
 **Tonemap** (`tonemap.hlsl`, CPU copy `color_math.hpp`): exposure `2^EV`, then
 Narkowicz's fitted ACES curve (negative input clamped first), then the exact sRGB
@@ -1089,30 +1210,45 @@ toast once when it starts (`RenderSystem::LightingWarningTracker`), again after 
 fixed and comes back, and when a scene that has it is opened.
 
 **Debug view modes** (`ViewMode`, `view_mode.hpp`), per view: `IRenderer::SetViewMode`
-after `BeginView`, which resets it to Lit. The value is `FrameConstants::viewMode`.
+after `BeginView`, which resets it to Lit. The value is `FrameConstants::viewMode`, and
+it is what the editor state stores, so the numbers never change; new modes go at the
+end.
 
-| Mode | Shows | Tonemap |
-|---|---|---|
-| Lit | The normal image | Yes |
-| Unlit | Albedo: texture × vertex colour × tint | No: exact colours, sRGB encode only |
-| Lighting Only | The lighting on a white surface | Yes |
-| Normals | World normals, `n * 0.5 + 0.5` | No |
+| Mode | Value | Shows | Tonemap |
+|---|---|---|---|
+| Lit | 0 | The normal image | Yes |
+| Base Colour | 1 | Albedo: texture × vertex colour × tint (was "Unlit") | No: exact colours, sRGB encode only |
+| Lighting Only | 2 | The lighting on a white surface | Yes |
+| Normals | 3 | World shading normals, normal maps included, `n * 0.5 + 0.5` | No |
+| Roughness | 4 | Perceptual roughness (factor × texture) as grey | No |
+| Metallic | 5 | Metallic (factor × texture) as grey | No |
+| Ambient Occlusion | 6 | Occlusion (texture, by strength) as grey | No |
 
-The Scene and Game view toolbars each have a dropdown, kept in `.nox/editor_state.json`;
-`nox_game.exe --view-mode <lit|unlit|lighting-only|normals>`.
+The grey modes write the linear form of the value, so after the sRGB encode the shade
+on screen *is* the value (black 0, white 1). The Scene and Game view toolbars each have
+a dropdown (the material channels after a separator), kept in `.nox/editor_state.json`;
+`nox_game.exe --view-mode <lit|base-color|lighting-only|normals|roughness|metallic|ao>`.
+The old name `unlit` still parses as Base Colour.
 
 ### Selection outline
 
 A mask-and-edge technique with a constant pixel width at any distance:
 
 1. **Mask pass:** reuses the mesh vertex shader (bit-identical depth, so no
-   z-fighting): one channel marks the visible parts (depth-tested), the other the whole
-   silhouette.
+   z-fighting) with `mesh_shader.hlsl`'s `PSMask`: one channel marks the visible parts
+   (depth-tested), the other the whole silhouette. `PSMask` reads the same draw
+   constants and base colour texture as the scene pass and clips an alpha-masked
+   material's cut-out pixels, so the outline follows the cut-out shape.
 2. **Edge pass:** a full-screen triangle; every pixel outside the silhouette searches a
    disc for it and draws the outline, dimmed where the selection is hidden.
 
 The editor passes every selected entity's meshes in one `DrawOutline` call
-(`SelectionOutline`, each entity once), so a multi-selection is one outline.
+(`SelectionOutline`, each entity once), with each mesh's material
+(`IRenderer::DrawOutline`'s optional `materials`; without them every mesh is outlined
+as opaque). The selection is therefore **one shape**: where two selected objects
+overlap, there is no outline between them (as in Unity and Unreal). The Scene view
+resolves the materials as `RenderSystem` does, so it needs the texture registry
+(`SceneViewPanel::SetTextureRegistry`).
 
 ### Debug text
 
@@ -1200,8 +1336,8 @@ the CPU never waits on the GPU.
   marks a frame; a pass mark always leaves room for its view's end mark. "Other" in the
   panel is what no pass covers: back-buffer clear, barriers, gaps between lists.
 - Lighting has no row of its own: in forward shading it runs inside the Scene pass.
-  Compare Scene in Lit and Unlit for its cost (a depth prepass would split it out; see
-  the roadmap).
+  Compare Scene in Lit and Base Colour for its cost (a depth prepass would split it
+  out; see the roadmap).
 
 ---
 
@@ -1223,7 +1359,8 @@ camera means a black window and one warning. Exit code 0, or 1 with the reason l
 `nox_game.exe` runs straight from the build.
 
 **Command line:** `--project <dir>`, `--scene <path>`, `--frames <n>` (exit 0 after n
-frames, for CI), `--debug-draw`, `--view-mode <lit|unlit|lighting-only|normals>`.
+frames, for CI), `--debug-draw`,
+`--view-mode <lit|base-color|lighting-only|normals|roughness|metallic|ao>`.
 
 ### Packaging
 
@@ -1233,7 +1370,7 @@ builds a folder that runs on another PC:
 - Every scene is checked first (version 3 or newer, no legacy materials table); a
   failure stops before anything is written.
 - Every cooked asset, every scene at its relative path, the project file, `nox_game.exe`,
-  the engine DLLs and `game.dll`, the shader, and the debug-text font with its licence
+  the engine DLLs and `game.dll`, the shaders, and the debug-text font with its licence
   (`.ttf` and `LICENSE-*.txt` at the bin root).
 - Never: `engine.scripting.dll`, other executables, `.pdb` / `.lib` / `.ilk`, sources,
   `.meta` files or editor resources. `engine.debugdraw.dll` only with `--debug-draw`.
@@ -1274,7 +1411,11 @@ gets one line there.
 - **No `printf` in tests.** A test whose preconditions aren't met (no audio device,
   no GPU) returns silently.
 - **One shared renderer fake**, `RecordingRenderer` (`tests/support/stub_renderer.hpp`):
-  an `IRenderer` change touches one test file.
+  an `IRenderer` change touches one test file. It records every `DrawMesh` with its
+  `Material`, and each `DrawOutline`'s count and materials.
+- **Shader maths has a CPU copy:** what the shaders compute (BRDF, ambient, normal
+  mapping, falloff, tonemap) also lives in a header (`lighting_math.hpp`,
+  `color_math.hpp`) that `engine.tests` pins down. Change both together.
 - **Exact comparisons where it matters:** serializer round trips use `==` and check
   that save → load → save is byte-identical.
 - **Soak tests check resources:** process handle counts stay within a margin. The GPU
@@ -1324,3 +1465,5 @@ test as skipped, never as passed.
   brackets (angle brackets mark third-party code and switch warnings off).
 - Strings in PowerShell scripts are ASCII; Windows PowerShell 5.1 misreads UTF-8
   without a BOM.
+- Tools in `tools/` that generate committed files are deterministic: running one again
+  without changes produces byte-identical output.

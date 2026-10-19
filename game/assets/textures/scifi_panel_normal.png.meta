@@ -1,6 +1,7 @@
 {
-  "uuid": "e00d5790-ca67-4c35-99ef-f4f8e25606a6",
+  "uuid": "2912d460-5dc9-5c9a-9926-50e85c36d12d",
   "type": "texture",
-  "srgb": false,
+  "usage": "normal",
+  "flipGreen": false,
   "metaVersion": 1
 }
