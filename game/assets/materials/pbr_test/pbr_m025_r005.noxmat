@@ -1,0 +1,18 @@
+{
+  "format": "noxmat",
+  "version": 2,
+  "baseColor": "FF3CA0E6",
+  "baseColorTexture": null,
+  "metallic": 0.25,
+  "roughness": 0.05,
+  "metallicRoughnessTexture": null,
+  "normalTexture": null,
+  "normalStrength": 1,
+  "occlusionTexture": null,
+  "occlusionStrength": 1,
+  "emissive": "FFFFFFFF",
+  "emissiveIntensity": 0,
+  "emissiveTexture": null,
+  "alphaMode": "opaque",
+  "alphaCutoff": 0.5
+}
