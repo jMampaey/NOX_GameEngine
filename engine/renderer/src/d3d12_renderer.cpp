@@ -1631,14 +1631,11 @@ void D3D12Renderer::DrawMesh(MeshHandle mesh, const mat4& worldMatrix, const Mat
 bool D3D12Renderer::CreateOutlinePipeline() {
     if (!m_meshVS || !m_rootSignature) return false;
 
-    // ── Mask: flat output, reusing the mesh VS and root signature ──────────
-    static const char* k_maskSrc = R"hlsl(
-        float4 PSMask() : SV_TARGET { return float4(1.0, 1.0, 0.0, 0.0); }
-    )hlsl";
-
+    // ── Mask: the mesh VS and root signature, mesh_shader.hlsl's PSMask ────
+    // PSMask reads the base colour alpha and the material's alpha mode and
+    // cutoff, so a Mask material's cut-out pixels are not outlined (PBR step 6)
     ComPtr<ID3DBlob> mask_ps, err;
-    if (FAILED(D3DCompile(k_maskSrc, strlen(k_maskSrc), "outline_mask", nullptr, nullptr, "PSMask", "ps_5_0",
-                          kShaderCompileFlags, 0, &mask_ps, &err))) {
+    if (FAILED(CompileShaderFile(L"mesh_shader.hlsl", "PSMask", "ps_5_0", &mask_ps, &err))) {
         if (err) printf("Renderer: outline mask PS error: %s\n", static_cast<char*>(err->GetBufferPointer()));
         return false;
     }
@@ -1798,7 +1795,7 @@ bool D3D12Renderer::CreateOutlinePipeline() {
 }
 
 void D3D12Renderer::DrawOutline(const MeshHandle* meshes, const mat4* worldMatrices, const uint32_t count,
-                                const OutlineStyle& style) {
+                                const OutlineStyle& style, const Material* materials) {
     if (!m_currentList || !meshes || !worldMatrices || count == 0) return;
     if (!m_outlineMaskVisiblePSO || !m_outlineMaskCoveredPSO || !m_outlineEdgePSO) return;
     TonemapCurrentView(); // an overlay: the scene phase ends here
@@ -1810,14 +1807,15 @@ void D3D12Renderer::DrawOutline(const MeshHandle* meshes, const mat4* worldMatri
     ID3D12GraphicsCommandList* list = m_currentList;
 
     // Each mesh's DrawConstants are written once and used by both mask
-    // passes. The mask PS ignores the tint; white keeps the data obvious in
-    // RenderDoc. 0 = skipped (dead mesh, or the ring is full)
-    const Material                         kWhite; // the default material: white, nothing else
+    // passes. With materials, the mask PS clips a Mask material's cut-out
+    // pixels like the scene pass did; without, every mesh is the default
+    // (opaque) material. 0 = skipped (dead mesh, or the ring is full)
+    const Material                         kOpaque; // the default material: white, opaque
     std::vector<D3D12_GPU_VIRTUAL_ADDRESS> drawConstants(count, 0);
     for (uint32_t i = 0; i < count; ++i) {
         const MeshHandle mesh = meshes[i];
         if (mesh == INVALID_MESH || mesh >= MAX_MESHES || !m_meshes[mesh].alive) continue;
-        drawConstants[i] = PushDrawConstants(worldMatrices[i], kWhite);
+        drawConstants[i] = PushDrawConstants(worldMatrices[i], materials ? materials[i] : kOpaque);
     }
 
     const D3D12_CPU_DESCRIPTOR_HANDLE viewRtv = v.rtvHeap->GetCPUDescriptorHandleForHeapStart();
@@ -1836,7 +1834,7 @@ void D3D12Renderer::DrawOutline(const MeshHandle* meshes, const mat4* worldMatri
     list->SetGraphicsRootSignature(m_rootSignature.Get());
     list->SetGraphicsRootConstantBufferView(kMeshSlotFrame, m_frameConstantsAddress);
     list->SetGraphicsRootShaderResourceView(kMeshSlotLights, m_pointLightsAddress); // unread, never unset
-    // The mask PS reads no texture, but bind the defaults so no table is ever unset
+    // Defaults first, so no table is ever unset; per mesh below when materials are given
     BindMaterialTextures(list, nullptr);
     list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 
@@ -1850,6 +1848,7 @@ void D3D12Renderer::DrawOutline(const MeshHandle* meshes, const mat4* worldMatri
             if (drawConstants[i] == 0 || mesh >= MAX_MESHES) continue;
             const GPUMesh& gm = m_meshes[mesh];
             list->SetGraphicsRootConstantBufferView(kMeshSlotDraw, drawConstants[i]);
+            if (materials) BindMaterialTextures(list, &materials[i]); // PSMask reads the base colour alpha
             list->IASetVertexBuffers(0, 1, &gm.vbv);
             list->IASetIndexBuffer(&gm.ibv);
             list->DrawIndexedInstanced(gm.indexCount, 1, 0, 0, 0);

@@ -156,7 +156,7 @@ public:
                           uint32_t indexCount) override;
     void DestroyMesh(MeshHandle mesh) override;
     void DrawOutline(const MeshHandle* meshes, const mat4* worldMatrices, uint32_t count,
-                     const OutlineStyle& style) override;
+                     const OutlineStyle& style, const Material* materials = nullptr) override;
     bool GetMeshBounds(MeshHandle mesh, vec3* outMin, vec3* outMax) const override;
     void DrawMesh(MeshHandle mesh, const mat4& worldMatrix,
                   const Material& material = {}) override;

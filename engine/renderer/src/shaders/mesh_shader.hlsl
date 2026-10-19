@@ -14,6 +14,11 @@
 //
 // PBR step 4: metallic-roughness GGX shading (lighting_common.hlsl),
 // tangent-space normal maps, occlusion on the ambient term, emission.
+// PBR step 6: alpha mask - a Mask material discards pixels whose alpha
+// (base colour texture * vertex colour * tint) is below gAlphaCutoff, in
+// every view mode. PSMask, the selection outline's mask shader, cuts the same
+// pixels, so the outline follows the cut-out shape.
+//
 // PBR step 5: ambient specular - the hemisphere seen along the reflection,
 // times the environment BRDF - so metals are lit by the ambient too.
 //
@@ -117,6 +122,12 @@ float4 UnpackRgba8(uint packed) {
     return float4((packed >> 0) & 0xFF, (packed >> 8) & 0xFF, (packed >> 16) & 0xFF, (packed >> 24) & 0xFF) / 255.0f;
 }
 
+// Alpha mask (PBR step 6): discard the pixel when a Mask material's alpha is
+// below the cutoff. Opaque materials ignore alpha
+void AlphaMaskClip(float alpha) {
+    if (gAlphaMode == 1) clip(alpha - gAlphaCutoff);
+}
+
 VSOut VSMain(VSIn v) {
     const float4 world = mul(float4(v.pos, 1.0f), gWorld);
 
@@ -143,6 +154,7 @@ float4 PSMain(VSOut v) : SV_TARGET {
     // (and filters in linear space); data textures are stored linear
     const float4 texSample = gBaseColorTex.Sample(gSampler, v.uv);
     float4       albedo    = texSample * v.col * tint;
+    AlphaMaskClip(albedo.a);
 
     // Metallic (B) and roughness (G), each times its factor
     const float4 mr = gMetallicRoughnessTex.Sample(gSampler, v.uv);
@@ -192,4 +204,14 @@ float4 PSMain(VSOut v) : SV_TARGET {
     }
 
     return float4(lit, albedo.a);
+}
+
+// -- Selection outline mask (D3D12Renderer::DrawOutline) ---------------------
+// R and G of the outline mask (the PSO's write mask picks which). Same VS and
+// constants as the scene pass, so a Mask material's cut-out pixels are left
+// out of the outline exactly as they are left out of the scene.
+float4 PSMask(VSOut v) : SV_TARGET {
+    const float alpha = gBaseColorTex.Sample(gSampler, v.uv).a * v.col.a * UnpackRgba8(gTintPacked).a;
+    AlphaMaskClip(alpha);
+    return float4(1.0, 1.0, 0.0, 0.0);
 }

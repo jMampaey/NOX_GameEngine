@@ -302,8 +302,12 @@ struct IRenderer : IModule {
     /// @param worldMatrices Array of @p count world transforms, matching @p meshes.
     /// @param count         Number of meshes.
     /// @param style         Outline colour and width.
+    /// @param materials     Optional array of @p count materials, matching @p meshes:
+    ///                      a Mask material's cut-out pixels (alpha below its
+    ///                      cutoff) are left out of the outline, as they are of
+    ///                      the scene. nullptr: every mesh outlined as opaque.
     virtual void DrawOutline(const MeshHandle* meshes, const mat4* worldMatrices, uint32_t count,
-                             const OutlineStyle& style) = 0;
+                             const OutlineStyle& style, const Material* materials = nullptr) = 0;
 
     /// Draws world-space line segments as a line list.
     ///

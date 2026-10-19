@@ -1072,6 +1072,38 @@
       }
     },
     {
+      "name": "Fence (alpha mask)",
+      "uuid": "7ef3d67b-1b3f-4b03-b994-518d6f0294c5",
+      "parent": 30,
+      "order": 3,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            7.5,
+            1.5,
+            2
+          ],
+          "rotation": [
+            0,
+            -30,
+            0
+          ],
+          "scale": [
+            0.02,
+            1.5,
+            2
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "18dc9037-4b2a-4f95-a8c3-822d73417dc2"
+        },
+        "nox.Material": {
+          "material": "e9e2c34f-0571-46cc-aa01-8c4fd00fa998",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
       "name": "Point lights",
       "uuid": "8661dc10-2a2a-4555-bbc7-4d0a341801dc",
       "parent": -1,
@@ -1099,7 +1131,7 @@
     {
       "name": "Warm light",
       "uuid": "4cb436e9-8ada-419b-b0e6-123bfe57b909",
-      "parent": 34,
+      "parent": 35,
       "order": 0,
       "components": {
         "nox.Transform": {
@@ -1129,7 +1161,7 @@
     {
       "name": "Cool light",
       "uuid": "95315b85-e41a-4bb5-90f4-be95d97de3e3",
-      "parent": 34,
+      "parent": 35,
       "order": 1,
       "components": {
         "nox.Transform": {
