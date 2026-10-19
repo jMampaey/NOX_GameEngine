@@ -11,6 +11,7 @@
 #include "i_scene.hpp"
 #include "material_registry.hpp"
 #include "mesh_registry.hpp"
+#include "texture_registry.hpp"
 #include "picking.hpp"
 #include "editor_commands.hpp"
 #include "view_mode.hpp"
@@ -72,6 +73,10 @@ public:
     void SetScene(IScene* scene) { m_scene = scene; }
     void SetMeshRegistry(MeshRegistry* meshes) { m_meshes = meshes; }
     void SetMaterialRegistry(MaterialRegistry* materials) { m_materials = materials; } // a dropped material is requested
+    // The selection outline resolves materials with it, so a Mask material's
+    // cut-out pixels aren't outlined (PBR step 6). Without it (or without
+    // the material registry) everything is outlined as opaque.
+    void SetTextureRegistry(const TextureRegistry* textures) { m_textures = textures; }
     std::function<void(EntityID)> onEntityPicked;
 
     // Drag and drop (Phase 18, Step 4): meshes dropped from the Content
@@ -227,6 +232,7 @@ private:
     IScene*       m_scene   = nullptr;
     MeshRegistry* m_meshes  = nullptr;
     MaterialRegistry* m_materials = nullptr;
+    const TextureRegistry* m_textures = nullptr; // selection outline: alpha-masked materials
     float         m_debugTextScale = 0.f; // last scale given to the renderer; 0 = not yet
     bool          m_pickArmed = false; // left button went down on the image
     bool         m_hovered = false;

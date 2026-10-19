@@ -229,6 +229,9 @@ struct EditorApp {
         ui.SetScene(scene);
         ui.SetMaterialRegistry(&host.materials);
         ui.SetMeshRegistry(&host.meshes);
+        // The selection outline resolves materials with it: alpha-masked
+        // pixels aren't outlined (PBR step 6)
+        ui.sceneView.SetTextureRegistry(&host.textures);
         ui.SetRenderer(renderer);
         ui.SetPlatform(platform);
         ui.SetOffscreenHandles(offscreen_cpu, offscreen_gpu);

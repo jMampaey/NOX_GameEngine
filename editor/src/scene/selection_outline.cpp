@@ -5,7 +5,7 @@
 namespace SelectionOutline {
 
     std::vector<Item> Collect(IScene* scene, const ResolveMeshFn& resolveMesh,
-                              const std::vector<EntityID>& selection) {
+                              const std::vector<EntityID>& selection, const ResolveMaterialFn& resolveMaterial) {
         std::vector<Item> items;
         if (!scene || !resolveMesh) return items;
 
@@ -30,8 +30,15 @@ namespace SelectionOutline {
                 AssetID asset;
                 if (scene->GetMesh(entity, &asset)) {
                     if (const MeshHandle mesh = resolveMesh(asset); mesh != INVALID_MESH) {
-                        Item item{mesh, {}};
+                        Item item{mesh, {}, {}};
                         scene->GetWorldTransform(entity, &item.world);
+                        // The material the scene pass drew it with (PBR step 6)
+                        if (resolveMaterial) {
+                            AssetID  material;
+                            uint32_t tintOverride = 0xFFFFFFFF;
+                            scene->GetMaterial(entity, &material, &tintOverride);
+                            item.material = resolveMaterial(material, tintOverride);
+                        }
                         items.push_back(item);
                     }
                 }
@@ -47,32 +54,38 @@ namespace SelectionOutline {
         return items;
     }
 
-    std::vector<Item> Collect(IScene* scene, const ResolveMeshFn& resolveMesh, const EntityID selected) {
+    std::vector<Item> Collect(IScene* scene, const ResolveMeshFn& resolveMesh, const EntityID selected,
+                              const ResolveMaterialFn& resolveMaterial) {
         if (selected == INVALID_ENTITY) return {};
-        return Collect(scene, resolveMesh, std::vector<EntityID>{selected});
+        return Collect(scene, resolveMesh, std::vector<EntityID>{selected}, resolveMaterial);
     }
 
     void Draw(IScene* scene, const ResolveMeshFn& resolveMesh, IRenderer* renderer,
-              const std::vector<EntityID>& selection, const OutlineStyle& style) {
+              const std::vector<EntityID>& selection, const OutlineStyle& style,
+              const ResolveMaterialFn& resolveMaterial) {
         if (!renderer) return;
-        const std::vector<Item> items = Collect(scene, resolveMesh, selection);
+        const std::vector<Item> items = Collect(scene, resolveMesh, selection, resolveMaterial);
         if (items.empty()) return;
 
         std::vector<MeshHandle> meshes;
         std::vector<mat4>       worlds;
+        std::vector<Material>   materials;
         meshes.reserve(items.size());
         worlds.reserve(items.size());
+        materials.reserve(items.size());
         for (const Item& item : items) {
             meshes.push_back(item.mesh);
             worlds.push_back(item.world);
+            materials.push_back(item.material);
         }
-        renderer->DrawOutline(meshes.data(), worlds.data(), static_cast<uint32_t>(meshes.size()), style);
+        renderer->DrawOutline(meshes.data(), worlds.data(), static_cast<uint32_t>(meshes.size()), style,
+                              resolveMaterial ? materials.data() : nullptr);
     }
 
     void Draw(IScene* scene, const ResolveMeshFn& resolveMesh, IRenderer* renderer, const EntityID selected,
-              const OutlineStyle& style) {
+              const OutlineStyle& style, const ResolveMaterialFn& resolveMaterial) {
         if (selected == INVALID_ENTITY) return;
-        Draw(scene, resolveMesh, renderer, std::vector<EntityID>{selected}, style);
+        Draw(scene, resolveMesh, renderer, std::vector<EntityID>{selected}, style, resolveMaterial);
     }
 
 } // namespace SelectionOutline

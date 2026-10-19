@@ -4,13 +4,9 @@
 
 #include <algorithm>
 
-namespace {
-    MaterialSource ToSource(const MaterialData& data) { return {data.texture, data.tint}; }
-
-    bool SameAsSource(const MaterialData& data, const MaterialSource& source) {
-        return data.texture == source.texture && data.tint == source.tint;
-    }
-}
+// MaterialSource is MaterialData (cooker.hpp), so what is edited, saved and
+// compared with the disk is always the whole material: no field can be lost
+// between memory and the .noxmat (PBR step 3).
 
 // ── Lifetime ───────────────────────────────────────────────────────────────
 
@@ -55,6 +51,8 @@ bool MaterialEditor::CanEdit(const AssetID& id) const {
 
 bool MaterialEditor::Edit(const AssetID& id, const MaterialData& data) {
     if (!CanEdit(id)) return false;
+    // A value the cooker would refuse would make the saved file uncookable
+    if (!IsValidMaterial(data)) return false;
     const MaterialData current = *m_materials->Get(id);
 
     Entry* entry = Find(id);
@@ -163,7 +161,7 @@ bool MaterialEditor::Save(const AssetID& id) {
     entry->path = record->sourcePath;
 
     entry->writes.push_back({entry->path, *data});
-    m_watcher->RequestWriteMaterial(entry->path, ToSource(*data));
+    m_watcher->RequestWriteMaterial(entry->path, *data); // written as .noxmat version 2
     return true;
 }
 
@@ -235,9 +233,9 @@ void MaterialEditor::OnUpdated(const void* data, void* user) {
     if (!ReadWholeFile((self->m_sourceRoot + "/" + entry->path).c_str(), &text, 64 * 1024) ||
         !ParseMaterialSource(text, &onDisk, nullptr))
         return;
-    if (SameAsSource(entry->base, onDisk)) return;
+    if (entry->base == onDisk) return;
     for (const Write& write : entry->writes)
-        if (SameAsSource(write.data, onDisk)) return;
+        if (write.data == onDisk) return;
 
     entry->diskChanged = true;
     if (self->onWarning)

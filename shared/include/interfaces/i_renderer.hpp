@@ -302,8 +302,12 @@ struct IRenderer : IModule {
     /// @param worldMatrices Array of @p count world transforms, matching @p meshes.
     /// @param count         Number of meshes.
     /// @param style         Outline colour and width.
+    /// @param materials     Optional array of @p count materials, matching @p meshes:
+    ///                      a Mask material's cut-out pixels (alpha below its
+    ///                      cutoff) are left out of the outline, as they are of
+    ///                      the scene. nullptr: every mesh outlined as opaque.
     virtual void DrawOutline(const MeshHandle* meshes, const mat4* worldMatrices, uint32_t count,
-                             const OutlineStyle& style) = 0;
+                             const OutlineStyle& style, const Material* materials = nullptr) = 0;
 
     /// Draws world-space line segments as a line list.
     ///
@@ -422,21 +426,25 @@ struct IRenderer : IModule {
     /// @name Textures
     /// @{
 
-    /// Uploads an RGBA8 image to GPU memory.
+    /// Uploads an RGBA8 image, with its mip chain, to GPU memory.
     ///
     /// Safe at any time, including between BeginFrame and EndFrame, like
     /// UploadMesh(): the copy runs on the renderer's own upload list and
     /// completes before the call returns.
-    /// @param rgba   `width * height * 4` bytes of RGBA8 data; only needs to live for the call.
-    /// @param width  Image width in pixels.
-    /// @param height Image height in pixels.
-    /// @param srgb   True for sRGB-encoded colour (albedo, UI art): sampled
-    ///               through an sRGB view, so shaders read linear values.
-    ///               False for data (normal maps, roughness, masks): sampled
-    ///               as stored. TextureLoader passes the cooked file's flag.
+    /// @param rgba     Every level, largest first, tightly packed: level i is
+    ///                 `max(width >> i, 1) * max(height >> i, 1) * 4` bytes
+    ///                 (the .noxtex layout). Only needs to live for the call.
+    /// @param width    Width of mip 0 in pixels.
+    /// @param height   Height of mip 0 in pixels.
+    /// @param srgb     True for sRGB-encoded colour (albedo, UI art): sampled
+    ///                 through an sRGB view, so shaders read linear values.
+    ///                 False for data (normal maps, roughness, masks): sampled
+    ///                 as stored. TextureLoader passes the cooked file's flag.
+    /// @param mipCount Number of levels in @p rgba: 1 up to a full chain down
+    ///                 to 1x1. Anything else is refused.
     /// @return The new texture, or INVALID_TEXTURE on failure.
     virtual TextureHandle UploadTexture(const uint8_t* rgba, uint32_t width, uint32_t height,
-                                        bool srgb = true) = 0;
+                                        bool srgb = true, uint32_t mipCount = 1) = 0;
 
     /// Frees a texture's GPU resources. Safe with INVALID_TEXTURE.
     ///

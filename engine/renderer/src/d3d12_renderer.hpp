@@ -156,7 +156,7 @@ public:
                           uint32_t indexCount) override;
     void DestroyMesh(MeshHandle mesh) override;
     void DrawOutline(const MeshHandle* meshes, const mat4* worldMatrices, uint32_t count,
-                     const OutlineStyle& style) override;
+                     const OutlineStyle& style, const Material* materials = nullptr) override;
     bool GetMeshBounds(MeshHandle mesh, vec3* outMin, vec3* outMax) const override;
     void DrawMesh(MeshHandle mesh, const mat4& worldMatrix,
                   const Material& material = {}) override;
@@ -165,7 +165,8 @@ public:
     void SetDebugTextScale(float scale) override;
     void DrawBillboards(TextureHandle texture, const Billboard* items, uint32_t count, float hiddenAlpha) override;
 
-    TextureHandle UploadTexture(const uint8_t* rgba, uint32_t width, uint32_t height, bool srgb = true) override;
+    TextureHandle UploadTexture(const uint8_t* rgba, uint32_t width, uint32_t height, bool srgb = true,
+                                uint32_t mipCount = 1) override;
     void DestroyTexture(TextureHandle texture) override;
 
 private:
@@ -268,6 +269,7 @@ private:
     // ── Mesh pipeline ──────────────────────────────────────────────────────
     ComPtr<ID3D12RootSignature> m_rootSignature;
     ComPtr<ID3D12PipelineState> m_meshPSO;
+    ComPtr<ID3D12PipelineState> m_meshMaskedPSO; // PSMain with NOX_ALPHA_MASK: Mask materials (PBR step 7)
     ComPtr<ID3DBlob>            m_meshVS; // kept for the outline mask PSOs: identical clip positions, no z-fighting
 
     // ── Outline pipeline (DrawOutline) ─────────────────────────────────────
@@ -344,11 +346,13 @@ private:
     ComPtr<ID3D12GraphicsCommandList> m_uploadList;
 
     // ── Texture pool ────────────────────────────────────────────────────────
-    // Descriptor heap for all texture SRVs. Slot 0 is always the white fallback.
+    // Descriptor heap for all texture SRVs. Slot 0 is always the white
+    // fallback, slot 1 the flat normal map (CreateWhiteTexture).
     ComPtr<ID3D12DescriptorHeap> m_srvHeap;
     uint32_t                     m_srvDescriptorSize = 0;
     GPUTexture                   m_textures[MAX_TEXTURES];
-    TextureHandle                m_whiteTexture = INVALID_TEXTURE;
+    TextureHandle                m_whiteTexture      = INVALID_TEXTURE;
+    TextureHandle                m_flatNormalTexture = INVALID_TEXTURE; // (128, 128, 255): +Z, the empty normal map
 
     // Camera matrices set via SetCamera() — used by DrawMesh
     mat4 m_viewMatrix = {};
@@ -428,7 +432,17 @@ private:
 
     // Writes one draw's DrawConstants (b1) into this frame's ring.
     // @return Its GPU address, or 0 when the ring is full (logged).
-    D3D12_GPU_VIRTUAL_ADDRESS PushDrawConstants(const mat4& worldMatrix, uint32_t tint);
+    D3D12_GPU_VIRTUAL_ADDRESS PushDrawConstants(const mat4& worldMatrix, const Material& material);
+
+    // Binds the five material texture tables (t0-t4) of the mesh root
+    // signature: each slot's own SRV, or its neutral default when the handle
+    // is invalid, destroyed or about to be (white; flat normal for t2).
+    // nullptr binds every default (the outline masks read none, but a table
+    // left unset is invalid)
+    void BindMaterialTextures(ID3D12GraphicsCommandList* list, const Material* material) const;
+
+    // The texture's GPU handle if it can be sampled now, else the fallback's
+    [[nodiscard]] D3D12_GPU_DESCRIPTOR_HANDLE TextureOr(TextureHandle texture, TextureHandle fallback) const;
 
     // Logs a full constant ring once per frame
     void ReportConstantOverflow();
@@ -441,12 +455,13 @@ private:
     // Returns the GPU resource; the upload heap is released after the copy.
     ComPtr<ID3D12Resource> UploadToGPU(const void* data, uint64_t byteSize, D3D12_RESOURCE_STATES finalState);
 
-    // Creates a 2D texture (one mip) and uploads tightly packed pixels into
-    // it; it ends in PIXEL_SHADER_RESOURCE. Used by UploadTexture (RGBA8,
-    // UNORM or UNORM_SRGB: same bytes, the format decides how they're read)
-    // and the debug font atlas (R8). Waits for the GPU like every upload.
+    // Creates a 2D texture and uploads tightly packed pixels into it, every
+    // mip level largest first; it ends in PIXEL_SHADER_RESOURCE. Used by
+    // UploadTexture (RGBA8, UNORM or UNORM_SRGB: same bytes, the format
+    // decides how they're read) and the debug font atlas (R8, one mip).
+    // Waits for the GPU like every upload.
     ComPtr<ID3D12Resource> UploadTexture2D(const uint8_t* pixels, uint32_t width, uint32_t height,
-                                           DXGI_FORMAT format, uint32_t bytesPerPixel);
+                                           DXGI_FORMAT format, uint32_t bytesPerPixel, uint32_t mipCount = 1);
 
     [[nodiscard]] D3D12_CPU_DESCRIPTOR_HANDLE CurrentRTV() const;
 

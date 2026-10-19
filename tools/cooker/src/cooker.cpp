@@ -1,5 +1,7 @@
 ﻿#include "cooker.hpp"
 #include "obj_parser.hpp"
+#include "texture_mips.hpp"
+#include "mesh_tangents.hpp"
 #include "nox_mesh.hpp"
 #include "nox_tex.hpp"
 #include "nox_mat.hpp"
@@ -9,6 +11,7 @@
 #include <stb_image.h>
 #include <nlohmann/json.hpp>
 
+#include <charconv>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -29,6 +32,17 @@ bool CookMesh(const char* src, const AssetID id, const char* dst) {
         return false;
     }
 
+    // Tangents (MikkTSpace); splits vertices where a seam needs two tangents
+    std::vector<Vertex>   vertices;
+    std::vector<uint32_t> indices;
+    if (!MeshTangents::Generate(parser.vertices, parser.vertexCount, parser.indices, parser.indexCount, vertices,
+                                indices)) {
+        Log::Error("[cooker] '{}': tangent generation failed", src);
+        return false;
+    }
+    const auto vertexCount = static_cast<uint32_t>(vertices.size());
+    const auto indexCount  = static_cast<uint32_t>(indices.size());
+
     FILE* f = nullptr;
     if (fopen_s(&f, dst, "wb") != 0 || !f) {
         Log::Error("[cooker] cannot write '{}'", dst);
@@ -38,14 +52,14 @@ bool CookMesh(const char* src, const AssetID id, const char* dst) {
     NoxMeshHeader header{};
     header.magic       = NOX_MESH_MAGIC;
     header.version     = NOX_MESH_VERSION;
-    header.vertexCount = parser.vertexCount;
-    header.indexCount  = parser.indexCount;
+    header.vertexCount = vertexCount;
+    header.indexCount  = indexCount;
     header.id          = id;
 
     bool ok = true;
-    ok = ok && (fwrite(&header,         sizeof(header),   1,                  f) == 1);
-    ok = ok && (fwrite(parser.vertices, sizeof(Vertex),   parser.vertexCount, f) == parser.vertexCount);
-    ok = ok && (fwrite(parser.indices,  sizeof(uint32_t), parser.indexCount,  f) == parser.indexCount);
+    ok = ok && (fwrite(&header,         sizeof(header),   1,           f) == 1);
+    ok = ok && (fwrite(vertices.data(), sizeof(Vertex),   vertexCount, f) == vertexCount);
+    ok = ok && (fwrite(indices.data(),  sizeof(uint32_t), indexCount,  f) == indexCount);
     ok = (fclose(f) == 0) && ok;
 
     if (!ok) {
@@ -53,7 +67,10 @@ bool CookMesh(const char* src, const AssetID id, const char* dst) {
         return false;
     }
 
-    Log::Info("[cooker] {} -> {} ({} verts, {} indices)", src, dst, parser.vertexCount, parser.indexCount);
+    // The re-weld can also merge OBJ corners that were equal in value, so the
+    // count may go down as well as up
+    Log::Info("[cooker] {} -> {} ({} verts, {} indices; {} verts before tangents)", src, dst, vertexCount,
+              indexCount, parser.vertexCount);
     return true;
 }
 
@@ -69,11 +86,17 @@ bool CookTexture(const char* src, const AssetID id, const char* dst) {
     char      metaPath[1024];
     if (MakeMetaPath(metaPath, sizeof(metaPath), src) && ReadMeta(metaPath, &meta) == MetaReadResult::Ok &&
         meta.type == AssetType::Texture)
-        return CookTexture(src, id, dst, meta.srgb);
-    return CookTexture(src, id, dst, AssetMeta{}.srgb);
+        return CookTexture(src, id, dst, meta.usage, meta.flipGreen);
+    const AssetMeta defaults;
+    return CookTexture(src, id, dst, defaults.usage, defaults.flipGreen);
 }
 
 bool CookTexture(const char* src, const AssetID id, const char* dst, const bool srgb) {
+    return CookTexture(src, id, dst, srgb ? TextureUsage::Color : TextureUsage::Data, false);
+}
+
+bool CookTexture(const char* src, const AssetID id, const char* dst, const TextureUsage usage,
+                 const bool flipGreen) {
     if (!src || !dst) return false;
 
     int width = 0, height = 0, channels = 0;
@@ -83,41 +106,52 @@ bool CookTexture(const char* src, const AssetID id, const char* dst, const bool 
         return false;
     }
 
-    FILE* f = nullptr;
-    if (fopen_s(&f, dst, "wb") != 0 || !f) {
-        Log::Error("[cooker] cannot write '{}'", dst);
-        stbi_image_free(pixels);
+    // Every level, largest first: the .noxtex v4 pixel layout
+    uint32_t mipCount = 0;
+    const std::vector<uint8_t> chain = TextureMips::BuildChain(pixels, static_cast<uint32_t>(width),
+                                                               static_cast<uint32_t>(height), usage, flipGreen,
+                                                               &mipCount);
+    stbi_image_free(pixels);
+    if (chain.empty()) {
+        Log::Error("[cooker] '{}': empty image", src);
         return false;
     }
 
     NoxTexHeader header{};
-    header.magic   = NOX_TEX_MAGIC;
-    header.version = NOX_TEX_VERSION;
-    header.width   = static_cast<uint32_t>(width);
-    header.height  = static_cast<uint32_t>(height);
-    header.id      = id;
-    header.flags   = srgb ? NOX_TEX_FLAG_SRGB : 0u;
+    header.magic    = NOX_TEX_MAGIC;
+    header.version  = NOX_TEX_VERSION;
+    header.width    = static_cast<uint32_t>(width);
+    header.height   = static_cast<uint32_t>(height);
+    header.id       = id;
+    header.flags    = (usage == TextureUsage::Color ? NOX_TEX_FLAG_SRGB : 0u) |
+                      (usage == TextureUsage::Normal ? NOX_TEX_FLAG_NORMAL : 0u);
+    header.mipCount = mipCount;
 
-    const uint64_t pixelBytes = static_cast<uint64_t>(width) * height * 4;
+    FILE* f = nullptr;
+    if (fopen_s(&f, dst, "wb") != 0 || !f) {
+        Log::Error("[cooker] cannot write '{}'", dst);
+        return false;
+    }
+
     bool ok = true;
-    ok = ok && (fwrite(&header, sizeof(header), 1,          f) == 1);
-    ok = ok && (fwrite(pixels,  1,              pixelBytes, f) == pixelBytes);
+    ok = ok && (fwrite(&header,      sizeof(header), 1,            f) == 1);
+    ok = ok && (fwrite(chain.data(), 1,              chain.size(), f) == chain.size());
     ok = (fclose(f) == 0) && ok;
-    stbi_image_free(pixels);
 
     if (!ok) {
         Log::Error("[cooker] failed to write '{}'", dst);
         return false;
     }
 
-    Log::Info("[cooker] {} -> {} ({}x{} RGBA8, {})", src, dst, width, height, srgb ? "sRGB" : "linear");
+    Log::Info("[cooker] {} -> {} ({}x{} RGBA8, {} mips, {}{})", src, dst, width, height, mipCount,
+              TextureUsageName(usage), flipGreen ? ", green flipped" : "");
     return true;
 }
 
 // ── Material source (.noxmat) ──────────────────────────────────────────────
 
 namespace {
-    bool ParseHexTint(const std::string& text, uint32_t* out) {
+    bool ParseHexColor(const std::string& text, uint32_t* out) {
         if (text.size() != 8) return false;
         uint32_t value = 0;
         for (const char c : text) {
@@ -136,6 +170,82 @@ namespace {
         if (error) *error = std::move(message);
         return false;
     }
+
+    // The keys each source version may contain
+    constexpr const char* kKeysV1[] = {"format", "version", "texture", "tint"};
+    constexpr const char* kKeysV2[] = {"format",           "version",           "baseColor",
+                                       "baseColorTexture", "metallic",          "roughness",
+                                       "metallicRoughnessTexture",              "normalTexture",
+                                       "normalStrength",   "occlusionTexture",  "occlusionStrength",
+                                       "emissive",         "emissiveIntensity", "emissiveTexture",
+                                       "alphaMode",        "alphaCutoff"};
+
+    template<size_t N>
+    bool IsKnownKey(const std::string& key, const char* const (&keys)[N]) {
+        for (const char* known : keys)
+            if (key == known) return true;
+        return false;
+    }
+
+    // An optional texture key: UUID or null. Missing leaves *out alone
+    bool ReadTexture(const nlohmann::json& json, const char* key, AssetID* out, std::string* error) {
+        const auto it = json.find(key);
+        if (it == json.end() || it->is_null()) return true;
+        AssetID id;
+        if (!it->is_string() || !AssetID::FromString(it->get_ref<const std::string&>().c_str(), &id))
+            return Fail(error, std::string("\"") + key + "\" must be a UUID or null");
+        if (!id.IsValid()) return Fail(error, std::string("\"") + key + "\": use null for no texture, not the zero UUID");
+        *out = id;
+        return true;
+    }
+
+    // An optional colour key: 8 hex digits. Missing leaves *out alone
+    bool ReadColor(const nlohmann::json& json, const char* key, uint32_t* out, std::string* error) {
+        const auto it = json.find(key);
+        if (it == json.end()) return true;
+        if (!it->is_string() || !ParseHexColor(it->get_ref<const std::string&>(), out))
+            return Fail(error, std::string("\"") + key + "\" must be 8 hex digits (RRGGBBAA as packed)");
+        return true;
+    }
+
+    // An optional number key. Missing leaves *out alone; the range is checked
+    // afterwards for the whole material (IsValidMaterial)
+    bool ReadNumber(const nlohmann::json& json, const char* key, float* out, std::string* error) {
+        const auto it = json.find(key);
+        if (it == json.end()) return true;
+        if (!it->is_number()) return Fail(error, std::string("\"") + key + "\" must be a number");
+        *out = static_cast<float>(it->get<double>());
+        return true;
+    }
+
+    const char* AlphaModeName(const MaterialAlphaMode mode) {
+        switch (mode) {
+            case MaterialAlphaMode::Opaque: return "opaque";
+            case MaterialAlphaMode::Mask:   return "mask";
+        }
+        return "opaque";
+    }
+
+    // Shortest text that reads back as the same float ("0.5", "1", "0.1"), so
+    // a load and a save of an unchanged material change no byte
+    std::string FloatText(const float value) {
+        char       buffer[32];
+        const auto result = std::to_chars(buffer, buffer + sizeof(buffer), value);
+        return std::string(buffer, result.ptr);
+    }
+
+    std::string TextureText(const AssetID& id) {
+        if (!id.IsValid()) return "null";
+        char text[AssetID::kStringSize];
+        id.ToString(text, sizeof(text));
+        return std::string("\"") + text + "\"";
+    }
+
+    std::string ColorText(const uint32_t color) {
+        char text[11];
+        snprintf(text, sizeof(text), "\"%08X\"", color);
+        return text;
+    }
 }
 
 bool ParseMaterialSource(const std::string& text, MaterialSource* out, std::string* error) {
@@ -145,12 +255,6 @@ bool ParseMaterialSource(const std::string& text, MaterialSource* out, std::stri
     const nlohmann::json json = nlohmann::json::parse(text, nullptr, /*allow_exceptions=*/false);
     if (json.is_discarded()) return Fail(error, "not valid JSON");
     if (!json.is_object()) return Fail(error, "expected a JSON object");
-
-    for (auto it = json.begin(); it != json.end(); ++it) {
-        const std::string& key = it.key();
-        if (key != "format" && key != "version" && key != "texture" && key != "tint")
-            return Fail(error, "unknown key '" + key + "'");
-    }
 
     const auto format = json.find("format");
     if (format == json.end() || !format->is_string() || format->get_ref<const std::string&>() != "noxmat")
@@ -165,18 +269,46 @@ bool ParseMaterialSource(const std::string& text, MaterialSource* out, std::stri
                                std::to_string(NOXMAT_SOURCE_VERSION) + ")");
     if (v == 0) return Fail(error, "\"version\" must be a positive integer");
 
+    // Each version has its own keys: a v1 key in a v2 file (or the other way
+    // round) is as wrong as a typo
+    for (auto it = json.begin(); it != json.end(); ++it) {
+        const bool known = v == 1 ? IsKnownKey(it.key(), kKeysV1) : IsKnownKey(it.key(), kKeysV2);
+        if (!known) return Fail(error, "unknown key '" + it.key() + "' in a version " + std::to_string(v) + " file");
+    }
+
     MaterialSource material;
-    if (const auto texture = json.find("texture"); texture != json.end() && !texture->is_null()) {
-        AssetID id;
-        if (!texture->is_string() || !AssetID::FromString(texture->get_ref<const std::string&>().c_str(), &id))
-            return Fail(error, "\"texture\" must be a UUID or null");
-        if (!id.IsValid()) return Fail(error, "\"texture\": use null for no texture, not the zero UUID");
-        material.texture = id;
+    if (v == 1) {
+        // texture -> base colour texture, tint -> base colour; the rest default
+        if (!ReadTexture(json, "texture", &material.texture, error)) return false;
+        if (!ReadColor(json, "tint", &material.tint, error)) return false;
+        *out = material;
+        return true;
     }
-    if (const auto tint = json.find("tint"); tint != json.end()) {
-        if (!tint->is_string() || !ParseHexTint(tint->get_ref<const std::string&>(), &material.tint))
-            return Fail(error, "\"tint\" must be 8 hex digits (RRGGBBAA as packed)");
+
+    if (!ReadColor(json, "baseColor", &material.tint, error)) return false;
+    if (!ReadTexture(json, "baseColorTexture", &material.texture, error)) return false;
+    if (!ReadNumber(json, "metallic", &material.metallic, error)) return false;
+    if (!ReadNumber(json, "roughness", &material.roughness, error)) return false;
+    if (!ReadTexture(json, "metallicRoughnessTexture", &material.metallicRoughnessTexture, error)) return false;
+    if (!ReadTexture(json, "normalTexture", &material.normalTexture, error)) return false;
+    if (!ReadNumber(json, "normalStrength", &material.normalStrength, error)) return false;
+    if (!ReadTexture(json, "occlusionTexture", &material.occlusionTexture, error)) return false;
+    if (!ReadNumber(json, "occlusionStrength", &material.occlusionStrength, error)) return false;
+    if (!ReadColor(json, "emissive", &material.emissive, error)) return false;
+    if (!ReadNumber(json, "emissiveIntensity", &material.emissiveIntensity, error)) return false;
+    if (!ReadTexture(json, "emissiveTexture", &material.emissiveTexture, error)) return false;
+    if (!ReadNumber(json, "alphaCutoff", &material.alphaCutoff, error)) return false;
+
+    if (const auto mode = json.find("alphaMode"); mode != json.end()) {
+        const std::string* name = mode->is_string() ? &mode->get_ref<const std::string&>() : nullptr;
+        if (name && *name == "opaque")    material.alphaMode = MaterialAlphaMode::Opaque;
+        else if (name && *name == "mask") material.alphaMode = MaterialAlphaMode::Mask;
+        else return Fail(error, "\"alphaMode\" must be \"opaque\" or \"mask\"");
     }
+
+    const char* badField = nullptr;
+    if (!IsValidMaterial(material, &badField))
+        return Fail(error, std::string("\"") + badField + "\" is out of range");
 
     *out = material;
     return true;
@@ -184,22 +316,30 @@ bool ParseMaterialSource(const std::string& text, MaterialSource* out, std::stri
 
 std::string WriteMaterialSource(const MaterialSource& material) {
     // Written by hand, not json.dump(): a fixed key order and layout keep
-    // diffs of material files to the line that changed
-    std::string texture = "null";
-    if (material.texture.IsValid()) {
-        char text[AssetID::kStringSize];
-        material.texture.ToString(text, sizeof(text));
-        texture = std::string("\"") + text + "\"";
-    }
-    char tint[9];
-    snprintf(tint, sizeof(tint), "%08X", material.tint);
-
-    return std::string("{\n") +
-           "  \"format\": \"noxmat\",\n"
-           "  \"version\": " + std::to_string(NOXMAT_SOURCE_VERSION) + ",\n" +
-           "  \"texture\": " + texture + ",\n" +
-           "  \"tint\": \"" + tint + "\"\n" +
-           "}\n";
+    // diffs of material files to the line that changed. Always version 2,
+    // always every key, so the file shows what can be set
+    std::string text = "{\n";
+    auto line = [&text](const char* key, const std::string& value, const bool last = false) {
+        text += std::string("  \"") + key + "\": " + value + (last ? "\n" : ",\n");
+    };
+    line("format", "\"noxmat\"");
+    line("version", std::to_string(NOXMAT_SOURCE_VERSION));
+    line("baseColor", ColorText(material.tint));
+    line("baseColorTexture", TextureText(material.texture));
+    line("metallic", FloatText(material.metallic));
+    line("roughness", FloatText(material.roughness));
+    line("metallicRoughnessTexture", TextureText(material.metallicRoughnessTexture));
+    line("normalTexture", TextureText(material.normalTexture));
+    line("normalStrength", FloatText(material.normalStrength));
+    line("occlusionTexture", TextureText(material.occlusionTexture));
+    line("occlusionStrength", FloatText(material.occlusionStrength));
+    line("emissive", ColorText(material.emissive));
+    line("emissiveIntensity", FloatText(material.emissiveIntensity));
+    line("emissiveTexture", TextureText(material.emissiveTexture));
+    line("alphaMode", std::string("\"") + AlphaModeName(material.alphaMode) + "\"");
+    line("alphaCutoff", FloatText(material.alphaCutoff), true);
+    text += "}\n";
+    return text;
 }
 
 // ── CookMaterial ───────────────────────────────────────────────────────────
@@ -223,12 +363,10 @@ bool CookMaterial(const char* src, const AssetID id, const char* dst) {
     }
 
     NoxMatFile cooked{};
-    cooked.magic    = NOX_MAT_MAGIC;
-    cooked.version  = NOX_MAT_VERSION;
-    cooked.id       = id;
-    cooked.texture  = material.texture;
-    cooked.tint     = material.tint;
-    cooked.reserved = 0;
+    cooked.magic   = NOX_MAT_MAGIC;
+    cooked.version = NOX_MAT_VERSION;
+    cooked.id      = id;
+    MaterialToCooked(material, cooked);
     if (!WriteFileAtomic(dst, &cooked, sizeof(cooked))) {
         Log::Error("[cooker] cannot write '{}'", dst);
         return false;

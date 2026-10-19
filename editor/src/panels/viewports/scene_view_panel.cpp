@@ -435,8 +435,19 @@ void SceneViewPanel::DrawSceneOverlays() const {
         OutlineStyle style = outlineStyle;
         style.widthPixels *= nox::editor::GetDpiScale();
 
+        // Materials as RenderSystem draws them (tint override included), so
+        // the outline leaves out the same alpha-masked pixels (PBR step 6)
+        SelectionOutline::ResolveMaterialFn resolveMaterial;
+        if (m_materials && m_textures)
+            resolveMaterial = [this](const AssetID& material, const uint32_t tintOverride) {
+                Material resolved = m_materials->Resolve(material, m_textures);
+                resolved.tint     = Math::CombineTint(resolved.tint, tintOverride);
+                return resolved;
+            };
+
         SelectionOutline::Draw(
-            m_scene, [this](const AssetID& mesh) { return m_meshes->Get(mesh); }, m_renderer, selection, style);
+            m_scene, [this](const AssetID& mesh) { return m_meshes->Get(mesh); }, m_renderer, selection, style,
+            resolveMaterial);
     }
 
     // Then the shapes, and the icons last: an icon stays readable on top of a

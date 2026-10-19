@@ -6,18 +6,22 @@
 
 #include <cmath>
 #include <cstddef>
+#include <initializer_list>
 #include <string>
 #include <vector>
 
-// ── GPU constants (roadmap: Lighting, steps 1 and 5) ───────────────────────
+// ── GPU constants (roadmap: Lighting, steps 1 and 5; PBR step 3) ───────────
 // The CPU side of mesh_shader.hlsl's constant buffers: the layout HLSL
 // expects, and the values the renderer writes for a camera, its lights and
 // a draw. Plus the CPU copy of lighting_common.hlsl (lighting_math.hpp).
 
+using nox::render::AmbientLighting;
 using nox::render::ApplyLighting;
 using nox::render::Brdf;
+using nox::render::BrdfSurface;
 using nox::render::BuildPointLights;
 using nox::render::DrawConstants;
+using nox::render::EnvBrdfApprox;
 using nox::render::FrameConstants;
 using nox::render::GpuPointLight;
 using nox::render::HemisphereAmbient;
@@ -25,7 +29,10 @@ using nox::render::kMaxPointLightsPerView;
 using nox::render::MakeDrawConstants;
 using nox::render::MakeFrameConstants;
 using nox::render::PackedSrgbToLinear;
+using nox::render::PerturbNormal;
 using nox::render::PointLightFalloff;
+using nox::render::SpecularDominantDir;
+using nox::render::SpecularOcclusion;
 
 namespace {
     // A normal (row vector) through the upper 3x3 of the normal matrix, as
@@ -64,17 +71,26 @@ TEST_SUITE("GpuConstants") {
         CHECK(offsetof(FrameConstants, ambientGround) == 256);
         CHECK(sizeof(FrameConstants) == 272);
 
-        // StructuredBuffer<PointLight> : register(t1) - two float3 + float
+        // StructuredBuffer<PointLight> : register(t5) - two float3 + float
         CHECK(offsetof(GpuPointLight, position) == 0);
         CHECK(offsetof(GpuPointLight, range) == 12);
         CHECK(offsetof(GpuPointLight, color) == 16);
         CHECK(sizeof(GpuPointLight) == 32);
 
-        // cbuffer Draw : register(b1) - two float4x4, then uint + uint3 pad
+        // cbuffer Draw : register(b1) - two float4x4, then the material: three
+        // registers of four 4-byte fields (the last one alphaMode + uint3 pad)
         CHECK(offsetof(DrawConstants, world) == 0);
         CHECK(offsetof(DrawConstants, normalMatrix) == 64);
         CHECK(offsetof(DrawConstants, tint) == 128);
-        CHECK(sizeof(DrawConstants) == 144);
+        CHECK(offsetof(DrawConstants, emissive) == 132);
+        CHECK(offsetof(DrawConstants, metallic) == 136);
+        CHECK(offsetof(DrawConstants, roughness) == 140);
+        CHECK(offsetof(DrawConstants, normalStrength) == 144);
+        CHECK(offsetof(DrawConstants, occlusionStrength) == 148);
+        CHECK(offsetof(DrawConstants, emissiveIntensity) == 152);
+        CHECK(offsetof(DrawConstants, alphaCutoff) == 156);
+        CHECK(offsetof(DrawConstants, alphaMode) == 160);
+        CHECK(sizeof(DrawConstants) == 176);
 
         // Every draw takes one 256-byte CBV slot; the frame (once per view) two
         CHECK(sizeof(FrameConstants) <= 512);
@@ -128,6 +144,70 @@ TEST_SUITE("GpuConstants") {
         const vec3          n = TransformNormal({1.f, 1.f, 0.f}, c.normalMatrix);
         CHECK(Near(n, {0.5f, 1.f, 0.f}));
         CHECK(n.y > n.x);
+    }
+}
+
+// ── Material factors in the draw constants (PBR step 3) ────────────────────
+
+TEST_SUITE("GpuConstants - material") {
+
+    TEST_CASE("Every material factor reaches the draw constants") {
+        Material m;
+        m.tint              = 0xFF102030;
+        m.emissive          = 0xFF00FF00;
+        m.metallic          = 1.f;
+        m.roughness         = 0.25f;
+        m.normalStrength    = 2.f;
+        m.occlusionStrength = 0.5f;
+        m.emissiveIntensity = 8.f;
+        m.alphaMode         = MaterialAlphaMode::Mask;
+        m.alphaCutoff       = 0.3f;
+
+        const DrawConstants c = MakeDrawConstants(Math::Identity(), m);
+        CHECK(c.tint == 0xFF102030u);
+        CHECK(c.emissive == 0xFF00FF00u);
+        CHECK(c.metallic == 1.f);
+        CHECK(c.roughness == 0.25f);
+        CHECK(c.normalStrength == 2.f);
+        CHECK(c.occlusionStrength == 0.5f);
+        CHECK(c.emissiveIntensity == 8.f);
+        CHECK(c.alphaMode == static_cast<uint32_t>(MaterialAlphaMode::Mask));
+        CHECK(c.alphaCutoff == 0.3f);
+        CHECK(c.pad[0] == 0u);
+        CHECK(c.pad[1] == 0u);
+        CHECK(c.pad[2] == 0u);
+    }
+
+    TEST_CASE("The tint-only overload is the default material with that tint") {
+        const DrawConstants c = MakeDrawConstants(Math::Identity(), 0xFF808080u);
+        const Material      defaults;
+        CHECK(c.tint == 0xFF808080u);
+        CHECK(c.metallic == defaults.metallic);
+        CHECK(c.roughness == defaults.roughness);
+        CHECK(c.normalStrength == 1.f);
+        CHECK(c.occlusionStrength == 1.f);
+        CHECK(c.emissiveIntensity == 0.f);
+        CHECK(c.alphaMode == static_cast<uint32_t>(MaterialAlphaMode::Opaque));
+    }
+
+    TEST_CASE("Bad factors never reach the shader") {
+        Material m;
+        m.metallic          = std::nanf("");
+        m.roughness         = 3.f;
+        m.normalStrength    = -1.f;
+        m.occlusionStrength = std::nanf("");
+        m.emissiveIntensity = -5.f;
+        m.alphaCutoff       = -0.5f;
+        m.alphaMode         = static_cast<MaterialAlphaMode>(9);
+
+        const DrawConstants c = MakeDrawConstants(Math::Identity(), m);
+        CHECK(c.metallic == 0.f);          // NaN: the default
+        CHECK(c.roughness == 1.f);         // clamped
+        CHECK(c.normalStrength == 0.f);
+        CHECK(c.occlusionStrength == 1.f); // NaN: the default
+        CHECK(c.emissiveIntensity == 0.f);
+        CHECK(c.alphaCutoff == 0.f);
+        CHECK(c.alphaMode == static_cast<uint32_t>(MaterialAlphaMode::Opaque));
     }
 }
 
@@ -265,7 +345,7 @@ TEST_SUITE("GpuConstants - lighting") {
     }
 }
 
-// ── Lighting math: the CPU copy of lighting_common.hlsl ────────────────────
+// ── Lighting math: the CPU copy of lighting_common.hlsl (PBR step 4: GGX) ──
 
 TEST_SUITE("Lighting math") {
 
@@ -300,34 +380,107 @@ TEST_SUITE("Lighting math") {
         CHECK(PointLightFalloff(-1.f, 10.f) == 1.f); // treated as at the light
     }
 
-    TEST_CASE("Brdf: head-on light gives albedo plus the full highlight") {
+    TEST_CASE("Brdf: a rough white dielectric lit head-on reflects about all of the light") {
+        // Diffuse 1 * (1 - 0.04) plus GGX at alpha 1: D = 1/pi, V = 1/4, F = 0.04,
+        // times pi: 0.01. Energy is conserved: 0.97, not more than 1.
         const vec3 up = {0.f, 1.f, 0.f};
-        const vec3 r  = Brdf(up, up, up, {0.5f, 0.25f, 0.f});
-        CHECK(Near(r, {0.5f + nox::render::kSpecularStrength, 0.25f + nox::render::kSpecularStrength,
-                       nox::render::kSpecularStrength}));
+        const vec3 r  = Brdf(up, up, up, {{1.f, 1.f, 1.f}, 0.f, 1.f});
+        CHECK(Near(r, {0.97f, 0.97f, 0.97f}));
     }
 
     TEST_CASE("Brdf: light from behind the surface or at grazing angle adds nothing") {
-        const vec3 up = {0.f, 1.f, 0.f};
-        const vec3 behind = Brdf(up, up, {0.f, -1.f, 0.f}, {1.f, 1.f, 1.f});
-        CHECK(Near(behind, {0.f, 0.f, 0.f}));
-        const vec3 grazing = Brdf(up, up, {1.f, 0.f, 0.f}, {1.f, 1.f, 1.f});
-        CHECK(Near(grazing, {0.f, 0.f, 0.f}));
+        const vec3        up   = {0.f, 1.f, 0.f};
+        const BrdfSurface surf = {{1.f, 1.f, 1.f}, 0.f, 0.5f};
+        CHECK(Near(Brdf(up, up, {0.f, -1.f, 0.f}, surf), {0.f, 0.f, 0.f}));
+        CHECK(Near(Brdf(up, up, {1.f, 0.f, 0.f}, surf), {0.f, 0.f, 0.f}));
     }
 
-    TEST_CASE("Brdf: diffuse follows N.L (Lambert)") {
+    TEST_CASE("Brdf: a metal has no diffuse and reflects in its own colour") {
+        // Head-on, F = F0 = albedo: the green and blue channels get nothing
+        const vec3 up = {0.f, 1.f, 0.f};
+        const vec3 r  = Brdf(up, up, up, {{1.f, 0.f, 0.f}, 1.f, 0.5f});
+        CHECK(r.x == doctest::Approx(nox::render::DistributionGgx(1.f, 0.25f) * 0.25f * nox::render::kPi));
+        CHECK(r.y == 0.f);
+        CHECK(r.z == 0.f);
+    }
+
+    TEST_CASE("Brdf: a dielectric's highlight is white whatever its colour") {
+        // Two albedos: the difference between them is the diffuse term only
         const vec3  up = {0.f, 1.f, 0.f};
-        const float s  = std::sqrt(0.5f);
-        // Camera far from the reflection, so the highlight is negligible
-        const vec3 r = Brdf(up, {0.f, 0.f, 1.f}, {s, s, 0.f}, {1.f, 1.f, 1.f});
-        CHECK(r.x == doctest::Approx(s).epsilon(1e-3));
+        const vec3  black = Brdf(up, up, up, {{0.f, 0.f, 0.f}, 0.f, 0.5f});
+        CHECK(black.x > 0.f);
+        CHECK(black.x == doctest::Approx(black.y));
+        CHECK(black.x == doctest::Approx(black.z));
+        const vec3 red = Brdf(up, up, up, {{1.f, 0.f, 0.f}, 0.f, 0.5f});
+        CHECK(red.y == doctest::Approx(black.y));
+        CHECK(red.x == doctest::Approx(black.x + (1.f - nox::render::kDielectricF0)));
     }
 
-    TEST_CASE("Brdf: camera opposite the light gives no NaN") {
+    TEST_CASE("Brdf: smoother surfaces have a brighter, tighter highlight") {
+        const vec3        up     = {0.f, 1.f, 0.f};
+        const BrdfSurface smooth = {{0.f, 0.f, 0.f}, 0.f, 0.2f};
+        const BrdfSurface rough  = {{0.f, 0.f, 0.f}, 0.f, 0.8f};
+        CHECK(Brdf(up, up, up, smooth).x > Brdf(up, up, up, rough).x * 10.f); // at the reflection
+
+        const float s = std::sqrt(0.5f); // camera far from the reflection
+        CHECK(Brdf(up, {0.f, 0.f, 1.f}, {s, s, 0.f}, smooth).x < Brdf(up, {0.f, 0.f, 1.f}, {s, s, 0.f}, rough).x);
+    }
+
+    TEST_CASE("Brdf: Fresnel - a dielectric reflects more at grazing angles") {
+        const vec3        up   = {0.f, 1.f, 0.f};
+        const BrdfSurface surf = {{0.f, 0.f, 0.f}, 0.f, 0.5f};
+        const float       c = std::cos(1.4f), s = std::sin(1.4f); // 80 degrees from the normal
+        const vec3 grazing = Brdf(up, {s, c, 0.f}, {-s, c, 0.f}, surf);
+        const vec3 headOn  = Brdf(up, up, up, surf);
+        CHECK(grazing.x > headOn.x * 10.f);
+    }
+
+    TEST_CASE("Brdf: factors out of range are clamped, roughness 0 stays finite") {
         const vec3 up = {0.f, 1.f, 0.f};
-        const vec3 r  = Brdf(up, {0.f, -1.f, 0.f}, up, {1.f, 1.f, 1.f});
+        CHECK(Near(Brdf(up, up, up, {{0.5f, 0.5f, 0.5f}, 5.f, 0.5f}), Brdf(up, up, up, {{0.5f, 0.5f, 0.5f}, 1.f, 0.5f})));
+        CHECK(Near(Brdf(up, up, up, {{0.5f, 0.5f, 0.5f}, 0.f, 0.f}),
+                   Brdf(up, up, up, {{0.5f, 0.5f, 0.5f}, 0.f, nox::render::kMinRoughness})));
+        const vec3 mirror = Brdf(up, up, up, {{1.f, 1.f, 1.f}, 0.f, 0.f});
+        CHECK(std::isfinite(mirror.x));
+    }
+
+    TEST_CASE("Brdf: camera opposite the light gives no NaN and no highlight") {
+        const vec3 up = {0.f, 1.f, 0.f};
+        const vec3 r  = Brdf(up, {0.f, -1.f, 0.f}, up, {{1.f, 1.f, 1.f}, 0.f, 0.f});
         CHECK(r.x == r.x);
-        CHECK(Near(r, {1.f, 1.f, 1.f}));
+        CHECK(std::isfinite(r.x));
+        CHECK(r.x <= 1.f);
+    }
+
+    TEST_CASE("Normal map: a flat sample, or strength 0, keeps the normal") {
+        const vec3 up = {0.f, 1.f, 0.f};
+        CHECK(Near(PerturbNormal(up, {1.f, 0.f, 0.f}, 1.f, {0.5f, 0.5f, 1.f}, 1.f), up));
+        CHECK(Near(PerturbNormal(up, {1.f, 0.f, 0.f}, 1.f, {1.f, 1.f, 0.5f}, 0.f), up));
+    }
+
+    TEST_CASE("Normal map: X follows the tangent, Y the bitangent and its sign") {
+        const vec3 up = {0.f, 1.f, 0.f};
+        const vec3 t  = {1.f, 0.f, 0.f};
+        // Fully tilted along +X of the map: the tangent
+        CHECK(Near(PerturbNormal(up, t, 1.f, {1.f, 0.5f, 0.5f}, 1.f), t));
+        // +Y of the map: the bitangent, cross(n, t) * sign
+        const vec3 b = PerturbNormal(up, t, 1.f, {0.5f, 1.f, 0.5f}, 1.f);
+        CHECK(Near(b, {0.f, 0.f, -1.f}));
+        CHECK(Near(PerturbNormal(up, t, -1.f, {0.5f, 1.f, 0.5f}, 1.f), {0.f, 0.f, 1.f})); // mirrored UVs
+    }
+
+    TEST_CASE("Normal map: the tangent is made perpendicular, the result is unit length") {
+        const vec3 up = {0.f, 1.f, 0.f};
+        // Tilted, too long tangent: same result as the clean one
+        CHECK(Near(PerturbNormal(up, {3.f, 1.f, 0.f}, 1.f, {1.f, 0.5f, 0.5f}, 1.f), {1.f, 0.f, 0.f}));
+        const vec3 n = PerturbNormal(up, {1.f, 0.f, 0.f}, 1.f, {0.8f, 0.3f, 0.9f}, 3.f);
+        CHECK(std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z) == doctest::Approx(1.f));
+    }
+
+    TEST_CASE("Normal map: a tangent along the normal or zero falls back to the normal") {
+        const vec3 up = {0.f, 1.f, 0.f};
+        CHECK(Near(PerturbNormal(up, {0.f, 2.f, 0.f}, 1.f, {1.f, 0.5f, 0.5f}, 1.f), up));
+        CHECK(Near(PerturbNormal(up, {0.f, 0.f, 0.f}, 1.f, {1.f, 0.5f, 0.5f}, 1.f), up));
     }
 
     TEST_CASE("Hemisphere ambient: sky up, ground down, half-way at the horizon") {
@@ -338,6 +491,85 @@ TEST_SUITE("Lighting math") {
         CHECK(Near(HemisphereAmbient({1.f, 0.f, 0.f}, sky, ground), {0.1f, 0.2f, 0.4f}));
     }
 
+    // -- Ambient light (PBR step 5) -----------------------------------------
+
+    TEST_CASE("Environment BRDF: a perfect mirror reflects everything, rough and dielectric less") {
+        CHECK(Near(EnvBrdfApprox({1.f, 1.f, 1.f}, 0.f, 1.f), {1.f, 1.f, 1.f}));
+        CHECK(EnvBrdfApprox({1.f, 1.f, 1.f}, 1.f, 1.f).x < EnvBrdfApprox({1.f, 1.f, 1.f}, 0.f, 1.f).x);
+        const vec3 headOn = EnvBrdfApprox({0.04f, 0.04f, 0.04f}, 0.f, 1.f);
+        CHECK(headOn.x == doctest::Approx(0.04f).epsilon(0.2)); // about F0
+        CHECK(EnvBrdfApprox({0.04f, 0.04f, 0.04f}, 0.f, 0.05f).x > headOn.x * 10.f); // Fresnel at grazing
+    }
+
+    TEST_CASE("Environment BRDF: every value is between 0 and 1") {
+        for (int r = 0; r <= 10; ++r)
+            for (int v = 1; v <= 10; ++v)
+                for (const float f0 : {0.f, 0.04f, 0.5f, 1.f}) {
+                    const float e = EnvBrdfApprox({f0, f0, f0}, r * 0.1f, v * 0.1f).x;
+                    CHECK(e >= 0.f);
+                    CHECK(e <= 1.0001f);
+                }
+    }
+
+    TEST_CASE("Rough reflections come from nearer the normal") {
+        const vec3  up = {0.f, 1.f, 0.f};
+        const float s  = std::sqrt(0.5f);
+        CHECK(Near(SpecularDominantDir(up, {s, s, 0.f}, 0.f), {s, s, 0.f}));
+        CHECK(Near(SpecularDominantDir(up, {s, s, 0.f}, 1.f), up));
+        const vec3 half = SpecularDominantDir(up, {s, s, 0.f}, 0.5f);
+        CHECK(half.y > s);
+        CHECK(std::sqrt(half.x * half.x + half.y * half.y + half.z * half.z) == doctest::Approx(1.f));
+    }
+
+    TEST_CASE("Specular occlusion: none without occlusion, full at ao 0") {
+        CHECK(SpecularOcclusion(1.f, 1.f, 0.5f) == doctest::Approx(1.f));
+        CHECK(SpecularOcclusion(0.3f, 1.f, 0.1f) == doctest::Approx(1.f));
+        CHECK(SpecularOcclusion(0.5f, 0.f, 0.5f) == doctest::Approx(0.f));
+        const float partial = SpecularOcclusion(0.5f, 0.5f, 0.5f);
+        CHECK(partial > 0.f);
+        CHECK(partial < 1.f);
+    }
+
+    TEST_CASE("Ambient: a white dielectric in a uniform environment reflects exactly that environment") {
+        // Diffuse takes what specular doesn't: (1 - env) + env = 1, any roughness or angle
+        const vec3  up = {0.f, 1.f, 0.f};
+        const vec3  white = {1.f, 1.f, 1.f};
+        const float c = std::cos(1.3f), s = std::sin(1.3f);
+        for (const float roughness : {0.f, 0.3f, 1.f}) {
+            CAPTURE(roughness);
+            CHECK(Near(AmbientLighting(up, up, {white, 0.f, roughness}, 1.f, white, white), white));
+            CHECK(Near(AmbientLighting(up, {s, c, 0.f}, {white, 0.f, roughness}, 1.f, white, white), white));
+        }
+    }
+
+    TEST_CASE("Ambient: metals are lit by the environment, in their own colour") {
+        const vec3 up    = {0.f, 1.f, 0.f};
+        const vec3 white = {1.f, 1.f, 1.f};
+        const vec3 gold  = AmbientLighting(up, up, {{1.f, 0.5f, 0.f}, 1.f, 0.3f}, 1.f, white, white);
+        CHECK(gold.x > 0.8f);
+        CHECK(gold.x > gold.y);
+        CHECK(gold.y > gold.z);
+        CHECK(gold.z < 0.01f);
+    }
+
+    TEST_CASE("Ambient: a smooth metal reflects the sky where it reflects up") {
+        // White sky, black ground: facing up it sees the sky; facing sideways
+        // the reflection is the horizon, half way
+        const BrdfSurface mirror = {{1.f, 1.f, 1.f}, 1.f, 0.f};
+        const vec3        sky = {1.f, 1.f, 1.f}, ground = {0.f, 0.f, 0.f};
+        const vec3        up   = AmbientLighting({0.f, 1.f, 0.f}, {0.f, 1.f, 0.f}, mirror, 1.f, sky, ground);
+        const vec3        side = AmbientLighting({1.f, 0.f, 0.f}, {1.f, 0.f, 0.f}, mirror, 1.f, sky, ground);
+        CHECK(up.x > 0.9f);
+        CHECK(side.x == doctest::Approx(up.x * 0.5f).epsilon(0.02));
+    }
+
+    TEST_CASE("Ambient: full occlusion removes it") {
+        const vec3 up    = {0.f, 1.f, 0.f};
+        const vec3 white = {1.f, 1.f, 1.f};
+        CHECK(Near(AmbientLighting(up, up, {white, 0.f, 0.5f}, 0.f, white, white), {0.f, 0.f, 0.f}));
+        CHECK(Near(AmbientLighting(up, up, {white, 1.f, 0.5f}, 0.f, white, white), {0.f, 0.f, 0.f}));
+    }
+
     TEST_CASE("Packed sRGB colours decode per channel, alpha ignored") {
         CHECK(Near(PackedSrgbToLinear(0x00FFFFFF), {1.f, 1.f, 1.f}));
         CHECK(Near(PackedSrgbToLinear(0xFF000000), {0.f, 0.f, 0.f}));
@@ -346,7 +578,7 @@ TEST_SUITE("Lighting math") {
     }
 }
 
-// ── Debug view modes (Lighting, step 7) ────────────────────────────────────
+// ── Debug view modes (Lighting, step 7; PBR step 7) ───────────────────────
 
 TEST_SUITE("View modes") {
 
@@ -368,14 +600,27 @@ TEST_SUITE("View modes") {
         CHECK(mode == ViewMode::Normals);
         CHECK(ViewModeFromName("Lighting-Only", &mode));
         CHECK(mode == ViewMode::LightingOnly);
+        CHECK(ViewModeFromName("BASE-COLOR", &mode));
+        CHECK(mode == ViewMode::BaseColor);
+        CHECK(ViewModeFromName("roughness", &mode));
+        CHECK(mode == ViewMode::Roughness);
+        CHECK(ViewModeFromName("Metallic", &mode));
+        CHECK(mode == ViewMode::Metallic);
+        CHECK(ViewModeFromName("ao", &mode));
+        CHECK(mode == ViewMode::AmbientOcclusion);
+    }
+
+    TEST_CASE("The old name unlit still reads as Base Colour") {
+        ViewMode mode = ViewMode::Lit;
         CHECK(ViewModeFromName("UNLIT", &mode));
-        CHECK(mode == ViewMode::Unlit);
+        CHECK(mode == ViewMode::BaseColor);
     }
 
     TEST_CASE("Unknown names, prefixes and null are refused and leave the value alone") {
         ViewMode mode = ViewMode::Normals;
         CHECK_FALSE(ViewModeFromName("lighting", &mode));
         CHECK_FALSE(ViewModeFromName("normalsx", &mode));
+        CHECK_FALSE(ViewModeFromName("base", &mode));
         CHECK_FALSE(ViewModeFromName("", &mode));
         CHECK_FALSE(ViewModeFromName(nullptr, &mode));
         CHECK_FALSE(ViewModeFromName("lit", nullptr));
@@ -384,24 +629,51 @@ TEST_SUITE("View modes") {
 
     TEST_CASE("A stored index out of range reads as Lit") {
         CHECK(ViewModeFromIndex(0) == ViewMode::Lit);
+        CHECK(ViewModeFromIndex(1) == ViewMode::BaseColor); // a saved Unlit
         CHECK(ViewModeFromIndex(3) == ViewMode::Normals);
+        CHECK(ViewModeFromIndex(6) == ViewMode::AmbientOcclusion);
         CHECK(ViewModeFromIndex(kViewModeCount) == ViewMode::Lit);
         CHECK(ViewModeFromIndex(0xFFFFFFFFu) == ViewMode::Lit);
     }
 
-    TEST_CASE("Only Unlit and Normals skip exposure and ACES") {
+    TEST_CASE("Only Lit and Lighting Only use exposure and ACES") {
         CHECK_FALSE(ViewModeSkipsTonemap(ViewMode::Lit));
-        CHECK(ViewModeSkipsTonemap(ViewMode::Unlit));
         CHECK_FALSE(ViewModeSkipsTonemap(ViewMode::LightingOnly));
+        CHECK(ViewModeSkipsTonemap(ViewMode::BaseColor));
         CHECK(ViewModeSkipsTonemap(ViewMode::Normals));
+        CHECK(ViewModeSkipsTonemap(ViewMode::Roughness));
+        CHECK(ViewModeSkipsTonemap(ViewMode::Metallic));
+        CHECK(ViewModeSkipsTonemap(ViewMode::AmbientOcclusion));
     }
 
     TEST_CASE("The shader's values are fixed") {
-        // mesh_shader.hlsl compares gViewMode with these numbers
+        // mesh_shader.hlsl compares gViewMode with these numbers, and the
+        // editor state stores them
         CHECK(static_cast<uint32_t>(ViewMode::Lit) == 0);
-        CHECK(static_cast<uint32_t>(ViewMode::Unlit) == 1);
+        CHECK(static_cast<uint32_t>(ViewMode::BaseColor) == 1);
         CHECK(static_cast<uint32_t>(ViewMode::LightingOnly) == 2);
         CHECK(static_cast<uint32_t>(ViewMode::Normals) == 3);
+        CHECK(static_cast<uint32_t>(ViewMode::Roughness) == 4);
+        CHECK(static_cast<uint32_t>(ViewMode::Metallic) == 5);
+        CHECK(static_cast<uint32_t>(ViewMode::AmbientOcclusion) == 6);
+        CHECK(kViewModeCount == 7);
+    }
+}
+
+// ── Mesh pipelines (PBR step 7) ────────────────────────────────────────────
+
+TEST_SUITE("Mesh pipelines") {
+    using nox::render::MeshPipeline;
+    using nox::render::MeshPipelineFor;
+
+    TEST_CASE("Mask materials take the Masked pipeline") {
+        CHECK(MeshPipelineFor(MaterialAlphaMode::Mask) == MeshPipeline::Masked);
+    }
+
+    TEST_CASE("Opaque never takes the Masked pipeline, nor does a bad alpha mode") {
+        CHECK(MeshPipelineFor(MaterialAlphaMode::Opaque) == MeshPipeline::Opaque);
+        CHECK(MeshPipelineFor(static_cast<MaterialAlphaMode>(7)) == MeshPipeline::Opaque);
+        CHECK(MeshPipelineFor(Material{}.alphaMode) == MeshPipeline::Opaque); // the default material
     }
 }
 

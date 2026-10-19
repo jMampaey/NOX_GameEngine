@@ -6,6 +6,8 @@
 // runtime handles
 #include "asset_id.hpp"
 #include "entity_uuid.hpp"
+// MaterialAlphaMode, used by Material below
+#include "nox_mat.hpp"
 
 /// @file
 /// Basic engine types shared across every module: IDs and handles, vectors
@@ -61,25 +63,67 @@ constexpr auto INVALID_TEXTURE = UINT32_MAX;
 
 /// @}
 
-/// Vertex layout: position, normal, UV and packed RGBA colour.
+/// Vertex layout: position, normal, UV, packed RGBA colour and tangent.
 ///
-/// Matches the input layout declared in the D3D12 PSO.
+/// 52 bytes, no padding. Matches the input layout declared in the D3D12 PSOs
+/// (POSITION 0, NORMAL 12, TEXCOORD 24, COLOR 32, TANGENT 36).
+///
+/// The tangent is new in PBR step 2 and sits last, so code that fills a
+/// Vertex field by field or with a brace list of the first four members still
+/// compiles; it is left zero there. Cooked meshes always have a unit tangent
+/// (MikkTSpace, in the cooker); a zero tangent means "none" and the shader
+/// falls back to an arbitrary frame.
 /// @warning Changing this layout requires incrementing NOX_MESH_VERSION in nox_mesh.hpp.
 struct Vertex {
     float position[3]; ///< Object-space XYZ.
     float normal[3];   ///< Object-space normal.
-    float uv[2];       ///< Texture coordinates (U, V).
+    float uv[2];       ///< Texture coordinates (U, V); V runs down (D3D).
     uint32_t colour;   ///< RGBA8 packed; use PackRGBA() from math.hpp.
+    /// Object-space tangent along +U (xyz) and handedness (w, +1 or -1). The
+    /// bitangent is `w * cross(normal, tangent.xyz)` and points along +V of
+    /// the texture as authored (V up), the direction of a +Y normal map's
+    /// green channel.
+    float tangent[4];
 };
+static_assert(sizeof(Vertex) == 52, "Vertex must be 52 bytes with no padding (input layout and .noxmesh)");
 
-/// Surface appearance for IRenderer::DrawMesh.
+/// Surface appearance for IRenderer::DrawMesh: a material asset
+/// (MaterialData, nox_mat.hpp) with its textures resolved to GPU handles.
+///
+/// Built by MaterialRegistry::Resolve; RenderSystem multiplies nox.Material's
+/// tintOverride into #tint. Every texture may be INVALID_TEXTURE: the renderer
+/// then binds that slot's neutral default (white for base colour,
+/// metallic-roughness, occlusion and emissive; flat (0.5, 0.5, 1) for the
+/// normal map), so an empty slot changes nothing. The default value is a
+/// white, half-rough dielectric.
 struct Material {
-    /// Texture from IRenderer::UploadTexture, or INVALID_TEXTURE for the white
-    /// 1x1 fallback (the mesh renders with the tint colour only).
+    /// Base colour texture (sRGB), from IRenderer::UploadTexture.
     TextureHandle texture = INVALID_TEXTURE;
-    /// RGBA8 packed multiplier applied to the texture sample in the pixel
-    /// shader. 0xFFFFFFFF (white) is no tint; use PackRGBA() from math.hpp.
+    /// RGBA8 packed base colour factor, multiplied with the base colour
+    /// texture. 0xFFFFFFFF (white) is no tint; use PackRGBA() from math.hpp.
     uint32_t tint = 0xFFFFFFFF;
+    // texture and tint stay first, in this order: `Material{handle, tint}`
+    // brace lists written before the PBR fields existed keep their meaning
+
+    /// @name The other textures
+    /// @{
+    TextureHandle metallicRoughnessTexture = INVALID_TEXTURE; ///< G roughness, B metallic.
+    TextureHandle normalTexture            = INVALID_TEXTURE; ///< Tangent space, +Y.
+    TextureHandle occlusionTexture         = INVALID_TEXTURE; ///< R occlusion.
+    TextureHandle emissiveTexture          = INVALID_TEXTURE; ///< sRGB.
+    /// @}
+
+    /// @name Factors (see MaterialData for the ranges)
+    /// @{
+    float             metallic          = 0.f;   ///< 0 dielectric .. 1 metal; times the texture's B.
+    float             roughness         = 0.5f;  ///< Perceptual, 0 .. 1; times the texture's G.
+    float             normalStrength    = 1.f;   ///< Scales the normal map's X and Y; 0 = flat.
+    float             occlusionStrength = 1.f;   ///< 0 = no occlusion, 1 = the texture as is.
+    uint32_t          emissive          = 0xFFFFFFFF; ///< Packed RGBA8, sRGB.
+    float             emissiveIntensity = 0.f;   ///< Multiplies the emissive colour; 0 = none.
+    MaterialAlphaMode alphaMode         = MaterialAlphaMode::Opaque; ///< Opaque, or Mask (cut out below #alphaCutoff).
+    float             alphaCutoff       = 0.5f;  ///< Mask only: alpha below this is discarded.
+    /// @}
 };
 
 /// @name Physics

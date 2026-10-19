@@ -32,10 +32,15 @@ namespace {
 
     // Mesh root signature slots (CreateMeshPipeline). The outline mask PSOs
     // share this root signature.
-    constexpr UINT kMeshSlotFrame   = 0; // root CBV b0: FrameConstants
-    constexpr UINT kMeshSlotTexture = 1; // descriptor table t0
-    constexpr UINT kMeshSlotDraw    = 2; // root CBV b1: DrawConstants
-    constexpr UINT kMeshSlotLights  = 3; // root SRV t1: the view's point lights
+    constexpr UINT kMeshSlotFrame     = 0; // root CBV b0: FrameConstants
+    constexpr UINT kMeshSlotTexture   = 1; // descriptor table t0: base colour
+    constexpr UINT kMeshSlotDraw      = 2; // root CBV b1: DrawConstants
+    constexpr UINT kMeshSlotLights    = 3; // root SRV t5: the view's point lights
+    constexpr UINT kMeshSlotMetalRough = 4; // descriptor table t1: metallic-roughness
+    constexpr UINT kMeshSlotNormal    = 5; // descriptor table t2: normal map
+    constexpr UINT kMeshSlotOcclusion = 6; // descriptor table t3: occlusion
+    constexpr UINT kMeshSlotEmissive  = 7; // descriptor table t4: emissive
+    constexpr UINT kMeshRootParams    = 8;
 
     // The background of every view, as linear scene colour: sRGB (0.1, 0.1,
     // 0.15), the old display clear colour, decoded. It goes through the
@@ -129,8 +134,11 @@ namespace {
     // BOM ("X3000: Illegal character" at 1,1), and editors on Windows add
     // one easily. Errors name the full path, like D3DCompileFromFile did.
     // A missing file returns ERROR_FILE_NOT_FOUND with no error blob.
+    // defines: optional, null-terminated D3D_SHADER_MACRO list (the Masked
+    // mesh pipeline builds PSMain with NOX_ALPHA_MASK=1)
     HRESULT CompileShaderFile(const wchar_t* fileName, const char* entryPoint, const char* target,
-                              ID3DBlob** outCode, ID3DBlob** outErrors) {
+                              ID3DBlob** outCode, ID3DBlob** outErrors,
+                              const D3D_SHADER_MACRO* defines = nullptr) {
         const std::wstring path = PathNextToRenderer(fileName);
 
         std::vector<uint8_t> bytes;
@@ -142,7 +150,7 @@ namespace {
         WideCharToMultiByte(CP_ACP, 0, path.c_str(), -1, sourceName, sizeof(sourceName), nullptr, nullptr);
 
         ShaderIncludeHandler includes;
-        return D3DCompile(bytes.data() + bom, bytes.size() - bom, sourceName, nullptr, &includes, entryPoint,
+        return D3DCompile(bytes.data() + bom, bytes.size() - bom, sourceName, defines, &includes, entryPoint,
                           target, kShaderCompileFlags, 0, outCode, outErrors);
     }
 }
@@ -704,7 +712,8 @@ void D3D12Renderer::Shutdown() {
     // then the texture heap
     for (auto& mesh: m_meshes) mesh = {};
     for (auto& texture: m_textures) texture = {};
-    m_whiteTexture = INVALID_TEXTURE;
+    m_whiteTexture      = INVALID_TEXTURE;
+    m_flatNormalTexture = INVALID_TEXTURE;
     m_debugTextAtlas.Reset();
     m_debugFont = {};
     m_srvHeap.Reset();
@@ -724,6 +733,7 @@ void D3D12Renderer::Shutdown() {
     m_debugRootSig.Reset();
     m_meshVS.Reset();
     m_meshPSO.Reset();
+    m_meshMaskedPSO.Reset();
     m_rootSignature.Reset();
 
     // Timestamp queries
@@ -1217,9 +1227,9 @@ bool D3D12Renderer::EnsureFrameConstants() {
     return true;
 }
 
-D3D12_GPU_VIRTUAL_ADDRESS D3D12Renderer::PushDrawConstants(const mat4& worldMatrix, const uint32_t tint) {
+D3D12_GPU_VIRTUAL_ADDRESS D3D12Renderer::PushDrawConstants(const mat4& worldMatrix, const Material& material) {
     const nox::render::RingAllocation a =
-        m_constantRings[m_frameIndex].Push(nox::render::MakeDrawConstants(worldMatrix, tint));
+        m_constantRings[m_frameIndex].Push(nox::render::MakeDrawConstants(worldMatrix, material));
     if (!a.IsValid()) {
         ReportConstantOverflow();
         return 0;
@@ -1230,29 +1240,41 @@ D3D12_GPU_VIRTUAL_ADDRESS D3D12Renderer::PushDrawConstants(const mat4& worldMatr
 bool D3D12Renderer::CreateMeshPipeline() {
     // ── Root signature ─────────────────────────────────────────────────────
     // Slot 0: root CBV b0 — FrameConstants (camera), vertex + pixel
-    // Slot 1: descriptor table — 1 SRV (t0, texture), pixel-only
-    // Slot 2: root CBV b1 — DrawConstants (world, normal matrix, tint), vertex + pixel
-    // Slot 3: root SRV t1 — the view's point lights (StructuredBuffer), pixel-only
-    // Total DWORD cost: 2 + 1 + 2 + 2 = 7 (limit: 64). Root CBVs point straight
-    // into the upload ring, so no descriptors are needed for constants.
-    D3D12_ROOT_PARAMETER root_params[4] = {};
+    // Slot 1: descriptor table — t0, base colour texture, pixel-only
+    // Slot 2: root CBV b1 — DrawConstants (world, normal matrix, material factors), vertex + pixel
+    // Slot 3: root SRV t5 — the view's point lights (StructuredBuffer), pixel-only
+    // Slots 4-7: descriptor tables — t1 metallic-roughness, t2 normal, t3
+    //            occlusion, t4 emissive, pixel-only
+    // Each texture table points at that texture's own SRV in the texture
+    // heap: no per-draw descriptor copies. Total DWORD cost: 2 + 1 + 2 + 2 +
+    // 4 = 11 (limit: 64). Root CBVs point straight into the upload ring, so no
+    // descriptors are needed for constants. The slot numbers predate PBR
+    // step 3 (0-3), so the new tables go after them.
+    D3D12_ROOT_PARAMETER root_params[kMeshRootParams] = {};
 
     root_params[kMeshSlotFrame].ParameterType             = D3D12_ROOT_PARAMETER_TYPE_CBV;
     root_params[kMeshSlotFrame].Descriptor.ShaderRegister = 0; // b0
     root_params[kMeshSlotFrame].Descriptor.RegisterSpace  = 0;
     root_params[kMeshSlotFrame].ShaderVisibility          = D3D12_SHADER_VISIBILITY_ALL;
 
-    D3D12_DESCRIPTOR_RANGE srv_range = {};
-    srv_range.RangeType                         = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
-    srv_range.NumDescriptors                    = 1;
-    srv_range.BaseShaderRegister                = 0; // t0
-    srv_range.RegisterSpace                     = 0;
-    srv_range.OffsetInDescriptorsFromTableStart = 0;
-
-    root_params[kMeshSlotTexture].ParameterType                       = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-    root_params[kMeshSlotTexture].DescriptorTable.NumDescriptorRanges = 1;
-    root_params[kMeshSlotTexture].DescriptorTable.pDescriptorRanges   = &srv_range;
-    root_params[kMeshSlotTexture].ShaderVisibility                    = D3D12_SHADER_VISIBILITY_PIXEL;
+    // One single-SRV range per texture slot: t0-t4
+    D3D12_DESCRIPTOR_RANGE srv_ranges[5] = {};
+    for (UINT i = 0; i < 5; ++i) {
+        srv_ranges[i].RangeType                         = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+        srv_ranges[i].NumDescriptors                    = 1;
+        srv_ranges[i].BaseShaderRegister                = i;
+        srv_ranges[i].RegisterSpace                     = 0;
+        srv_ranges[i].OffsetInDescriptorsFromTableStart = 0;
+    }
+    const UINT textureSlots[5] = {kMeshSlotTexture, kMeshSlotMetalRough, kMeshSlotNormal, kMeshSlotOcclusion,
+                                  kMeshSlotEmissive};
+    for (UINT i = 0; i < 5; ++i) {
+        D3D12_ROOT_PARAMETER& param               = root_params[textureSlots[i]];
+        param.ParameterType                       = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+        param.DescriptorTable.NumDescriptorRanges = 1;
+        param.DescriptorTable.pDescriptorRanges   = &srv_ranges[i];
+        param.ShaderVisibility                    = D3D12_SHADER_VISIBILITY_PIXEL;
+    }
 
     root_params[kMeshSlotDraw].ParameterType             = D3D12_ROOT_PARAMETER_TYPE_CBV;
     root_params[kMeshSlotDraw].Descriptor.ShaderRegister = 1; // b1
@@ -1260,20 +1282,22 @@ bool D3D12Renderer::CreateMeshPipeline() {
     root_params[kMeshSlotDraw].ShaderVisibility          = D3D12_SHADER_VISIBILITY_ALL;
 
     // A root SRV, like the CBVs: points straight into the upload ring (a
-    // StructuredBuffer needs no descriptor this way)
+    // StructuredBuffer needs no descriptor this way). t5: t0-t4 are the
+    // material's textures
     root_params[kMeshSlotLights].ParameterType             = D3D12_ROOT_PARAMETER_TYPE_SRV;
-    root_params[kMeshSlotLights].Descriptor.ShaderRegister = 1; // t1
+    root_params[kMeshSlotLights].Descriptor.ShaderRegister = 5; // t5
     root_params[kMeshSlotLights].Descriptor.RegisterSpace  = 0;
     root_params[kMeshSlotLights].ShaderVisibility          = D3D12_SHADER_VISIBILITY_PIXEL;
 
-    // Static sampler — linear wrap at s0
+    // Static sampler — anisotropic wrap at s0: sharp textures at grazing
+    // angles now that every texture has mips (PBR step 1)
     D3D12_STATIC_SAMPLER_DESC sampler = {};
-    sampler.Filter           = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
+    sampler.Filter           = D3D12_FILTER_ANISOTROPIC;
     sampler.AddressU         = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
     sampler.AddressV         = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
     sampler.AddressW         = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
     sampler.MipLODBias       = 0.f;
-    sampler.MaxAnisotropy    = 1;
+    sampler.MaxAnisotropy    = 8;
     sampler.ComparisonFunc   = D3D12_COMPARISON_FUNC_ALWAYS;
     sampler.MinLOD           = 0.f;
     sampler.MaxLOD           = D3D12_FLOAT32_MAX;
@@ -1319,12 +1343,16 @@ bool D3D12Renderer::CreateMeshPipeline() {
     }
 
     // ── Input layout matching Vertex struct ────────────────────────────────
-    // position(12) + normal(12) + uv(8) + colour(4) = 36 bytes
+    // position(12) + normal(12) + uv(8) + colour(4) + tangent(16) = 52 bytes.
+    // An element the vertex shader doesn't read is allowed: TANGENT is used
+    // from PBR step 4 (normal mapping) on
+    static_assert(sizeof(Vertex) == 52, "the input layouts below must match Vertex");
     D3D12_INPUT_ELEMENT_DESC input_layout[] = {
         {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0,  0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
         {"NORMAL",   0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 12, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
         {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT,    0, 24, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
         {"COLOR",    0, DXGI_FORMAT_R8G8B8A8_UNORM,  0, 32, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+        {"TANGENT",  0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 36, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
     };
 
     // ── Pipeline state object ──────────────────────────────────────────────
@@ -1358,6 +1386,22 @@ bool D3D12Renderer::CreateMeshPipeline() {
     if (FAILED(m_device->CreateGraphicsPipelineState(&pso_desc, IID_PPV_ARGS(&m_meshPSO)))) {
         printf("Renderer: CreateGraphicsPipelineState failed\n");
         return false;
+    }
+
+    // ── Masked pipeline (PBR step 7): the same state, PSMain with the alpha
+    // test. Only Mask materials use it, so opaque draws keep early depth
+    // testing. Without it, Mask materials draw as opaque (logged here)
+    {
+        const D3D_SHADER_MACRO maskDefines[] = {{"NOX_ALPHA_MASK", "1"}, {nullptr, nullptr}};
+        ComPtr<ID3DBlob>       masked_ps, masked_err;
+        if (FAILED(CompileShaderFile(L"mesh_shader.hlsl", "PSMain", "ps_5_0", &masked_ps, &masked_err, maskDefines))) {
+            printf("Renderer: masked PS compile error: %s - Mask materials draw as opaque\n",
+                   masked_err ? static_cast<char*>(masked_err->GetBufferPointer()) : "file not found");
+        } else {
+            pso_desc.PS = {masked_ps->GetBufferPointer(), masked_ps->GetBufferSize()};
+            if (FAILED(m_device->CreateGraphicsPipelineState(&pso_desc, IID_PPV_ARGS(&m_meshMaskedPSO))))
+                printf("Renderer: masked mesh pipeline failed - Mask materials draw as opaque\n");
+        }
     }
 
     printf("Renderer: mesh pipeline ready\n");
@@ -1581,16 +1625,13 @@ void D3D12Renderer::DrawMesh(MeshHandle mesh, const mat4& worldMatrix, const Mat
 
     if (!EnsureFrameConstants()) return; // ring full (logged)
 
-    const D3D12_GPU_VIRTUAL_ADDRESS drawConstants = PushDrawConstants(worldMatrix, material.tint);
+    const D3D12_GPU_VIRTUAL_ADDRESS drawConstants = PushDrawConstants(worldMatrix, material);
     if (drawConstants == 0) return; // ring full (logged)
 
-    // Resolve texture — fall back to white if invalid or not alive
-    TextureHandle texSlot = m_whiteTexture;
-    if (material.texture != INVALID_TEXTURE && material.texture < MAX_TEXTURES
-        && m_textures[material.texture].alive && !m_textures[material.texture].pendingDestroy)
-        texSlot = material.texture;
-
-    m_currentList->SetPipelineState(m_meshPSO.Get());
+    // Opaque or Masked by the material's alpha mode (MeshPipelineFor)
+    const bool masked =
+        nox::render::MeshPipelineFor(material.alphaMode) == nox::render::MeshPipeline::Masked && m_meshMaskedPSO;
+    m_currentList->SetPipelineState(masked ? m_meshMaskedPSO.Get() : m_meshPSO.Get());
     m_currentList->SetGraphicsRootSignature(m_rootSignature.Get());
 
     m_currentList->SetGraphicsRootConstantBufferView(kMeshSlotFrame, m_frameConstantsAddress);
@@ -1599,8 +1640,7 @@ void D3D12Renderer::DrawMesh(MeshHandle mesh, const mat4& worldMatrix, const Mat
 
     ID3D12DescriptorHeap* heaps[] = {m_srvHeap.Get()};
     m_currentList->SetDescriptorHeaps(1, heaps);
-    if (texSlot != INVALID_TEXTURE && texSlot < MAX_TEXTURES)
-        m_currentList->SetGraphicsRootDescriptorTable(kMeshSlotTexture, m_textures[texSlot].gpuHandle);
+    BindMaterialTextures(m_currentList, &material); // each slot, or its default
 
     m_currentList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     m_currentList->IASetVertexBuffers(0, 1, &gm.vbv);
@@ -1614,24 +1654,22 @@ void D3D12Renderer::DrawMesh(MeshHandle mesh, const mat4& worldMatrix, const Mat
 bool D3D12Renderer::CreateOutlinePipeline() {
     if (!m_meshVS || !m_rootSignature) return false;
 
-    // ── Mask: flat output, reusing the mesh VS and root signature ──────────
-    static const char* k_maskSrc = R"hlsl(
-        float4 PSMask() : SV_TARGET { return float4(1.0, 1.0, 0.0, 0.0); }
-    )hlsl";
-
+    // ── Mask: the mesh VS and root signature, mesh_shader.hlsl's PSMask ────
+    // PSMask reads the base colour alpha and the material's alpha mode and
+    // cutoff, so a Mask material's cut-out pixels are not outlined (PBR step 6)
     ComPtr<ID3DBlob> mask_ps, err;
-    if (FAILED(D3DCompile(k_maskSrc, strlen(k_maskSrc), "outline_mask", nullptr, nullptr, "PSMask", "ps_5_0",
-                          kShaderCompileFlags, 0, &mask_ps, &err))) {
+    if (FAILED(CompileShaderFile(L"mesh_shader.hlsl", "PSMask", "ps_5_0", &mask_ps, &err))) {
         if (err) printf("Renderer: outline mask PS error: %s\n", static_cast<char*>(err->GetBufferPointer()));
         return false;
     }
 
-    // Same input layout as the mesh pipeline (the VS reads every attribute)
+    // Same input layout as the mesh pipeline: the mask PSOs reuse its VS
     D3D12_INPUT_ELEMENT_DESC input_layout[] = {
         {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0,  0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
         {"NORMAL",   0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 12, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
         {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT,    0, 24, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
         {"COLOR",    0, DXGI_FORMAT_R8G8B8A8_UNORM,  0, 32, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+        {"TANGENT",  0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 36, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
     };
 
     D3D12_GRAPHICS_PIPELINE_STATE_DESC mask = {};
@@ -1780,7 +1818,7 @@ bool D3D12Renderer::CreateOutlinePipeline() {
 }
 
 void D3D12Renderer::DrawOutline(const MeshHandle* meshes, const mat4* worldMatrices, const uint32_t count,
-                                const OutlineStyle& style) {
+                                const OutlineStyle& style, const Material* materials) {
     if (!m_currentList || !meshes || !worldMatrices || count == 0) return;
     if (!m_outlineMaskVisiblePSO || !m_outlineMaskCoveredPSO || !m_outlineEdgePSO) return;
     TonemapCurrentView(); // an overlay: the scene phase ends here
@@ -1792,14 +1830,15 @@ void D3D12Renderer::DrawOutline(const MeshHandle* meshes, const mat4* worldMatri
     ID3D12GraphicsCommandList* list = m_currentList;
 
     // Each mesh's DrawConstants are written once and used by both mask
-    // passes. The mask PS ignores the tint; white keeps the data obvious in
-    // RenderDoc. 0 = skipped (dead mesh, or the ring is full)
-    constexpr uint32_t                      kWhite = 0xFFFFFFFF;
+    // passes. With materials, the mask PS clips a Mask material's cut-out
+    // pixels like the scene pass did; without, every mesh is the default
+    // (opaque) material. 0 = skipped (dead mesh, or the ring is full)
+    const Material                         kOpaque; // the default material: white, opaque
     std::vector<D3D12_GPU_VIRTUAL_ADDRESS> drawConstants(count, 0);
     for (uint32_t i = 0; i < count; ++i) {
         const MeshHandle mesh = meshes[i];
         if (mesh == INVALID_MESH || mesh >= MAX_MESHES || !m_meshes[mesh].alive) continue;
-        drawConstants[i] = PushDrawConstants(worldMatrices[i], kWhite);
+        drawConstants[i] = PushDrawConstants(worldMatrices[i], materials ? materials[i] : kOpaque);
     }
 
     const D3D12_CPU_DESCRIPTOR_HANDLE viewRtv = v.rtvHeap->GetCPUDescriptorHandleForHeapStart();
@@ -1818,8 +1857,8 @@ void D3D12Renderer::DrawOutline(const MeshHandle* meshes, const mat4* worldMatri
     list->SetGraphicsRootSignature(m_rootSignature.Get());
     list->SetGraphicsRootConstantBufferView(kMeshSlotFrame, m_frameConstantsAddress);
     list->SetGraphicsRootShaderResourceView(kMeshSlotLights, m_pointLightsAddress); // unread, never unset
-    // The mask PS reads no texture, but bind the white one so the table is never unset
-    list->SetGraphicsRootDescriptorTable(kMeshSlotTexture, m_textures[m_whiteTexture].gpuHandle);
+    // Defaults first, so no table is ever unset; per mesh below when materials are given
+    BindMaterialTextures(list, nullptr);
     list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 
     ID3D12PipelineState* passes[] = {m_outlineMaskVisiblePSO.Get(), m_outlineMaskCoveredPSO.Get()};
@@ -1832,6 +1871,7 @@ void D3D12Renderer::DrawOutline(const MeshHandle* meshes, const mat4* worldMatri
             if (drawConstants[i] == 0 || mesh >= MAX_MESHES) continue;
             const GPUMesh& gm = m_meshes[mesh];
             list->SetGraphicsRootConstantBufferView(kMeshSlotDraw, drawConstants[i]);
+            if (materials) BindMaterialTextures(list, &materials[i]); // PSMask reads the base colour alpha
             list->IASetVertexBuffers(0, 1, &gm.vbv);
             list->IASetIndexBuffer(&gm.ibv);
             list->DrawIndexedInstanced(gm.indexCount, 1, 0, 0, 0);
@@ -1982,17 +2022,46 @@ bool D3D12Renderer::CreateTextureHeap() {
 }
 
 bool D3D12Renderer::CreateWhiteTexture() {
-    // 1.0 is 1.0 in either colour space; linear skips the decode
+    // 1.0 is 1.0 in either colour space; linear skips the decode. The default
+    // for base colour, metallic-roughness (factors pass through), occlusion
+    // (none) and emissive (the colour and intensity alone)
     const uint8_t white[4] = {255, 255, 255, 255};
     m_whiteTexture = UploadTexture(white, 1, 1, false);
-    return m_whiteTexture != INVALID_TEXTURE;
+
+    // The empty normal map: (0.5, 0.5, 1) decodes to +Z in tangent space, the
+    // vertex normal unchanged. 128 rather than 127.5: the 0.002 tilt is far
+    // below anything visible, and the shader renormalises
+    const uint8_t flat[4] = {128, 128, 255, 255};
+    m_flatNormalTexture = UploadTexture(flat, 1, 1, false);
+    return m_whiteTexture != INVALID_TEXTURE && m_flatNormalTexture != INVALID_TEXTURE;
+}
+
+D3D12_GPU_DESCRIPTOR_HANDLE D3D12Renderer::TextureOr(const TextureHandle texture, const TextureHandle fallback) const {
+    if (texture != INVALID_TEXTURE && texture < MAX_TEXTURES && m_textures[texture].alive &&
+        !m_textures[texture].pendingDestroy)
+        return m_textures[texture].gpuHandle;
+    return m_textures[fallback].gpuHandle;
+}
+
+void D3D12Renderer::BindMaterialTextures(ID3D12GraphicsCommandList* list, const Material* material) const {
+    const Material none;
+    const Material& m = material ? *material : none;
+    list->SetGraphicsRootDescriptorTable(kMeshSlotTexture, TextureOr(m.texture, m_whiteTexture));
+    list->SetGraphicsRootDescriptorTable(kMeshSlotMetalRough, TextureOr(m.metallicRoughnessTexture, m_whiteTexture));
+    list->SetGraphicsRootDescriptorTable(kMeshSlotNormal, TextureOr(m.normalTexture, m_flatNormalTexture));
+    list->SetGraphicsRootDescriptorTable(kMeshSlotOcclusion, TextureOr(m.occlusionTexture, m_whiteTexture));
+    list->SetGraphicsRootDescriptorTable(kMeshSlotEmissive, TextureOr(m.emissiveTexture, m_whiteTexture));
 }
 
 // ── Texture upload ──────────────────────────────────────────────────────────
 
 ComPtr<ID3D12Resource> D3D12Renderer::UploadTexture2D(const uint8_t* pixels, const uint32_t width,
                                                       const uint32_t height, const DXGI_FORMAT format,
-                                                      const uint32_t bytesPerPixel) {
+                                                      const uint32_t bytesPerPixel, const uint32_t mipCount) {
+    // 16 levels covers 32768x32768, past D3D12's 16384 limit
+    constexpr uint32_t kMaxMips = 16;
+    if (!pixels || width == 0 || height == 0 || mipCount == 0 || mipCount > kMaxMips) return nullptr;
+
     D3D12_HEAP_PROPERTIES defaultHeap = {};
     defaultHeap.Type = D3D12_HEAP_TYPE_DEFAULT;
 
@@ -2001,7 +2070,7 @@ ComPtr<ID3D12Resource> D3D12Renderer::UploadTexture2D(const uint8_t* pixels, con
     texDesc.Width            = width;
     texDesc.Height           = height;
     texDesc.DepthOrArraySize = 1;
-    texDesc.MipLevels        = 1;
+    texDesc.MipLevels        = static_cast<UINT16>(mipCount);
     texDesc.Format           = format;
     texDesc.SampleDesc       = {1, 0};
     texDesc.Layout           = D3D12_TEXTURE_LAYOUT_UNKNOWN;
@@ -2010,17 +2079,19 @@ ComPtr<ID3D12Resource> D3D12Renderer::UploadTexture2D(const uint8_t* pixels, con
     if (FAILED(m_device->CreateCommittedResource(
         &defaultHeap, D3D12_HEAP_FLAG_NONE, &texDesc,
         D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&texResource)))) {
-        printf("Renderer: texture CreateCommittedResource failed (%ux%u)\n", width, height);
+        printf("Renderer: texture CreateCommittedResource failed (%ux%u, %u mips)\n", width, height, mipCount);
         return nullptr;
     }
 
-    const uint64_t rowPitch = static_cast<uint64_t>(width) * bytesPerPixel;
-    // Row pitch in the upload heap must be a multiple of D3D12_TEXTURE_DATA_PITCH_ALIGNMENT
-    // (256 bytes). Any texture whose rows aren't a multiple of 256 bytes will
-    // render corrupted if the raw pitch is used — see F9.
-    const uint64_t alignedPitch = (rowPitch + D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1) &
-                                   ~static_cast<uint64_t>(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1);
-    const uint64_t uploadSize = alignedPitch * height;
+    // Where each level goes in the upload buffer. GetCopyableFootprints
+    // applies both alignment rules: row pitch a multiple of 256 bytes
+    // (D3D12_TEXTURE_DATA_PITCH_ALIGNMENT, the F9 bug) and each level's
+    // offset a multiple of 512 (D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT)
+    D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprints[kMaxMips] = {};
+    UINT                               rowCounts[kMaxMips]  = {};
+    UINT64                             rowSizes[kMaxMips]   = {};
+    UINT64                             uploadSize           = 0;
+    m_device->GetCopyableFootprints(&texDesc, 0, mipCount, 0, footprints, rowCounts, rowSizes, &uploadSize);
 
     D3D12_HEAP_PROPERTIES uploadHeap = {};
     uploadHeap.Type = D3D12_HEAP_TYPE_UPLOAD;
@@ -2043,37 +2114,46 @@ ComPtr<ID3D12Resource> D3D12Renderer::UploadTexture2D(const uint8_t* pixels, con
 
     void* mapped = nullptr;
     const D3D12_RANGE readRange = {0, 0};
-    uploadBuf->Map(0, &readRange, &mapped);
-    // Copy row-by-row so each row lands at alignedPitch intervals.
-    // A single memcpy(mapped, pixels, uploadSize) would pack source rows contiguously
-    // and leave the alignment padding filled with garbage — exactly the F9 bug.
-    auto* mappedBytes = static_cast<uint8_t*>(mapped);
-    for (uint32_t row = 0; row < height; ++row) {
-        memcpy(mappedBytes + row * alignedPitch,
-               pixels + static_cast<uint64_t>(row) * rowPitch,
-               rowPitch);
+    if (FAILED(uploadBuf->Map(0, &readRange, &mapped))) return nullptr;
+
+    // Row by row into each level's footprint: the source rows are tightly
+    // packed, the upload rows are padded to the pitch. A single memcpy
+    // would put the padding in the image (F9)
+    auto*          mappedBytes = static_cast<uint8_t*>(mapped);
+    const uint8_t* level       = pixels;
+    for (uint32_t mip = 0; mip < mipCount; ++mip) {
+        const uint32_t levelWidth  = (width >> mip) > 0 ? (width >> mip) : 1;
+        const uint32_t levelHeight = (height >> mip) > 0 ? (height >> mip) : 1;
+        const uint64_t rowPitch    = static_cast<uint64_t>(levelWidth) * bytesPerPixel;
+
+        uint8_t* dstLevel = mappedBytes + footprints[mip].Offset;
+        for (uint32_t row = 0; row < levelHeight; ++row) {
+            memcpy(dstLevel + static_cast<uint64_t>(row) * footprints[mip].Footprint.RowPitch,
+                   level + static_cast<uint64_t>(row) * rowPitch,
+                   rowPitch);
+        }
+        level += rowPitch * levelHeight;
     }
     uploadBuf->Unmap(0, nullptr);
 
     m_uploadAllocator->Reset();
     m_uploadList->Reset(m_uploadAllocator.Get(), nullptr);
 
-    D3D12_TEXTURE_COPY_LOCATION dst = {};
-    dst.pResource        = texResource.Get();
-    dst.Type             = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-    dst.SubresourceIndex = 0;
+    for (uint32_t mip = 0; mip < mipCount; ++mip) {
+        D3D12_TEXTURE_COPY_LOCATION dst = {};
+        dst.pResource        = texResource.Get();
+        dst.Type             = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+        dst.SubresourceIndex = mip;
 
-    D3D12_TEXTURE_COPY_LOCATION src = {};
-    src.pResource                          = uploadBuf.Get();
-    src.Type                               = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-    src.PlacedFootprint.Offset             = 0;
-    src.PlacedFootprint.Footprint.Format   = format;
-    src.PlacedFootprint.Footprint.Width    = width;
-    src.PlacedFootprint.Footprint.Height   = height;
-    src.PlacedFootprint.Footprint.Depth    = 1;
-    src.PlacedFootprint.Footprint.RowPitch = static_cast<UINT>(alignedPitch);
+        D3D12_TEXTURE_COPY_LOCATION src = {};
+        src.pResource       = uploadBuf.Get();
+        src.Type            = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+        src.PlacedFootprint = footprints[mip];
 
-    m_uploadList->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+        m_uploadList->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+    }
+
+    // TransitionBarrier covers every subresource, so all levels at once
     TransitionBarrier(m_uploadList.Get(), texResource.Get(),
                       D3D12_RESOURCE_STATE_COPY_DEST,
                       D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
@@ -2086,8 +2166,17 @@ ComPtr<ID3D12Resource> D3D12Renderer::UploadTexture2D(const uint8_t* pixels, con
     return texResource;
 }
 
-TextureHandle D3D12Renderer::UploadTexture(const uint8_t* rgba, uint32_t width, uint32_t height, const bool srgb) {
-    if (!rgba || width == 0 || height == 0) return INVALID_TEXTURE;
+TextureHandle D3D12Renderer::UploadTexture(const uint8_t* rgba, uint32_t width, uint32_t height, const bool srgb,
+                                           const uint32_t mipCount) {
+    if (!rgba || width == 0 || height == 0 || mipCount == 0) return INVALID_TEXTURE;
+
+    // No more levels than a full chain down to 1x1
+    uint32_t fullChain = 1;
+    for (uint32_t w = width, h = height; w > 1 || h > 1; ++fullChain) {
+        w = w > 1 ? w / 2 : 1;
+        h = h > 1 ? h / 2 : 1;
+    }
+    if (mipCount > fullChain) return INVALID_TEXTURE;
 
     uint32_t slot = INVALID_TEXTURE;
     for (uint32_t i = 0; i < MAX_TEXTURES; ++i) {
@@ -2103,7 +2192,7 @@ TextureHandle D3D12Renderer::UploadTexture(const uint8_t* rgba, uint32_t width, 
     // The bytes are identical; only how they are read differs
     const DXGI_FORMAT format = srgb ? DXGI_FORMAT_R8G8B8A8_UNORM_SRGB : DXGI_FORMAT_R8G8B8A8_UNORM;
 
-    ComPtr<ID3D12Resource> texResource = UploadTexture2D(rgba, width, height, format, 4);
+    ComPtr<ID3D12Resource> texResource = UploadTexture2D(rgba, width, height, format, 4, mipCount);
     if (!texResource) {
         printf("Renderer: UploadTexture failed\n");
         return INVALID_TEXTURE;
@@ -2118,7 +2207,7 @@ TextureHandle D3D12Renderer::UploadTexture(const uint8_t* rgba, uint32_t width, 
     srvDesc.Format                    = format;
     srvDesc.ViewDimension             = D3D12_SRV_DIMENSION_TEXTURE2D;
     srvDesc.Shader4ComponentMapping   = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-    srvDesc.Texture2D.MipLevels       = 1;
+    srvDesc.Texture2D.MipLevels       = mipCount; // every level
     m_device->CreateShaderResourceView(texResource.Get(), &srvDesc, cpuHandle);
 
     GPUTexture& t = m_textures[slot];
@@ -2127,7 +2216,8 @@ TextureHandle D3D12Renderer::UploadTexture(const uint8_t* rgba, uint32_t width, 
     t.gpuHandle = gpuHandle;
     t.alive     = true;
 
-    printf("Renderer: UploadTexture slot=%u %ux%u %s\n", slot, width, height, srgb ? "sRGB" : "linear");
+    printf("Renderer: UploadTexture slot=%u %ux%u %u mips %s\n", slot, width, height, mipCount,
+           srgb ? "sRGB" : "linear");
     return slot;
 }
 

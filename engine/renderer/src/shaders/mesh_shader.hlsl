@@ -1,12 +1,29 @@
 // -- Bindings ---------------------------------------------------------------
 // b0 (slot 0): root CBV - FrameConstants, once per view (gpu_constants.hpp)
-// t0 (slot 1): mesh texture SRV - white 1x1 fallback when not bound
 // b1 (slot 2): root CBV - DrawConstants, once per draw (gpu_constants.hpp)
-// t1 (slot 3): root SRV - the view's point lights (GpuPointLight[])
-// s0          : linear wrap sampler (static)
+// t0 (slot 1): base colour texture        - white 1x1 when the material has none
+// t1 (slot 4): metallic-roughness texture - white
+// t2 (slot 5): normal map                 - flat (0.5, 0.5, 1)
+// t3 (slot 6): occlusion texture          - white
+// t4 (slot 7): emissive texture           - white
+// t5 (slot 3): root SRV - the view's point lights (GpuPointLight[])
+// s0          : anisotropic wrap sampler (static)
 //
 // The constant buffers and the light list live in the renderer's per-frame
 // upload ring. Their layout must match gpu_constants.hpp field for field.
+//
+// PBR step 4: metallic-roughness GGX shading (lighting_common.hlsl),
+// tangent-space normal maps, occlusion on the ambient term, emission.
+// PBR step 6: alpha mask - a Mask material discards pixels whose alpha
+// (base colour texture * vertex colour * tint) is below gAlphaCutoff, in
+// every view mode. PSMain only contains the clip when built with
+// NOX_ALPHA_MASK (the renderer's Masked pipeline): a pixel shader with clip()
+// can cost early depth testing, so opaque draws use a build without it.
+// PSMask, the selection outline's mask shader, always clips, so the outline
+// follows the cut-out shape.
+//
+// PBR step 5: ambient specular - the hemisphere seen along the reflection,
+// times the environment BRDF - so metals are lit by the ambient too.
 //
 // Output is LINEAR scene colour into the view's HDR target; the tonemap pass
 // (tonemap.hlsl) turns it into display colour. Every colour input is authored
@@ -18,10 +35,17 @@
 // point lights (light_culling.hpp), hemisphere ambient. The maths is in
 // lighting_common.hlsl.
 //
-// Debug view modes (gViewMode, set per view): 0 Lit, 1 Unlit (albedo),
-// 2 Lighting only (albedo = white), 3 Normals (n * 0.5 + 0.5). Unlit and
-// Normals skip the tonemap's exposure and ACES, so they are written here in
-// linear form of the exact colour the pass will sRGB-encode back.
+// Texture channels (glTF): metallic-roughness - roughness G, metallic B;
+// occlusion - R (so one ORM texture can fill both slots); normal map -
+// tangent space, +Y.
+//
+// Debug view modes (gViewMode, set per view, view_mode.hpp): 0 Lit,
+// 1 Base Colour (albedo), 2 Lighting only (albedo = white), 3 Normals (the
+// shading normal, normal map included, n * 0.5 + 0.5), 4 Roughness,
+// 5 Metallic, 6 Ambient Occlusion (each as grey: the value 0-1 is the shade
+// on screen). Every mode but Lit and Lighting only skips the tonemap's
+// exposure and ACES, so they are written here in linear form of the exact
+// colour the pass will sRGB-encode back.
 
 #include "color_common.hlsl"
 #include "lighting_common.hlsl"
@@ -50,7 +74,19 @@ cbuffer Draw : register(b1) {
     // Correct for non-uniform scale: for scale diag(2,1,1) the normal tilts
     // away from the stretched axis.
     row_major float4x4 gNormalMat;
-    uint               gTintPacked; // RGBA8, R in the low byte
+
+    // Material factors (MaterialData, nox_mat.hpp)
+    uint               gTintPacked;        // base colour factor, RGBA8 sRGB, R in the low byte
+    uint               gEmissivePacked;    // RGBA8 sRGB
+    float              gMetallic;
+    float              gRoughness;
+
+    float              gNormalStrength;
+    float              gOcclusionStrength;
+    float              gEmissiveIntensity;
+    float              gAlphaCutoff;
+
+    uint               gAlphaMode;         // 0 Opaque, 1 Mask
     uint3              gDrawPad;
 };
 
@@ -61,15 +97,20 @@ struct PointLight {
     float  pad;
 };
 
-Texture2D                    gTexture     : register(t0);
-StructuredBuffer<PointLight> gPointLights : register(t1);
-SamplerState                 gSampler     : register(s0);
+Texture2D                    gBaseColorTex         : register(t0);
+Texture2D                    gMetallicRoughnessTex : register(t1);
+Texture2D                    gNormalTex            : register(t2);
+Texture2D                    gOcclusionTex         : register(t3);
+Texture2D                    gEmissiveTex          : register(t4);
+StructuredBuffer<PointLight> gPointLights          : register(t5);
+SamplerState                 gSampler              : register(s0);
 
 struct VSIn {
-    float3 pos    : POSITION;
-    float3 normal : NORMAL;
-    float2 uv     : TEXCOORD0;
-    float4 colour : COLOR;      // R8G8B8A8_UNORM unpacked to float4 by D3D
+    float3 pos     : POSITION;
+    float3 normal  : NORMAL;
+    float2 uv      : TEXCOORD0;
+    float4 colour  : COLOR;      // R8G8B8A8_UNORM unpacked to float4 by D3D
+    float4 tangent : TANGENT;    // xyz along +U, w handedness (bitangent sign)
 };
 
 struct VSOut {
@@ -78,7 +119,19 @@ struct VSOut {
     float3 normal   : NORMAL;   // world space, not normalised (interpolated)
     float2 uv       : TEXCOORD0;
     float4 col      : COLOR;    // linear vertex colour
+    float4 tangent  : TANGENT;  // xyz world space (not normalised), w bitangent sign
 };
+
+// RGBA8 packed (R in the low byte) to float4, rgb still sRGB
+float4 UnpackRgba8(uint packed) {
+    return float4((packed >> 0) & 0xFF, (packed >> 8) & 0xFF, (packed >> 16) & 0xFF, (packed >> 24) & 0xFF) / 255.0f;
+}
+
+// Alpha mask (PBR step 6): discard the pixel when a Mask material's alpha is
+// below the cutoff. Opaque materials ignore alpha
+void AlphaMaskClip(float alpha) {
+    if (gAlphaMode == 1) clip(alpha - gAlphaCutoff);
+}
 
 VSOut VSMain(VSIn v) {
     const float4 world = mul(float4(v.pos, 1.0f), gWorld);
@@ -89,37 +142,62 @@ VSOut VSMain(VSIn v) {
     o.normal   = mul(v.normal, (float3x3)gNormalMat);
     o.uv       = v.uv;
     o.col      = float4(SrgbToLinear(v.colour.rgb), v.colour.a);
+
+    // Tangents follow the surface, so the world matrix itself (not the
+    // inverse-transpose). A mirroring transform flips the bitangent.
+    const float3x3 world3 = (float3x3)gWorld;
+    const float    mirror = determinant(world3) < 0.0 ? -1.0 : 1.0;
+    o.tangent             = float4(mul(v.tangent.xyz, world3), (v.tangent.w < 0.0 ? -1.0 : 1.0) * mirror);
     return o;
 }
 
 float4 PSMain(VSOut v) : SV_TARGET {
-    // Unpack RGBA8 tint - shift and normalise each channel
-    float4 tint;
-    tint.r = ((gTintPacked >> 0)  & 0xFF) / 255.0f;
-    tint.g = ((gTintPacked >> 8)  & 0xFF) / 255.0f;
-    tint.b = ((gTintPacked >> 16) & 0xFF) / 255.0f;
-    tint.a = ((gTintPacked >> 24) & 0xFF) / 255.0f;
-    tint.rgb = SrgbToLinear(tint.rgb);
+    float4 tint = UnpackRgba8(gTintPacked);
+    tint.rgb    = SrgbToLinear(tint.rgb);
 
     // Already linear: colour textures have _SRGB views, so the sampler decodes
     // (and filters in linear space); data textures are stored linear
-    const float4 texSample = gTexture.Sample(gSampler, v.uv);
+    const float4 texSample = gBaseColorTex.Sample(gSampler, v.uv);
     float4       albedo    = texSample * v.col * tint;
+#if NOX_ALPHA_MASK
+    AlphaMaskClip(albedo.a);
+#endif
+
+    // Metallic (B) and roughness (G), each times its factor
+    const float4 mr = gMetallicRoughnessTex.Sample(gSampler, v.uv);
+    BrdfSurface  surface;
+    surface.metallic  = saturate(gMetallic * mr.b);
+    surface.roughness = saturate(gRoughness * mr.g);
 
     // A degenerate normal (zero-area or bad data) gets the ambient only
     const float  nLenSq = dot(v.normal, v.normal);
-    const float3 n      = nLenSq > 1e-12 ? v.normal * rsqrt(nLenSq) : float3(0.0, 1.0, 0.0);
+    const float3 nGeom  = nLenSq > 1e-12 ? v.normal * rsqrt(nLenSq) : float3(0.0, 1.0, 0.0);
 
-    if (gViewMode == 1) return albedo;                                     // Unlit
-    if (gViewMode == 3) return float4(SrgbToLinear(n * 0.5 + 0.5), 1.0);   // Normals
-    if (gViewMode == 2) albedo.rgb = float3(1.0, 1.0, 1.0);                // Lighting only
-    const float3 toEye  = gCameraPos - v.worldPos;
-    const float3 view   = toEye * rsqrt(max(dot(toEye, toEye), 1e-12));
+    // Normal map; the default texture is flat, so no branch on "has one"
+    const float3 nSample = gNormalTex.Sample(gSampler, v.uv).rgb;
+    const float3 n       = PerturbNormal(nGeom, v.tangent.xyz, v.tangent.w, nSample, gNormalStrength);
 
-    float3 lit = HemisphereAmbient(n, gAmbientSky, gAmbientGround) * albedo.rgb;
+    // Ambient occlusion: darkens the ambient light only
+    const float occlusion = lerp(1.0, gOcclusionTex.Sample(gSampler, v.uv).r, saturate(gOcclusionStrength));
+
+    // Debug view modes. Values (0-1) as grey, in the linear form the tonemap
+    // pass encodes back to exactly that shade
+    if (gViewMode == 1) return albedo;                                                 // Base colour
+    if (gViewMode == 3) return float4(SrgbToLinear(n * 0.5 + 0.5), 1.0);               // Normals
+    if (gViewMode == 4) return float4(SrgbToLinear(surface.roughness.xxx), 1.0);       // Roughness
+    if (gViewMode == 5) return float4(SrgbToLinear(surface.metallic.xxx), 1.0);        // Metallic
+    if (gViewMode == 6) return float4(SrgbToLinear(occlusion.xxx), 1.0);               // Ambient occlusion
+    if (gViewMode == 2) albedo.rgb = float3(1.0, 1.0, 1.0);                            // Lighting only
+    surface.albedo = albedo.rgb;
+
+    const float3 toEye = gCameraPos - v.worldPos;
+    const float3 view  = toEye * rsqrt(max(dot(toEye, toEye), 1e-12));
+
+    // Ambient: hemisphere diffuse + specular, darkened by occlusion
+    float3 lit = AmbientLighting(n, view, surface, occlusion, gAmbientSky, gAmbientGround);
 
     // Directional light (colour 0 when the scene has none)
-    lit += Brdf(n, view, gLightDir, albedo.rgb) * gLightColor;
+    lit += Brdf(n, view, gLightDir, surface) * gLightColor;
 
     // Point lights, culled and capped on the CPU
     [loop] for (uint i = 0; i < gPointLightCount; ++i) {
@@ -130,8 +208,24 @@ float4 PSMain(VSOut v) : SV_TARGET {
 
         const float  dist = sqrt(distSq);
         const float3 l    = dist > 1e-6 ? toLight / dist : n;
-        lit += Brdf(n, view, l, albedo.rgb) * light.color * PointLightFalloff(dist, light.range);
+        lit += Brdf(n, view, l, surface) * light.color * PointLightFalloff(dist, light.range);
+    }
+
+    // Emission: not lit, not occluded. Skipped in Lighting only.
+    if (gViewMode != 2 && gEmissiveIntensity > 0.0) {
+        const float3 emissive = SrgbToLinear(UnpackRgba8(gEmissivePacked).rgb);
+        lit += gEmissiveTex.Sample(gSampler, v.uv).rgb * emissive * gEmissiveIntensity;
     }
 
     return float4(lit, albedo.a);
+}
+
+// -- Selection outline mask (D3D12Renderer::DrawOutline) ---------------------
+// R and G of the outline mask (the PSO's write mask picks which). Same VS and
+// constants as the scene pass, so a Mask material's cut-out pixels are left
+// out of the outline exactly as they are left out of the scene.
+float4 PSMask(VSOut v) : SV_TARGET {
+    const float alpha = gBaseColorTex.Sample(gSampler, v.uv).a * v.col.a * UnpackRgba8(gTintPacked).a;
+    AlphaMaskClip(alpha);
+    return float4(1.0, 1.0, 0.0, 0.0);
 }

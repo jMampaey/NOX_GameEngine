@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "i_renderer.hpp"
+#include "nox_tex.hpp"
 #include "types.hpp"
 
 #include <string>
@@ -17,7 +18,8 @@
 // review). Every renderer-free test uses this one.
 //
 // Uploads reject the same inputs the real renderer rejects (empty meshes, null
-// or zero-sized textures), so loader tests behave as they would on a GPU.
+// or zero-sized textures, a mip count of 0 or beyond a full chain), so loader
+// tests behave as they would on a GPU.
 
 struct RecordingRenderer : IRenderer {
     struct DrawCall {
@@ -63,6 +65,10 @@ struct RecordingRenderer : IRenderer {
     // Colour space of every accepted UploadTexture, in call order (Lighting
     // step 3: the loader passes the cooked file's sRGB flag)
     std::vector<bool> textureSrgb;
+    // Mip count of every accepted UploadTexture, in call order (PBR step 1)
+    std::vector<uint32_t> textureMipCounts;
+    // The pixels of the most recent accepted UploadTexture, every level
+    std::vector<uint8_t> lastTexturePixels;
 
     // ── Resources ──────────────────────────────────────────────────────────
     MeshHandle UploadMesh(const Vertex* vertices, const uint32_t vertexCount, const uint32_t* indices,
@@ -77,10 +83,13 @@ struct RecordingRenderer : IRenderer {
     }
 
     TextureHandle UploadTexture(const uint8_t* pixels, const uint32_t width, const uint32_t height,
-                                const bool srgb = true) override {
+                                const bool srgb = true, const uint32_t mipCount = 1) override {
         if (!pixels || width == 0 || height == 0) return INVALID_TEXTURE;
+        if (mipCount == 0 || mipCount > NoxTexFullMipCount(width, height)) return INVALID_TEXTURE;
         ++textureUploads;
         textureSrgb.push_back(srgb);
+        textureMipCounts.push_back(mipCount);
+        lastTexturePixels.assign(pixels, pixels + NoxTexDataBytes(width, height, mipCount));
         return nextTexture++;
     }
 
@@ -153,11 +162,15 @@ struct RecordingRenderer : IRenderer {
     // No real vertex data is kept: tests that need bounds use Picking's
     // bounds callback directly
     bool GetMeshBounds(MeshHandle, vec3*, vec3*) const override { return false; }
-    // Records how many meshes each outline covered
-    void DrawOutline(const MeshHandle*, const mat4*, const uint32_t count, const OutlineStyle&) override {
+    // Records how many meshes each outline covered, and the materials of the
+    // last one (empty when it was drawn without materials)
+    void DrawOutline(const MeshHandle*, const mat4*, const uint32_t count, const OutlineStyle&,
+                     const Material* materials = nullptr) override {
         outlineCounts.push_back(count);
+        outlineMaterials.assign(materials, materials ? materials + count : materials);
     }
     std::vector<uint32_t> outlineCounts;
+    std::vector<Material> outlineMaterials;
     void BeginOffscreen() override {}
     void EndOffscreen() override {}
     bool ResizeOffscreen(uint32_t, uint32_t) override { return true; }

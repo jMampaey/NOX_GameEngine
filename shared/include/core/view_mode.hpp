@@ -8,27 +8,34 @@
 /// What the renderer writes for the meshes of one view (IRenderer::SetViewMode).
 ///
 /// Per view: the Scene view can show normals while the Game view stays lit.
-/// The values are what the mesh shader receives (FrameConstants::viewMode):
-/// don't renumber them without changing mesh_shader.hlsl too.
+/// The values are what the mesh shader receives (FrameConstants::viewMode)
+/// and what the editor state stores: don't renumber them without changing
+/// mesh_shader.hlsl too. New modes go at the end.
 enum class ViewMode : uint32_t {
-    Lit          = 0, ///< The normal image: lights, ambient, tonemapped.
-    Unlit        = 1, ///< Albedo only (texture * vertex colour * tint), exact colours, no tonemap.
-    LightingOnly = 2, ///< The lighting on a white surface: albedo replaced by white, tonemapped.
-    Normals      = 3, ///< World-space normals as colours, n * 0.5 + 0.5, exact, no tonemap.
+    Lit              = 0, ///< The normal image: lights, ambient, tonemapped.
+    BaseColor        = 1, ///< Albedo only (texture * vertex colour * tint), exact colours, no tonemap. Was "Unlit".
+    LightingOnly     = 2, ///< The lighting on a white surface: albedo replaced by white, tonemapped.
+    Normals          = 3, ///< World-space shading normals (normal map included) as colours, n * 0.5 + 0.5, exact.
+    Roughness        = 4, ///< Perceptual roughness (factor * texture) as grey, exact.
+    Metallic         = 5, ///< Metallic (factor * texture) as grey, exact.
+    AmbientOcclusion = 6, ///< Ambient occlusion (texture, by strength) as grey, exact.
 };
 
 /// The number of ViewMode values, for loops and menus.
-inline constexpr uint32_t kViewModeCount = 4;
+inline constexpr uint32_t kViewModeCount = 7;
 
 /// The name shown in menus ("Lighting Only").
 /// @param mode The view mode.
 /// @return Its label, or "Unknown" for a bad value.
 constexpr const char* ViewModeLabel(const ViewMode mode) {
     switch (mode) {
-        case ViewMode::Lit:          return "Lit";
-        case ViewMode::Unlit:        return "Unlit";
-        case ViewMode::LightingOnly: return "Lighting Only";
-        case ViewMode::Normals:      return "Normals";
+        case ViewMode::Lit:              return "Lit";
+        case ViewMode::BaseColor:        return "Base Colour";
+        case ViewMode::LightingOnly:     return "Lighting Only";
+        case ViewMode::Normals:          return "Normals";
+        case ViewMode::Roughness:        return "Roughness";
+        case ViewMode::Metallic:         return "Metallic";
+        case ViewMode::AmbientOcclusion: return "Ambient Occlusion";
     }
     return "Unknown";
 }
@@ -38,35 +45,49 @@ constexpr const char* ViewModeLabel(const ViewMode mode) {
 /// @return Its name, or nullptr for a bad value.
 constexpr const char* ViewModeName(const ViewMode mode) {
     switch (mode) {
-        case ViewMode::Lit:          return "lit";
-        case ViewMode::Unlit:        return "unlit";
-        case ViewMode::LightingOnly: return "lighting-only";
-        case ViewMode::Normals:      return "normals";
+        case ViewMode::Lit:              return "lit";
+        case ViewMode::BaseColor:        return "base-color";
+        case ViewMode::LightingOnly:     return "lighting-only";
+        case ViewMode::Normals:          return "normals";
+        case ViewMode::Roughness:        return "roughness";
+        case ViewMode::Metallic:         return "metallic";
+        case ViewMode::AmbientOcclusion: return "ao";
     }
     return nullptr;
 }
 
-/// Parses a ViewModeName, ignoring ASCII case ("Normals" works too).
+/// @cond INTERNAL
+namespace ViewModeDetail {
+    // ASCII case-insensitive equality: `name` in any case, `expected` lower case
+    inline bool EqualsLower(const char* name, const char* expected) {
+        while (*name && *expected) {
+            const char lower = (*name >= 'A' && *name <= 'Z') ? static_cast<char>(*name - 'A' + 'a') : *name;
+            if (lower != *expected) return false;
+            ++name;
+            ++expected;
+        }
+        return *name == '\0' && *expected == '\0';
+    }
+}
+/// @endcond
+
+/// Parses a ViewModeName, ignoring ASCII case ("Normals" works too). The old
+/// name "unlit" still reads as ViewMode::BaseColor.
 /// @param name     The name to parse.
 /// @param[out] out Receives the view mode.
 /// @return False (and @p out unchanged) for null or an unknown name.
 inline bool ViewModeFromName(const char* name, ViewMode* out) {
     if (!name || !out) return false;
     for (uint32_t i = 0; i < kViewModeCount; ++i) {
-        const auto  mode     = static_cast<ViewMode>(i);
-        const char* expected = ViewModeName(mode);
-        const char* a        = name;
-        const char* b        = expected;
-        while (*a && *b) {
-            const char lower = (*a >= 'A' && *a <= 'Z') ? static_cast<char>(*a - 'A' + 'a') : *a;
-            if (lower != *b) break;
-            ++a;
-            ++b;
-        }
-        if (*a == '\0' && *b == '\0') {
+        const auto mode = static_cast<ViewMode>(i);
+        if (ViewModeDetail::EqualsLower(name, ViewModeName(mode))) {
             *out = mode;
             return true;
         }
+    }
+    if (ViewModeDetail::EqualsLower(name, "unlit")) { // before PBR step 7
+        *out = ViewMode::BaseColor;
+        return true;
     }
     return false;
 }
@@ -82,7 +103,16 @@ constexpr ViewMode ViewModeFromIndex(const uint32_t index) {
 /// Whether the view shows exact colours, so the tonemap pass only encodes to
 /// sRGB (no exposure, no ACES).
 /// @param mode The view mode.
-/// @return True for Unlit and Normals.
+/// @return True for every mode except Lit and Lighting Only (and a bad value).
 constexpr bool ViewModeSkipsTonemap(const ViewMode mode) {
-    return mode == ViewMode::Unlit || mode == ViewMode::Normals;
+    switch (mode) {
+        case ViewMode::BaseColor:
+        case ViewMode::Normals:
+        case ViewMode::Roughness:
+        case ViewMode::Metallic:
+        case ViewMode::AmbientOcclusion: return true;
+        case ViewMode::Lit:
+        case ViewMode::LightingOnly:     return false;
+    }
+    return false;
 }

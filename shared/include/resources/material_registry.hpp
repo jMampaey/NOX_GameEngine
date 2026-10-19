@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "nox_mat.hpp"
 #include "resource_registry.hpp"
 #include "texture_registry.hpp"
 #include "types.hpp"
@@ -13,20 +14,32 @@
 /// Maximum number of materials in a MaterialRegistry.
 constexpr uint32_t MATERIAL_REGISTRY_CAPACITY = 256;
 
-/// What a material is at runtime: the cooked NoxMatFile without its header.
-struct MaterialData {
-    AssetID  texture = INVALID_ASSET; ///< Texture asset; untextured when invalid.
-    uint32_t tint    = 0xFFFFFFFF;    ///< Packed RGBA tint.
+// MaterialData (what a material is) lives in nox_mat.hpp, next to the file
+// formats it is read from and written to.
 
-    /// Compares all fields.
-    /// @return True if texture and tint match.
-    bool operator==(const MaterialData&) const = default;
-};
+/// Number of texture slots a material has (base colour, metallic-roughness,
+/// normal, occlusion, emissive).
+constexpr uint32_t MATERIAL_TEXTURE_SLOTS = 5;
+
+/// A material's texture slots in a fixed order, for code that treats them alike.
+/// @param data Material.
+/// @param[out] out Receives base colour, metallic-roughness, normal, occlusion, emissive.
+inline void MaterialTextures(const MaterialData& data, AssetID (&out)[MATERIAL_TEXTURE_SLOTS]) {
+    out[0] = data.texture;
+    out[1] = data.metallicRoughnessTexture;
+    out[2] = data.normalTexture;
+    out[3] = data.occlusionTexture;
+    out[4] = data.emissiveTexture;
+}
 
 /// Fixed storage that MaterialRegistry's loads write into.
 ///
 /// One slot more than the registry's capacity: a hot reload loads the new
 /// version before it frees the old one, so for a moment both exist.
+///
+/// The slots are allocated once, on the heap, when the pool is constructed:
+/// with the PBR fields they are about 31 KB, and a registry often lives on the
+/// stack (EngineHost in a host's main, tests).
 class MaterialDataPool {
 public:
     static constexpr uint32_t kInvalid = UINT32_MAX;                     ///< The invalid slot.
@@ -59,13 +72,18 @@ public:
     std::vector<AssetID> TakeLoadedTextures();
 
     /// Records a texture to report from the next TakeLoadedTextures().
-    /// @param texture Texture used by a material that was just loaded.
+    /// @param texture Texture used by a material that was just loaded; invalid IDs are ignored.
     void NoteTexture(const AssetID& texture);
 
+    /// Records every texture slot of a material (NoteTexture() for each).
+    /// @param data Material that was just loaded or edited.
+    void NoteTextures(const MaterialData& data);
+
 private:
-    MaterialData         m_data[kSlots] = {};
-    bool                 m_used[kSlots] = {};
-    std::vector<AssetID> m_loadedTextures;
+    // Sized once, never resized: pointers from Get() stay valid until the slot changes
+    std::vector<MaterialData> m_data = std::vector<MaterialData>(kSlots);
+    std::vector<uint8_t>      m_used = std::vector<uint8_t>(kSlots, 0);
+    std::vector<AssetID>      m_loadedTextures;
 };
 
 /// ResourceRegistry traits for materials. The "handle" is a MaterialDataPool slot.
@@ -79,8 +97,10 @@ struct MaterialTraits {
 
     /// Reads `<cookedRoot>/<uuid>.noxmtl` into the pool.
     ///
-    /// The file must be exactly one NoxMatFile with the right magic, version
-    /// and ID; anything else is logged and refused.
+    /// The file must be exactly one NoxMatFile (version 2) or one NoxMatFileV1
+    /// (version 1, read the way a version 1 .noxmat is: texture and tint as
+    /// the base colour, the rest default), with the right magic and ID, and
+    /// valid field values; anything else is logged and refused.
     /// @param id         The material asset.
     /// @param cookedRoot Folder holding the cooked assets.
     /// @param pool       Pool to store the data in.
@@ -101,10 +121,10 @@ struct MaterialTraits {
 /// ResourceRegistry template; the "handle" is a slot in a small data pool
 /// (MaterialDataPool) instead of a GPU handle, because a material is just data.
 ///
-/// A material refers to its texture by AssetID, and that texture is looked up
-/// on every Resolve(), because a texture hot reload issues a new handle.
-/// FlushPending() requests the textures of the materials it loaded, so asking
-/// for a material is enough to get its texture too.
+/// A material refers to its textures by AssetID, and they are looked up on
+/// every Resolve(), because a texture hot reload issues a new handle.
+/// FlushPending() requests every texture of the materials it loaded, so
+/// asking for a material is enough to get its textures too.
 ///
 /// Entities refer to materials by AssetID (the `material` field of nox.Material).
 /// Main thread only, like the other registries.
@@ -134,7 +154,7 @@ public:
     void MarkStale(const AssetID& id) { m_registry.MarkStale(id); }
 
     /// (Re)loads every requested or stale material, then requests the textures
-    /// the newly loaded ones use (null textures are skipped).
+    /// the newly loaded ones use, every slot (empty slots are skipped).
     ///
     /// Call before TextureRegistry's FlushPending so those textures load in the same frame.
     /// @param textures Registry to request the textures from.
@@ -152,10 +172,10 @@ public:
 
     /// Overwrites a loaded material's data in place, for the editor's live edits.
     ///
-    /// Every entity using the material changes at once. The new texture is
-    /// requested at the next FlushPending(). Nothing is written to disk; saving
-    /// is the MaterialEditor's job. A scheduled reload (MarkStale()) would
-    /// replace the edit, which is why the editor refuses to edit while
+    /// Every entity using the material changes at once. Its textures are
+    /// requested at the next FlushPending(). Nothing is written to disk;
+    /// saving is the MaterialEditor's job. A scheduled reload (MarkStale())
+    /// would replace the edit, which is why the editor refuses to edit while
     /// IsPending().
     /// @param id   The material asset.
     /// @param data New data.
@@ -167,12 +187,14 @@ public:
     /// @return True if FlushPending() will (re)load it.
     [[nodiscard]] bool IsPending(const AssetID& id) const { return m_registry.IsPending(id); }
 
-    /// Returns what the renderer needs: the texture's current handle and the tint.
+    /// Returns what the renderer needs: every texture slot's current handle
+    /// and every factor.
     /// @param id       The material asset.
-    /// @param textures Registry to look the texture handle up in.
+    /// @param textures Registry to look the texture handles up in.
     /// @return The material. An invalid, unknown or unloaded material is the
-    ///         white fallback; an unloaded texture resolves to INVALID_TEXTURE
-    ///         (the renderer's white texture).
+    ///         default Material (white, half-rough dielectric); an empty or
+    ///         unloaded texture resolves to INVALID_TEXTURE (the renderer
+    ///         binds that slot's neutral default).
     [[nodiscard]] Material Resolve(const AssetID& id, const TextureRegistry* textures) const;
 
     /// Unloads one material and forgets it.
@@ -196,6 +218,6 @@ public:
     [[nodiscard]] uint32_t Count() const { return m_registry.Count(); }
 
 private:
-    MaterialDataPool                                m_pool;
+    MaterialDataPool                          m_pool;
     ResourceRegistry<AssetID, MaterialTraits> m_registry;
 };

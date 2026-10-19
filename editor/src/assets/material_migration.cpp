@@ -14,9 +14,11 @@ namespace {
         return text;
     }
 
-    bool SameMaterial(const MaterialSource& a, const MaterialSource& b) {
-        return a.texture == b.texture && a.tint == b.tint;
-    }
+    // Every field, not just texture and tint: an existing asset with the same
+    // base colour but, say, a normal map or another roughness is a different
+    // material, and an old table entry (which only had texture and tint) must
+    // not be pointed at it
+    bool SameMaterial(const MaterialSource& a, const MaterialSource& b) { return a == b; }
 }
 
 std::string MaterialFileStem(const std::string& name) {
@@ -53,7 +55,7 @@ MaterialMigrationPlan PlanMaterialMigration(const SceneSerializer::LegacyMateria
     };
 
     for (const SceneSerializer::LegacyMaterials::Material& entry : legacy.materials) {
-        MaterialSource data;
+        MaterialSource data; // the PBR fields keep their defaults: old materials had none
         data.texture = entry.texture;
         data.tint    = entry.tint;
 
