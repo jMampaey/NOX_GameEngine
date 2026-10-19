@@ -6,9 +6,10 @@
 #include <cmath>
 #include <cstdint>
 
-// -- Lighting math (Lighting, step 5; PBR step 4) ----------------------------
+// -- Lighting math (Lighting, step 5; PBR steps 4 and 5) ----------------------------
 // The CPU copy of shaders/lighting_common.hlsl: the point-light falloff, the
-// GGX BRDF, normal-map perturbation and the hemisphere ambient. The shader
+// GGX BRDF, normal-map perturbation and the ambient light (hemisphere
+// diffuse + specular). The shader
 // uses the HLSL versions; this file exists so engine.tests can pin them down
 // (test_gpu_constants.cpp, "Lighting math"). Change both files together.
 //
@@ -157,6 +158,77 @@ namespace nox::render {
         t       = t < 0.f ? 0.f : (t > 1.f ? 1.f : t);
         return {ground.x + (sky.x - ground.x) * t, ground.y + (sky.y - ground.y) * t,
                 ground.z + (sky.z - ground.z) * t};
+    }
+
+    // -- Ambient light (PBR step 5) ------------------------------------------
+    // The hemisphere is the whole environment for now (no cubemap yet), so
+    // ambient specular is the hemisphere seen along the reflection vector,
+    // weighted by the split-sum environment BRDF. Without it metals, which
+    // have no diffuse, are black wherever no light hits them directly.
+
+    /// Split-sum environment BRDF, Karis' analytic fit ("Physically Based
+    /// Shading on Mobile", 2014): the fraction of the environment a surface
+    /// reflects towards the camera, per channel, for reflectance @p f0.
+    /// Clamped to 0-1 (the raw fit goes slightly negative for F0 near 0).
+    inline vec3 EnvBrdfApprox(const vec3& f0, const float roughness, const float ndotv) {
+        const float r[4] = {roughness * -1.f + 1.f, roughness * -0.0275f + 0.0425f, roughness * -0.572f + 1.04f,
+                            roughness * 0.022f - 0.04f};
+        const float a004 = std::fmin(r[0] * r[0], std::exp2(-9.28f * ndotv)) * r[0] + r[1];
+        const float a    = -1.04f * a004 + r[2];
+        const float b    = 1.04f * a004 + r[3];
+        // The fit dips just below 0 for F0 near 0 at high roughness: clamp, or
+        // a black surface would subtract light
+        return {detail::Saturate(f0.x * a + b), detail::Saturate(f0.y * a + b), detail::Saturate(f0.z * a + b)};
+    }
+
+    /// The direction a rough reflection mostly comes from: the mirror
+    /// direction for smooth surfaces, bending towards the normal as they get
+    /// rougher (Frostbite, Lagarde & de Rousiers 2014). Unit length.
+    inline vec3 SpecularDominantDir(const vec3& n, const vec3& r, const float roughness) {
+        const float a      = roughness * roughness;
+        const float smooth = (1.f - a) * (std::sqrt(1.f - a) + a);
+        return detail::Normalized({n.x + (r.x - n.x) * smooth, n.y + (r.y - n.y) * smooth, n.z + (r.z - n.z) * smooth},
+                                  n);
+    }
+
+    /// How much of the ambient occlusion applies to specular (Lagarde): less
+    /// at grazing angles and on smooth surfaces. 1 when @p ao is 1.
+    inline float SpecularOcclusion(const float ndotv, const float ao, const float roughness) {
+        const float a = roughness * roughness;
+        return detail::Saturate(std::pow(ndotv + ao, std::exp2(-16.f * a - 1.f)) - 1.f + ao);
+    }
+
+    /// All ambient light reaching the camera from one surface point: diffuse
+    /// (hemisphere at the normal, no diffuse for metals) plus specular
+    /// (hemisphere along the dominant reflection direction times the
+    /// environment BRDF), each darkened by its occlusion.
+    /// @p n, @p v unit length, @p v towards the camera; @p ao 0-1.
+    inline vec3 AmbientLighting(const vec3& n, const vec3& v, const BrdfSurface& s, const float ao, const vec3& sky,
+                                const vec3& ground) {
+        using namespace detail;
+        const float metallic  = Saturate(s.metallic);
+        float       roughness = Saturate(s.roughness);
+        roughness             = roughness < kMinRoughness ? kMinRoughness : roughness;
+        const float ndotv     = std::fmax(Dot(n, v), 1e-4f);
+        const float occlusion = Saturate(ao);
+
+        const vec3 f0  = {kDielectricF0 + (s.albedo.x - kDielectricF0) * metallic,
+                          kDielectricF0 + (s.albedo.y - kDielectricF0) * metallic,
+                          kDielectricF0 + (s.albedo.z - kDielectricF0) * metallic};
+        const vec3 env = EnvBrdfApprox(f0, roughness, ndotv);
+
+        // reflect(-v, n) = 2 (n.v) n - v
+        const float nv2 = 2.f * Dot(n, v);
+        const vec3  r   = {nv2 * n.x - v.x, nv2 * n.y - v.y, nv2 * n.z - v.z};
+        const vec3  spec = HemisphereAmbient(SpecularDominantDir(n, r, roughness), sky, ground);
+        const vec3  diff = HemisphereAmbient(n, sky, ground);
+
+        const float so = SpecularOcclusion(ndotv, occlusion, roughness);
+        const float kd = (1.f - metallic) * occlusion;
+        // The diffuse share is what the specular didn't take (1 - env)
+        return {diff.x * s.albedo.x * kd * (1.f - env.x) + spec.x * env.x * so,
+                diff.y * s.albedo.y * kd * (1.f - env.y) + spec.y * env.y * so,
+                diff.z * s.albedo.z * kd * (1.f - env.z) + spec.z * env.z * so};
     }
 
     /// A packed RGBA8 sRGB colour (R in the low byte, alpha ignored) as

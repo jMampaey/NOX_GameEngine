@@ -100,4 +100,51 @@ float3 HemisphereAmbient(float3 n, float3 sky, float3 ground) {
     return lerp(ground, sky, saturate(n.y * 0.5 + 0.5));
 }
 
+// -- Ambient light (PBR step 5) ----------------------------------------------
+// The hemisphere is the whole environment (no cubemap yet): ambient specular
+// is the hemisphere seen along the reflection, times the environment BRDF.
+
+// Split-sum environment BRDF, Karis' analytic fit (mobile, 2014)
+float3 EnvBrdfApprox(float3 f0, float roughness, float ndotv) {
+    const float4 c0   = float4(-1.0, -0.0275, -0.572, 0.022);
+    const float4 c1   = float4(1.0, 0.0425, 1.04, -0.04);
+    const float4 r    = roughness * c0 + c1;
+    const float  a004 = min(r.x * r.x, exp2(-9.28 * ndotv)) * r.x + r.y;
+    const float2 ab   = float2(-1.04, 1.04) * a004 + r.zw;
+    return saturate(f0 * ab.x + ab.y); // the fit dips just below 0 for F0 near 0
+}
+
+// Rough reflections come from nearer the normal (Frostbite)
+float3 SpecularDominantDir(float3 n, float3 r, float roughness) {
+    const float  a      = roughness * roughness;
+    const float  smooth = (1.0 - a) * (sqrt(1.0 - a) + a);
+    const float3 d      = lerp(n, r, smooth);
+    const float  dLenSq = dot(d, d);
+    return dLenSq > 1e-12 ? d * rsqrt(dLenSq) : n;
+}
+
+// Ambient occlusion as it applies to specular (Lagarde)
+float SpecularOcclusion(float ndotv, float ao, float roughness) {
+    const float a = roughness * roughness;
+    return saturate(pow(ndotv + ao, exp2(-16.0 * a - 1.0)) - 1.0 + ao);
+}
+
+// Diffuse (no diffuse for metals) + specular ambient, each occluded
+float3 AmbientLighting(float3 n, float3 v, BrdfSurface s, float ao, float3 sky, float3 ground) {
+    const float metallic  = saturate(s.metallic);
+    const float roughness = max(saturate(s.roughness), kMinRoughness);
+    const float ndotv     = max(dot(n, v), 1e-4);
+    const float occlusion = saturate(ao);
+
+    const float3 f0   = lerp(kDielectricF0.xxx, s.albedo, metallic);
+    const float3 env  = EnvBrdfApprox(f0, roughness, ndotv);
+    const float3 r    = reflect(-v, n);
+    const float3 spec = HemisphereAmbient(SpecularDominantDir(n, r, roughness), sky, ground);
+    const float3 diff = HemisphereAmbient(n, sky, ground);
+
+    const float so = SpecularOcclusion(ndotv, occlusion, roughness);
+    const float kd = (1.0 - metallic) * occlusion;
+    return diff * s.albedo * kd * (1.0 - env) + spec * env * so;
+}
+
 #endif

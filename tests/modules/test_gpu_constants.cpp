@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <cstddef>
+#include <initializer_list>
 #include <string>
 #include <vector>
 
@@ -14,11 +15,13 @@
 // expects, and the values the renderer writes for a camera, its lights and
 // a draw. Plus the CPU copy of lighting_common.hlsl (lighting_math.hpp).
 
+using nox::render::AmbientLighting;
 using nox::render::ApplyLighting;
 using nox::render::Brdf;
 using nox::render::BrdfSurface;
 using nox::render::BuildPointLights;
 using nox::render::DrawConstants;
+using nox::render::EnvBrdfApprox;
 using nox::render::FrameConstants;
 using nox::render::GpuPointLight;
 using nox::render::HemisphereAmbient;
@@ -28,6 +31,8 @@ using nox::render::MakeFrameConstants;
 using nox::render::PackedSrgbToLinear;
 using nox::render::PerturbNormal;
 using nox::render::PointLightFalloff;
+using nox::render::SpecularDominantDir;
+using nox::render::SpecularOcclusion;
 
 namespace {
     // A normal (row vector) through the upper 3x3 of the normal matrix, as
@@ -484,6 +489,85 @@ TEST_SUITE("Lighting math") {
         CHECK(Near(HemisphereAmbient({0.f, 1.f, 0.f}, sky, ground), sky));
         CHECK(Near(HemisphereAmbient({0.f, -1.f, 0.f}, sky, ground), ground));
         CHECK(Near(HemisphereAmbient({1.f, 0.f, 0.f}, sky, ground), {0.1f, 0.2f, 0.4f}));
+    }
+
+    // -- Ambient light (PBR step 5) -----------------------------------------
+
+    TEST_CASE("Environment BRDF: a perfect mirror reflects everything, rough and dielectric less") {
+        CHECK(Near(EnvBrdfApprox({1.f, 1.f, 1.f}, 0.f, 1.f), {1.f, 1.f, 1.f}));
+        CHECK(EnvBrdfApprox({1.f, 1.f, 1.f}, 1.f, 1.f).x < EnvBrdfApprox({1.f, 1.f, 1.f}, 0.f, 1.f).x);
+        const vec3 headOn = EnvBrdfApprox({0.04f, 0.04f, 0.04f}, 0.f, 1.f);
+        CHECK(headOn.x == doctest::Approx(0.04f).epsilon(0.2)); // about F0
+        CHECK(EnvBrdfApprox({0.04f, 0.04f, 0.04f}, 0.f, 0.05f).x > headOn.x * 10.f); // Fresnel at grazing
+    }
+
+    TEST_CASE("Environment BRDF: every value is between 0 and 1") {
+        for (int r = 0; r <= 10; ++r)
+            for (int v = 1; v <= 10; ++v)
+                for (const float f0 : {0.f, 0.04f, 0.5f, 1.f}) {
+                    const float e = EnvBrdfApprox({f0, f0, f0}, r * 0.1f, v * 0.1f).x;
+                    CHECK(e >= 0.f);
+                    CHECK(e <= 1.0001f);
+                }
+    }
+
+    TEST_CASE("Rough reflections come from nearer the normal") {
+        const vec3  up = {0.f, 1.f, 0.f};
+        const float s  = std::sqrt(0.5f);
+        CHECK(Near(SpecularDominantDir(up, {s, s, 0.f}, 0.f), {s, s, 0.f}));
+        CHECK(Near(SpecularDominantDir(up, {s, s, 0.f}, 1.f), up));
+        const vec3 half = SpecularDominantDir(up, {s, s, 0.f}, 0.5f);
+        CHECK(half.y > s);
+        CHECK(std::sqrt(half.x * half.x + half.y * half.y + half.z * half.z) == doctest::Approx(1.f));
+    }
+
+    TEST_CASE("Specular occlusion: none without occlusion, full at ao 0") {
+        CHECK(SpecularOcclusion(1.f, 1.f, 0.5f) == doctest::Approx(1.f));
+        CHECK(SpecularOcclusion(0.3f, 1.f, 0.1f) == doctest::Approx(1.f));
+        CHECK(SpecularOcclusion(0.5f, 0.f, 0.5f) == doctest::Approx(0.f));
+        const float partial = SpecularOcclusion(0.5f, 0.5f, 0.5f);
+        CHECK(partial > 0.f);
+        CHECK(partial < 1.f);
+    }
+
+    TEST_CASE("Ambient: a white dielectric in a uniform environment reflects exactly that environment") {
+        // Diffuse takes what specular doesn't: (1 - env) + env = 1, any roughness or angle
+        const vec3  up = {0.f, 1.f, 0.f};
+        const vec3  white = {1.f, 1.f, 1.f};
+        const float c = std::cos(1.3f), s = std::sin(1.3f);
+        for (const float roughness : {0.f, 0.3f, 1.f}) {
+            CAPTURE(roughness);
+            CHECK(Near(AmbientLighting(up, up, {white, 0.f, roughness}, 1.f, white, white), white));
+            CHECK(Near(AmbientLighting(up, {s, c, 0.f}, {white, 0.f, roughness}, 1.f, white, white), white));
+        }
+    }
+
+    TEST_CASE("Ambient: metals are lit by the environment, in their own colour") {
+        const vec3 up    = {0.f, 1.f, 0.f};
+        const vec3 white = {1.f, 1.f, 1.f};
+        const vec3 gold  = AmbientLighting(up, up, {{1.f, 0.5f, 0.f}, 1.f, 0.3f}, 1.f, white, white);
+        CHECK(gold.x > 0.8f);
+        CHECK(gold.x > gold.y);
+        CHECK(gold.y > gold.z);
+        CHECK(gold.z < 0.01f);
+    }
+
+    TEST_CASE("Ambient: a smooth metal reflects the sky where it reflects up") {
+        // White sky, black ground: facing up it sees the sky; facing sideways
+        // the reflection is the horizon, half way
+        const BrdfSurface mirror = {{1.f, 1.f, 1.f}, 1.f, 0.f};
+        const vec3        sky = {1.f, 1.f, 1.f}, ground = {0.f, 0.f, 0.f};
+        const vec3        up   = AmbientLighting({0.f, 1.f, 0.f}, {0.f, 1.f, 0.f}, mirror, 1.f, sky, ground);
+        const vec3        side = AmbientLighting({1.f, 0.f, 0.f}, {1.f, 0.f, 0.f}, mirror, 1.f, sky, ground);
+        CHECK(up.x > 0.9f);
+        CHECK(side.x == doctest::Approx(up.x * 0.5f).epsilon(0.02));
+    }
+
+    TEST_CASE("Ambient: full occlusion removes it") {
+        const vec3 up    = {0.f, 1.f, 0.f};
+        const vec3 white = {1.f, 1.f, 1.f};
+        CHECK(Near(AmbientLighting(up, up, {white, 0.f, 0.5f}, 0.f, white, white), {0.f, 0.f, 0.f}));
+        CHECK(Near(AmbientLighting(up, up, {white, 1.f, 0.5f}, 0.f, white, white), {0.f, 0.f, 0.f}));
     }
 
     TEST_CASE("Packed sRGB colours decode per channel, alpha ignored") {

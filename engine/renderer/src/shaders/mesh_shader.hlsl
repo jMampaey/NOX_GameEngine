@@ -14,8 +14,8 @@
 //
 // PBR step 4: metallic-roughness GGX shading (lighting_common.hlsl),
 // tangent-space normal maps, occlusion on the ambient term, emission.
-// Ambient is still diffuse only (hemisphere), so metals are dark where no
-// light hits them directly; ambient specular is PBR step 5.
+// PBR step 5: ambient specular - the hemisphere seen along the reflection,
+// times the environment BRDF - so metals are lit by the ambient too.
 //
 // Output is LINEAR scene colour into the view's HDR target; the tonemap pass
 // (tonemap.hlsl) turns it into display colour. Every colour input is authored
@@ -166,10 +166,9 @@ float4 PSMain(VSOut v) : SV_TARGET {
     const float3 toEye = gCameraPos - v.worldPos;
     const float3 view  = toEye * rsqrt(max(dot(toEye, toEye), 1e-12));
 
-    // Ambient: diffuse only (metals get none until PBR step 5), darkened by occlusion
+    // Ambient: hemisphere diffuse + specular, darkened by occlusion
     const float occlusion = lerp(1.0, gOcclusionTex.Sample(gSampler, v.uv).r, saturate(gOcclusionStrength));
-    float3 lit = HemisphereAmbient(n, gAmbientSky, gAmbientGround) * surface.albedo * (1.0 - surface.metallic) *
-                 occlusion;
+    float3 lit = AmbientLighting(n, view, surface, occlusion, gAmbientSky, gAmbientGround);
 
     // Directional light (colour 0 when the scene has none)
     lit += Brdf(n, view, gLightDir, surface) * gLightColor;
