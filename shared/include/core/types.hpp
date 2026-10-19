@@ -115,14 +115,14 @@ struct Material {
 
     /// @name Factors (see MaterialData for the ranges)
     /// @{
-    float             metallic          = 0.f;
-    float             roughness         = 0.5f;
-    float             normalStrength    = 1.f;
-    float             occlusionStrength = 1.f;
+    float             metallic          = 0.f;   ///< 0 dielectric .. 1 metal; times the texture's B.
+    float             roughness         = 0.5f;  ///< Perceptual, 0 .. 1; times the texture's G.
+    float             normalStrength    = 1.f;   ///< Scales the normal map's X and Y; 0 = flat.
+    float             occlusionStrength = 1.f;   ///< 0 = no occlusion, 1 = the texture as is.
     uint32_t          emissive          = 0xFFFFFFFF; ///< Packed RGBA8, sRGB.
-    float             emissiveIntensity = 0.f;
-    MaterialAlphaMode alphaMode         = MaterialAlphaMode::Opaque;
-    float             alphaCutoff       = 0.5f;
+    float             emissiveIntensity = 0.f;   ///< Multiplies the emissive colour; 0 = none.
+    MaterialAlphaMode alphaMode         = MaterialAlphaMode::Opaque; ///< Opaque, or Mask (cut out below #alphaCutoff).
+    float             alphaCutoff       = 0.5f;  ///< Mask only: alpha below this is discarded.
     /// @}
 };
 

@@ -60,6 +60,25 @@ namespace {
         return ParseMaterialSource(text, out ? out : &scratch, error);
     }
 
+    // Writes bytes to a file; false if it can't be opened or written
+    bool WriteFile(const char* path, const void* data, const size_t size) {
+        FILE* f = nullptr;
+        if (fopen_s(&f, path, "wb") != 0 || !f) return false;
+        const bool ok = fwrite(data, 1, size, f) == size;
+        fclose(f);
+        return ok;
+    }
+
+    // Reads exactly one NoxMatFile; false if the file can't be read, is
+    // shorter, or has bytes after it
+    bool ReadExactlyOneRecord(const char* path, NoxMatFile& out) {
+        FILE* f = nullptr;
+        if (fopen_s(&f, path, "rb") != 0 || !f) return false;
+        const bool ok = fread(&out, sizeof(out), 1, f) == 1 && fgetc(f) == EOF;
+        fclose(f);
+        return ok;
+    }
+
     struct Cache {
         TestFiles::ScratchDir dir{"material_v2_registry"};
         MaterialRegistry      materials;
@@ -70,11 +89,7 @@ namespace {
         bool WriteRaw(const AssetID id, const void* data, const size_t size) const {
             char path[512];
             if (!MakeCookedPath(path, sizeof(path), dir.root.c_str(), id, AssetType::Material)) return false;
-            FILE* f = nullptr;
-            if (fopen_s(&f, path, "wb") != 0 || !f) return false;
-            const bool ok = fwrite(data, 1, size, f) == size;
-            fclose(f);
-            return ok;
+            return WriteFile(path, data, size);
         }
 
         bool WriteV2(const AssetID id, const MaterialData& data) const {
@@ -240,20 +255,14 @@ TEST_SUITE("Materials v2 - cooked") {
         TestFiles::ScratchDir dir("material_v2_cook");
         const std::string     source = dir.root + "/all.noxmat";
         const std::string     text   = WriteMaterialSource(Everything());
-        FILE*                 f      = nullptr;
-        REQUIRE(fopen_s(&f, source.c_str(), "wb") == 0);
-        fwrite(text.data(), 1, text.size(), f);
-        fclose(f);
+        REQUIRE(WriteFile(source.c_str(), text.data(), text.size()));
 
         const AssetID     id     = AssetID::Generate();
         const std::string cooked = dir.root + "/all.noxmtl";
         REQUIRE(CookMaterial(source.c_str(), id, cooked.c_str()));
 
         NoxMatFile file{};
-        REQUIRE(fopen_s(&f, cooked.c_str(), "rb") == 0);
-        REQUIRE(fread(&file, sizeof(file), 1, f) == 1);
-        CHECK(fgetc(f) == EOF);
-        fclose(f);
+        REQUIRE(ReadExactlyOneRecord(cooked.c_str(), file));
 
         CHECK(file.version == 2);
         CHECK(file.id == id);

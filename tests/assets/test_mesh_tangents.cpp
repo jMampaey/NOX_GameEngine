@@ -66,6 +66,19 @@ bool WriteText(const std::string& path, const char* text) {
     return ok;
 }
 
+// Reads a cooked mesh's header and vertices; false if the file can't be read
+bool ReadCookedMesh(const std::string& path, NoxMeshHeader& header, std::vector<Vertex>& vertices) {
+    FILE* f = nullptr;
+    if (fopen_s(&f, path.c_str(), "rb") != 0 || !f) return false;
+    bool ok = fread(&header, sizeof(header), 1, f) == 1;
+    if (ok) {
+        vertices.resize(header.vertexCount);
+        ok = fread(vertices.data(), sizeof(Vertex), vertices.size(), f) == vertices.size();
+    }
+    fclose(f);
+    return ok;
+}
+
 struct ScratchDir {
     fs::path root;
     explicit ScratchDir(const char* name) : root(name) {
@@ -228,13 +241,9 @@ TEST_SUITE("Mesh tangents - cook and load") {
         const AssetID id = AssetID::Generate();
         REQUIRE(CookMesh((dir / "quad.obj").c_str(), id, (dir / "quad.noxmesh").c_str()));
 
-        NoxMeshHeader header{};
-        FILE*         f = nullptr;
-        REQUIRE(fopen_s(&f, (dir / "quad.noxmesh").c_str(), "rb") == 0);
-        REQUIRE(fread(&header, sizeof(header), 1, f) == 1);
-        std::vector<Vertex> vertices(header.vertexCount);
-        REQUIRE(fread(vertices.data(), sizeof(Vertex), vertices.size(), f) == vertices.size());
-        fclose(f);
+        NoxMeshHeader       header{};
+        std::vector<Vertex> vertices;
+        REQUIRE(ReadCookedMesh(dir / "quad.noxmesh", header, vertices));
 
         CHECK(header.version == NOX_MESH_VERSION);
         CHECK(header.vertexCount == 4);

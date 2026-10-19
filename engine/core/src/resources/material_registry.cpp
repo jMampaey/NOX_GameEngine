@@ -11,7 +11,7 @@
 uint32_t MaterialDataPool::Add(const MaterialData& data) {
     for (uint32_t slot = 0; slot < kSlots; ++slot) {
         if (m_used[slot]) continue;
-        m_used[slot] = true;
+        m_used[slot] = 1;
         m_data[slot] = data;
         return slot;
     }
@@ -20,16 +20,16 @@ uint32_t MaterialDataPool::Add(const MaterialData& data) {
 
 void MaterialDataPool::Remove(const uint32_t slot) {
     if (slot >= kSlots) return;
-    m_used[slot] = false;
+    m_used[slot] = 0;
     m_data[slot] = {};
 }
 
 const MaterialData* MaterialDataPool::Get(const uint32_t slot) const {
-    return slot < kSlots && m_used[slot] ? &m_data[slot] : nullptr;
+    return slot < kSlots && m_used[slot] != 0 ? &m_data[slot] : nullptr;
 }
 
 bool MaterialDataPool::Set(const uint32_t slot, const MaterialData& data) {
-    if (slot >= kSlots || !m_used[slot]) return false;
+    if (slot >= kSlots || m_used[slot] == 0) return false;
     m_data[slot] = data;
     return true;
 }

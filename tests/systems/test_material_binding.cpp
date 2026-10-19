@@ -20,6 +20,15 @@
 
 namespace {
 
+    // Writes bytes to a file; false if it can't be opened or written
+    bool WriteFile(const char* path, const void* data, const size_t size) {
+        FILE* f = nullptr;
+        if (fopen_s(&f, path, "wb") != 0 || !f) return false;
+        const bool ok = fwrite(data, 1, size, f) == size;
+        fclose(f);
+        return ok;
+    }
+
     struct World {
         TestFiles::ScratchDir dir{"material_binding"};
         SceneManager          scene;
@@ -55,10 +64,7 @@ namespace {
             file.version = NOX_MAT_VERSION;
             file.id      = id;
             MaterialToCooked(data, file);
-            FILE* f = nullptr;
-            REQUIRE(fopen_s(&f, path, "wb") == 0);
-            fwrite(&file, sizeof(file), 1, f);
-            fclose(f);
+            REQUIRE(WriteFile(path, &file, sizeof(file)));
             REQUIRE(materials.Load(id));
             return id;
         }

@@ -36,6 +36,10 @@ inline void MaterialTextures(const MaterialData& data, AssetID (&out)[MATERIAL_T
 ///
 /// One slot more than the registry's capacity: a hot reload loads the new
 /// version before it frees the old one, so for a moment both exist.
+///
+/// The slots are allocated once, on the heap, when the pool is constructed:
+/// with the PBR fields they are about 31 KB, and a registry often lives on the
+/// stack (EngineHost in a host's main, tests).
 class MaterialDataPool {
 public:
     static constexpr uint32_t kInvalid = UINT32_MAX;                     ///< The invalid slot.
@@ -76,9 +80,10 @@ public:
     void NoteTextures(const MaterialData& data);
 
 private:
-    MaterialData         m_data[kSlots] = {};
-    bool                 m_used[kSlots] = {};
-    std::vector<AssetID> m_loadedTextures;
+    // Sized once, never resized: pointers from Get() stay valid until the slot changes
+    std::vector<MaterialData> m_data = std::vector<MaterialData>(kSlots);
+    std::vector<uint8_t>      m_used = std::vector<uint8_t>(kSlots, 0);
+    std::vector<AssetID>      m_loadedTextures;
 };
 
 /// ResourceRegistry traits for materials. The "handle" is a MaterialDataPool slot.
@@ -213,6 +218,6 @@ public:
     [[nodiscard]] uint32_t Count() const { return m_registry.Count(); }
 
 private:
-    MaterialDataPool                                m_pool;
+    MaterialDataPool                          m_pool;
     ResourceRegistry<AssetID, MaterialTraits> m_registry;
 };
