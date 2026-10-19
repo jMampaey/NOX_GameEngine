@@ -16,6 +16,7 @@
 
 using nox::render::ApplyLighting;
 using nox::render::Brdf;
+using nox::render::BrdfSurface;
 using nox::render::BuildPointLights;
 using nox::render::DrawConstants;
 using nox::render::FrameConstants;
@@ -25,6 +26,7 @@ using nox::render::kMaxPointLightsPerView;
 using nox::render::MakeDrawConstants;
 using nox::render::MakeFrameConstants;
 using nox::render::PackedSrgbToLinear;
+using nox::render::PerturbNormal;
 using nox::render::PointLightFalloff;
 
 namespace {
@@ -338,7 +340,7 @@ TEST_SUITE("GpuConstants - lighting") {
     }
 }
 
-// ── Lighting math: the CPU copy of lighting_common.hlsl ────────────────────
+// ── Lighting math: the CPU copy of lighting_common.hlsl (PBR step 4: GGX) ──
 
 TEST_SUITE("Lighting math") {
 
@@ -373,34 +375,107 @@ TEST_SUITE("Lighting math") {
         CHECK(PointLightFalloff(-1.f, 10.f) == 1.f); // treated as at the light
     }
 
-    TEST_CASE("Brdf: head-on light gives albedo plus the full highlight") {
+    TEST_CASE("Brdf: a rough white dielectric lit head-on reflects about all of the light") {
+        // Diffuse 1 * (1 - 0.04) plus GGX at alpha 1: D = 1/pi, V = 1/4, F = 0.04,
+        // times pi: 0.01. Energy is conserved: 0.97, not more than 1.
         const vec3 up = {0.f, 1.f, 0.f};
-        const vec3 r  = Brdf(up, up, up, {0.5f, 0.25f, 0.f});
-        CHECK(Near(r, {0.5f + nox::render::kSpecularStrength, 0.25f + nox::render::kSpecularStrength,
-                       nox::render::kSpecularStrength}));
+        const vec3 r  = Brdf(up, up, up, {{1.f, 1.f, 1.f}, 0.f, 1.f});
+        CHECK(Near(r, {0.97f, 0.97f, 0.97f}));
     }
 
     TEST_CASE("Brdf: light from behind the surface or at grazing angle adds nothing") {
-        const vec3 up = {0.f, 1.f, 0.f};
-        const vec3 behind = Brdf(up, up, {0.f, -1.f, 0.f}, {1.f, 1.f, 1.f});
-        CHECK(Near(behind, {0.f, 0.f, 0.f}));
-        const vec3 grazing = Brdf(up, up, {1.f, 0.f, 0.f}, {1.f, 1.f, 1.f});
-        CHECK(Near(grazing, {0.f, 0.f, 0.f}));
+        const vec3        up   = {0.f, 1.f, 0.f};
+        const BrdfSurface surf = {{1.f, 1.f, 1.f}, 0.f, 0.5f};
+        CHECK(Near(Brdf(up, up, {0.f, -1.f, 0.f}, surf), {0.f, 0.f, 0.f}));
+        CHECK(Near(Brdf(up, up, {1.f, 0.f, 0.f}, surf), {0.f, 0.f, 0.f}));
     }
 
-    TEST_CASE("Brdf: diffuse follows N.L (Lambert)") {
+    TEST_CASE("Brdf: a metal has no diffuse and reflects in its own colour") {
+        // Head-on, F = F0 = albedo: the green and blue channels get nothing
+        const vec3 up = {0.f, 1.f, 0.f};
+        const vec3 r  = Brdf(up, up, up, {{1.f, 0.f, 0.f}, 1.f, 0.5f});
+        CHECK(r.x == doctest::Approx(nox::render::DistributionGgx(1.f, 0.25f) * 0.25f * nox::render::kPi));
+        CHECK(r.y == 0.f);
+        CHECK(r.z == 0.f);
+    }
+
+    TEST_CASE("Brdf: a dielectric's highlight is white whatever its colour") {
+        // Two albedos: the difference between them is the diffuse term only
         const vec3  up = {0.f, 1.f, 0.f};
-        const float s  = std::sqrt(0.5f);
-        // Camera far from the reflection, so the highlight is negligible
-        const vec3 r = Brdf(up, {0.f, 0.f, 1.f}, {s, s, 0.f}, {1.f, 1.f, 1.f});
-        CHECK(r.x == doctest::Approx(s).epsilon(1e-3));
+        const vec3  black = Brdf(up, up, up, {{0.f, 0.f, 0.f}, 0.f, 0.5f});
+        CHECK(black.x > 0.f);
+        CHECK(black.x == doctest::Approx(black.y));
+        CHECK(black.x == doctest::Approx(black.z));
+        const vec3 red = Brdf(up, up, up, {{1.f, 0.f, 0.f}, 0.f, 0.5f});
+        CHECK(red.y == doctest::Approx(black.y));
+        CHECK(red.x == doctest::Approx(black.x + (1.f - nox::render::kDielectricF0)));
     }
 
-    TEST_CASE("Brdf: camera opposite the light gives no NaN") {
+    TEST_CASE("Brdf: smoother surfaces have a brighter, tighter highlight") {
+        const vec3        up     = {0.f, 1.f, 0.f};
+        const BrdfSurface smooth = {{0.f, 0.f, 0.f}, 0.f, 0.2f};
+        const BrdfSurface rough  = {{0.f, 0.f, 0.f}, 0.f, 0.8f};
+        CHECK(Brdf(up, up, up, smooth).x > Brdf(up, up, up, rough).x * 10.f); // at the reflection
+
+        const float s = std::sqrt(0.5f); // camera far from the reflection
+        CHECK(Brdf(up, {0.f, 0.f, 1.f}, {s, s, 0.f}, smooth).x < Brdf(up, {0.f, 0.f, 1.f}, {s, s, 0.f}, rough).x);
+    }
+
+    TEST_CASE("Brdf: Fresnel - a dielectric reflects more at grazing angles") {
+        const vec3        up   = {0.f, 1.f, 0.f};
+        const BrdfSurface surf = {{0.f, 0.f, 0.f}, 0.f, 0.5f};
+        const float       c = std::cos(1.4f), s = std::sin(1.4f); // 80 degrees from the normal
+        const vec3 grazing = Brdf(up, {s, c, 0.f}, {-s, c, 0.f}, surf);
+        const vec3 headOn  = Brdf(up, up, up, surf);
+        CHECK(grazing.x > headOn.x * 10.f);
+    }
+
+    TEST_CASE("Brdf: factors out of range are clamped, roughness 0 stays finite") {
         const vec3 up = {0.f, 1.f, 0.f};
-        const vec3 r  = Brdf(up, {0.f, -1.f, 0.f}, up, {1.f, 1.f, 1.f});
+        CHECK(Near(Brdf(up, up, up, {{0.5f, 0.5f, 0.5f}, 5.f, 0.5f}), Brdf(up, up, up, {{0.5f, 0.5f, 0.5f}, 1.f, 0.5f})));
+        CHECK(Near(Brdf(up, up, up, {{0.5f, 0.5f, 0.5f}, 0.f, 0.f}),
+                   Brdf(up, up, up, {{0.5f, 0.5f, 0.5f}, 0.f, nox::render::kMinRoughness})));
+        const vec3 mirror = Brdf(up, up, up, {{1.f, 1.f, 1.f}, 0.f, 0.f});
+        CHECK(std::isfinite(mirror.x));
+    }
+
+    TEST_CASE("Brdf: camera opposite the light gives no NaN and no highlight") {
+        const vec3 up = {0.f, 1.f, 0.f};
+        const vec3 r  = Brdf(up, {0.f, -1.f, 0.f}, up, {{1.f, 1.f, 1.f}, 0.f, 0.f});
         CHECK(r.x == r.x);
-        CHECK(Near(r, {1.f, 1.f, 1.f}));
+        CHECK(std::isfinite(r.x));
+        CHECK(r.x <= 1.f);
+    }
+
+    TEST_CASE("Normal map: a flat sample, or strength 0, keeps the normal") {
+        const vec3 up = {0.f, 1.f, 0.f};
+        CHECK(Near(PerturbNormal(up, {1.f, 0.f, 0.f}, 1.f, {0.5f, 0.5f, 1.f}, 1.f), up));
+        CHECK(Near(PerturbNormal(up, {1.f, 0.f, 0.f}, 1.f, {1.f, 1.f, 0.5f}, 0.f), up));
+    }
+
+    TEST_CASE("Normal map: X follows the tangent, Y the bitangent and its sign") {
+        const vec3 up = {0.f, 1.f, 0.f};
+        const vec3 t  = {1.f, 0.f, 0.f};
+        // Fully tilted along +X of the map: the tangent
+        CHECK(Near(PerturbNormal(up, t, 1.f, {1.f, 0.5f, 0.5f}, 1.f), t));
+        // +Y of the map: the bitangent, cross(n, t) * sign
+        const vec3 b = PerturbNormal(up, t, 1.f, {0.5f, 1.f, 0.5f}, 1.f);
+        CHECK(Near(b, {0.f, 0.f, -1.f}));
+        CHECK(Near(PerturbNormal(up, t, -1.f, {0.5f, 1.f, 0.5f}, 1.f), {0.f, 0.f, 1.f})); // mirrored UVs
+    }
+
+    TEST_CASE("Normal map: the tangent is made perpendicular, the result is unit length") {
+        const vec3 up = {0.f, 1.f, 0.f};
+        // Tilted, too long tangent: same result as the clean one
+        CHECK(Near(PerturbNormal(up, {3.f, 1.f, 0.f}, 1.f, {1.f, 0.5f, 0.5f}, 1.f), {1.f, 0.f, 0.f}));
+        const vec3 n = PerturbNormal(up, {1.f, 0.f, 0.f}, 1.f, {0.8f, 0.3f, 0.9f}, 3.f);
+        CHECK(std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z) == doctest::Approx(1.f));
+    }
+
+    TEST_CASE("Normal map: a tangent along the normal or zero falls back to the normal") {
+        const vec3 up = {0.f, 1.f, 0.f};
+        CHECK(Near(PerturbNormal(up, {0.f, 2.f, 0.f}, 1.f, {1.f, 0.5f, 0.5f}, 1.f), up));
+        CHECK(Near(PerturbNormal(up, {0.f, 0.f, 0.f}, 1.f, {1.f, 0.5f, 0.5f}, 1.f), up));
     }
 
     TEST_CASE("Hemisphere ambient: sky up, ground down, half-way at the horizon") {

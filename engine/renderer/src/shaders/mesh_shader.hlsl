@@ -12,9 +12,10 @@
 // The constant buffers and the light list live in the renderer's per-frame
 // upload ring. Their layout must match gpu_constants.hpp field for field.
 //
-// PBR step 3b: every material slot and factor is bound, but only the base
-// colour is used yet, so the image is the same as before. GGX shading,
-// normal mapping, occlusion and emission arrive in step 4.
+// PBR step 4: metallic-roughness GGX shading (lighting_common.hlsl),
+// tangent-space normal maps, occlusion on the ambient term, emission.
+// Ambient is still diffuse only (hemisphere), so metals are dark where no
+// light hits them directly; ambient specular is PBR step 5.
 //
 // Output is LINEAR scene colour into the view's HDR target; the tonemap pass
 // (tonemap.hlsl) turns it into display colour. Every colour input is authored
@@ -26,8 +27,13 @@
 // point lights (light_culling.hpp), hemisphere ambient. The maths is in
 // lighting_common.hlsl.
 //
+// Texture channels (glTF): metallic-roughness - roughness G, metallic B;
+// occlusion - R (so one ORM texture can fill both slots); normal map -
+// tangent space, +Y.
+//
 // Debug view modes (gViewMode, set per view): 0 Lit, 1 Unlit (albedo),
-// 2 Lighting only (albedo = white), 3 Normals (n * 0.5 + 0.5). Unlit and
+// 2 Lighting only (albedo = white), 3 Normals (the shading normal, normal
+// map included, n * 0.5 + 0.5). Unlit and
 // Normals skip the tonemap's exposure and ACES, so they are written here in
 // linear form of the exact colour the pass will sRGB-encode back.
 
@@ -94,7 +100,7 @@ struct VSIn {
     float3 normal  : NORMAL;
     float2 uv      : TEXCOORD0;
     float4 colour  : COLOR;      // R8G8B8A8_UNORM unpacked to float4 by D3D
-    float4 tangent : TANGENT;    // xyz along +U, w handedness; read from step 4 on
+    float4 tangent : TANGENT;    // xyz along +U, w handedness (bitangent sign)
 };
 
 struct VSOut {
@@ -103,6 +109,7 @@ struct VSOut {
     float3 normal   : NORMAL;   // world space, not normalised (interpolated)
     float2 uv       : TEXCOORD0;
     float4 col      : COLOR;    // linear vertex colour
+    float4 tangent  : TANGENT;  // xyz world space (not normalised), w bitangent sign
 };
 
 // RGBA8 packed (R in the low byte) to float4, rgb still sRGB
@@ -119,6 +126,12 @@ VSOut VSMain(VSIn v) {
     o.normal   = mul(v.normal, (float3x3)gNormalMat);
     o.uv       = v.uv;
     o.col      = float4(SrgbToLinear(v.colour.rgb), v.colour.a);
+
+    // Tangents follow the surface, so the world matrix itself (not the
+    // inverse-transpose). A mirroring transform flips the bitangent.
+    const float3x3 world3 = (float3x3)gWorld;
+    const float    mirror = determinant(world3) < 0.0 ? -1.0 : 1.0;
+    o.tangent             = float4(mul(v.tangent.xyz, world3), (v.tangent.w < 0.0 ? -1.0 : 1.0) * mirror);
     return o;
 }
 
@@ -131,20 +144,35 @@ float4 PSMain(VSOut v) : SV_TARGET {
     const float4 texSample = gBaseColorTex.Sample(gSampler, v.uv);
     float4       albedo    = texSample * v.col * tint;
 
+    // Metallic (B) and roughness (G), each times its factor
+    const float4 mr = gMetallicRoughnessTex.Sample(gSampler, v.uv);
+    BrdfSurface  surface;
+    surface.metallic  = saturate(gMetallic * mr.b);
+    surface.roughness = saturate(gRoughness * mr.g);
+
     // A degenerate normal (zero-area or bad data) gets the ambient only
     const float  nLenSq = dot(v.normal, v.normal);
-    const float3 n      = nLenSq > 1e-12 ? v.normal * rsqrt(nLenSq) : float3(0.0, 1.0, 0.0);
+    const float3 nGeom  = nLenSq > 1e-12 ? v.normal * rsqrt(nLenSq) : float3(0.0, 1.0, 0.0);
+
+    // Normal map; the default texture is flat, so no branch on "has one"
+    const float3 nSample = gNormalTex.Sample(gSampler, v.uv).rgb;
+    const float3 n       = PerturbNormal(nGeom, v.tangent.xyz, v.tangent.w, nSample, gNormalStrength);
 
     if (gViewMode == 1) return albedo;                                     // Unlit
     if (gViewMode == 3) return float4(SrgbToLinear(n * 0.5 + 0.5), 1.0);   // Normals
     if (gViewMode == 2) albedo.rgb = float3(1.0, 1.0, 1.0);                // Lighting only
-    const float3 toEye  = gCameraPos - v.worldPos;
-    const float3 view   = toEye * rsqrt(max(dot(toEye, toEye), 1e-12));
+    surface.albedo = albedo.rgb;
 
-    float3 lit = HemisphereAmbient(n, gAmbientSky, gAmbientGround) * albedo.rgb;
+    const float3 toEye = gCameraPos - v.worldPos;
+    const float3 view  = toEye * rsqrt(max(dot(toEye, toEye), 1e-12));
+
+    // Ambient: diffuse only (metals get none until PBR step 5), darkened by occlusion
+    const float occlusion = lerp(1.0, gOcclusionTex.Sample(gSampler, v.uv).r, saturate(gOcclusionStrength));
+    float3 lit = HemisphereAmbient(n, gAmbientSky, gAmbientGround) * surface.albedo * (1.0 - surface.metallic) *
+                 occlusion;
 
     // Directional light (colour 0 when the scene has none)
-    lit += Brdf(n, view, gLightDir, albedo.rgb) * gLightColor;
+    lit += Brdf(n, view, gLightDir, surface) * gLightColor;
 
     // Point lights, culled and capped on the CPU
     [loop] for (uint i = 0; i < gPointLightCount; ++i) {
@@ -155,7 +183,13 @@ float4 PSMain(VSOut v) : SV_TARGET {
 
         const float  dist = sqrt(distSq);
         const float3 l    = dist > 1e-6 ? toLight / dist : n;
-        lit += Brdf(n, view, l, albedo.rgb) * light.color * PointLightFalloff(dist, light.range);
+        lit += Brdf(n, view, l, surface) * light.color * PointLightFalloff(dist, light.range);
+    }
+
+    // Emission: not lit, not occluded. Skipped in Lighting only.
+    if (gViewMode != 2 && gEmissiveIntensity > 0.0) {
+        const float3 emissive = SrgbToLinear(UnpackRgba8(gEmissivePacked).rgb);
+        lit += gEmissiveTex.Sample(gSampler, v.uv).rgb * emissive * gEmissiveIntensity;
     }
 
     return float4(lit, albedo.a);
