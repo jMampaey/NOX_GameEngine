@@ -40,6 +40,9 @@
     },
     {
       "name": "mikktspace"
+    },
+    {
+      "name": "cgltf"
     }
   ]
 }

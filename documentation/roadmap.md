@@ -20,24 +20,36 @@ Rules for everything on this list:
 
 ---
 
-## Next up
+## Next up: first release (v0.1.0)
+
+The goal of v0.1.0 is one claim, backed by a playable demo and an article:
+**a DLL-based engine with a real editor, built for a hack & slash.** The editor side
+already supports it; what's missing is what the demo and the article's screenshots show:
+real content (glTF), a character that animates, shadows, a sky, and one attack that hits.
 
 | | What | Needs first |
 |---|---|---|
-| 1 | [HDR environment maps and sky](#hdr-environment-maps-and-sky) | — |
-| 2 | [Material editor (Unreal-style)](#material-editor-unreal-style) | — |
-| 3 | [glTF import](#gltf-import) | — |
-| 4 | [Skeletal animation](#skeletal-animation) | glTF import |
-| — | [Prefabs](#prefabs) | — (slot in when needed) |
-| — | [Depth prepass](#depth-prepass) | — (slot in when needed; before Shadows or SSAO) |
-| — | [Shadows](#shadows) | — (slot in when needed) |
+| 1 | [glTF import](#gltf-import) | — |
+| 2 | [Depth prepass](#depth-prepass) | — |
+| 3 | [Shadows](#shadows) | Depth prepass |
+| 4 | [Skeletal animation](#skeletal-animation) (release scope only) | glTF import |
+| 5 | [HDR environment maps and sky](#hdr-environment-maps-and-sky) | — |
+| 6 | [Physics triggers and a first attack](#physics-triggers-and-a-first-attack) | Skeletal animation (notifies, sockets) |
+| 7 | [Stats overlay in nox_game.exe](#stats-overlay-in-nox_gameexe) | — |
+| 8 | [Demo scene](#demo-scene) | 1–7 |
+| 9 | [Release v0.1.0](#release-v010) | Demo scene |
 
 **Why this order:**
-- **HDR maps first:** PBR is done ([Materials](engine_design.md#materials-pbr)), and its split-sum ambient is in place; only the environment term changes. Rough metals are the visible gap today (the hemisphere is a poor environment for them), and the material editor's preview then has a real environment to show.
-- **The material editor next**, built around the PBR parameter set that now exists.
-- **glTF before animation:** animation needs a source format with skins and clips; OBJ has neither. glTF's material model is the engine's, so materials map 1:1.
+- **glTF first:** it unblocks animation and gives the demo real content. OBJ has no skins or clips, and glTF's material model is the engine's, so materials map 1:1.
+- **Depth prepass → Shadows next:** shadows are the biggest visual gain per hour (objects stop floating, depth reads clearly in combat) and reuse the depth-only pipeline. This line can run in parallel with the animation line.
+- **Skeletal animation** turns the demo from a tech test into a game. Only its release scope is needed for v0.1.0 (see the item).
+- **HDR sky** finishes the look of every screenshot; rough metals stop looking too dark.
+- **Triggers + attack** prove "built for hack & slash"; the **stats overlay** gives the article real numbers.
+- **Demo scene** last among features: building it surfaces the bugs that actually matter, and those are fixed before the release.
 
-The rendering line (HDR maps → Material editor) and the animation line (glTF → Skeletal animation) don't depend on each other. Prefabs and Shadows can slot in wherever they become the bottleneck.
+**Cut line if v0.1.0 needs to ship sooner:** drop 5 (HDR sky) and 7 (stats overlay). glTF, shadows, animation and the demo are never cut.
+
+The rendering line (Depth prepass → Shadows → HDR sky) and the animation line (glTF → Skeletal animation → Triggers) don't depend on each other.
 
 ---
 
@@ -53,76 +65,30 @@ Pick these up between larger items, or fold them into the item noted.
 
 ---
 
-## HDR environment maps and sky
-
-**Goal:** real image-based lighting and a visible sky from one HDR image, replacing the hemisphere ambient where a scene has one.
-
-**Design questions to settle:** an Environment asset (`.hdr` source via stb_image, cooked to a cubemap: prefiltered specular mips + irradiance as SH9 or a small cube); a BRDF LUT (generated once, or keep `EnvBrdfApprox`); `nox.Environment` gains an environment-map field (none = the hemisphere, as now); the skybox pass drawn behind the scene; cook-time cost and cache. `AmbientLighting` (`lighting_common.hlsl`) is the one function that changes: the hemisphere lookups become cubemap samples.
-
-**Done when:** a metal sphere in `pbr_validation.noxscene` reflects the sky image at every roughness, rough metals are no longer darker than the glTF sample viewer's, the sky shows behind the scene in both views and `nox_game.exe`, and scenes without an environment map look as they did.
-
----
-
-## Material editor (Unreal-style)
-
-**Goal:** the Materials panel becomes a material editor in the spirit of Unreal's Material Instance editor (without the node graph): a live preview viewport on one side, grouped parameter details on the other, a toolbar with Save / Revert / Browse.
-
-**Features to design:**
-- **Preview viewport** — its own render view, preview mesh selector (sphere, cube, plane, cylinder, or any mesh asset), orbit camera, preview light / environment toggle, background options.
-- **Details panel** — the parameter groups exist (Base Colour, Surface, Normal, Occlusion, Emission, Alpha); add texture slot **thumbnails** and a reset-to-default arrow per parameter that differs from default (Unreal's yellow arrow).
-- **Material instances (consider):** a `.noxmat` can name a *parent* material and override only some parameters — Unreal's Material / Material Instance split. Changing the parent updates every child. Decide whether this belongs here or later.
-- **Rendered thumbnails** for materials (and meshes, textures) in the Content Browser — the preview renderer from this item, rendered into a small atlas and cached in `.nox/thumbnails/`. A tile shows its thumbnail when one exists and the `EditorIcons` glyph otherwise.
-- Several material editor windows open at once (one per material, as in Unreal), each with its own dirty `*`.
-- All edits through `EditorCommands`; the material dirty-tracking and save rules stay as they are.
-
-**Done when:** opening a material shows a lit, rotatable preview that updates live while dragging any parameter, and Content Browser tiles show rendered thumbnails.
-
----
-
 ## glTF import
 
-**Goal:** import `.gltf` / `.glb` alongside `.obj`. OBJ has no skeletons, skins, animations or PBR materials, so skeletal animation needs a richer source format; glTF is the open standard, exported by Blender and most DCC tools, and its material model *is* the engine's ([Materials](engine_design.md#materials-pbr)).
+**Goal:** import `.gltf` / `.glb` alongside `.obj`: static meshes with submeshes, correct tangents and optional PBR materials. OBJ has no skeletons, skins, animations or PBR materials, so skeletal animation needs a richer source format; glTF is the open standard, exported by Blender and most DCC tools, and its material model *is* the engine's ([Materials](engine_design.md#materials-pbr)). Skins and clips are out of scope here (the parser skips them), but the format leaves room for them.
 
-**Design questions to settle:**
-- Parser: a small, permissively licensed glTF loader from vcpkg (e.g. cgltf) inside `engine.cooker.objects`, like stb.
-- **One source file, several assets.** A `.glb` can hold meshes, materials, textures, a skeleton and animation clips. The current model is one source → one UUID. Options: sub-asset UUIDs stored in the source's `.meta` (Unity's approach), or import into separate source files. Decide early — it affects the scanner, database, Content Browser (expandable tiles), `.meta` format and `--package`.
-- Import settings in `.meta`: scale, up-axis, which parts to import, material generation (create `.noxmat` files or not).
-- Tangents: use the file's when present, else MikkTSpace in the cooker as for OBJ.
-- Static meshes first (multiple primitives → submeshes), then materials, then (with skeletal animation) skins and clips.
+**Decisions (agreed):**
+- **D1 — Parser: cgltf** (vcpkg, MIT, single C header, no dependencies) inside `engine.cooker.objects`, like stb. It is wrapped behind an importer-neutral intermediate (`ImportedScene`: primitives in engine space, materials, images), so another backend can be added later for other formats (FBX: ufbx or assimp) without touching the cook, scanner or `.meta` code.
+- **D2 — Hybrid sub-assets.** Meshes (later skeletons and clips) are **sub-assets** listed in the source's `.meta` (`subAssets: [{ key, uuid, type }]`, key `mesh:<name>`, falling back to `mesh#<index>`). Materials are **generated as real `.noxmat` files** next to the source, so the Materials panel edits them; an existing `.noxmat` is never overwritten. Textures referenced by URI are the `.png`s already in the tree; textures embedded in a `.glb` are extracted to `<name>_textures/*.png`. The asset watcher stays the only writer.
+- **D3 — `.noxmesh` v5 with submeshes:** a submesh table (index offset, index count, default material `AssetID`). Each submesh is drawn on its own; an entity's `nox.Material` overrides every submesh, otherwise each uses its default. OBJ cooks to one submesh without a default material, so existing scenes look the same. Per-slot overrides wait for the Material editor or Prefabs.
+- **D4 — Convert to engine space.** glTF is right-handed, +Y up, metres, counter-clockwise front faces, UV origin top-left. The engine's world space is also right-handed with CCW front faces (as for OBJ), so positions, normals and winding are taken **as-is**. **No V flip**: glTF already uses D3D's UV convention (the opposite of OBJ). Both are tested explicitly, so a future change to the engine's convention fails a test instead of mirroring imports.
+- **D5 — Node transforms:** bake the world transform of the first node that instances a mesh (Blender object transforms come through); a mesh no node uses keeps identity. Importing the node hierarchy as entities waits for Prefabs.
+- **D6 — Material mapping:** baseColor → base colour; metallicRoughness (G roughness, B metallic) → same layout, no repack; normal + scale → normal map / strength; occlusion (R) + strength; emissive + `KHR_materials_emissive_strength` → emissive / intensity; alphaMode MASK + cutoff → alpha mask; BLEND → opaque with a warning until blended materials exist. Texture `.meta` **usage** is set from the slot (normal → Normal, MR / occlusion → Data, base colour / emissive → Color); packed ORM textures just work.
+- **D7 — Import settings in `.meta`:** `scale` (1), `importMaterials` (on), `tangents` (auto: the file's when every primitive has them, else MikkTSpace; or always regenerate). No up-axis setting (glTF is always Y-up).
+- **D8 — Re-import:** the cook unit is the source; one cook writes every sub-asset's `<uuid>.noxmesh`, and the source needs a cook if any of them is stale. Keys keep their UUIDs; new keys get new UUIDs; a vanished key is reported Removed and its cooked file stays until *Clean Orphaned Files*.
 
-**Done when:** a `.glb` dropped into the Content Browser produces a mesh with correct tangents and, optionally, PBR materials that look like they do in Blender.
+**Steps:**
+1. **Parser:** cgltf via vcpkg; `gltf_parser.{hpp,cpp}` producing an `ImportedScene`. Tests build small glTF files in memory (JSON + base64 buffer), no data files.
+2. **Multi-asset sources:** `.meta` `subAssets` (v1 files still read), scanner / table with several records per `sourcePath`. Tests: UUIDs kept, keys added / removed, move.
+3. **`.noxmesh` v5** with submeshes, drawn per submesh; OBJ cooks to one submesh. Tests: round-trip, existing scenes render identically.
+4. **Cook glTF meshes:** scale and baked node transforms (normals with the inverse transpose; winding reversed for a mirroring transform), file tangents vs MikkTSpace (checked against NormalTangentMirrorTest). Tests mirror `test_obj_handedness` and `test_winding`.
+5. **Materials and textures:** extract embedded images, set texture usage, generate `.noxmat` (never overwrite), fill submesh default materials.
+6. **Editor:** a `.glb` tile in the Content Browser expands to its meshes; dragging a single-mesh file places that mesh, a multi-mesh file expands; import settings edited where texture usage is edited today.
+7. **Validation:** Khronos samples (BoxTextured, DamagedHelmet, NormalTangentMirrorTest, AlphaBlendModeTest) side by side with the glTF Sample Viewer; packaged `nox_game.exe` check.
 
----
-
-## Skeletal animation
-
-**Goal:** animated characters: skinned meshes, animation clips, playback and blending, driven by gameplay.
-
-**Design questions to settle:**
-- **Asset types:** `Skeleton` (joint hierarchy, inverse bind poses), skinned `Mesh` (joint indices + weights per vertex, format bump), `AnimationClip` (per-joint T/R/S keys, sampled or keyframed). Cooked binary formats like `.noxmesh`.
-- **Runtime:** sampling (lerp positions/scales, slerp/nlerp rotations), local → model-space pose, skinning matrices; **GPU skinning** in the vertex shader from a per-draw joint-matrix structured buffer (a compute pre-skin pass is the alternative when several passes reuse the result — shadows, outline).
-- **Components:** `nox.SkinnedMesh` (mesh, skeleton), `nox.Animator` (current clip, time, speed, loop). Animation update runs before rendering; skinned bounds for picking/culling.
-- **Blending:** crossfades between clips first; then a 1D blend space for locomotion (idle → walk → run by speed from the character controller). A full state machine and animation graph come later.
-- **Hack-and-slash needs:** animation events / notifies at frame times (hit windows, footsteps, VFX) delivered to game code; root motion for attacks (decide: extract on import, apply through the character controller). Attaching an entity to a joint (weapon in hand) — socket transforms.
-- **Editor:** play / scrub a clip on the selected entity in Edit mode, show the skeleton with debug draw, an animation preview in the Content Browser (reuses the material editor's preview viewport).
-- Hot reload of game code mustn't reset animation state (animation state lives in components, so the hot-reload component snapshot already covers it).
-
-**Done when:** the [character](engine_design.md#character-controller-noxcharactercontroller) is a skinned glTF model that blends idle/walk/run with speed and plays an attack clip whose hit frame fires an event in `game.dll`, and a sword entity follows the hand joint.
-
----
-
-## Prefabs
-
-**Goal:** reusable entity templates (`.noxprefab` assets) — essential for a hack-and-slash with many enemy types and pickups. Placed instances keep a link to the prefab; edits to the prefab propagate; per-instance overrides are kept.
-
-**Design questions to settle:**
-- **Entity UUIDs** already exist ([Entities](engine_design.md#entities)); prefab entities use them to match instance overrides to the prefab.
-- Override storage: per-field diffs by reflected field name.
-- Nested prefabs: later, but don't design them out.
-- Spawning from `game.dll` at runtime (`scene->Instantiate(prefabId, transform)`) — enemies, projectiles. Must work in `nox_game.exe`.
-- Content Browser: drag an entity from the Scene Tree into the browser to create a prefab.
-
-**Done when:** an enemy prefab placed five times updates all five when its health changes in the prefab, except the one with an override, and `game.dll` spawns instances at runtime.
+**Done when:** a `.glb` dropped into the Content Browser gives a mesh with correct tangents and PBR materials that match Blender and the Sample Viewer, and re-importing keeps its UUIDs and your material edits.
 
 ---
 
@@ -146,9 +112,137 @@ Pick these up between larger items, or fold them into the item noted.
 
 **Goal:** shadows from the directional light (and later point lights), which matter a lot for reading depth in third-person combat.
 
+**Release scope (v0.1.0):** the directional light only — a single shadow map fitted to the camera frustum, or CSM if that one isn't stable enough — with PCF, bias / normal offset, and skinned and alpha-masked casters. Point-light shadows come after the release.
+
 **Design questions to settle:** single shadow map fitted to the camera frustum first, then cascaded shadow maps (CSM) with stable cascades (no shimmering); PCF filtering; depth bias / normal offset; point-light shadows (cube maps) only for a few lights; shadow settings in project settings; skinned meshes cast shadows (skinning reused in the shadow pass); alpha-masked materials cast cut-out shadows (the masked depth-only PSO).
 
 **Done when:** the character casts a stable, soft-edged shadow from the sun at all camera distances, without acne or peter-panning.
+
+---
+
+## Skeletal animation
+
+**Goal:** animated characters: skinned meshes, animation clips, playback and blending, driven by gameplay.
+
+**Release scope (v0.1.0):** skinned glTF meshes, clip playback, crossfades between clips, animation notifies delivered to `game.dll`, joint sockets (weapon in hand), skinned meshes in the shadow pass. The 1D blend space, root motion and the editor scrub / preview come after the release.
+
+**Design questions to settle:**
+- **Asset types:** `Skeleton` (joint hierarchy, inverse bind poses), skinned `Mesh` (joint indices + weights per vertex, format bump), `AnimationClip` (per-joint T/R/S keys, sampled or keyframed). Cooked binary formats like `.noxmesh`.
+- **Runtime:** sampling (lerp positions/scales, slerp/nlerp rotations), local → model-space pose, skinning matrices; **GPU skinning** in the vertex shader from a per-draw joint-matrix structured buffer (a compute pre-skin pass is the alternative when several passes reuse the result — shadows, outline).
+- **Components:** `nox.SkinnedMesh` (mesh, skeleton), `nox.Animator` (current clip, time, speed, loop). Animation update runs before rendering; skinned bounds for picking/culling.
+- **Blending:** crossfades between clips first; then a 1D blend space for locomotion (idle → walk → run by speed from the character controller). A full state machine and animation graph come later.
+- **Hack-and-slash needs:** animation events / notifies at frame times (hit windows, footsteps, VFX) delivered to game code; root motion for attacks (decide: extract on import, apply through the character controller). Attaching an entity to a joint (weapon in hand) — socket transforms.
+- **Editor:** play / scrub a clip on the selected entity in Edit mode, show the skeleton with debug draw, an animation preview in the Content Browser (reuses the material editor's preview viewport).
+- Hot reload of game code mustn't reset animation state (animation state lives in components, so the hot-reload component snapshot already covers it).
+
+**Done when (v0.1.0):** the [character](engine_design.md#character-controller-noxcharactercontroller) is a skinned glTF model that crossfades between idle and run, plays an attack clip whose hit frame fires an event in `game.dll`, and a sword entity follows the hand joint.
+
+**Done when (full):** additionally blends idle/walk/run with speed via a blend space, and clips can be scrubbed and previewed in the editor.
+
+---
+
+## HDR environment maps and sky
+
+**Goal:** real image-based lighting and a visible sky from one HDR image, replacing the hemisphere ambient where a scene has one.
+
+**Design questions to settle:** an Environment asset (`.hdr` source via stb_image, cooked to a cubemap: prefiltered specular mips + irradiance as SH9 or a small cube); a BRDF LUT (generated once, or keep `EnvBrdfApprox`); `nox.Environment` gains an environment-map field (none = the hemisphere, as now); the skybox pass drawn behind the scene; cook-time cost and cache. `AmbientLighting` (`lighting_common.hlsl`) is the one function that changes: the hemisphere lookups become cubemap samples.
+
+**Done when:** a metal sphere in `pbr_validation.noxscene` reflects the sky image at every roughness, rough metals are no longer darker than the glTF sample viewer's, the sky shows behind the scene in both views and `nox_game.exe`, and scenes without an environment map look as they did.
+
+---
+
+## Physics triggers and a first attack
+
+**Goal:** one sword swing that knocks a prop away and damages a dummy — the smallest proof that Nox is built for hack & slash. Moved forward from the backlog for v0.1.0.
+
+**Design questions to settle:**
+- **Triggers:** sensor bodies in Jolt (a `nox.Trigger` component or a sensor flag on the collider); enter / exit events delivered to `game.dll` on the main thread (the contact listener queues them, drained after the physics step — one writer per resource).
+- **Collision events** for solid bodies (contact added / removed), through the same queue.
+- **Layer matrix:** editable in project settings (layers and queries already exist).
+- **Hitbox from animation:** a hitbox entity on the weapon socket, enabled between the attack clip's notify frames; hits deduplicated per swing.
+- **Damage:** a minimal `Health` component in the game (not the engine), and an impulse on dynamic props.
+
+**Done when:** pressing attack plays the clip, the hitbox is active only during the hit window, a dummy loses health once per swing, a crate gets knocked away, and all of it works in `nox_game.exe`.
+
+---
+
+## Stats overlay in nox_game.exe
+
+**Goal:** FPS, frame time (CPU / GPU), draw calls and entity count on screen in `nox_game.exe`, toggled with a key or `--stats`. Moved forward from the backlog for v0.1.0; the in-game debug console stays in the backlog.
+
+**Design questions to settle:** screen-space text reusing the debug-text pipeline ([Debug text](engine_design.md#debug-text)); which numbers come from the Performance panel's timers; the toggle stored as a user setting.
+
+**Done when:** `nox_game.exe --stats` shows stable, readable numbers in the demo scene, good enough for the article's screenshots.
+
+---
+
+## Demo scene
+
+**Goal:** a small playable arena that shows everything in v0.1.0, packaged as `nox_game.exe`. It is the subject of the article and the first test of the engine as a whole.
+
+**Contents:** the skinned, animated character with the third-person camera; an arena with PBR materials, the HDR sky and shadows; a few physics props and a training dummy; the attack from [Physics triggers and a first attack](#physics-triggers-and-a-first-attack). Only assets whose licence allows redistribution (listed in the third-party notices).
+
+**Rules:** bugs found while building the demo are fixed in the engine before release, not worked around in the scene. Anything that would need a backlog feature is noted, not built.
+
+**Done when:** someone else can download the package, run it, walk around and hit things at a stable frame rate without a crash.
+
+---
+
+## Release v0.1.0
+
+**Goal:** a public, tagged release people can build, run and read about.
+
+**Steps:**
+- **README:** what Nox is, screenshots / a GIF of the demo, build steps (vcpkg + `CMakePresets.json`), a short architecture overview (from `engine_design.md`), a link to the Doxygen site.
+- **Licence** for Nox, plus **third-party notices** (Jolt Physics, EnTT, Dear ImGui, ImGuizmo, miniaudio, stb, nlohmann-json, MikkTSpace, the glTF parser, Lucide, demo assets).
+- **Known limitations:** Windows / D3D12 only, OBJ + glTF only, no transparency or particles yet, and so on.
+- **Version:** tag `v0.1.0` (matches `vcpkg.json`); a CI release job attaches the packaged demo to the GitHub Release.
+- **CI step for `nox docs`** (moved from the backlog), so the published API docs stay at 0 warnings.
+- **Article** for the dev blog, built around two or three design decisions rather than a feature list — e.g. every subsystem a DLL behind a pure interface, with `game.dll` adding components without engine changes; UUIDs on disk vs. handles at runtime; all-or-nothing loading; editor and runtime as separate executables.
+
+**Done when:** the tag exists, the release page has the package and notes, a clean clone builds from the README alone, and the article is live.
+
+---
+
+## After v0.1.0
+
+Scheduled once the release is out, alongside the remaining scope of Skeletal animation (blend space, root motion, editor scrub / preview) and Shadows (point lights).
+
+| | What |
+|---|---|
+| 1 | [Material editor (Unreal-style)](#material-editor-unreal-style) |
+| 2 | [Prefabs](#prefabs) |
+
+---
+
+## Material editor (Unreal-style)
+
+**Goal:** the Materials panel becomes a material editor in the spirit of Unreal's Material Instance editor (without the node graph): a live preview viewport on one side, grouped parameter details on the other, a toolbar with Save / Revert / Browse.
+
+**Features to design:**
+- **Preview viewport** — its own render view, preview mesh selector (sphere, cube, plane, cylinder, or any mesh asset), orbit camera, preview light / environment toggle, background options.
+- **Details panel** — the parameter groups exist (Base Colour, Surface, Normal, Occlusion, Emission, Alpha); add texture slot **thumbnails** and a reset-to-default arrow per parameter that differs from default (Unreal's yellow arrow).
+- **Material instances (consider):** a `.noxmat` can name a *parent* material and override only some parameters — Unreal's Material / Material Instance split. Changing the parent updates every child. Decide whether this belongs here or later.
+- **Rendered thumbnails** for materials (and meshes, textures) in the Content Browser — the preview renderer from this item, rendered into a small atlas and cached in `.nox/thumbnails/`. A tile shows its thumbnail when one exists and the `EditorIcons` glyph otherwise.
+- Several material editor windows open at once (one per material, as in Unreal), each with its own dirty `*`.
+- All edits through `EditorCommands`; the material dirty-tracking and save rules stay as they are.
+
+**Done when:** opening a material shows a lit, rotatable preview that updates live while dragging any parameter, and Content Browser tiles show rendered thumbnails.
+
+---
+
+## Prefabs
+
+**Goal:** reusable entity templates (`.noxprefab` assets) — essential for a hack-and-slash with many enemy types and pickups. Placed instances keep a link to the prefab; edits to the prefab propagate; per-instance overrides are kept.
+
+**Design questions to settle:**
+- **Entity UUIDs** already exist ([Entities](engine_design.md#entities)); prefab entities use them to match instance overrides to the prefab.
+- Override storage: per-field diffs by reflected field name.
+- Nested prefabs: later, but don't design them out.
+- Spawning from `game.dll` at runtime (`scene->Instantiate(prefabId, transform)`) — enemies, projectiles. Must work in `nox_game.exe`.
+- Content Browser: drag an entity from the Scene Tree into the browser to create a prefab.
+
+**Done when:** an enemy prefab placed five times updates all five when its health changes in the prefab, except the one with an override, and `game.dll` spawns instances at runtime.
 
 ---
 
@@ -158,7 +252,6 @@ Not scheduled yet; ideas that would help the engine and the hack-and-slash game.
 
 | Item | Why it helps | When it fits |
 |---|---|---|
-| Physics triggers, collision events, editable layer matrix | Hitboxes / hurtboxes, pickups, damage zones; layers and queries already exist | Before combat |
 | Audio components (`nox.AudioSource`, listener on the camera) | `IAudio` exists but nothing in the scene uses it | Any time |
 | Particles / VFX (CPU first) | Hit sparks, slashes, dust — core hack-and-slash feel | Any time |
 | Blended (transparent) materials | Glass, water, VFX; needs sorting and its own pass after the opaque scene | With Particles |
@@ -168,10 +261,9 @@ Not scheduled yet; ideas that would help the engine and the hack-and-slash game.
 | Editor *Launch Standalone* button | Run the packaged game from the editor | Any time |
 | Autosave + crash recovery of unsaved scenes | The crash handler exists; pair it with an autosave file | Any time |
 | Asset reference counting and unloading | Memory stays bounded when switching scenes | Before levels get large |
-| In-game debug console / stats overlay | Tweak values and see FPS in `nox_game.exe` | Any time; screen-space text can reuse the debug-text pipeline ([Debug text](engine_design.md#debug-text)) |
+| In-game debug console | Tweak values in `nox_game.exe` (the stats overlay is part of v0.1.0) | Any time; reuses the debug-text pipeline ([Debug text](engine_design.md#debug-text)) |
 | Animation state machine / graph | Combat combos, hit reactions, locomotion states | After Skeletal animation |
 | Navigation mesh + AI (Recast/Detour) | Enemies that chase the player | Any time |
-| CI step for `nox docs` | Fail the build on undocumented public API, like `/analyze` | Any time |
 | Remap entity references inside a duplicated subtree | A duplicated camera still follows the original target | With Prefabs |
 | Render interpolation for fixed-step bodies and characters | Smooth motion at frame rates above the physics rate | If 60 Hz steps look stuttery |
 | Viewport box select, multi-entity Inspector editing, pivot toggle (centre / primary) | Rounds off [Selection](engine_design.md#selection) | Any time |

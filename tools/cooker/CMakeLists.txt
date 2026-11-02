@@ -5,15 +5,20 @@
 # parses assets: engine.cooker (CLI), editor (AssetWatcher) and engine.tests.
 # Include directories are PUBLIC, so consumers inherit them automatically.
 #
-# stb_impl.cpp holds the only STB_IMAGE_IMPLEMENTATION in the project — it must
-# be defined in exactly one TU per binary, and every binary that needs
-# stb_image gets it through this library.
+# stb_impl.cpp holds the only STB_IMAGE_IMPLEMENTATION in the project and
+# cgltf_impl.cpp the only CGLTF_IMPLEMENTATION — each must be defined in
+# exactly one TU per binary, and every binary that needs them gets them
+# through this library.
 add_library(engine.cooker.objects OBJECT
         src/asset_meta.cpp
         src/asset_scanner.cpp
         src/asset_scanner.hpp
+        src/cgltf_impl.cpp   # glTF import, step 1: the cgltf implementation
         src/cooker.cpp
         src/cooker.hpp
+        src/gltf_parser.cpp  # glTF import, step 1: .gltf / .glb -> ImportedScene
+        src/gltf_parser.hpp
+        src/imported_scene.hpp # glTF import, step 1: the importer-neutral model
         src/mesh_tangents.cpp # PBR step 2: MikkTSpace tangents for .noxmesh v4
         src/mesh_tangents.hpp
         src/obj_parser.cpp
@@ -26,11 +31,17 @@ add_library(engine.cooker.objects OBJECT
 )
 
 find_path(STB_INCLUDE_DIRS "stb_image.h")
+find_path(CGLTF_INCLUDE_DIRS "cgltf.h") # header-only; vcpkg's port has no CMake config
 find_package(mikktspace CONFIG REQUIRED)
 
+# cgltf's include directory is PRIVATE: only cgltf_impl.cpp and
+# gltf_parser.cpp include cgltf.h; consumers see only imported_scene.hpp.
 target_include_directories(engine.cooker.objects PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}/src"
         ${STB_INCLUDE_DIRS}
+)
+target_include_directories(engine.cooker.objects PRIVATE
+        ${CGLTF_INCLUDE_DIRS}
 )
 
 # asset_meta.hpp (in shared/include) declares the .meta API; its implementation
