@@ -21,6 +21,8 @@ add_library(engine.cooker.objects OBJECT
         src/imported_scene.hpp # glTF import, step 1: the importer-neutral model
         src/model_cook.cpp   # glTF import, step 4: a model's meshes to .noxmesh v5
         src/model_cook.hpp
+        src/model_import.cpp # glTF import, step 5: materials and textures
+        src/model_import.hpp
         src/model_meta.cpp   # glTF import, step 2: a model's sub-asset list in its .meta
         src/model_meta.hpp
         src/mesh_tangents.cpp # PBR step 2: MikkTSpace tangents for .noxmesh v4

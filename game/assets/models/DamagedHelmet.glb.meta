@@ -1,0 +1,21 @@
+{
+  "uuid": "50b659a3-f48f-4991-9752-cfa728a0966e",
+  "type": "model",
+  "scale": 1.0,
+  "tangents": "auto",
+  "importMaterials": true,
+  "subAssets": [
+    {
+      "key": "mesh:mesh_helmet_LP_13930damagedHelmet",
+      "uuid": "b90681c3-0a0c-4465-b17a-feb3c54fa218",
+      "type": "mesh"
+    }
+  ],
+  "materials": [
+    {
+      "key": "material:Material_MR",
+      "uuid": "08633339-9e73-42ba-96dc-81f9cfb165e5"
+    }
+  ],
+  "metaVersion": 1
+}

@@ -2,6 +2,7 @@
 #include "cooker.hpp"
 #include "gltf_parser.hpp"
 #include "model_cook.hpp"
+#include "model_import.hpp"
 #include "model_meta.hpp"
 #include "nox_mesh.hpp"
 #include "nox_tex.hpp"
@@ -371,28 +372,20 @@ AssetScanResult AssetScanner::Scan(AssetTable& table) const {
         const std::string source   = SourcePath(f.relative);
         const std::string metaPath = source + kMetaExtension;
 
-        // Settings that can't be read make the model as broken as a bad list:
+        // A bad setting or list makes the model "broken" like a bad .meta:
         // cooking it with the defaults would silently ignore the user's edit
-        ModelImportSettings settings;
-        std::string         settingsError;
-        if (!ReadModelImportSettings(metaPath.c_str(), &settings, &settingsError)) {
-            warn("'" + f.relative + ".meta': " + settingsError + " - model skipped until it is fixed");
-            brokenMetas.push_back(f.relative);
-            continue;
-        }
-
-        std::vector<SubAssetEntry> subAssets;
-        std::string                listError;
-        const SubAssetReadResult   read = ReadSubAssets(metaPath.c_str(), &subAssets, &listError);
+        ModelMetaData            data;
+        std::string              metaError;
+        const SubAssetReadResult read = ReadModelMeta(metaPath.c_str(), &data, &metaError);
         if (read == SubAssetReadResult::Malformed || read == SubAssetReadResult::NotFound) {
-            warn("'" + f.relative + ".meta': \"subAssets\" " +
-                 (listError.empty() ? std::string("can't be read") : listError) +
+            warn("'" + f.relative + ".meta': " + (metaError.empty() ? std::string("can't be read") : metaError) +
                  " - model skipped until it is fixed");
             brokenMetas.push_back(f.relative);
             continue;
         }
 
-        // Re-read the file when it was never imported or has changed since
+        // Re-import when it was never imported or the file changed since:
+        // the mesh list, then the materials and textures (model_import.hpp)
         if (read == SubAssetReadResult::Absent || IsNewer(source, metaPath)) {
             ImportedScene scene;
             std::string   parseError;
@@ -401,16 +394,24 @@ AssetScanResult AssetScanner::Scan(AssetTable& table) const {
                 for (const ImportedMesh& mesh : scene.meshes)
                     if (!mesh.primitives.empty()) keys.push_back(mesh.key);
 
-                std::vector<SubAssetEntry> synced = SyncSubAssets(subAssets, keys, AssetType::Mesh);
-                AssetMeta                  container;
-                container.id   = f.id;
-                container.type = AssetType::Model;
-                if (WriteModelMeta(metaPath.c_str(), container, synced)) subAssets = std::move(synced);
+                ModelMetaData updated = data;
+                updated.container.id   = f.id;
+                updated.container.type = AssetType::Model;
+                updated.hasSubAssets   = true;
+                updated.subAssets      = SyncSubAssets(data.subAssets, keys, AssetType::Mesh);
+
+                std::vector<std::string> importWarnings;
+                ImportModelMaterials(m_sourceRoot, source, scene, read == SubAssetReadResult::Absent, &updated,
+                                     &importWarnings);
+                for (const std::string& warning : importWarnings) warn("'" + f.relative + "': " + warning);
+
+                if (WriteModelMeta(metaPath.c_str(), updated)) data = std::move(updated);
                 else warn("could not update '" + f.relative + ".meta' - its meshes are unchanged");
             } else {
                 warn("cannot read '" + f.relative + "': " + parseError + " - its meshes are unchanged");
             }
         }
+        const std::vector<SubAssetEntry>& subAssets = data.subAssets;
 
         entries.push_back({f.id, AssetType::Model, f.relative, false});
         for (const SubAssetEntry& entry : subAssets)

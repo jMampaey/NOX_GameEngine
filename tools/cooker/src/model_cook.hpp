@@ -16,8 +16,10 @@
 //
 // BuildModelMesh, in order:
 //   1. Every primitive is appended to one vertex / index buffer; each becomes
-//      one submesh, in file order (D3). Default materials stay INVALID_ASSET
-//      until materials are imported (step 5).
+//      one submesh, in file order (D3), whose default material is the .noxmat
+//      its glTF material was imported as (`materialIds`, by the scene's
+//      material index: ModelMaterialIds). No material, or none imported:
+//      INVALID_ASSET, the white fallback.
 //   2. The node transform is baked (D5), then the import scale (D7):
 //        position  p * M * scale        (row vectors, like Math::TRS)
 //        normal    n * inverse-transpose of M's 3x3, renormalised
@@ -48,7 +50,7 @@ struct ModelMeshData {
 };
 
 bool BuildModelMesh(const ImportedMesh& mesh, const ModelImportSettings& settings, ModelMeshData* out,
-                    std::string* error = nullptr);
+                    std::string* error = nullptr, const std::vector<AssetID>* materialIds = nullptr);
 
 // Writes a .noxmesh v5 (shared with CookMesh): header, table, vertices, indices.
 bool WriteNoxMesh(const char* dst, AssetID id, const std::vector<Vertex>& vertices,
@@ -65,7 +67,9 @@ struct CookModelResult {
 
 // Cooks every mesh the model's .meta lists to "<cookedDir>/<uuid>.noxmesh",
 // parsing the file once — for CookAll and CookSourceFile. A model that was
-// never imported (no "subAssets" list) is imported first: its list is
-// written to the .meta, like a new source gets its .meta. False if the file
+// never imported (no "subAssets" list) is imported first, as the scanner
+// would: its list is written to the .meta and its materials and textures are
+// created (model_import.hpp). New .noxmat and texture files are cooked by the
+// next CookAll or scan, not this one. False if the file
 // can't be parsed, the .meta can't be read or written, or any mesh failed.
 bool CookModel(const char* source, const AssetMeta& meta, const char* cookedDir, CookModelResult* result = nullptr);

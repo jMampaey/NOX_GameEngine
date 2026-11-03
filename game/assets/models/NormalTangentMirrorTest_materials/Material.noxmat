@@ -1,0 +1,18 @@
+{
+  "format": "noxmat",
+  "version": 2,
+  "baseColor": "FFFFFFFF",
+  "baseColorTexture": "ee708838-95a2-42c4-a33b-d0b7d94a0d76",
+  "metallic": 1,
+  "roughness": 1,
+  "metallicRoughnessTexture": "0d2c0703-3a77-4329-85f8-4541f446464f",
+  "normalTexture": "ace81c45-1e00-4ace-bc1e-ece51c723c6a",
+  "normalStrength": 1,
+  "occlusionTexture": "0d2c0703-3a77-4329-85f8-4541f446464f",
+  "occlusionStrength": 1,
+  "emissive": "FFFFFFFF",
+  "emissiveIntensity": 0,
+  "emissiveTexture": null,
+  "alphaMode": "opaque",
+  "alphaCutoff": 0.5
+}

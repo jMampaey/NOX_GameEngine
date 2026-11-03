@@ -48,7 +48,10 @@
 //   2b. Models (glTF import, step 2): the file is re-read (ParseGltfFile) when
 //      its meta has no "subAssets" list yet or the file is newer than its
 //      meta, and the list is synced: known keys keep their UUIDs, new keys
-//      get new ones, vanished keys are dropped (SyncSubAssets). The meta is
+//      get new ones, vanished keys are dropped (SyncSubAssets). Its
+//      materials and textures are imported at the same time: .noxmat files
+//      and extracted images written next to it (ImportModelMaterials); they
+//      are found as new assets by the next scan. The meta is
 //      rewritten after every re-read — identical bytes when nothing changed,
 //      so no Git diff, but newer than the file, so the next poll doesn't
 //      read it again. A file that can't be parsed keeps the list it had

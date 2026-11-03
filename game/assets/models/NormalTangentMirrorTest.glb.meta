@@ -1,0 +1,21 @@
+{
+  "uuid": "d4c0a8ed-ed79-475b-8fec-8ae2b8b6a0fa",
+  "type": "model",
+  "scale": 1.0,
+  "tangents": "auto",
+  "importMaterials": true,
+  "subAssets": [
+    {
+      "key": "mesh:NormalTangentTest_low",
+      "uuid": "6160c6d6-0c4c-4177-8c7f-6bfad755eab0",
+      "type": "mesh"
+    }
+  ],
+  "materials": [
+    {
+      "key": "material:Material",
+      "uuid": "68749ba1-b2d3-4d0b-b35b-31844e828aed"
+    }
+  ],
+  "metaVersion": 1
+}
