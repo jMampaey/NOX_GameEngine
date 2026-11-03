@@ -292,6 +292,7 @@ void ContentBrowserPanel::Draw() {
 
     if (m_openDelete) { ImGui::OpenPopup(kDeletePopup); m_openDelete = false; }
     DrawDeletePopup();
+    m_extractPopup.Draw(m_watcher);
 
     HandleHistoryInput();
 
@@ -787,8 +788,21 @@ void ContentBrowserPanel::DrawTileContextMenu() {
     if (single && single->kind == BrowserItemKind::Model) {
         const bool expanded = m_model.IsExpanded(single->path);
         if (ImGui::MenuItem(expanded ? "Collapse" : "Expand", expanded ? "Left" : "Right")) m_toggleModel = single->path;
-        ImGui::Separator();
     }
+    // E4: a model's embedded materials (all not yet extracted), or one of them
+    if (single && (single->kind == BrowserItemKind::Model ||
+                   (single->kind == BrowserItemKind::Material && single->IsSubAsset()))) {
+        std::vector<std::string> keys, names;
+        ExtractableMaterials(*single, &keys, &names);
+        const char* label = single->kind == BrowserItemKind::Model ? "Extract Materials..." : "Extract...";
+        if (ImGui::MenuItem(label, nullptr, false, !keys.empty()))
+            m_extractPopup.Open(single->IsSubAsset() ? single->model : single->path, std::move(keys), std::move(names));
+        if (keys.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            ImGui::SetTooltip("Already extracted, or no materials to extract");
+    }
+    if (single && (single->kind == BrowserItemKind::Model ||
+                   (single->kind == BrowserItemKind::Material && single->IsSubAsset())))
+        ImGui::Separator();
 
     // Disabled unless exactly one tile is selected; the explicit check also lets
     // the compiler and static analysis see that `single` is valid when it is used.
@@ -975,6 +989,24 @@ void ContentBrowserPanel::Activate(const BrowserItem& item) {
             m_toggleModel = item.path; // after the item loops (it changes the tile list)
             break;
     }
+}
+
+void ContentBrowserPanel::ExtractableMaterials(const BrowserItem& item, std::vector<std::string>* keys,
+                                               std::vector<std::string>* names) const {
+    auto add = [&](const BrowserItem& material) {
+        std::string key;
+        if (!SplitSubAssetPath(material.path, nullptr, &key)) return;
+        if (m_database && m_database->IsExtracted(material.model, key)) return;
+        keys->push_back(key);
+        names->push_back(material.name);
+    };
+    if (item.kind == BrowserItemKind::Material && item.IsSubAsset()) {
+        add(item);
+        return;
+    }
+    if (item.kind != BrowserItemKind::Model) return;
+    for (const BrowserItem* part : m_model.PartsOf(item.path))
+        if (part->kind == BrowserItemKind::Material) add(*part);
 }
 
 void ContentBrowserPanel::Refuse(const char* title, const std::string& name) const {

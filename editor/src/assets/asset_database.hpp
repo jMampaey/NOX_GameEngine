@@ -27,6 +27,11 @@
 // it from the .meta itself (a small file, read on the main thread). Only
 // reading: the watcher stays the only writer.
 //
+// Extracted materials (E4): which model and material key each .noxmat in a
+// model's "materialRemap" was extracted from, read from the model .meta files
+// the same way (at Scan, and when a model or one of its sub-assets is added,
+// updated or moved) — the Materials panel's "Extracted from X.glb".
+//
 // Main thread only.
 
 class AssetDatabase {
@@ -77,6 +82,15 @@ public:
     // A sub-asset: "<model> / <part>" (SubAssetName), e.g. "crate / Lid".
     [[nodiscard]] static std::string DisplayName(const AssetRecord& record);
 
+    // Where an extracted material came from (E4); nullptr for any other asset
+    struct MaterialOrigin {
+        std::string model; // the model's source path ("props/crate.glb")
+        std::string key;   // its material's key ("material:Wood")
+    };
+    [[nodiscard]] const MaterialOrigin* ExtractedFrom(AssetID material) const;
+    // True if the model's material with this key is extracted (remapped)
+    [[nodiscard]] bool IsExtracted(const std::string& model, const std::string& key) const;
+
     // The part of a sub-asset's name after its model's: its label if it has
     // one ("Wood · normal"), else its key without the kind ("mesh:Lid" →
     // "Lid", "texture#3" → "texture 3"). "" for a record that isn't a sub-asset.
@@ -91,8 +105,14 @@ private:
     // A sub-asset's label from its model's .meta ("" if none, or unreadable)
     [[nodiscard]] std::string ReadLabel(const std::string& sourcePath) const;
 
+    // Re-reads a model's material remap into m_extracted (drops it if the
+    // model is gone or its .meta can't be read)
+    void RefreshExtracted(const std::string& modelPath);
+    void ForgetExtracted(const std::string& modelPath);
+
     AssetTable               m_table;
     std::vector<std::string> m_warnings;
-    std::string              m_sourceRoot; // from Scan; empty: labels aren't read
+    std::string              m_sourceRoot; // from Scan; empty: labels and remaps aren't read
+    std::vector<std::pair<AssetID, MaterialOrigin>> m_extracted;
     EventBus*                m_bus = nullptr;
 };

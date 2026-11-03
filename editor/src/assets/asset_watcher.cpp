@@ -4,6 +4,7 @@
 #include "asset_meta.hpp"
 #include "file_utils.hpp"
 #include "log.hpp"
+#include "model_import.hpp" // ExtractModelMaterials, UseEmbeddedMaterial
 #include "nox_scene.hpp"
 #include "recycle_bin.hpp"
 
@@ -12,6 +13,7 @@
 #include <chrono>
 #include <cstring>
 #include <fstream>
+#include <iterator>
 #include <system_error>
 
 namespace fs = std::filesystem;
@@ -72,6 +74,12 @@ namespace {
 
     std::string JoinRelative(const std::string& folder, const std::string& name) {
         return folder.empty() ? name : folder + "/" + name;
+    }
+
+    // A model file in the source tree, for the model-material requests
+    bool IsModel(const std::string& relative) {
+        AssetType type{};
+        return ClassifyFile(relative, &type) == ManagedKind::Asset && type == AssetType::Model;
     }
 }
 
@@ -304,6 +312,19 @@ void AssetWatcher::RequestWriteMaterial(std::string relativePath, MaterialSource
     m_fileRequests.push_back(std::move(request));
 }
 
+void AssetWatcher::RequestExtractMaterials(std::string modelRelative, std::string folderRelative,
+                                           std::vector<std::string> keys) {
+    std::lock_guard lock(m_requestsLock);
+    FileRequest     request{AssetFileOp::ExtractMaterials, std::move(keys), std::move(modelRelative)};
+    request.folder = std::move(folderRelative);
+    m_fileRequests.push_back(std::move(request));
+}
+
+void AssetWatcher::RequestUseEmbeddedMaterial(std::string modelRelative, std::string key) {
+    std::lock_guard lock(m_requestsLock);
+    m_fileRequests.push_back({AssetFileOp::UseEmbeddedMaterial, {std::move(key)}, std::move(modelRelative)});
+}
+
 void AssetWatcher::RequestCleanOrphans(std::vector<std::string> paths) {
     std::lock_guard lock(m_requestsLock);
     m_cleanRequests.insert(m_cleanRequests.end(), std::make_move_iterator(paths.begin()),
@@ -370,6 +391,31 @@ void AssetWatcher::ProcessRequests() {
                                  reason);
                 }
                 break;
+
+            case AssetFileOp::ExtractMaterials: {
+                const std::string model  = Normalise(request.target);
+                const std::string folder = Normalise(request.folder);
+                std::vector<ExtractedMaterial> written;
+                bool ok = false;
+                if (!IsSafeRelativePath(model) || !IsModel(model)) reason = "not a model file";
+                else if (!folder.empty() && !IsSafeRelativePath(folder)) reason = "invalid folder";
+                else ok = ExtractModelMaterials(m_sourceRoot, model, folder, request.paths, &written, &reason);
+
+                for (const ExtractedMaterial& material : written)
+                    ReportFileOp(AssetFileOp::ExtractMaterials, true, material.path, {});
+                if (!ok || !reason.empty()) // a failure, or some written before one
+                    ReportFileOp(AssetFileOp::ExtractMaterials, false, model, reason);
+                break;
+            }
+            case AssetFileOp::UseEmbeddedMaterial: {
+                const std::string model = Normalise(request.target);
+                bool ok = false;
+                if (!IsSafeRelativePath(model) || !IsModel(model)) reason = "not a model file";
+                else if (request.paths.empty()) reason = "no material";
+                else ok = UseEmbeddedMaterial(m_sourceRoot, model, request.paths[0], &reason);
+                ReportFileOp(AssetFileOp::UseEmbeddedMaterial, ok, model, reason);
+                break;
+            }
         }
     }
 
@@ -378,8 +424,11 @@ void AssetWatcher::ProcessRequests() {
 
 void AssetWatcher::ReportFileOp(const AssetFileOp op, const bool succeeded, const std::string& path,
                                 const std::string& reason) {
-    static constexpr const char* k_names[] = {"move",         "delete",          "create folder", "import",
-                                              "create scene", "create material", "write material"};
+    static constexpr const char* k_names[] = {"move",           "delete",          "create folder",
+                                              "import",         "create scene",    "create material",
+                                              "write material", "extract material", "use embedded material"};
+    static_assert(std::size(k_names) == static_cast<size_t>(AssetFileOp::UseEmbeddedMaterial) + 1,
+                  "one name per AssetFileOp");
     const char* name = k_names[static_cast<uint8_t>(op)];
 
     if (succeeded) Log::Info("[AssetWatcher] {}: '{}'", name, path);
@@ -631,7 +680,7 @@ bool AssetWatcher::ImportFile(const std::string& external, const std::string& ta
 
     AssetType type{};
     if (ClassifyFile(source.filename().string(), &type) != ManagedKind::Asset)
-        return refuse("only meshes, textures and materials can be imported");
+        return refuse("only models, meshes, textures and materials can be imported");
 
     const fs::path folderPath = folder.empty() ? fs::path(m_sourceRoot) : fs::path(m_scanner->SourcePath(folder));
     fs::create_directories(folderPath, error);

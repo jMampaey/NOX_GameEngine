@@ -364,6 +364,7 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
     // The Materials panel's texture picker lists what's loaded in the registry,
     // named through the asset database
     materials.SetAssetDatabase(&m_assetDatabase);
+    materials.SetAssetWatcher(&m_assetWatcher);
     inspector.SetAssetDatabase(&m_assetDatabase); // mesh picker, missing-asset warnings
 
     // The Content Browser's tile size and folder come from the editor state
@@ -1335,9 +1336,10 @@ void EditorUI::OnAssetFileOp(const void* data, void* user) {
     if (event->succeeded) return;
 
     static constexpr const char* k_titles[] = {"Move failed",          "Delete failed",
-                                               "Create folder failed", "Import failed",
-                                               "Create scene failed",  "Create material failed",
-                                               "Save material failed"};
+                                           "Create folder failed", "Import failed",
+                                           "Create scene failed",  "Create material failed",
+                                           "Save material failed", "Extract materials failed",
+                                           "Use embedded material failed"};
     static_cast<EditorUI*>(user)->notifications.Push(
         ToastType::Error, k_titles[static_cast<uint8_t>(event->op)],
         std::string(event->path) + " - " + event->reason);

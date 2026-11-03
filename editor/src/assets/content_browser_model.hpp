@@ -125,6 +125,9 @@ public:
     // what dragging the model places (E2)
     [[nodiscard]] std::vector<const BrowserItem*> MeshesOf(const std::string& modelPath) const;
 
+    // All of a model's sub-assets, in tile order (meshes, materials, textures)
+    [[nodiscard]] std::vector<const BrowserItem*> PartsOf(const std::string& modelPath) const;
+
     // ── Tiles ──────────────────────────────────────────────────────────────
     // Folders first, then by name (case-insensitive), then by type; an
     // expanded model's sub-assets right after it

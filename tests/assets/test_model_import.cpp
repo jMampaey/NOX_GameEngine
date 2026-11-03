@@ -492,6 +492,63 @@ TEST_SUITE("Model import - end to end") {
         CHECK(removed);
     }
 
+    TEST_CASE("Extract Materials writes .noxmat files, remaps to them, and Use embedded goes back (E4)") {
+        ScratchTree tree("extract");
+        WriteBytes(tree.File("tex/albedo.png"), PngBytes());
+        WriteFile(tree.File("m.gltf"), Gltf(kTwoMaterials, MixedImages(), {0, 1}));
+        const std::string own = WriteMaterialSource(MaterialData{});
+        WriteFile(tree.File("mats/Steel.noxmat"), own); // a name that is taken
+
+        AssetScanner scanner(tree.Src(), tree.Cooked());
+        AssetTable   table;
+        ScanAndCook(scanner, table);
+        const ModelMetaData before = ModelMeta(tree.File("m.gltf"));
+
+        std::vector<ExtractedMaterial> extracted;
+        std::string                    reason;
+        REQUIRE(ExtractModelMaterials(tree.Src(), "m.gltf", "mats", {}, &extracted, &reason));
+        REQUIRE(extracted.size() == 2);
+        CHECK(extracted[0].key == "material:Steel");
+        CHECK(extracted[0].path == "mats/Steel_2.noxmat"); // never over an existing file
+        CHECK(extracted[1].path == "mats/Glow.noxmat");
+        CHECK(ReadFile(tree.File("mats/Steel.noxmat")) == own);
+        CHECK(MetaOf(tree.File("mats/Steel_2.noxmat")).id == extracted[0].id);
+
+        // The file holds what the embedded material cooks to, textures included
+        const MaterialData steel = ReadMaterial(tree.File("mats/Steel_2.noxmat"));
+        CHECK(steel == CookedMaterial(tree, SubAsset(before, "material:Steel").id));
+        CHECK(steel.normalTexture == SubAsset(before, "texture:steel_n").id);
+
+        // The remap is in the .meta; the next scan finds the files and re-cooks the mesh
+        CHECK(ModelMeta(tree.File("m.gltf")).materialRemap.size() == 2);
+        ScanAndCook(scanner, table);
+        CHECK(FindRecord(table, extracted[0].id));
+        std::vector<NoxSubmesh> submeshes = CookedSubmeshes(tree, SubAsset(before, "mesh:Box").id);
+        CHECK(submeshes[0].defaultMaterial == extracted[0].id);
+        CHECK(submeshes[1].defaultMaterial == extracted[1].id);
+
+        // Everything is extracted now; an unknown key is refused
+        // (into another list: a call clears the one it is given)
+        std::vector<ExtractedMaterial> none;
+        CHECK_FALSE(ExtractModelMaterials(tree.Src(), "m.gltf", "mats", {}, &none, &reason));
+        CHECK_FALSE(ExtractModelMaterials(tree.Src(), "m.gltf", "mats", {"material:Nope"}, &none, &reason));
+        CHECK(none.empty());
+
+        // Use embedded: the mesh goes back to the embedded material, the file stays
+        REQUIRE(UseEmbeddedMaterial(tree.Src(), "m.gltf", "material:Steel", &reason));
+        CHECK_FALSE(UseEmbeddedMaterial(tree.Src(), "m.gltf", "material:Steel", &reason));
+        ScanAndCook(scanner, table);
+        submeshes = CookedSubmeshes(tree, SubAsset(before, "mesh:Box").id);
+        CHECK(submeshes[0].defaultMaterial == SubAsset(before, "material:Steel").id);
+        CHECK(submeshes[1].defaultMaterial == extracted[1].id);
+        CHECK(fs::exists(tree.File("mats/Steel_2.noxmat")));
+
+        // Extracting one material again, by key, into the model's own folder
+        REQUIRE(ExtractModelMaterials(tree.Src(), "m.gltf", "", {"material:Steel"}, &extracted, &reason));
+        REQUIRE(extracted.size() == 1);
+        CHECK(extracted[0].path == "Steel.noxmat");
+    }
+
     TEST_CASE("importMaterials off: meshes only, without default materials") {
         ScratchTree tree("no_materials");
         WriteFile(tree.File("m.gltf"), Gltf(kTwoMaterials, MixedImages(), {0}));

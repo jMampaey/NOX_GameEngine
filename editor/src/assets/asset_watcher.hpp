@@ -152,6 +152,21 @@ public:
     // the file doesn't exist.
     void RequestWriteMaterial(std::string relativePath, MaterialSource material);
 
+    // ── Model materials (glTF import, E4) ──────────────────────────────────
+    // Extract Materials: write the model's embedded materials (the keys
+    // given; empty = every one not extracted yet) as .noxmat files into
+    // folderRelative ("" = the source root) and remap its meshes to them
+    // (ExtractModelMaterials, model_import.hpp). One EVENT_ASSET_FILE_OP
+    // (ExtractMaterials) per written file; a failure names the model. The
+    // next scan finds the new materials and re-cooks the model's meshes.
+    void RequestExtractMaterials(std::string modelRelative, std::string folderRelative,
+                                 std::vector<std::string> keys = {});
+
+    // Use embedded: drop `key` from the model's remap, so its meshes use the
+    // embedded material again (the extracted file stays). One
+    // EVENT_ASSET_FILE_OP (UseEmbeddedMaterial) with the model's path.
+    void RequestUseEmbeddedMaterial(std::string modelRelative, std::string key);
+
     // Delete the given files — but only those that are STILL orphaned when
     // the request runs (FindOrphanedFiles against the watcher's own table),
     // so a file that was adopted or re-used in the meantime is kept.
@@ -226,6 +241,8 @@ private:
     // Move: paths = {from}, target = to. Delete: paths. CreateFolder: target.
     // Import: paths = external files, target = folder. CreateScene: target.
     // CreateMaterial: target, material, id. WriteMaterial: target, material.
+    // ExtractMaterials: target = model, folder, paths = keys.
+    // UseEmbeddedMaterial: target = model, paths = {key}.
     struct FileRequest {
         FileRequest(const AssetFileOp op_, std::vector<std::string> paths_, std::string target_)
             : op(op_), paths(std::move(paths_)), target(std::move(target_)) {}
@@ -235,6 +252,7 @@ private:
         std::string              target;
         MaterialSource           material; // CreateMaterial / WriteMaterial
         AssetID                  id;       // CreateMaterial
+        std::string              folder;   // ExtractMaterials
     };
     std::mutex               m_requestsLock;
     std::vector<FileRequest> m_fileRequests;

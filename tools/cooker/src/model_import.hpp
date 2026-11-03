@@ -92,3 +92,34 @@ bool BuildModelMaterial(const std::string& sourcePath, const ImportedScene& scen
 
 // The embedded image of the texture sub-asset with `key`, or nullptr.
 const ImportedImage* FindModelImage(const ImportedScene& scene, const std::string& key);
+
+// ── Extract Materials (glTF import, E4) ────────────────────────────────────
+// Watcher-thread only (it writes into the source tree): the editor queues
+// these through AssetWatcher.
+
+struct ExtractedMaterial {
+    std::string key;  // "material:<name>"
+    std::string path; // the new .noxmat, relative to the source root
+    AssetID     id;   // its AssetID (in its new .meta)
+};
+
+// Writes one .noxmat (and its .meta with a new UUID) per material of the
+// model at `modelRelative` into `folderRelative` ("" = the source root), and
+// remaps the model's meshes to them in its .meta — the files first, the
+// remap last, so a failure never remaps to a file that doesn't exist.
+// `keys` picks the materials (empty: all that aren't remapped yet). Names
+// come from the materials (file-name-safe; "_2", "_3"... when taken); the
+// contents are what the embedded material cooks to, textures included (they
+// stay the model's sub-assets). A material that is already remapped is
+// skipped. False with *reason when nothing could be done: the model or its
+// .meta can't be read, a key isn't one of its materials, or importMaterials
+// is off. *out lists what was written.
+bool ExtractModelMaterials(const std::string& sourceRoot, const std::string& modelRelative,
+                           const std::string& folderRelative, const std::vector<std::string>& keys,
+                           std::vector<ExtractedMaterial>* out, std::string* reason);
+
+// Removes `key` from the model's remap, so its meshes use the embedded
+// material again. The extracted .noxmat stays (it is the user's file). False
+// with *reason if the .meta can't be read or written, or `key` isn't remapped.
+bool UseEmbeddedMaterial(const std::string& sourceRoot, const std::string& modelRelative, const std::string& key,
+                         std::string* reason);

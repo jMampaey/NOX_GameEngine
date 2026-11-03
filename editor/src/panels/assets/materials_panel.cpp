@@ -1,6 +1,7 @@
 ﻿#include "materials_panel.hpp"
 #include "material_fields.hpp"
 #include "editor_theme.hpp"
+#include "model_meta.hpp" // SplitSubAssetPath
 #include "panel_utils.hpp"
 
 #include <imgui.h>
@@ -27,6 +28,12 @@ namespace {
         Tooltip(tooltip);
         return changed;
     }
+
+    // "props/crate.glb" → "crate.glb"
+    std::string FileNameOf(const std::string& path) {
+        const size_t slash = path.rfind('/');
+        return slash == std::string::npos ? path : path.substr(slash + 1);
+    }
 }
 
 void MaterialsPanel::Draw() {
@@ -47,6 +54,7 @@ void MaterialsPanel::Draw() {
     DrawList();
     ImGui::Separator();
     DrawDetails();
+    m_extractPopup.Draw(m_watcher); // at window level, outside the child windows
     ImGui::End();
 }
 
@@ -136,6 +144,35 @@ bool MaterialsPanel::DrawTextureSlot(const uint32_t slot, MaterialData& edited, 
     return changed;
 }
 
+bool MaterialsPanel::DrawOrigin(const AssetRecord& record) {
+    // Embedded in a model: read-only, with Extract
+    std::string model, key;
+    if (SplitSubAssetPath(record.sourcePath, &model, &key)) {
+        ImGui::TextColored(kInfoColor, "Embedded in %s - read-only", FileNameOf(model).c_str());
+        ImGui::SameLine();
+        const bool extracted = m_assetDatabase->IsExtracted(model, key);
+        ImGui::BeginDisabled(extracted || !m_watcher);
+        if (ImGui::SmallButton("Extract..."))
+            m_extractPopup.Open(model, {key}, {AssetDatabase::SubAssetName(record)});
+        ImGui::EndDisabled();
+        Tooltip(extracted ? "Already extracted - the model uses the extracted .noxmat; edit that one"
+                          : "Write it as a .noxmat you can edit; the model then uses that instead");
+        return true;
+    }
+
+    // Extracted from a model: Use embedded points the model back at its own
+    if (const AssetDatabase::MaterialOrigin* origin = m_assetDatabase->ExtractedFrom(record.id)) {
+        ImGui::TextColored(kInfoColor, "Extracted from %s", FileNameOf(origin->model).c_str());
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!m_watcher);
+        if (ImGui::SmallButton("Use embedded") && m_watcher)
+            m_watcher->RequestUseEmbeddedMaterial(origin->model, origin->key);
+        ImGui::EndDisabled();
+        Tooltip("The model goes back to its embedded material. This file stays, unused by the model.");
+    }
+    return false;
+}
+
 void MaterialsPanel::DrawDetails() {
     const AssetRecord* record = m_selected.IsValid() ? m_assetDatabase->Find(m_selected) : nullptr;
     if (!record) {
@@ -145,6 +182,7 @@ void MaterialsPanel::DrawDetails() {
 
     ImGui::TextUnformatted(AssetDatabase::DisplayName(*record).c_str());
     ImGui::TextDisabled("%s", record->sourcePath.c_str());
+    const bool embedded = DrawOrigin(*record);
 
     const MaterialData* loaded = m_materialRegistry->Get(m_selected);
     if (!loaded) {
@@ -153,7 +191,8 @@ void MaterialsPanel::DrawDetails() {
         return;
     }
 
-    const bool   readOnly = !m_editor->IsEditable();
+    const bool   playing  = !m_editor->IsEditable();
+    const bool   readOnly = playing || embedded; // an embedded material has no file to save (E4)
     MaterialData edited   = *loaded;
     bool         changed  = false;
 
@@ -168,10 +207,11 @@ void MaterialsPanel::DrawDetails() {
     ImGui::EndDisabled();
 
     ImGui::SameLine();
-    if (readOnly)    ImGui::TextDisabled("Read-only while playing");
-    else if (saving) ImGui::TextColored(kInfoColor, "Saving...");
-    else if (dirty)  ImGui::TextColored(kWarningColor, "Unsaved changes (Ctrl+S saves everything)");
-    else             ImGui::TextDisabled("Saved");
+    if (embedded)     ImGui::TextDisabled("Extract it to edit it");
+    else if (playing) ImGui::TextDisabled("Read-only while playing");
+    else if (saving)  ImGui::TextColored(kInfoColor, "Saving...");
+    else if (dirty)   ImGui::TextColored(kWarningColor, "Unsaved changes (Ctrl+S saves everything)");
+    else              ImGui::TextDisabled("Saved");
 
     if (m_editor->HasDiskChange(m_selected)) {
         ImGui::PushTextWrapPos(0.f);
@@ -248,6 +288,10 @@ void MaterialsPanel::DrawDetails() {
 
     ImGui::EndDisabled();
     ImGui::EndChild();
+
+    // An embedded material can't be edited (the fields are disabled, but a
+    // drop or a typed value must not get through either)
+    if (readOnly) changed = false;
 
     // Typed values (Ctrl+click) are not clamped by ImGui: keep the material
     // valid, or the editor would refuse the edit

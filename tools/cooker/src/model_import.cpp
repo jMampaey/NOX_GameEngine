@@ -1,6 +1,7 @@
 ﻿#include "model_import.hpp"
 #include "cooker.hpp"
 #include "file_utils.hpp"
+#include "gltf_parser.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -411,4 +412,126 @@ bool BuildModelMaterial(const std::string& sourcePath, const ImportedScene& scen
 const ImportedImage* FindModelImage(const ImportedScene& scene, const std::string& key) {
     const int32_t index = IndexOfKey(ModelTextureKeys(scene), key);
     return index < 0 ? nullptr : &scene.images[static_cast<size_t>(index)];
+}
+
+// ── Extract Materials ──────────────────────────────────────────────────────
+
+namespace {
+    // A file-name-safe version of a material name: letters, digits, '-', '_',
+    // '.' and spaces kept, anything else '_'; no leading or trailing dots or
+    // spaces (Windows refuses those at the end); at most 64 characters
+    std::string SafeFileName(const std::string& name) {
+        std::string out;
+        for (const char c : name) {
+            const auto u    = static_cast<unsigned char>(c);
+            const bool keep = (u >= 'a' && u <= 'z') || (u >= 'A' && u <= 'Z') || (u >= '0' && u <= '9') || c == '-' ||
+                              c == '_' || c == '.' || c == ' ';
+            out += keep ? c : '_';
+        }
+        while (!out.empty() && (out.back() == ' ' || out.back() == '.')) out.pop_back();
+        while (!out.empty() && (out.front() == ' ' || out.front() == '.')) out.erase(out.begin());
+        if (out.size() > 64) out.resize(64);
+        return out;
+    }
+
+    bool Refuse(std::string* reason, std::string why) {
+        if (reason) *reason = std::move(why);
+        return false;
+    }
+
+    std::string JoinPath(const std::string& folder, const std::string& name) {
+        return folder.empty() ? name : folder + "/" + name;
+    }
+}
+
+bool ExtractModelMaterials(const std::string& sourceRoot, const std::string& modelRelative,
+                           const std::string& folderRelative, const std::vector<std::string>& keys,
+                           std::vector<ExtractedMaterial>* out, std::string* reason) {
+    if (out) out->clear();
+    const fs::path    root     = fs::path(sourceRoot);
+    const std::string source   = (root / modelRelative).string();
+    const std::string metaPath = source + ".meta";
+
+    ModelMetaData data;
+    std::string   error;
+    if (ReadModelMeta(metaPath.c_str(), &data, &error) != SubAssetReadResult::Ok)
+        return Refuse(reason, "the model's .meta can't be read" + (error.empty() ? std::string() : ": " + error));
+    if (!data.settings.importMaterials) return Refuse(reason, "the model's materials aren't imported (importMaterials is off)");
+
+    ImportedScene scene;
+    if (!ParseGltfFile(source.c_str(), &scene, &error)) return Refuse(reason, "cannot read the model: " + error);
+
+    // Which materials: the asked keys, or every one not remapped yet
+    const std::vector<std::string> materialKeys = ModelMaterialKeys(scene);
+    auto remapped = [&](const std::string& key) {
+        return std::any_of(data.materialRemap.begin(), data.materialRemap.end(),
+                           [&](const MaterialRef& ref) { return ref.key == key; });
+    };
+    std::vector<std::string> wanted = keys.empty() ? materialKeys : keys;
+    for (const std::string& key : wanted)
+        if (IndexOfKey(materialKeys, key) < 0) return Refuse(reason, "the model has no material '" + key + "'");
+    std::erase_if(wanted, remapped);
+    if (wanted.empty()) return Refuse(reason, "every material is already extracted");
+
+    std::error_code fsError;
+    const fs::path  folder = folderRelative.empty() ? root : root / folderRelative;
+    fs::create_directories(folder, fsError);
+    if (fsError) return Refuse(reason, "cannot create the folder: " + fsError.message());
+
+    std::vector<ExtractedMaterial> written;
+    for (const std::string& key : wanted) {
+        const int32_t index = IndexOfKey(materialKeys, key);
+        MaterialData  material;
+        if (!BuildModelMaterial(source, scene, data, key, &material)) continue; // can't happen: the key was checked
+
+        std::string stem = SafeFileName(scene.materials[static_cast<size_t>(index)].name);
+        if (stem.empty()) stem = "material_" + std::to_string(index);
+
+        // Never over an existing file (or a .meta that would give it an old identity)
+        std::string name = stem + NOXMAT_SOURCE_EXTENSION;
+        for (int n = 2; fs::exists(folder / name, fsError) || fs::exists(folder / (name + ".meta"), fsError); ++n)
+            name = stem + "_" + std::to_string(n) + NOXMAT_SOURCE_EXTENSION;
+
+        // The .meta first: a scan between the two writes adopts its UUID
+        const fs::path path = folder / name;
+        AssetMeta      meta;
+        meta.id   = AssetID::Generate();
+        meta.type = AssetType::Material;
+        if (!WriteMeta((path.string() + ".meta").c_str(), meta)) {
+            error = "could not write '" + name + ".meta'";
+            break;
+        }
+        const std::string text = WriteMaterialSource(material);
+        if (!WriteFileAtomic(path.string().c_str(), text.data(), text.size())) {
+            fs::remove(path.string() + ".meta", fsError); // no source: the .meta would be an orphan
+            error = "could not write '" + name + "'";
+            break;
+        }
+        written.push_back({key, JoinPath(folderRelative, name), meta.id});
+    }
+    if (written.empty()) return Refuse(reason, error.empty() ? std::string("nothing was written") : error);
+
+    // The remap last: only to files that exist
+    for (const ExtractedMaterial& material : written) data.materialRemap.push_back({material.key, material.id});
+    if (!WriteModelMetaWithRemap(metaPath.c_str(), data.container, data.materialRemap)) {
+        if (out) *out = written;
+        return Refuse(reason, "the materials were written, but the model's .meta couldn't be updated");
+    }
+    if (out) *out = std::move(written);
+    if (!error.empty() && reason) *reason = error; // some written, then a failure: say so
+    return true;
+}
+
+bool UseEmbeddedMaterial(const std::string& sourceRoot, const std::string& modelRelative, const std::string& key,
+                         std::string* reason) {
+    const std::string metaPath = (fs::path(sourceRoot) / modelRelative).string() + ".meta";
+    ModelMetaData     data;
+    if (ReadModelMeta(metaPath.c_str(), &data) != SubAssetReadResult::Ok)
+        return Refuse(reason, "the model's .meta can't be read");
+    const size_t before = data.materialRemap.size();
+    std::erase_if(data.materialRemap, [&](const MaterialRef& ref) { return ref.key == key; });
+    if (data.materialRemap.size() == before) return Refuse(reason, "'" + key + "' isn't extracted");
+    if (!WriteModelMetaWithRemap(metaPath.c_str(), data.container, data.materialRemap))
+        return Refuse(reason, "could not write the model's .meta");
+    return true;
 }

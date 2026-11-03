@@ -5,6 +5,7 @@
 #include "asset_drag_drop.hpp"
 #include "asset_watcher.hpp"
 #include "content_browser_model.hpp"
+#include "extract_materials_popup.hpp"
 #include "scene_document.hpp"
 
 #include <algorithm>
@@ -51,7 +52,8 @@
 // corner (also double-click, Enter, or Right / Left); its sub-assets then
 // follow it on a tinted background (E1). Dragging a model places its meshes
 // (E2). Sub-asset tiles can't be renamed, moved or deleted (E3); trying says
-// so in a toast.
+// so in a toast. A model's context menu has Extract Materials... and an
+// embedded material's Extract... (E4, ExtractMaterialsPopup).
 //
 // The tile size and the open folder are editor state (Phase 21): EditorUI
 // saves them in .nox/editor_state.json.
@@ -144,6 +146,10 @@ private:
     void RevealInExplorer(const std::string& relative, bool isFolder) const;
     // A rename or delete of a sub-asset (E3): a toast saying why not
     void Refuse(const char* title, const std::string& name) const;
+    // E4: the materials Extract would write for a model tile (those not
+    // extracted yet) or an embedded material tile; empty = nothing to do
+    void ExtractableMaterials(const BrowserItem& item, std::vector<std::string>* keys,
+                              std::vector<std::string>* names) const;
 
     // Go to a folder after this frame's item loops. Normal navigation is
     // recorded in the history; Back / Forward move along it.
@@ -217,6 +223,8 @@ private:
     bool m_openTileContext = false;
     bool m_openGridContext = false;
     bool m_openDelete      = false;
+
+    ExtractMaterialsPopup m_extractPopup; // E4
 
     struct DeleteEntry {
         std::string label;  // "crate.obj", "props/ (3 assets, 1 scene)"

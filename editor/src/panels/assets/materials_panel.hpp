@@ -2,6 +2,8 @@
 
 #include "editor_panel.hpp"
 #include "asset_database.hpp"
+#include "asset_watcher.hpp"
+#include "extract_materials_popup.hpp"
 #include "material_editor.hpp"
 #include "material_registry.hpp"
 #include "editor_commands.hpp"
@@ -29,6 +31,10 @@
 //     could not undo an edit made in Play.
 //   - If the file changed on disk while there are unsaved edits, the panel
 //     says so: Save overwrites the file, Revert loads the disk version.
+//   - glTF import, E4: a material embedded in a model is read-only ("Embedded
+//     in X.glb") with Extract..., which writes it as a .noxmat the model then
+//     uses. An extracted material says "Extracted from X.glb" and has Use
+//     embedded, which points the model back at its embedded material.
 //
 // Everything stateful lives in MaterialEditor; this class only draws it.
 // Slot table and value clamping: material_fields.hpp (tested without ImGui).
@@ -48,6 +54,7 @@ public:
     void SetAssetDatabase(const AssetDatabase* db) { m_assetDatabase    = db; }
     void SetMaterialEditor(MaterialEditor* editor) { m_editor           = editor; }
     void SetCommands(EditorCommands* commands)     { m_commands         = commands; }
+    void SetAssetWatcher(AssetWatcher* watcher)    { m_watcher          = watcher; } // Extract / Use embedded (E4)
 
     // Opens the panel with this material selected, and brings it to the front
     // (it may be a hidden tab) — the Content Browser's double-click
@@ -63,6 +70,11 @@ private:
     void DrawList();
     void DrawDetails();
 
+    // E4: where the selected material comes from — embedded in a model
+    // (read-only, Extract...) or extracted from one (Use embedded). Nothing
+    // for an ordinary .noxmat. True if it is embedded (so read-only).
+    bool DrawOrigin(const AssetRecord& record);
+
     // One texture slot (MaterialFields::kTextureSlots[slot]): a combo of every
     // texture asset plus "(none)", and a drop target for a dragged texture.
     // Writes the choice into `edited`; true if it changed.
@@ -76,7 +88,10 @@ private:
     const AssetDatabase* m_assetDatabase    = nullptr;
     MaterialEditor*      m_editor           = nullptr;
     EditorCommands*      m_commands         = nullptr;
+    AssetWatcher*        m_watcher          = nullptr;
     uint32_t             m_mergeId          = 0; // ImGui active ID of the merged drag; 0 = none
     AssetID              m_selected;
     bool                 m_focusNext = false;
+
+    ExtractMaterialsPopup m_extractPopup; // E4
 };

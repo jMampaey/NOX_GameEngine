@@ -286,6 +286,14 @@ std::vector<const BrowserItem*> ContentBrowserModel::MeshesOf(const std::string&
     return meshes;
 }
 
+std::vector<const BrowserItem*> ContentBrowserModel::PartsOf(const std::string& modelPath) const {
+    std::vector<const BrowserItem*> parts;
+    for (const BrowserItem& item : m_all)
+        if (item.model == modelPath) parts.push_back(&item);
+    std::sort(parts.begin(), parts.end(), SubAssetLess);
+    return parts;
+}
+
 // ── View ───────────────────────────────────────────────────────────────────
 
 void ContentBrowserModel::RebuildView() {

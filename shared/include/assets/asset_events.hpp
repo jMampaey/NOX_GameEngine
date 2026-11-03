@@ -60,11 +60,12 @@ constexpr auto EVENT_ASSET_COOK_FAILED = EVENT_ID(20);
 /// An editor file operation finished, one event per path, success or failure.
 ///
 /// Sent for AssetWatcher::RequestMove, RequestDelete, RequestCreateFolder,
-/// RequestImport, RequestCreateScene, RequestCreateMaterial and
-/// RequestWriteMaterial. Asset files also produce the normal ADDED / MOVED /
-/// REMOVED events on the same poll; folders and scene files produce only
-/// this one, so the Content Browser listens to it to refresh. The editor
-/// shows failures as notifications. Payload: AssetFileOpEvent.
+/// RequestImport, RequestCreateScene, RequestCreateMaterial,
+/// RequestWriteMaterial, RequestExtractMaterials and RequestUseEmbeddedMaterial.
+/// Asset files also produce the normal ADDED / MOVED / REMOVED events on the
+/// same poll; folders and scene files produce only this one, so the Content
+/// Browser listens to it to refresh. The editor shows failures as
+/// notifications. Payload: AssetFileOpEvent.
 constexpr auto EVENT_ASSET_FILE_OP = EVENT_ID(21);
 
 /// Kind of editor file operation in an AssetFileOpEvent.
@@ -76,6 +77,13 @@ enum class AssetFileOp : uint8_t {
     CreateScene,    ///< Create a new, empty .noxscene.
     CreateMaterial, ///< Create a new .noxmat with a caller-chosen UUID.
     WriteMaterial,  ///< Rewrite an existing .noxmat.
+    /// Write a model's embedded materials as .noxmat files and remap its
+    /// meshes to them (glTF import, E4). One event per written file; a
+    /// failure names the model.
+    ExtractMaterials,
+    /// Remove a remap entry: the model's meshes use its embedded material
+    /// again. The path is the model's.
+    UseEmbeddedMaterial,
 };
 
 /// Size of AssetFileOpEvent::path, including the NUL.

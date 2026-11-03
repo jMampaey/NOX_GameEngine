@@ -23,6 +23,10 @@ bool AssetDatabase::Scan(const char* sourceRoot, const char* cookedDir) {
     AssetScanResult result = scanner.Scan(m_table);
     m_warnings = std::move(result.warnings);
     for (const std::string& warning : m_warnings) Log::Warning("[AssetDatabase] {}", warning);
+
+    m_extracted.clear();
+    for (const AssetRecord& record : m_table)
+        if (record.type == AssetType::Model) RefreshExtracted(record.sourcePath);
     return true;
 }
 
@@ -65,14 +69,18 @@ void AssetDatabase::Apply(const AssetAddedEvent& event) {
         existing->type       = event.type; // already known (e.g. a replayed event): just refresh
         existing->sourcePath = event.sourcePath;
         existing->label      = ReadLabel(existing->sourcePath);
-        return;
+    } else {
+        m_table.push_back({event.id, event.type, event.sourcePath, ReadLabel(event.sourcePath)});
     }
-    m_table.push_back({event.id, event.type, event.sourcePath, ReadLabel(event.sourcePath)});
+    if (event.type == AssetType::Model || SplitSubAssetPath(event.sourcePath, nullptr, nullptr))
+        RefreshExtracted(SourceFileOf(event.sourcePath));
 }
 
 void AssetDatabase::Apply(const AssetMovedEvent& event) {
     if (AssetRecord* record = FindRecord(m_table, event.id)) {
+        if (record->type == AssetType::Model) ForgetExtracted(record->sourcePath);
         record->sourcePath = event.newSourcePath; // a move doesn't change a label
+        if (record->type == AssetType::Model) RefreshExtracted(record->sourcePath);
         return;
     }
     // unknown until now: treat as added
@@ -80,13 +88,44 @@ void AssetDatabase::Apply(const AssetMovedEvent& event) {
 }
 
 void AssetDatabase::Apply(const AssetRemovedEvent& event) {
+    if (event.type == AssetType::Model) ForgetExtracted(event.sourcePath);
+    std::erase_if(m_extracted, [&](const auto& entry) { return entry.first == event.id; });
     std::erase_if(m_table, [&](const AssetRecord& record) { return record.id == event.id; });
 }
 
 void AssetDatabase::Apply(const AssetUpdatedEvent& event) {
     // A re-imported model rewrites its sub-assets' labels (a renamed material)
-    if (AssetRecord* record = FindRecord(m_table, event.id); record && SplitSubAssetPath(record->sourcePath, nullptr, nullptr))
+    // (and its remap: Extract Materials and Use embedded change the .meta,
+    // which re-cooks the model's sub-assets)
+    if (AssetRecord* record = FindRecord(m_table, event.id); record && SplitSubAssetPath(record->sourcePath, nullptr, nullptr)) {
         record->label = ReadLabel(record->sourcePath);
+        RefreshExtracted(SourceFileOf(record->sourcePath));
+    }
+}
+
+void AssetDatabase::ForgetExtracted(const std::string& modelPath) {
+    std::erase_if(m_extracted, [&](const auto& entry) { return entry.second.model == modelPath; });
+}
+
+void AssetDatabase::RefreshExtracted(const std::string& modelPath) {
+    ForgetExtracted(modelPath);
+    if (m_sourceRoot.empty()) return;
+    ModelMetaData data;
+    const std::string meta = m_sourceRoot + "/" + modelPath + ".meta";
+    if (ReadModelMeta(meta.c_str(), &data) != SubAssetReadResult::Ok) return;
+    for (const MaterialRef& ref : data.materialRemap) m_extracted.push_back({ref.id, {modelPath, ref.key}});
+}
+
+bool AssetDatabase::IsExtracted(const std::string& model, const std::string& key) const {
+    for (const auto& entry : m_extracted)
+        if (entry.second.model == model && entry.second.key == key) return true;
+    return false;
+}
+
+const AssetDatabase::MaterialOrigin* AssetDatabase::ExtractedFrom(const AssetID material) const {
+    for (const auto& [id, origin] : m_extracted)
+        if (id == material) return &origin;
+    return nullptr;
 }
 
 std::string AssetDatabase::ReadLabel(const std::string& sourcePath) const {
