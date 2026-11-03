@@ -205,6 +205,63 @@ bool WriteNoxMesh(const char* dst, const AssetID id, const std::vector<Vertex>& 
     return fclose(f) == 0 && ok;
 }
 
+namespace {
+    // One sub-asset from an already parsed scene: the dispatch shared by
+    // CookModelSubAsset (one) and CookModel (all)
+    bool CookEntry(const ImportedScene& scene, const ModelMetaData& data, const SubAssetEntry& entry,
+                   const char* source, const char* dst) {
+        const std::string label = MakeSubAssetPath(source, entry.key);
+        switch (entry.type) {
+            case AssetType::Mesh: {
+                const ImportedMesh* mesh = FindMesh(scene, entry.key);
+                if (!mesh) break;
+                return CookOne(*mesh, data.settings, ModelMaterialIds(scene, data), source, entry.id, dst);
+            }
+            case AssetType::Texture: {
+                const ImportedImage* image = FindModelImage(scene, entry.key);
+                if (!image) break;
+                return CookTextureFromMemory(image->bytes.data(), image->bytes.size(), label.c_str(), entry.id, dst,
+                                             entry.usage, entry.flipGreen);
+            }
+            case AssetType::Material: {
+                MaterialData material;
+                if (!BuildModelMaterial(source, scene, data, entry.key, &material)) break;
+                if (!WriteCookedMaterial(material, entry.id, dst)) return false;
+                Log::Info("[cooker] {} -> {}", label, dst);
+                return true;
+            }
+            case AssetType::Model: break;
+        }
+        Log::Error("[cooker] '{}' has no {} '{}' any more", source, AssetTypeName(entry.type), entry.key);
+        return false;
+    }
+}
+
+bool CookModelSubAsset(const char* source, const std::string& key, const AssetID id, const char* dst) {
+    if (!source || !dst) return false;
+
+    ModelMetaData data;
+    std::string   error;
+    if (ReadModelMeta(MetaPathOf(source).c_str(), &data, &error) == SubAssetReadResult::Malformed) {
+        Log::Error("[cooker] '{}.meta': {} - not cooked", source, error);
+        return false;
+    }
+    const SubAssetEntry* known = data.Find(key);
+    if (!known) {
+        Log::Error("[cooker] '{}.meta' lists no sub-asset '{}'", source, key);
+        return false;
+    }
+    SubAssetEntry entry = *known;
+    entry.id            = id;
+
+    ImportedScene scene;
+    if (!ParseGltfFile(source, &scene, &error)) {
+        Log::Error("[cooker] cannot read '{}': {}", source, error);
+        return false;
+    }
+    return CookEntry(scene, data, entry, source, dst);
+}
+
 bool CookModelMesh(const char* source, const std::string& key, const AssetID id, const char* dst) {
     if (!source || !dst) return false;
 
@@ -254,41 +311,28 @@ bool CookModel(const char* source, const AssetMeta& meta, const char* cookedDir,
     LogWarnings(source, scene);
 
     if (read != SubAssetReadResult::Ok) {
-        // Never imported: list the meshes and import the materials now, as the scanner would
-        std::vector<std::string> keys;
-        for (const ImportedMesh& mesh : scene.meshes)
-            if (!mesh.primitives.empty()) keys.push_back(mesh.key);
+        // Never imported: import it now, as the scanner would
         data.container    = meta;
         data.hasSubAssets = true;
-        data.subAssets    = SyncSubAssets({}, keys, AssetType::Mesh);
 
         std::vector<std::string> warnings;
         const std::filesystem::path root = std::filesystem::path(source).parent_path(); // the model's own folder
-        ImportModelMaterials(root.string(), source, scene, /*firstImport=*/true, &data, &warnings);
+        ImportModel(root.string(), source, scene, /*firstImport=*/true, &data, &warnings);
         for (const std::string& warning : warnings) Log::Warning("[cooker] '{}': {}", source, warning);
 
         if (!WriteModelMeta(metaPath.c_str(), data)) {
-            Log::Error("[cooker] '{}': could not write the mesh list", metaPath);
+            Log::Error("[cooker] '{}': could not write the sub-asset list", metaPath);
             return finish(false);
         }
     }
-    const std::vector<SubAssetEntry>& subAssets = data.subAssets;
-    const std::vector<AssetID>        materials = ModelMaterialIds(scene, data);
 
     std::error_code fsError;
     std::filesystem::create_directories(cookedDir, fsError);
 
-    for (const SubAssetEntry& entry : subAssets) {
-        if (entry.type != AssetType::Mesh) continue;
-        char dst[1024];
-        const ImportedMesh* mesh = FindMesh(scene, entry.key);
-        if (!mesh) {
-            Log::Error("[cooker] '{}' has no mesh '{}' any more", source, entry.key);
-            ++counts.failed;
-            continue;
-        }
-        const bool ok = MakeCookedPath(dst, sizeof(dst), cookedDir, entry.id, AssetType::Mesh) &&
-                        CookOne(*mesh, data.settings, materials, source, entry.id, dst);
+    for (const SubAssetEntry& entry : data.subAssets) {
+        char       dst[1024];
+        const bool ok = MakeCookedPath(dst, sizeof(dst), cookedDir, entry.id, entry.type) &&
+                        CookEntry(scene, data, entry, source, dst);
         if (ok) ++counts.cooked;
         else    ++counts.failed;
     }

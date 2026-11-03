@@ -123,20 +123,37 @@ SubAssetReadResult ReadModelMeta(const char* metaPath, ModelMetaData* out, std::
                 !AssetTypeFromName(type->get_ref<const std::string&>().c_str(), &entry.type) ||
                 !IsSubAssetType(entry.type))
                 return Fail(error, "a \"subAssets\" entry has a missing or unknown \"type\"");
+            if (const auto usage = item.find("usage"); usage != item.end()) {
+                if (entry.type != AssetType::Texture || !usage->is_string() ||
+                    !TextureUsageFromName(usage->get_ref<const std::string&>().c_str(), &entry.usage))
+                    return Fail(error, "a \"subAssets\" entry has an unknown \"usage\" (textures only)");
+            }
+            if (const auto flip = item.find("flipGreen"); flip != item.end()) {
+                if (entry.type != AssetType::Texture || !flip->is_boolean())
+                    return Fail(error, "a \"subAssets\" entry has a bad \"flipGreen\" (textures only, true or false)");
+                entry.flipGreen = flip->get<bool>();
+            }
             data.subAssets.push_back(std::move(entry));
         }
         if (HasDuplicates(data.subAssets)) return Fail(error, "two \"subAssets\" entries share a \"key\" or \"uuid\"");
     }
 
-    // ── materials ──────────────────────────────────────────────────────────
-    if (const auto list = json.find("materials"); list != json.end()) {
-        if (!list->is_array()) return Fail(error, "\"materials\" must be an array");
+    // ── materialRemap ──────────────────────────────────────────────────────
+    // (The step-5 "materials" list is ignored: the files it named are the
+    // user's to delete, and the next write drops it.)
+    if (const auto list = json.find("materialRemap"); list != json.end()) {
+        if (!list->is_array()) return Fail(error, "\"materialRemap\" must be an array");
         for (const nlohmann::json& item : *list) {
             MaterialRef ref;
-            if (!KeyAndId(item, "materials", &ref.key, &ref.id, error)) return SubAssetReadResult::Malformed;
-            data.materials.push_back(std::move(ref));
+            if (!KeyAndId(item, "materialRemap", &ref.key, &ref.id, error)) return SubAssetReadResult::Malformed;
+            data.materialRemap.push_back(std::move(ref));
         }
-        if (HasDuplicates(data.materials)) return Fail(error, "two \"materials\" entries share a \"key\" or \"uuid\"");
+        // Two keys may share one .noxmat (one extracted material for both), so
+        // only keys must be unique
+        for (size_t i = 0; i < data.materialRemap.size(); ++i)
+            for (size_t j = i + 1; j < data.materialRemap.size(); ++j)
+                if (data.materialRemap[i].key == data.materialRemap[j].key)
+                    return Fail(error, "two \"materialRemap\" entries share a \"key\"");
     }
 
     *out = std::move(data);
@@ -164,20 +181,24 @@ bool WriteModelMeta(const char* metaPath, const ModelMetaData& data) {
             item["key"]  = entry.key;
             item["uuid"] = IdText(entry.id);
             item["type"] = AssetTypeName(entry.type);
+            if (entry.type == AssetType::Texture) {
+                item["usage"]     = TextureUsageName(entry.usage);
+                item["flipGreen"] = entry.flipGreen;
+            }
             list.push_back(std::move(item));
         }
         json["subAssets"] = std::move(list);
     }
-    if (!data.materials.empty()) {
+    if (!data.materialRemap.empty()) {
         nlohmann::ordered_json list = nlohmann::ordered_json::array();
-        for (const MaterialRef& ref : data.materials) {
+        for (const MaterialRef& ref : data.materialRemap) {
             if (ref.key.empty() || !ref.id.IsValid()) return false;
             nlohmann::ordered_json item;
             item["key"]  = ref.key;
             item["uuid"] = IdText(ref.id);
             list.push_back(std::move(item));
         }
-        json["materials"] = std::move(list);
+        json["materialRemap"] = std::move(list);
     }
     json["metaVersion"] = ASSET_META_VERSION;
 
@@ -234,6 +255,25 @@ bool WriteModelMetaWithSettings(const char* metaPath, const AssetMeta& meta, con
     return Update(metaPath, meta, [&](ModelMetaData& data) { data.settings = settings; });
 }
 
+bool WriteModelMetaWithTextureSettings(const char* metaPath, const AssetMeta& meta, const std::string& key,
+                                       const TextureUsage usage, const bool flipGreen) {
+    ModelMetaData current;
+    if (ReadModelMeta(metaPath, &current) != SubAssetReadResult::Ok) return false;
+    const SubAssetEntry* known = current.Find(key);
+    if (!known || known->type != AssetType::Texture) return false; // never write for nothing
+    return Update(metaPath, meta, [&](ModelMetaData& data) {
+        for (SubAssetEntry& entry : data.subAssets)
+            if (entry.key == key) {
+                entry.usage     = usage;
+                entry.flipGreen = flipGreen;
+            }
+    });
+}
+
+bool WriteModelMetaWithRemap(const char* metaPath, const AssetMeta& meta, const std::vector<MaterialRef>& remap) {
+    return Update(metaPath, meta, [&](ModelMetaData& data) { data.materialRemap = remap; });
+}
+
 bool WriteModelMetaKeepingSubAssets(const char* metaPath, const AssetMeta& meta) {
     return Update(metaPath, meta, [](ModelMetaData&) {});
 }
@@ -246,7 +286,15 @@ std::vector<SubAssetEntry> SyncSubAssets(const std::vector<SubAssetEntry>& exist
         const auto known = std::find_if(existing.begin(), existing.end(), [&](const SubAssetEntry& entry) {
             return entry.key == key && entry.type == type;
         });
-        result.push_back({key, known != existing.end() ? known->id : AssetID::Generate(), type});
+        if (known != existing.end()) {
+            result.push_back(*known);
+            continue;
+        }
+        SubAssetEntry entry;
+        entry.key  = key;
+        entry.id   = AssetID::Generate();
+        entry.type = type;
+        result.push_back(std::move(entry));
     }
     return result;
 }

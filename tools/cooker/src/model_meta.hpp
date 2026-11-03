@@ -7,13 +7,12 @@
 #include <string>
 #include <vector>
 
-// ── Model .meta: settings, sub-assets, materials (glTF import, D2 / D7) ────
+// ── Model .meta: settings, sub-assets, material remap (glTF import) ───────
 //
 // A model source (.gltf / .glb) is one AssetType::Model container plus the
-// assets inside it. Its .meta keeps the container's own uuid and type, its
-// import settings, the sub-assets (each with a key that is stable across
-// re-exports), and which .noxmat file each of the model's materials was
-// imported as:
+// assets inside it (D2, D9). Its .meta keeps the container's own uuid and
+// type, its import settings, the sub-assets (each with a key that is stable
+// across re-exports) and the materials the user has extracted:
 //
 //   {
 //     "uuid": "<container>",
@@ -22,24 +21,30 @@
 //     "tangents": "auto",
 //     "importMaterials": true,
 //     "subAssets": [
-//       { "key": "mesh:Crate", "uuid": "<mesh>", "type": "mesh" },
-//       { "key": "mesh#1",     "uuid": "<mesh>", "type": "mesh" }
+//       { "key": "mesh:Crate",       "uuid": "<mesh>",     "type": "mesh" },
+//       { "key": "texture:Wood_N",   "uuid": "<texture>",  "type": "texture",
+//         "usage": "normal", "flipGreen": false },
+//       { "key": "material:Wood",    "uuid": "<material>", "type": "material" }
 //     ],
-//     "materials": [
-//       { "key": "material:Wood", "uuid": "<a .noxmat asset>" }
+//     "materialRemap": [
+//       { "key": "material:Wood", "uuid": "<an extracted .noxmat asset>" }
 //     ],
 //     "metaVersion": 1
 //   }
 //
 // Every field after "type" is optional, so metaVersion stays 1: ReadMeta (and
 // older engines) ignore them. The settings are always written, so they can be
-// seen and edited; changing one makes the .meta newer than the cooked meshes,
-// so they are re-cooked.
+// seen and edited; changing one makes the .meta newer than the cooked files,
+// so the model's sub-assets are re-cooked.
 //
-// "materials" are references, not sub-assets: each .noxmat is a normal
-// material asset with its own file and .meta, which the user edits (D2). The
-// list only remembers which file a glTF material became, so a re-import
-// neither creates a second one nor overwrites the user's edits.
+// "usage" / "flipGreen" are a texture sub-asset's import settings, as in a
+// texture's own .meta; they are written only for textures.
+//
+// "materialRemap" (Extract Materials, D9): a glTF material whose key is
+// listed is drawn with that .noxmat instead of the embedded material. The
+// .noxmat is a normal asset the user edits; a re-import never touches it.
+// The "materials" list written by the first step-5 version is ignored, and
+// dropped the next time the file is written.
 //
 // Writes keep what they aren't about: every helper below reads the whole
 // file, changes its part and writes everything back. None of them overwrites
@@ -48,16 +53,19 @@
 // Cooker-internal (std::vector / std::string), never in a shared header.
 
 struct SubAssetEntry {
-    std::string key;                  // "mesh:<name>" or "mesh#<index>" (ImportedMesh::key)
-    AssetID     id;
-    AssetType   type = AssetType::Mesh;
+    std::string  key;                          // "mesh:<name>", "texture#<index>", ... (unique in the model)
+    AssetID      id;
+    AssetType    type      = AssetType::Mesh;
+    TextureUsage usage     = TextureUsage::Color; // textures only
+    bool         flipGreen = false;               // textures only
 
     bool operator==(const SubAssetEntry& other) const {
-        return key == other.key && id == other.id && type == other.type;
+        return key == other.key && id == other.id && type == other.type && usage == other.usage &&
+               flipGreen == other.flipGreen;
     }
 };
 
-// One glTF material and the .noxmat it was imported as
+// One glTF material drawn with an extracted .noxmat instead
 struct MaterialRef {
     std::string key; // "material:<name>" or "material#<index>" (ModelMaterialKeys)
     AssetID     id;  // the .noxmat's AssetID
@@ -74,7 +82,7 @@ enum class ModelTangents : uint8_t {
 struct ModelImportSettings {
     float         scale           = 1.f;  // "scale": uniform, after the node transform; finite and > 0
     ModelTangents tangents        = ModelTangents::Auto;
-    bool          importMaterials = true; // "importMaterials": generate .noxmat files and use them
+    bool          importMaterials = true; // "importMaterials": the model's materials and textures
 
     bool operator==(const ModelImportSettings& other) const {
         return scale == other.scale && tangents == other.tangents && importMaterials == other.importMaterials;
@@ -87,7 +95,14 @@ struct ModelMetaData {
     ModelImportSettings        settings;
     bool                       hasSubAssets = false; // false: never imported ("subAssets" absent)
     std::vector<SubAssetEntry> subAssets;
-    std::vector<MaterialRef>   materials;
+    std::vector<MaterialRef>   materialRemap;
+
+    // The sub-asset with `key`, or nullptr
+    [[nodiscard]] const SubAssetEntry* Find(const std::string& key) const {
+        for (const SubAssetEntry& entry : subAssets)
+            if (entry.key == key) return &entry;
+        return nullptr;
+    }
 };
 
 enum class SubAssetReadResult : uint8_t {
@@ -126,16 +141,25 @@ bool WriteModelMeta(const char* metaPath, const AssetMeta& meta, const std::vect
 // Replaces the import settings, keeping everything else.
 bool WriteModelMetaWithSettings(const char* metaPath, const AssetMeta& meta, const ModelImportSettings& settings);
 
+// Sets a texture sub-asset's import settings, keeping everything else (the
+// editor's usage field). False if `key` isn't a texture sub-asset.
+bool WriteModelMetaWithTextureSettings(const char* metaPath, const AssetMeta& meta, const std::string& key,
+                                       TextureUsage usage, bool flipGreen);
+
+// Replaces the material remap (Extract Materials), keeping everything else.
+bool WriteModelMetaWithRemap(const char* metaPath, const AssetMeta& meta, const std::vector<MaterialRef>& remap);
+
 // What WriteMeta does for a model: writes `meta`'s uuid and type and keeps
 // the rest. A file without a sub-asset list stays without one — never an
 // empty one, which would mean "imported, and empty" and stop the scanner
 // from importing the file.
 bool WriteModelMetaKeepingSubAssets(const char* metaPath, const AssetMeta& meta);
 
-// The sub-asset list after an import: one entry per key, in `keys` order.
-// A key that `existing` already has keeps its UUID (and so every scene and
-// material reference to it); a new key gets a new UUID; keys that are no
-// longer in the file are dropped.
+// The sub-assets of one type after an import: one entry per key, in `keys`
+// order. A key that `existing` already has (with that type) is kept as it is
+// — its UUID, so every scene and material reference to it, and its settings;
+// a new key gets a new UUID and default settings; keys that are no longer in
+// the file are dropped.
 std::vector<SubAssetEntry> SyncSubAssets(const std::vector<SubAssetEntry>& existing,
                                          const std::vector<std::string>& keys, AssetType type);
 

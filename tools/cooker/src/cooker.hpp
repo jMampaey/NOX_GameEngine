@@ -4,6 +4,7 @@
 #include "asset_meta.hpp"
 #include "nox_mat.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 
@@ -39,13 +40,15 @@ bool CookTexture(const char* src, AssetID id, const char* dst, TextureUsage usag
 // Shorthand: srgb = true is TextureUsage::Color, false is TextureUsage::Data.
 bool CookTexture(const char* src, AssetID id, const char* dst, bool srgb);
 
+// The same cook from an encoded image in memory (PNG / JPEG / TGA bytes) —
+// a model's embedded textures (glTF import, D9). `label` names the image in
+// the log ("props/crate.glb|texture:Wood").
+bool CookTextureFromMemory(const uint8_t* bytes, size_t size, const char* label, AssetID id, const char* dst,
+                           TextureUsage usage, bool flipGreen);
+
 // Cook a single .noxmat material source (version 1 or 2) to a .noxmtl v2
 // binary (Phase 19; PBR step 3).
 bool CookMaterial(const char* src, AssetID id, const char* dst);
-
-// The cook for this asset type — the one place that maps a type to its
-// pipeline, so callers don't each pick between Mesh and Texture.
-bool CookByType(AssetType type, const char* src, AssetID id, const char* dst);
 
 // ── Material source (.noxmat, Phase 19; PBR fields since PBR step 3) ──────
 // Parsing and writing the JSON live here so the cooker, the watcher's
@@ -55,6 +58,14 @@ bool CookByType(AssetType type, const char* src, AssetID id, const char* dst);
 // A material as read from or written to a .noxmat: the same struct the
 // registry holds, so nothing is lost between disk and memory.
 using MaterialSource = MaterialData;
+
+// Writes a material as a .noxmtl v2 binary (atomically) — the tail of
+// CookMaterial, and the cook of a model's embedded materials (D9).
+bool WriteCookedMaterial(const MaterialSource& material, AssetID id, const char* dst);
+
+// The cook for this asset type — the one place that maps a type to its
+// pipeline, so callers don't each pick between Mesh and Texture.
+bool CookByType(AssetType type, const char* src, AssetID id, const char* dst);
 
 // Parse .noxmat text, version 1 or 2. False with *error (if non-null)
 // naming the problem: not JSON, not an object, wrong "format", missing or
@@ -73,8 +84,8 @@ std::string WriteMaterialSource(const MaterialSource& material);
 // ── UUID-based cooking (Phase 13) ──────────────────────────────────────────
 
 // Asset type from a source file's extension (case-insensitive):
-// .obj → Mesh; .png / .jpg / .jpeg / .tga → Texture; .noxmat → Material.
-// False for anything else.
+// .obj → Mesh; .png / .jpg / .jpeg / .tga → Texture; .noxmat → Material;
+// .gltf / .glb → Model. False for anything else.
 bool AssetTypeFromSourcePath(const char* sourcePath, AssetType* out);
 
 // Reads "<src>.meta", or creates it with a new UUID when there is none.
@@ -86,10 +97,11 @@ bool ResolveSourceMeta(const char* src, AssetMeta* out);
 
 // Resolves the meta and cooks the source to "<cookedDir>/<uuid>.noxmesh|.noxtex|.noxmtl",
 // creating cookedDir if needed. outId (optional) receives the asset's ID.
+// A model cooks every sub-asset (CookModel); outId is the model's.
 bool CookSourceFile(const char* src, const char* cookedDir, AssetID* outId = nullptr);
 
 struct CookAllResult {
-    uint32_t cooked     = 0; // sources cooked successfully
+    uint32_t cooked     = 0; // sources (a model: each sub-asset) cooked successfully
     uint32_t failed     = 0; // sources whose meta or cook failed
     uint32_t duplicates = 0; // sources skipped because another file already has their UUID
 };

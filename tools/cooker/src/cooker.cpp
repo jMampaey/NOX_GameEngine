@@ -79,6 +79,54 @@ bool CookTexture(const char* src, const AssetID id, const char* dst, const bool 
     return CookTexture(src, id, dst, srgb ? TextureUsage::Color : TextureUsage::Data, false);
 }
 
+namespace {
+    // The shared tail of both texture cooks: RGBA8 pixels (freed here) to a .noxtex
+    bool CookTexturePixels(const char* label, uint8_t* pixels, const int width, const int height, const AssetID id,
+                           const char* dst, const TextureUsage usage, const bool flipGreen) {
+        const char* src = label; // the source's name in the log
+        // Every level, largest first: the .noxtex v4 pixel layout
+        uint32_t mipCount = 0;
+        const std::vector<uint8_t> chain = TextureMips::BuildChain(pixels, static_cast<uint32_t>(width),
+                                                                   static_cast<uint32_t>(height), usage, flipGreen,
+                                                                   &mipCount);
+        stbi_image_free(pixels);
+        if (chain.empty()) {
+            Log::Error("[cooker] '{}': empty image", src);
+            return false;
+        }
+
+        NoxTexHeader header{};
+        header.magic    = NOX_TEX_MAGIC;
+        header.version  = NOX_TEX_VERSION;
+        header.width    = static_cast<uint32_t>(width);
+        header.height   = static_cast<uint32_t>(height);
+        header.id       = id;
+        header.flags    = (usage == TextureUsage::Color ? NOX_TEX_FLAG_SRGB : 0u) |
+                          (usage == TextureUsage::Normal ? NOX_TEX_FLAG_NORMAL : 0u);
+        header.mipCount = mipCount;
+
+        FILE* f = nullptr;
+        if (fopen_s(&f, dst, "wb") != 0 || !f) {
+            Log::Error("[cooker] cannot write '{}'", dst);
+            return false;
+        }
+
+        bool ok = true;
+        ok = ok && (fwrite(&header,      sizeof(header), 1,            f) == 1);
+        ok = ok && (fwrite(chain.data(), 1,              chain.size(), f) == chain.size());
+        ok = (fclose(f) == 0) && ok;
+
+        if (!ok) {
+            Log::Error("[cooker] failed to write '{}'", dst);
+            return false;
+        }
+
+        Log::Info("[cooker] {} -> {} ({}x{} RGBA8, {} mips, {}{})", src, dst, width, height, mipCount,
+                  TextureUsageName(usage), flipGreen ? ", green flipped" : "");
+        return true;
+    }
+}
+
 bool CookTexture(const char* src, const AssetID id, const char* dst, const TextureUsage usage,
                  const bool flipGreen) {
     if (!src || !dst) return false;
@@ -89,47 +137,25 @@ bool CookTexture(const char* src, const AssetID id, const char* dst, const Textu
         Log::Error("[cooker] stbi_load failed for '{}': {}", src, stbi_failure_reason());
         return false;
     }
+    return CookTexturePixels(src, pixels, width, height, id, dst, usage, flipGreen);
+}
 
-    // Every level, largest first: the .noxtex v4 pixel layout
-    uint32_t mipCount = 0;
-    const std::vector<uint8_t> chain = TextureMips::BuildChain(pixels, static_cast<uint32_t>(width),
-                                                               static_cast<uint32_t>(height), usage, flipGreen,
-                                                               &mipCount);
-    stbi_image_free(pixels);
-    if (chain.empty()) {
-        Log::Error("[cooker] '{}': empty image", src);
+bool CookTextureFromMemory(const uint8_t* bytes, const size_t size, const char* label, const AssetID id,
+                           const char* dst, const TextureUsage usage, const bool flipGreen) {
+    if (!bytes || size == 0 || !dst) return false;
+    if (!label) label = "<memory>";
+    if (size > static_cast<size_t>(INT32_MAX)) {
+        Log::Error("[cooker] '{}': image too large", label);
         return false;
     }
 
-    NoxTexHeader header{};
-    header.magic    = NOX_TEX_MAGIC;
-    header.version  = NOX_TEX_VERSION;
-    header.width    = static_cast<uint32_t>(width);
-    header.height   = static_cast<uint32_t>(height);
-    header.id       = id;
-    header.flags    = (usage == TextureUsage::Color ? NOX_TEX_FLAG_SRGB : 0u) |
-                      (usage == TextureUsage::Normal ? NOX_TEX_FLAG_NORMAL : 0u);
-    header.mipCount = mipCount;
-
-    FILE* f = nullptr;
-    if (fopen_s(&f, dst, "wb") != 0 || !f) {
-        Log::Error("[cooker] cannot write '{}'", dst);
+    int width = 0, height = 0, channels = 0;
+    uint8_t* pixels = stbi_load_from_memory(bytes, static_cast<int>(size), &width, &height, &channels, 4);
+    if (!pixels) {
+        Log::Error("[cooker] stbi_load failed for '{}': {}", label, stbi_failure_reason());
         return false;
     }
-
-    bool ok = true;
-    ok = ok && (fwrite(&header,      sizeof(header), 1,            f) == 1);
-    ok = ok && (fwrite(chain.data(), 1,              chain.size(), f) == chain.size());
-    ok = (fclose(f) == 0) && ok;
-
-    if (!ok) {
-        Log::Error("[cooker] failed to write '{}'", dst);
-        return false;
-    }
-
-    Log::Info("[cooker] {} -> {} ({}x{} RGBA8, {} mips, {}{})", src, dst, width, height, mipCount,
-              TextureUsageName(usage), flipGreen ? ", green flipped" : "");
-    return true;
+    return CookTexturePixels(label, pixels, width, height, id, dst, usage, flipGreen);
 }
 
 // ── Material source (.noxmat) ──────────────────────────────────────────────
@@ -346,6 +372,11 @@ bool CookMaterial(const char* src, const AssetID id, const char* dst) {
         return false;
     }
 
+    return WriteCookedMaterial(material, id, dst);
+}
+
+bool WriteCookedMaterial(const MaterialSource& material, const AssetID id, const char* dst) {
+    if (!dst) return false;
     NoxMatFile cooked{};
     cooked.magic   = NOX_MAT_MAGIC;
     cooked.version = NOX_MAT_VERSION;
@@ -364,9 +395,9 @@ bool CookByType(const AssetType type, const char* src, const AssetID id, const c
         case AssetType::Texture:  return CookTexture(src, id, dst); // import settings from <src>.meta
         case AssetType::Material: return CookMaterial(src, id, dst);
         case AssetType::Model:
-            // A model has no single cooked file: each of its meshes is cooked
-            // on its own (CookModelMesh), or all at once (CookModel)
-            Log::Error("[cooker] '{}': a model is cooked per mesh, not to one file", src ? src : "");
+            // A model has no single cooked file: each of its sub-assets is
+            // cooked on its own (CookModelSubAsset), or all at once (CookModel)
+            Log::Error("[cooker] '{}': a model is cooked per sub-asset, not to one file", src ? src : "");
             return false;
     }
     Log::Error("[cooker] '{}': unknown asset type {}", src ? src : "", static_cast<uint32_t>(type));
@@ -556,7 +587,7 @@ bool CookAll(const char* sourceRoot, const char* cookedDir, CookAllResult* outRe
     }
 
     for (const Source& source : toCook) {
-        // A model counts each of its meshes
+        // A model counts each of its sub-assets
         if (source.meta.type == AssetType::Model) {
             CookModelResult model;
             const bool      ok = CookModel(source.path->c_str(), source.meta, cookedDir, &model);

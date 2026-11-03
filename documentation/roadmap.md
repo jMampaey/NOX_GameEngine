@@ -71,24 +71,30 @@ Pick these up between larger items, or fold them into the item noted.
 
 **Decisions (agreed):**
 - **D1 — Parser: cgltf** (vcpkg, MIT, single C header, no dependencies) inside `engine.cooker.objects`, like stb. It is wrapped behind an importer-neutral intermediate (`ImportedScene`: primitives in engine space, materials, images), so another backend can be added later for other formats (FBX: ufbx or assimp) without touching the cook, scanner or `.meta` code.
-- **D2 — Hybrid sub-assets.** Meshes (later skeletons and clips) are **sub-assets** listed in the source's `.meta` (`subAssets: [{ key, uuid, type }]`, key `mesh:<name>`, falling back to `mesh#<index>`). Materials are **generated as real `.noxmat` files** next to the source, so the Materials panel edits them; an existing `.noxmat` is never overwritten. Textures referenced by URI are the `.png`s already in the tree; textures embedded in a `.glb` are extracted to `<name>_textures/*.png`. The asset watcher stays the only writer.
+- **D2 — Hybrid sub-assets** *(revised by D9)*. Meshes, materials and embedded textures (later skeletons and clips) are **sub-assets** listed in the source's `.meta` (`subAssets: [{ key, uuid, type }]`, keys `mesh:<name>` / `material:<name>` / `texture:<name>`, falling back to `<kind>#<index>`). Textures referenced by URI are the `.png`s already in the tree. The asset watcher stays the only writer.
 - **D3 — `.noxmesh` v5 with submeshes:** a submesh table (index offset, index count, default material `AssetID`). Each submesh is drawn on its own; an entity's `nox.Material` overrides every submesh, otherwise each uses its default. OBJ cooks to one submesh without a default material, so existing scenes look the same. Per-slot overrides wait for the Material editor or Prefabs.
 - **D4 — Convert to engine space.** glTF is right-handed, +Y up, metres, counter-clockwise front faces, UV origin top-left. The engine's world space is also right-handed with CCW front faces (as for OBJ), so positions, normals and winding are taken **as-is**. **No V flip**: glTF already uses D3D's UV convention (the opposite of OBJ). Both are tested explicitly, so a future change to the engine's convention fails a test instead of mirroring imports.
 - **D5 — Node transforms:** bake the world transform of the first node that instances a mesh (Blender object transforms come through); a mesh no node uses keeps identity. Importing the node hierarchy as entities waits for Prefabs.
-- **D6 — Material mapping:** baseColor → base colour; metallicRoughness (G roughness, B metallic) → same layout, no repack; normal + scale → normal map / strength; occlusion (R) + strength; emissive + `KHR_materials_emissive_strength` → emissive / intensity; alphaMode MASK + cutoff → alpha mask; BLEND → opaque with a warning until blended materials exist. Texture `.meta` **usage** is set from the slot (normal → Normal, MR / occlusion → Data, base colour / emissive → Color); packed ORM textures just work.
+- **D6 — Material mapping:** baseColor → base colour; metallicRoughness (G roughness, B metallic) → same layout, no repack; normal + scale → normal map / strength; occlusion (R) + strength; emissive + `KHR_materials_emissive_strength` → emissive / intensity; alphaMode MASK + cutoff → alpha mask; BLEND → opaque with a warning until blended materials exist; double-sided → one-sided with a warning until [double-sided materials](#after-v010) exist. Texture **usage** is set from the slot (normal → Normal, MR / occlusion → Data, base colour / emissive → Color); packed ORM textures just work.
 - **D7 — Import settings in `.meta`:** `scale` (1), `importMaterials` (on), `tangents` (auto: the file's when every primitive has them, else MikkTSpace; or always regenerate). No up-axis setting (glTF is always Y-up).
-- **D8 — Re-import:** the cook unit is the source; one cook writes every sub-asset's `<uuid>.noxmesh`, and the source needs a cook if any of them is stale. Keys keep their UUIDs; new keys get new UUIDs; a vanished key is reported Removed and its cooked file stays until *Clean Orphaned Files*.
+- **D8 — Re-import:** the cook unit is the source; one cook writes every sub-asset's cooked file, and the source needs a cook if any of them is stale. Keys keep their UUIDs; new keys get new UUIDs; a vanished key is reported Removed and its cooked file stays until *Clean Orphaned Files*.
+- **D9 — Nothing is written next to the source** (replaces the generated `<stem>_materials/` and `<stem>_textures/` folders of the first step-5 version). A model is one file in the tree, as in Unity and Godot:
+    - **Embedded textures** are sub-assets of type Texture, cooked straight from the image bytes in the `.glb` (the `.png` cook, decoded from memory). Their usage comes from the slot (D6) and is stored per sub-asset in the model's `.meta`, so it can be changed like a texture's.
+    - **Materials** are sub-assets of type Material, cooked straight from the glTF material, referencing texture sub-assets or tree `.png`s by `AssetID`. They are **read-only** in the editor.
+    - **Extract Materials** (editor action on the model): writes one `.noxmat` per material into a folder you pick and records `materialRemap: { key → AssetID }` in the model's `.meta`. Submesh default materials then point at the extracted files, which are yours to edit; re-import never touches them, and removing a remap entry goes back to the embedded material. Textures stay embedded.
+    - The step-5 `materials` list in the model `.meta` goes away; folders generated while testing are deleted by hand.
 
 **Steps:**
-1. **Parser:** cgltf via vcpkg; `gltf_parser.{hpp,cpp}` producing an `ImportedScene`. Tests build small glTF files in memory (JSON + base64 buffer), no data files.
-2. **Multi-asset sources:** `.meta` `subAssets` (v1 files still read), scanner / table with several records per `sourcePath`. Tests: UUIDs kept, keys added / removed, move.
-3. **`.noxmesh` v5** with submeshes, drawn per submesh; OBJ cooks to one submesh. Tests: round-trip, existing scenes render identically.
-4. **Cook glTF meshes:** scale and baked node transforms (normals with the inverse transpose; winding reversed for a mirroring transform), file tangents vs MikkTSpace (checked against NormalTangentMirrorTest). Tests mirror `test_obj_handedness` and `test_winding`.
-5. **Materials and textures:** extract embedded images, set texture usage, generate `.noxmat` (never overwrite), fill submesh default materials.
-6. **Editor:** a `.glb` tile in the Content Browser expands to its meshes; dragging a single-mesh file places that mesh, a multi-mesh file expands; import settings edited where texture usage is edited today.
+1. ~~**Parser:** cgltf via vcpkg; `gltf_parser.{hpp,cpp}` producing an `ImportedScene`.~~ Done.
+2. ~~**Multi-asset sources:** `.meta` `subAssets`, scanner / table with several records per `sourcePath`.~~ Done.
+3. ~~**`.noxmesh` v5** with submeshes, drawn per submesh; OBJ cooks to one submesh.~~ Done.
+4. ~~**Cook glTF meshes:** scale, baked node transforms, file tangents vs MikkTSpace.~~ Done.
+5. ~~**Materials and textures** (first version, generated files).~~ Done; replaced by 5b.
+   5b. **Embedded materials and textures (D9):** texture and material sub-assets cooked from the model; per-sub-asset texture usage; `materialRemap` read by the mesh cook; remove the generated-file path. Tests: no files written into the source tree but `.meta`s, UUIDs and texture usage kept across re-import, remap overrides the default material and survives re-import, and CookAll cooks every sub-asset.
+6. **Editor:** a `.glb` tile in the Content Browser expands to its meshes, materials and textures; dragging a single-mesh file places that mesh, a multi-mesh file expands; embedded materials open read-only with an **Extract Materials** button; import settings and embedded texture usage edited where texture usage is edited today.
 7. **Validation:** Khronos samples (BoxTextured, DamagedHelmet, NormalTangentMirrorTest, AlphaBlendModeTest) side by side with the glTF Sample Viewer; packaged `nox_game.exe` check.
 
-**Done when:** a `.glb` dropped into the Content Browser gives a mesh with correct tangents and PBR materials that match Blender and the Sample Viewer, and re-importing keeps its UUIDs and your material edits.
+**Done when:** a `.glb` dropped into the Content Browser gives a mesh with correct tangents and PBR materials that match Blender and the Sample Viewer, without writing any files next to it, and re-importing keeps its UUIDs and your extracted material edits.
 
 ---
 
@@ -194,8 +200,8 @@ Pick these up between larger items, or fold them into the item noted.
 
 **Steps:**
 - **README:** what Nox is, screenshots / a GIF of the demo, build steps (vcpkg + `CMakePresets.json`), a short architecture overview (from `engine_design.md`), a link to the Doxygen site.
-- **Licence** for Nox, plus **third-party notices** (Jolt Physics, EnTT, Dear ImGui, ImGuizmo, miniaudio, stb, nlohmann-json, MikkTSpace, the glTF parser, Lucide, demo assets).
-- **Known limitations:** Windows / D3D12 only, OBJ + glTF only, no transparency or particles yet, and so on.
+- **Licence** for Nox, plus **third-party notices** (Jolt Physics, EnTT, Dear ImGui, ImGuizmo, miniaudio, stb, nlohmann-json, MikkTSpace, cgltf, Lucide, demo assets and any Khronos sample models used — several need attribution, e.g. DamagedHelmet is CC BY).
+- **Known limitations:** Windows / D3D12 only, OBJ + glTF only, no transparency, double-sided materials or particles yet, and so on.
 - **Version:** tag `v0.1.0` (matches `vcpkg.json`); a CI release job attaches the packaged demo to the GitHub Release.
 - **CI step for `nox docs`** (moved from the backlog), so the published API docs stay at 0 warnings.
 - **Article** for the dev blog, built around two or three design decisions rather than a feature list — e.g. every subsystem a DLL behind a pure interface, with `game.dll` adding components without engine changes; UUIDs on disk vs. handles at runtime; all-or-nothing loading; editor and runtime as separate executables.
@@ -211,7 +217,10 @@ Scheduled once the release is out, alongside the remaining scope of Skeletal ani
 | | What |
 |---|---|
 | 1 | [Material editor (Unreal-style)](#material-editor-unreal-style) |
-| 2 | [Prefabs](#prefabs) |
+| 2 | Double-sided materials (with the material editor) |
+| 3 | [Prefabs](#prefabs) |
+
+**Double-sided materials:** a `doubleSided` flag on `.noxmat` (glTF `doubleSided` maps to it, removing the import warning); a cull-none variant of each mesh pipeline, chosen by `MeshPipelineFor`; back faces flip their normal in the pixel shader (`SV_IsFrontFace`). Needed for capes, cloth and foliage. Shadow and depth-prepass pipelines get the same variant.
 
 ---
 
@@ -222,7 +231,7 @@ Scheduled once the release is out, alongside the remaining scope of Skeletal ani
 **Features to design:**
 - **Preview viewport** — its own render view, preview mesh selector (sphere, cube, plane, cylinder, or any mesh asset), orbit camera, preview light / environment toggle, background options.
 - **Details panel** — the parameter groups exist (Base Colour, Surface, Normal, Occlusion, Emission, Alpha); add texture slot **thumbnails** and a reset-to-default arrow per parameter that differs from default (Unreal's yellow arrow).
-- **Material instances (consider):** a `.noxmat` can name a *parent* material and override only some parameters — Unreal's Material / Material Instance split. Changing the parent updates every child. Decide whether this belongs here or later.
+- **Material instances (consider):** a `.noxmat` can name a *parent* material and override only some parameters — Unreal's Material / Material Instance split. Changing the parent updates every child. Decide whether this belongs here or later. An embedded glTF material (D9) would be a natural parent.
 - **Rendered thumbnails** for materials (and meshes, textures) in the Content Browser — the preview renderer from this item, rendered into a small atlas and cached in `.nox/thumbnails/`. A tile shows its thumbnail when one exists and the `EditorIcons` glyph otherwise.
 - Several material editor windows open at once (one per material, as in Unreal), each with its own dirty `*`.
 - All edits through `EditorCommands`; the material dirty-tracking and save rules stay as they are.
@@ -267,3 +276,4 @@ Not scheduled yet; ideas that would help the engine and the hack-and-slash game.
 | Remap entity references inside a duplicated subtree | A duplicated camera still follows the original target | With Prefabs |
 | Render interpolation for fixed-step bodies and characters | Smooth motion at frame rates above the physics rate | If 60 Hz steps look stuttery |
 | Viewport box select, multi-entity Inspector editing, pivot toggle (centre / primary) | Rounds off [Selection](engine_design.md#selection) | Any time |
+| Extract embedded textures from a model | Edit a `.glb`'s textures in an image editor | When someone needs it |

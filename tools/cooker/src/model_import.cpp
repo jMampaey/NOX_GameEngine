@@ -40,29 +40,6 @@ namespace {
     constexpr float kMaxStrength          = 16.f;
     constexpr float kMaxEmissiveIntensity = 10000.f;
 
-    // A file-name-safe version of a glTF name: letters, digits, '-', '_', '.'
-    // and spaces kept, anything else '_'; empty (or only dots) gives ""
-    std::string SafeName(const std::string& name) {
-        std::string out;
-        for (const char c : name) {
-            const auto u    = static_cast<unsigned char>(c);
-            const bool keep = (u >= 'a' && u <= 'z') || (u >= 'A' && u <= 'Z') || (u >= '0' && u <= '9') || c == '-' ||
-                              c == '_' || c == '.' || c == ' ';
-            out += keep ? c : '_';
-        }
-        while (!out.empty() && (out.back() == ' ' || out.back() == '.')) out.pop_back(); // Windows refuses these at the end
-        while (!out.empty() && (out.front() == ' ' || out.front() == '.')) out.erase(out.begin());
-        if (out.size() > 64) out.resize(64);
-        return out;
-    }
-
-    bool ReadBytes(const fs::path& path, std::vector<uint8_t>* out) {
-        std::ifstream file(path, std::ios::binary);
-        if (!file) return false;
-        out->assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
-        return true;
-    }
-
     // ".png" / ".jpg" from the MIME type, else the magic bytes; "" if neither
     std::string ImageExtension(const ImportedImage& image) {
         if (image.mimeType == "image/png") return ".png";
@@ -123,59 +100,27 @@ namespace {
         return usages;
     }
 
-    // Where image `index` lives as a texture source, writing it there if it
-    // was embedded. Empty path: skipped (warned)
-    fs::path ImageFile(const std::string& sourceRoot, const fs::path& model, const ImportedScene& scene,
-                       const int32_t index, std::vector<std::string>* warnings) {
+    // The texture file a URI image names, next to the model. Empty: skipped (warned)
+    fs::path UriImageFile(const std::string& sourceRoot, const fs::path& model, const ImportedScene& scene,
+                          const int32_t index, std::vector<std::string>* warnings) {
         const ImportedImage& image = scene.images[static_cast<size_t>(index)];
         const std::string    label =
             "image #" + std::to_string(index) + (image.name.empty() ? std::string() : " '" + image.name + "'");
 
-        fs::path path;
-        if (!image.uri.empty()) {
-            path = (model.parent_path() / fs::path(image.uri)).lexically_normal();
-            if (!IsInside(sourceRoot, path)) {
-                warnings->push_back(label + ": '" + image.uri + "' is outside the asset folder - skipped");
-                return {};
-            }
-            std::error_code error;
-            if (!fs::exists(path, error)) {
-                warnings->push_back(label + ": '" + image.uri + "' not found - skipped");
-                return {};
-            }
-        } else {
-            if (image.bytes.empty()) return {}; // the parser already warned
-            const std::string extension = ImageExtension(image);
-            if (extension.empty()) {
-                warnings->push_back(label + ": not PNG or JPEG - skipped");
-                return {};
-            }
-            // "<model>_textures/<name>.png": the image's name if it is unique
-            // among the model's images, else its index
-            std::string name = SafeName(image.name);
-            for (size_t i = 0; i < scene.images.size() && !name.empty(); ++i)
-                if (static_cast<int32_t>(i) != index && SafeName(scene.images[i].name) == name) name.clear();
-            if (name.empty()) name = "image_" + std::to_string(index);
-
-            const fs::path folder = model.parent_path() / (model.stem().string() + "_textures");
-            path                  = folder / (name + extension);
-
-            // Written when missing or when the model's copy changed: an
-            // extracted image belongs to the import
-            std::vector<uint8_t> existing;
-            if (!ReadBytes(path, &existing) || existing != image.bytes) {
-                std::error_code error;
-                fs::create_directories(folder, error);
-                if (!WriteFileAtomic(path.string().c_str(), image.bytes.data(), image.bytes.size())) {
-                    warnings->push_back(label + ": could not write '" + path.generic_string() + "' - skipped");
-                    return {};
-                }
-            }
+        const fs::path path = (model.parent_path() / fs::path(image.uri)).lexically_normal();
+        if (!IsInside(sourceRoot, path)) {
+            warnings->push_back(label + ": '" + image.uri + "' is outside the asset folder - skipped");
+            return {};
         }
-
+        std::error_code error;
+        if (!fs::exists(path, error)) {
+            warnings->push_back(label + ": '" + image.uri + "' not found - skipped");
+            return {};
+        }
         AssetType type;
         if (!AssetTypeFromSourcePath(path.string().c_str(), &type) || type != AssetType::Texture) {
-            warnings->push_back(label + ": '" + path.filename().string() + "' is not a texture format the cooker reads - skipped");
+            warnings->push_back(label + ": '" + path.filename().string() +
+                                "' is not a texture format the cooker reads - skipped");
             return {};
         }
         return path;
@@ -218,30 +163,17 @@ namespace {
         return INVALID_ASSET;
     }
 
-    // ── Materials ──────────────────────────────────────────────────────────
+    // Whether image `index` is embedded and decodable (and so can be a sub-asset)
+    bool IsEmbeddedImage(const ImportedScene& scene, const size_t index) {
+        const ImportedImage& image = scene.images[index];
+        return image.uri.empty() && !image.bytes.empty() && !ImageExtension(image).empty();
+    }
 
-    // A new .noxmat (and its .meta) for one material. INVALID_ASSET on failure
-    AssetID CreateMaterial(const fs::path& model, const std::string& name, const MaterialData& data,
-                           std::vector<std::string>* warnings) {
-        const fs::path folder = model.parent_path() / (model.stem().string() + "_materials");
-        std::error_code error;
-        fs::create_directories(folder, error);
-
-        // Never over an existing file, ours or not
-        fs::path path = folder / (name + NOXMAT_SOURCE_EXTENSION);
-        for (int n = 2; fs::exists(path, error) || fs::exists(path.string() + ".meta", error); ++n)
-            path = folder / (name + "_" + std::to_string(n) + NOXMAT_SOURCE_EXTENSION);
-
-        AssetMeta meta;
-        meta.id   = AssetID::Generate();
-        meta.type = AssetType::Material;
-        const std::string text = WriteMaterialSource(data);
-        if (!WriteFileAtomic(path.string().c_str(), text.data(), text.size()) ||
-            !WriteMeta((path.string() + ".meta").c_str(), meta)) {
-            warnings->push_back("could not create '" + path.generic_string() + "'");
-            return INVALID_ASSET;
-        }
-        return meta.id;
+    template <typename List>
+    int32_t IndexOfKey(const List& keys, const std::string& key) {
+        for (size_t i = 0; i < keys.size(); ++i)
+            if (keys[i] == key) return static_cast<int32_t>(i);
+        return -1;
     }
 }
 
@@ -307,47 +239,145 @@ MaterialData MaterialFromImported(const ImportedMaterial& m, const std::vector<A
     return data;
 }
 
-void ImportModelMaterials(const std::string& sourceRoot, const std::string& sourcePath, const ImportedScene& scene,
-                          const bool firstImport, ModelMetaData* data, std::vector<std::string>* warnings) {
-    if (!data || !warnings || !data->settings.importMaterials) return;
+std::vector<std::string> ModelTextureKeys(const ImportedScene& scene) {
+    // Which images a material uses: only those become sub-assets
+    std::vector<bool> used(scene.images.size(), false);
+    auto use = [&](const int32_t image) {
+        if (image >= 0 && image < static_cast<int32_t>(used.size())) used[static_cast<size_t>(image)] = true;
+    };
+    for (const ImportedMaterial& m : scene.materials) {
+        use(m.baseColorImage);
+        use(m.metallicRoughnessImage);
+        use(m.normalImage);
+        use(m.occlusionImage);
+        use(m.emissiveImage);
+    }
+
+    std::unordered_map<std::string, uint32_t> count;
+    for (size_t i = 0; i < scene.images.size(); ++i)
+        if (used[i] && IsEmbeddedImage(scene, i) && !scene.images[i].name.empty()) ++count[scene.images[i].name];
+
+    std::vector<std::string> keys(scene.images.size());
+    for (size_t i = 0; i < scene.images.size(); ++i) {
+        if (!used[i] || !IsEmbeddedImage(scene, i)) continue;
+        const std::string& name = scene.images[i].name;
+        keys[i] = !name.empty() && count[name] == 1 ? "texture:" + name : "texture#" + std::to_string(i);
+    }
+    return keys;
+}
+
+void ImportModel(const std::string& sourceRoot, const std::string& sourcePath, const ImportedScene& scene,
+                 const bool firstImport, ModelMetaData* data, std::vector<std::string>* warnings) {
+    if (!data || !warnings) return;
     const fs::path model = fs::path(sourcePath);
 
+    // ── Meshes ─────────────────────────────────────────────────────────────
+    std::vector<std::string> meshKeys;
+    for (const ImportedMesh& mesh : scene.meshes)
+        if (!mesh.primitives.empty()) meshKeys.push_back(mesh.key);
+    std::vector<SubAssetEntry> subAssets = SyncSubAssets(data->subAssets, meshKeys, AssetType::Mesh);
+
+    if (!data->settings.importMaterials) {
+        data->subAssets = std::move(subAssets); // meshes only: textures and materials leave the table
+        data->materialRemap.clear();
+        return;
+    }
+
     // ── Textures ───────────────────────────────────────────────────────────
-    std::vector<AssetID> textureIds(scene.images.size(), INVALID_ASSET);
-    for (const auto& [image, usage] : ImageUsages(scene, warnings)) {
-        const fs::path path = ImageFile(sourceRoot, model, scene, image, warnings);
-        if (!path.empty()) textureIds[static_cast<size_t>(image)] = TextureId(path, usage, firstImport, warnings);
+    const std::unordered_map<int32_t, TextureUsage> usages      = ImageUsages(scene, warnings);
+    const std::vector<std::string>                  textureKeys = ModelTextureKeys(scene);
+
+    std::vector<std::string> embeddedKeys;
+    for (const std::string& key : textureKeys)
+        if (!key.empty()) embeddedKeys.push_back(key);
+    std::vector<SubAssetEntry> textures = SyncSubAssets(data->subAssets, embeddedKeys, AssetType::Texture);
+    for (SubAssetEntry& entry : textures) {
+        if (data->Find(entry.key)) continue; // known: its usage is the user's
+        const auto usage = usages.find(IndexOfKey(textureKeys, entry.key));
+        if (usage != usages.end()) entry.usage = usage->second;
+    }
+
+    for (const auto& [image, usage] : usages) {
+        const ImportedImage& img = scene.images[static_cast<size_t>(image)];
+        if (!img.uri.empty()) {
+            const fs::path path = UriImageFile(sourceRoot, model, scene, image, warnings);
+            if (!path.empty()) TextureId(path, usage, firstImport, warnings);
+        } else if (textureKeys[static_cast<size_t>(image)].empty() && !img.bytes.empty()) {
+            warnings->push_back("image #" + std::to_string(image) +
+                                (img.name.empty() ? std::string() : " '" + img.name + "'") +
+                                ": not PNG or JPEG - skipped");
+        }
     }
 
     // ── Materials ──────────────────────────────────────────────────────────
-    const std::vector<std::string> keys = ModelMaterialKeys(scene);
-    std::vector<MaterialRef>       refs;
-    refs.reserve(keys.size());
-    for (size_t i = 0; i < keys.size(); ++i) {
-        const auto known = std::find_if(data->materials.begin(), data->materials.end(),
-                                        [&](const MaterialRef& ref) { return ref.key == keys[i]; });
-        if (known != data->materials.end()) {
-            refs.push_back(*known); // the user's file now: never regenerated
+    const std::vector<std::string> materialKeys = ModelMaterialKeys(scene);
+    std::vector<SubAssetEntry> materials = SyncSubAssets(data->subAssets, materialKeys, AssetType::Material);
+    for (const ImportedMaterial& material : scene.materials)
+        MaterialFromImported(material, {}, warnings); // only for its warnings, once per import
+
+    // Remap entries whose material left the file go; the files stay
+    std::vector<MaterialRef> remap;
+    for (const MaterialRef& ref : data->materialRemap)
+        if (IndexOfKey(materialKeys, ref.key) >= 0) remap.push_back(ref);
+
+    subAssets.insert(subAssets.end(), textures.begin(), textures.end());
+    subAssets.insert(subAssets.end(), materials.begin(), materials.end());
+    data->subAssets     = std::move(subAssets);
+    data->materialRemap = std::move(remap);
+}
+
+std::vector<AssetID> ModelTextureIds(const std::string& sourcePath, const ImportedScene& scene,
+                                     const ModelMetaData& data) {
+    std::vector<AssetID> ids(scene.images.size(), INVALID_ASSET);
+    if (!data.settings.importMaterials) return ids;
+
+    const std::vector<std::string> keys  = ModelTextureKeys(scene);
+    const fs::path                 model = fs::path(sourcePath);
+    for (size_t i = 0; i < scene.images.size(); ++i) {
+        if (!keys[i].empty()) {
+            const SubAssetEntry* entry = data.Find(keys[i]);
+            if (entry && entry->type == AssetType::Texture) ids[i] = entry->id;
             continue;
         }
+        if (scene.images[i].uri.empty()) continue;
 
-        const ImportedMaterial& material = scene.materials[i];
-        std::string             name     = SafeName(material.name);
-        if (name.empty()) name = "material_" + std::to_string(i);
-
-        const MaterialData contents = MaterialFromImported(material, textureIds, warnings);
-        const AssetID      id       = CreateMaterial(model, name, contents, warnings);
-        if (id.IsValid()) refs.push_back({keys[i], id});
+        // A URI image: the texture next to the model, by its .meta (made on import)
+        const fs::path path = (model.parent_path() / fs::path(scene.images[i].uri)).lexically_normal();
+        AssetMeta      meta;
+        if (ReadMeta((path.string() + ".meta").c_str(), &meta) == MetaReadResult::Ok && meta.type == AssetType::Texture)
+            ids[i] = meta.id;
     }
-    data->materials = std::move(refs); // keys no longer in the file are dropped (their files stay)
+    return ids;
 }
 
 std::vector<AssetID> ModelMaterialIds(const ImportedScene& scene, const ModelMetaData& data) {
     std::vector<AssetID> ids(scene.materials.size(), INVALID_ASSET);
     if (!data.settings.importMaterials) return ids;
+
     const std::vector<std::string> keys = ModelMaterialKeys(scene);
-    for (size_t i = 0; i < keys.size(); ++i)
-        for (const MaterialRef& ref : data.materials)
-            if (ref.key == keys[i]) ids[i] = ref.id;
+    for (size_t i = 0; i < keys.size(); ++i) {
+        const auto remapped = std::find_if(data.materialRemap.begin(), data.materialRemap.end(),
+                                           [&](const MaterialRef& ref) { return ref.key == keys[i]; });
+        if (remapped != data.materialRemap.end()) {
+            ids[i] = remapped->id;
+            continue;
+        }
+        const SubAssetEntry* entry = data.Find(keys[i]);
+        if (entry && entry->type == AssetType::Material) ids[i] = entry->id;
+    }
     return ids;
+}
+
+bool BuildModelMaterial(const std::string& sourcePath, const ImportedScene& scene, const ModelMetaData& data,
+                        const std::string& key, MaterialData* out) {
+    if (!out) return false;
+    const int32_t index = IndexOfKey(ModelMaterialKeys(scene), key);
+    if (index < 0) return false;
+    *out = MaterialFromImported(scene.materials[static_cast<size_t>(index)], ModelTextureIds(sourcePath, scene, data));
+    return true;
+}
+
+const ImportedImage* FindModelImage(const ImportedScene& scene, const std::string& key) {
+    const int32_t index = IndexOfKey(ModelTextureKeys(scene), key);
+    return index < 0 ? nullptr : &scene.images[static_cast<size_t>(index)];
 }

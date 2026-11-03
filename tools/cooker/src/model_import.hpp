@@ -7,41 +7,42 @@
 #include <string>
 #include <vector>
 
-// ── Model import: materials and textures (roadmap: glTF import, step 5) ────
+// ── Model import: sub-assets, materials and textures (glTF import, D9) ─────
 //
-// What happens to a model's materials and images when it is (re)imported —
-// by the scanner on the watcher thread (the only writer of the source tree),
-// or by CookModel for a model that was never imported. Next to the model
-// "props/crate.glb":
+// What a model's (re)import decides — by the scanner on the watcher thread,
+// or by CookModel for a model that was never imported — and what the cook
+// later reads back. Nothing is written next to the model except .meta files:
 //
-//   props/crate_textures/<image>.png   images embedded in the file (a .glb's
-//                                      buffer views, data: URIs), extracted
-//   props/crate_materials/<name>.noxmat one per glTF material, with its .meta
+//   - Meshes: one sub-asset per glTF mesh with primitives ("mesh:<name>").
+//   - Embedded images (a .glb's buffer views, data: URIs) that a material
+//     uses are texture sub-assets ("texture:<name>", or "texture#<index>"
+//     when the name is empty or not unique), cooked from the model's bytes.
+//     Only PNG and JPEG (by MIME type or magic bytes); others are skipped
+//     with a warning and that slot stays empty.
+//   - Every glTF material is a material sub-asset ("material:<name>" /
+//     "material#<index>"), cooked from the model (BuildModelMaterial).
+//   - Textures and materials only with importMaterials; without it the model
+//     has meshes only, and its meshes have no default materials.
 //
-// Rules:
-//   - Images referenced by URI are used where they are: the .png next to the
-//     .gltf, already a texture asset. A URI outside the source root, a file
-//     that doesn't exist, or a format the cooker can't read (KTX2, WebP) is
-//     skipped with a warning; that slot stays empty.
-//   - Extracted images belong to the import: written when missing, rewritten
-//     when the model's image data changed. The extension comes from the MIME
-//     type, or the file's magic bytes (PNG, JPEG).
-//   - Every texture a material uses gets a .meta (a new UUID) if it has none,
-//     with its usage from the slot (D6): normal → normal; metallic-roughness
-//     and occlusion → data; base colour and emissive → color. On the model's
-//     first import an existing texture .meta gets that usage too; after that
-//     the usage is the user's. An image used in two kinds of slot takes the
-//     strictest (normal, then data, then color) and is warned about.
-//   - Materials (only with importMaterials): a glTF material whose key isn't
-//     in ModelMetaData::materials yet gets a new .noxmat, named after it
-//     (made filename-safe; "_2", "_3"... if the name is taken), and a .meta.
-//     A material that is already listed is left alone — its .noxmat is the
-//     user's, and is never overwritten, even if it was deleted. Keys no
-//     longer in the file are dropped from the list; their files stay.
-//   - The material's factors are mapped as D6 says, with glTF's linear base
-//     colour and emissive colour sRGB-encoded for the .noxmat (the shader
-//     decodes them); BLEND becomes opaque and doubleSided is ignored, both
-//     with a warning.
+// Texture usage (D6): normal → normal; metallic-roughness and occlusion →
+// data; base colour and emissive → color. An image used in two kinds of slot
+// takes the strictest (normal, then data, then color), with a warning.
+//   - A new texture sub-asset gets the usage of its slots; a known one keeps
+//     the usage in the .meta, which is the user's.
+//   - An image referenced by URI is the texture asset next to the .gltf. It
+//     gets a .meta (a new UUID) with its slot's usage if it has none; on the
+//     model's first import an existing .meta gets that usage too. A URI
+//     outside the source root, a missing file, or a format the cooker can't
+//     read is skipped with a warning.
+//
+// Material remap (Extract Materials): the mesh cook uses the remapped
+// .noxmat instead of the embedded material. Entries whose material left the
+// file are dropped on import (the extracted files stay).
+//
+// The glTF material's factors are mapped as D6 says, with glTF's linear
+// base colour and emissive colour sRGB-encoded (the shader decodes them);
+// BLEND becomes opaque and doubleSided is ignored, both with a warning (on
+// import, not on every cook).
 //
 // Never throws; problems are warnings and the import goes on.
 
@@ -49,22 +50,43 @@
 // unique in the file — the same rule as mesh keys.
 std::vector<std::string> ModelMaterialKeys(const ImportedScene& scene);
 
-// The .noxmat contents for a glTF material. `textureIds` is indexed by image
-// (ImportedScene::images); an image without a texture asset is INVALID_ASSET.
-// Every value is in the range IsValidMaterial accepts. Warnings (blend,
-// double-sided) are appended to `warnings` if given.
+// One entry per image (ImportedScene::images): the texture sub-asset key of
+// an embedded PNG / JPEG image that a material uses, "" for every other
+// image (referenced by URI, unused, or not decodable).
+std::vector<std::string> ModelTextureKeys(const ImportedScene& scene);
+
+// The material contents for a glTF material. `textureIds` is indexed by
+// image (ImportedScene::images); an image without a texture asset is
+// INVALID_ASSET. Every value is in the range IsValidMaterial accepts.
+// Warnings (blend, double-sided) are appended to `warnings` if given.
 MaterialData MaterialFromImported(const ImportedMaterial& material, const std::vector<AssetID>& textureIds,
                                   std::vector<std::string>* warnings = nullptr);
 
-// Imports the scene's images and materials for the model at `sourcePath`
-// (a full path inside `sourceRoot`). `data` is the model's .meta as read
-// (settings, previous material list); its materials list is updated, the
-// caller writes it. `firstImport`: the model has never been imported.
-// Problems go to `warnings`.
-void ImportModelMaterials(const std::string& sourceRoot, const std::string& sourcePath, const ImportedScene& scene,
-                          bool firstImport, ModelMetaData* data, std::vector<std::string>* warnings);
+// Imports the model at `sourcePath` (a full path inside `sourceRoot`):
+// replaces data->subAssets with the scene's meshes, textures and materials
+// (known keys keep their UUIDs and settings), prepares URI textures and
+// prunes the remap. The caller writes `data`. `firstImport`: the model has
+// never been imported. Problems go to `warnings`.
+void ImportModel(const std::string& sourceRoot, const std::string& sourcePath, const ImportedScene& scene,
+                 bool firstImport, ModelMetaData* data, std::vector<std::string>* warnings);
 
-// The default material of every primitive's material index, for the cook:
-// the .noxmat each scene material was imported as (INVALID_ASSET: none, or
-// importMaterials is off).
+// ── For the cook (read only: never writes a file) ──────────────────────────
+
+// The texture asset of every image: the texture sub-asset for an embedded
+// image, the .meta's UUID of the file next to the model for a URI;
+// INVALID_ASSET for neither (or importMaterials off).
+std::vector<AssetID> ModelTextureIds(const std::string& sourcePath, const ImportedScene& scene,
+                                     const ModelMetaData& data);
+
+// The default material of every scene material index, for the mesh cook:
+// the remapped .noxmat if there is one, else the material sub-asset;
+// INVALID_ASSET when importMaterials is off.
 std::vector<AssetID> ModelMaterialIds(const ImportedScene& scene, const ModelMetaData& data);
+
+// The contents of the material sub-asset with `key`. False if the scene has
+// no such material.
+bool BuildModelMaterial(const std::string& sourcePath, const ImportedScene& scene, const ModelMetaData& data,
+                        const std::string& key, MaterialData* out);
+
+// The embedded image of the texture sub-asset with `key`, or nullptr.
+const ImportedImage* FindModelImage(const ImportedScene& scene, const std::string& key);

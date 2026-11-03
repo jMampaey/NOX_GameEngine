@@ -5,8 +5,11 @@
 #include "mesh_loader.hpp"
 #include "model_import.hpp"
 #include "model_meta.hpp"
+#include "nox_mat.hpp"
+#include "nox_tex.hpp"
 #include "support/stub_renderer.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -17,10 +20,11 @@
 #include <string>
 #include <vector>
 
-// ── Model import: materials and textures (roadmap: glTF import, step 5) ────
-// The mapping from a glTF material to a .noxmat, and the import end to end:
-// a .gltf on disk -> scanner -> .noxmat files, texture .metas, extracted
-// images, and meshes whose submeshes name their materials.
+// ── Model import: materials and textures (glTF import, steps 5 and 5b) ─────
+// The mapping from a glTF material to a material, and the import end to end
+// (D9): a .gltf on disk -> scanner -> texture and material sub-assets cooked
+// from the model, texture .metas for URI images, and meshes whose submeshes
+// name their materials. Nothing but .meta files is written into the tree.
 
 namespace fs = std::filesystem;
 
@@ -136,13 +140,65 @@ namespace {
         return data;
     }
 
-    // Scan, then cook only the meshes (texture and material cooks aren't what
-    // these tests are about)
-    AssetScanResult ScanAndCookMeshes(const AssetScanner& scanner, AssetTable& table) {
+    // Scan and cook everything the scan says needs it
+    AssetScanResult ScanAndCook(const AssetScanner& scanner, AssetTable& table) {
         AssetScanResult result = scanner.Scan(table);
         for (const AssetChange& change : result.changes)
-            if (change.needsCook && change.type == AssetType::Mesh) REQUIRE(scanner.Cook(change));
+            if (change.needsCook) {
+                CAPTURE(change.sourcePath);
+                REQUIRE(scanner.Cook(change));
+            }
         return result;
+    }
+
+    // The sub-asset with `key`; fails the test if there is none
+    SubAssetEntry SubAsset(const ModelMetaData& model, const std::string& key) {
+        const SubAssetEntry* entry = model.Find(key);
+        CAPTURE(key);
+        REQUIRE(entry != nullptr);
+        return *entry;
+    }
+
+    std::string CookedPath(const ScratchTree& tree, const AssetID id, const AssetType type) {
+        char path[1024];
+        REQUIRE(MakeCookedPath(path, sizeof(path), tree.Cooked().c_str(), id, type));
+        return path;
+    }
+
+    MaterialData CookedMaterial(const ScratchTree& tree, const AssetID id) {
+        NoxMatFile    file{};
+        std::ifstream in(CookedPath(tree, id, AssetType::Material), std::ios::binary);
+        REQUIRE(in.read(reinterpret_cast<char*>(&file), sizeof(file)));
+        CHECK(file.id == id);
+        return MaterialFromCooked(file);
+    }
+
+    NoxTexHeader CookedTexture(const ScratchTree& tree, const AssetID id) {
+        NoxTexHeader  header{};
+        std::ifstream in(CookedPath(tree, id, AssetType::Texture), std::ios::binary);
+        REQUIRE(in.read(reinterpret_cast<char*>(&header), sizeof(header)));
+        CHECK(header.id == id);
+        return header;
+    }
+
+    // Every file under the source tree, relative, sorted
+    std::vector<std::string> FilesIn(const ScratchTree& tree) {
+        std::vector<std::string> files;
+        for (const auto& entry : fs::recursive_directory_iterator(tree.root / "src"))
+            if (entry.is_regular_file()) files.push_back(fs::relative(entry.path(), tree.root / "src").generic_string());
+        std::sort(files.begin(), files.end());
+        return files;
+    }
+
+    std::string MetaPath(const fs::path& source) { return source.string() + ".meta"; }
+
+    // "Steel" (URI base colour, embedded normal map "steel_n") and "Glow"
+    // (emissive, no textures)
+    std::string MixedImages() {
+        return std::string("\"textures\":[{\"source\":0},{\"source\":1}],"
+                           "\"images\":[{\"uri\":\"tex/albedo.png\"},"
+                           "{\"name\":\"steel_n\",\"uri\":\"data:image/png;base64,") +
+               kPng + "\"}]";
     }
 
     void MarkNewerThanMeta(const fs::path& path) {
@@ -253,139 +309,173 @@ TEST_SUITE("Model import - materials") {
     }
 }
 
+TEST_SUITE("Model import - texture keys") {
+
+    TEST_CASE("Only embedded PNG / JPEG images a material uses get a key: the name when unique, else the index") {
+        ImportedScene scene;
+        scene.images.resize(5);
+        const std::vector<uint8_t> png = PngBytes();
+        scene.images[0].name  = "albedo";
+        scene.images[0].bytes = png; // embedded, named
+        scene.images[1].name  = "same";
+        scene.images[1].bytes = png;
+        scene.images[2].name  = "same";
+        scene.images[2].bytes = png; // name not unique: by index
+        scene.images[3].uri   = "on_disk.png"; // a file next to the model: not a sub-asset
+        scene.images[4].bytes = {1, 2, 3, 4};  // not PNG or JPEG
+        scene.materials.resize(1);
+        scene.materials[0].baseColorImage         = 0;
+        scene.materials[0].normalImage            = 1;
+        scene.materials[0].occlusionImage         = 2;
+        scene.materials[0].metallicRoughnessImage = 3;
+        scene.materials[0].emissiveImage          = 4;
+
+        const std::vector<std::string> keys = ModelTextureKeys(scene);
+        REQUIRE(keys.size() == 5);
+        CHECK(keys[0] == "texture:albedo");
+        CHECK(keys[1] == "texture#1");
+        CHECK(keys[2] == "texture#2");
+        CHECK(keys[3].empty());
+        CHECK(keys[4].empty());
+
+        scene.materials[0].baseColorImage = -1; // no material uses image 0 any more
+        CHECK(ModelTextureKeys(scene)[0].empty());
+    }
+}
+
 TEST_SUITE("Model import - end to end") {
 
-    TEST_CASE("The first import creates the materials, sets texture usage, and the meshes name them") {
+    TEST_CASE("The first import lists textures and materials as sub-assets and writes no files but .metas") {
         ScratchTree tree("first_import");
         WriteBytes(tree.File("tex/albedo.png"), PngBytes());
-        WriteBytes(tree.File("tex/normal.png"), PngBytes());
-        WriteFile(tree.File("m.gltf"), Gltf(kTwoMaterials, kTwoTextures, {0, 1, -1}));
+        WriteFile(tree.File("m.gltf"), Gltf(kTwoMaterials, MixedImages(), {0, 1, -1}));
 
         AssetScanner scanner(tree.Src(), tree.Cooked());
         AssetTable   table;
-        ScanAndCookMeshes(scanner, table);
+        ScanAndCook(scanner, table);
 
-        // Two .noxmat files, each with a .meta, listed in the model's .meta
+        // Nothing next to the model: no _materials / _textures folders
+        CHECK(FilesIn(tree) == std::vector<std::string>{"m.gltf", "m.gltf.meta", "tex/albedo.png",
+                                                         "tex/albedo.png.meta"});
+
+        // Mesh, the embedded normal map, two materials; in that order
         const ModelMetaData model = ModelMeta(tree.File("m.gltf"));
-        REQUIRE(model.materials.size() == 2);
-        CHECK(model.materials[0].key == "material:Steel");
-        CHECK(model.materials[1].key == "material:Glow");
-        CHECK(MetaOf(tree.File("m_materials/Steel.noxmat")).id == model.materials[0].id);
-        CHECK(MetaOf(tree.File("m_materials/Glow.noxmat")).id == model.materials[1].id);
+        REQUIRE(model.subAssets.size() == 4);
+        CHECK(model.subAssets[0].key == "mesh:Box");
+        CHECK(model.subAssets[1].key == "texture:steel_n");
+        CHECK(model.subAssets[1].type == AssetType::Texture);
+        CHECK(model.subAssets[1].usage == TextureUsage::Normal); // from its slot
+        CHECK(model.subAssets[2].key == "material:Steel");
+        CHECK(model.subAssets[2].type == AssetType::Material);
+        CHECK(model.subAssets[3].key == "material:Glow");
+        for (const SubAssetEntry& entry : model.subAssets) CHECK(FindRecord(table, entry.id));
 
-        // The textures' usage comes from their slots; the normal map's .meta,
-        // created as colour by the scan, was corrected on this first import
+        // The URI texture is the asset next to the model, colour from its slot
         const AssetMeta albedo = MetaOf(tree.File("tex/albedo.png"));
-        const AssetMeta normal = MetaOf(tree.File("tex/normal.png"));
         CHECK(albedo.usage == TextureUsage::Color);
-        CHECK(normal.usage == TextureUsage::Normal);
 
-        const MaterialData steel = ReadMaterial(tree.File("m_materials/Steel.noxmat"));
+        // The embedded texture is cooked from the model's bytes, as a normal map
+        const NoxTexHeader normal = CookedTexture(tree, model.subAssets[1].id);
+        CHECK(normal.width == 1);
+        CHECK(normal.height == 1);
+        CHECK((normal.flags & NOX_TEX_FLAG_NORMAL) != 0u);
+        CHECK((normal.flags & NOX_TEX_FLAG_SRGB) == 0u);
+
+        // The materials are cooked from the model, naming both kinds of texture
+        const MaterialData steel = CookedMaterial(tree, model.subAssets[2].id);
         CHECK(steel.texture == albedo.id);
-        CHECK(steel.normalTexture == normal.id);
+        CHECK(steel.normalTexture == model.subAssets[1].id);
         CHECK(steel.roughness == 0.25f);
-        const MaterialData glow = ReadMaterial(tree.File("m_materials/Glow.noxmat"));
-        CHECK(glow.emissiveIntensity == 1.f);
+        CHECK(CookedMaterial(tree, model.subAssets[3].id).emissiveIntensity == 1.f);
 
-        // Each primitive's submesh names its material; the third has none
+        // Each primitive's submesh names its material sub-asset; the third has none
         const std::vector<NoxSubmesh> submeshes = CookedSubmeshes(tree, model.subAssets[0].id);
         REQUIRE(submeshes.size() == 3);
-        CHECK(submeshes[0].defaultMaterial == model.materials[0].id);
-        CHECK(submeshes[1].defaultMaterial == model.materials[1].id);
+        CHECK(submeshes[0].defaultMaterial == model.subAssets[2].id);
+        CHECK(submeshes[1].defaultMaterial == model.subAssets[3].id);
         CHECK_FALSE(submeshes[2].defaultMaterial.IsValid());
 
-        // The next scan finds the new .noxmat files as assets
-        const AssetScanResult next = scanner.Scan(table);
-        CHECK(FindRecord(table, model.materials[0].id));
-        CHECK(FindRecord(table, model.materials[1].id));
-        (void) next;
+        // The sub-assets' paths name the model, and a rescan changes nothing
+        CHECK(FindRecord(table, model.subAssets[1].id)->sourcePath == "m.gltf|texture:steel_n");
+        CHECK(scanner.Scan(table).changes.empty());
     }
 
-    TEST_CASE("A re-import keeps the user's material edits, texture usage and UUIDs") {
+    TEST_CASE("A re-import keeps every UUID and the user's texture usage") {
         ScratchTree tree("reimport");
         WriteBytes(tree.File("tex/albedo.png"), PngBytes());
-        WriteBytes(tree.File("tex/normal.png"), PngBytes());
-        WriteFile(tree.File("m.gltf"), Gltf(kTwoMaterials, kTwoTextures, {0, 1}));
+        WriteFile(tree.File("m.gltf"), Gltf(kTwoMaterials, MixedImages(), {0, 1}));
 
         AssetScanner scanner(tree.Src(), tree.Cooked());
         AssetTable   table;
-        ScanAndCookMeshes(scanner, table);
+        ScanAndCook(scanner, table);
         const ModelMetaData before = ModelMeta(tree.File("m.gltf"));
 
-        // The user edits the material and changes the normal map's usage
-        MaterialData steel = ReadMaterial(tree.File("m_materials/Steel.noxmat"));
-        steel.roughness    = 0.9f;
-        WriteFile(tree.File("m_materials/Steel.noxmat"), WriteMaterialSource(steel));
-        AssetMeta normal = MetaOf(tree.File("tex/normal.png"));
-        normal.usage     = TextureUsage::Data;
-        REQUIRE(WriteMeta((tree.File("tex/normal.png").string() + ".meta").c_str(), normal));
-
-        // Re-export
-        WriteFile(tree.File("m.gltf"), Gltf(kTwoMaterials, kTwoTextures, {1, 0}));
+        // The user makes the embedded normal map a data texture...
+        REQUIRE(WriteModelMetaWithTextureSettings(MetaPath(tree.File("m.gltf")).c_str(), before.container,
+                                                  "texture:steel_n", TextureUsage::Data, true));
+        REQUIRE_FALSE(WriteModelMetaWithTextureSettings(MetaPath(tree.File("m.gltf")).c_str(), before.container,
+                                                        "material:Steel", TextureUsage::Data, false));
+        // ...and the model is re-exported with its primitives' materials swapped
+        WriteFile(tree.File("m.gltf"), Gltf(kTwoMaterials, MixedImages(), {1, 0}));
         MarkNewerThanMeta(tree.File("m.gltf"));
-        ScanAndCookMeshes(scanner, table);
+        ScanAndCook(scanner, table);
 
         const ModelMetaData after = ModelMeta(tree.File("m.gltf"));
-        CHECK(after.materials == before.materials);
-        CHECK(ReadMaterial(tree.File("m_materials/Steel.noxmat")).roughness == 0.9f);
-        CHECK(MetaOf(tree.File("tex/normal.png")).usage == TextureUsage::Data);
-        CHECK_FALSE(fs::exists(tree.File("m_materials/Steel_2.noxmat")));
+        REQUIRE(after.subAssets.size() == before.subAssets.size());
+        for (size_t i = 0; i < after.subAssets.size(); ++i) CHECK(after.subAssets[i].id == before.subAssets[i].id);
+        CHECK(SubAsset(after, "texture:steel_n").usage == TextureUsage::Data);
+        CHECK(SubAsset(after, "texture:steel_n").flipGreen);
 
-        // The swapped primitives now name the other material
-        const std::vector<NoxSubmesh> submeshes = CookedSubmeshes(tree, after.subAssets[0].id);
-        REQUIRE(submeshes.size() == 2);
-        CHECK(submeshes[0].defaultMaterial == after.materials[1].id);
-        CHECK(submeshes[1].defaultMaterial == after.materials[0].id);
+        const NoxTexHeader normal = CookedTexture(tree, SubAsset(after, "texture:steel_n").id);
+        CHECK((normal.flags & NOX_TEX_FLAG_NORMAL) == 0u);
+
+        const std::vector<NoxSubmesh> submeshes = CookedSubmeshes(tree, SubAsset(after, "mesh:Box").id);
+        CHECK(submeshes[0].defaultMaterial == SubAsset(after, "material:Glow").id);
+        CHECK(submeshes[1].defaultMaterial == SubAsset(after, "material:Steel").id);
     }
 
-    TEST_CASE("A name that is taken gets a suffix; an existing file is never overwritten") {
-        ScratchTree tree("name_taken");
-        WriteFile(tree.File("m_materials/Steel.noxmat"), "the user's own file");
-        WriteFile(tree.File("m.gltf"), Gltf("\"materials\":[{\"name\":\"Steel\"}]", "", {0}));
+    TEST_CASE("A remapped material replaces the embedded one, survives a re-import, and goes with its material") {
+        ScratchTree tree("remap");
+        WriteFile(tree.File("m.gltf"), Gltf("\"materials\":[{\"name\":\"A\"},{\"name\":\"B\"}]", "", {0, 1}));
 
         AssetScanner scanner(tree.Src(), tree.Cooked());
         AssetTable   table;
-        scanner.Scan(table);
+        ScanAndCook(scanner, table);
+        ModelMetaData model = ModelMeta(tree.File("m.gltf"));
 
-        CHECK(ReadFile(tree.File("m_materials/Steel.noxmat")) == "the user's own file");
-        CHECK(fs::exists(tree.File("m_materials/Steel_2.noxmat")));
-        CHECK(ModelMeta(tree.File("m.gltf")).materials[0].id == MetaOf(tree.File("m_materials/Steel_2.noxmat")).id);
-    }
+        // Extract Materials (step 6) writes a .noxmat and remaps to it
+        const AssetID extracted = AssetID::Generate();
+        REQUIRE(WriteModelMetaWithRemap(MetaPath(tree.File("m.gltf")).c_str(), model.container,
+                                        {{"material:A", extracted}}));
+        ScanAndCook(scanner, table); // the .meta changed: the mesh is re-cooked
+        std::vector<NoxSubmesh> submeshes = CookedSubmeshes(tree, SubAsset(model, "mesh:Box").id);
+        CHECK(submeshes[0].defaultMaterial == extracted);
+        CHECK(submeshes[1].defaultMaterial == SubAsset(model, "material:B").id);
 
-    TEST_CASE("Embedded images are extracted, given a .meta, and rewritten when they change") {
-        ScratchTree       tree("embedded");
-        const std::string images = std::string("\"textures\":[{\"source\":0}],"
-                                               "\"images\":[{\"name\":\"bricks\",\"uri\":\"data:image/png;base64,") +
-                                   kPng + "\"}]";
-        WriteFile(tree.File("m.gltf"),
-                  Gltf("\"materials\":[{\"name\":\"Bricks\",\"normalTexture\":{\"index\":0}}]", images, {0}));
-
-        AssetScanner scanner(tree.Src(), tree.Cooked());
-        AssetTable   table;
-        scanner.Scan(table);
-
-        const fs::path png = tree.File("m_textures/bricks.png");
-        REQUIRE(fs::exists(png));
-        std::ifstream             file(png, std::ios::binary);
-        const std::vector<uint8_t> written((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-        file.close();
-        CHECK(written == PngBytes());
-
-        const AssetMeta meta = MetaOf(png);
-        CHECK(meta.usage == TextureUsage::Normal);
-        CHECK(ReadMaterial(tree.File("m_materials/Bricks.noxmat")).normalTexture == meta.id);
-
-        // Someone overwrites the extracted copy; the next re-import restores it
-        WriteFile(png, "scribbled over");
+        // A re-export keeps the remap
+        WriteFile(tree.File("m.gltf"), Gltf("\"materials\":[{\"name\":\"A\"},{\"name\":\"B\"}]", "", {1, 0}));
         MarkNewerThanMeta(tree.File("m.gltf"));
-        scanner.Scan(table);
-        CHECK(ReadFile(png) != "scribbled over");
-        CHECK(MetaOf(png).id == meta.id); // same texture asset
+        ScanAndCook(scanner, table);
+        submeshes = CookedSubmeshes(tree, SubAsset(model, "mesh:Box").id);
+        CHECK(submeshes[1].defaultMaterial == extracted);
+
+        // Material A leaves the file: its sub-asset and its remap entry go
+        WriteFile(tree.File("m.gltf"), Gltf("\"materials\":[{\"name\":\"B\"}]", "", {0}));
+        MarkNewerThanMeta(tree.File("m.gltf"));
+        const AssetScanResult result = ScanAndCook(scanner, table);
+        model = ModelMeta(tree.File("m.gltf"));
+        CHECK(model.materialRemap.empty());
+        CHECK(model.Find("material:A") == nullptr);
+        bool removed = false;
+        for (const AssetChange& change : result.changes)
+            removed = removed || (change.kind == AssetChangeKind::Removed && change.sourcePath == "m.gltf|material:A");
+        CHECK(removed);
     }
 
-    TEST_CASE("importMaterials off: no files, and meshes have no default materials") {
+    TEST_CASE("importMaterials off: meshes only, without default materials") {
         ScratchTree tree("no_materials");
-        WriteFile(tree.File("m.gltf"), Gltf("\"materials\":[{\"name\":\"Steel\"}]", "", {0}));
+        WriteFile(tree.File("m.gltf"), Gltf(kTwoMaterials, MixedImages(), {0}));
+        WriteBytes(tree.File("tex/albedo.png"), PngBytes());
 
         // Set the option before the first import
         AssetMeta container;
@@ -393,37 +483,34 @@ TEST_SUITE("Model import - end to end") {
         container.type = AssetType::Model;
         ModelImportSettings settings;
         settings.importMaterials = false;
-        REQUIRE(WriteModelMetaWithSettings((tree.File("m.gltf").string() + ".meta").c_str(), container, settings));
+        REQUIRE(WriteModelMetaWithSettings(MetaPath(tree.File("m.gltf")).c_str(), container, settings));
 
         AssetScanner scanner(tree.Src(), tree.Cooked());
         AssetTable   table;
-        ScanAndCookMeshes(scanner, table);
+        ScanAndCook(scanner, table);
 
-        CHECK_FALSE(fs::exists(tree.File("m_materials")));
         const ModelMetaData model = ModelMeta(tree.File("m.gltf"));
-        CHECK(model.materials.empty());
-        const std::vector<NoxSubmesh> submeshes = CookedSubmeshes(tree, model.subAssets[0].id);
-        REQUIRE(submeshes.size() == 1);
-        CHECK_FALSE(submeshes[0].defaultMaterial.IsValid());
+        REQUIRE(model.subAssets.size() == 1);
+        CHECK(model.subAssets[0].type == AssetType::Mesh);
+        CHECK_FALSE(CookedSubmeshes(tree, model.subAssets[0].id)[0].defaultMaterial.IsValid());
     }
 
-    TEST_CASE("A material that leaves the file is dropped from the list; its file stays") {
-        ScratchTree tree("material_removed");
-        WriteFile(tree.File("m.gltf"), Gltf("\"materials\":[{\"name\":\"A\"},{\"name\":\"B\"}]", "", {0, 1}));
+    TEST_CASE("An embedded image that isn't PNG or JPEG is skipped with a warning") {
+        ScratchTree tree("ktx2");
+        WriteFile(tree.File("m.gltf"),
+                  Gltf("\"materials\":[{\"name\":\"M\",\"normalTexture\":{\"index\":0}}]",
+                       "\"textures\":[{\"source\":0}],"
+                       "\"images\":[{\"uri\":\"data:image/ktx2;base64,AAECAw==\"}]",
+                       {0}));
 
-        AssetScanner scanner(tree.Src(), tree.Cooked());
-        AssetTable   table;
-        scanner.Scan(table);
-        REQUIRE(ModelMeta(tree.File("m.gltf")).materials.size() == 2);
+        AssetScanner          scanner(tree.Src(), tree.Cooked());
+        AssetTable            table;
+        const AssetScanResult result = ScanAndCook(scanner, table);
 
-        WriteFile(tree.File("m.gltf"), Gltf("\"materials\":[{\"name\":\"A\"}]", "", {0}));
-        MarkNewerThanMeta(tree.File("m.gltf"));
-        scanner.Scan(table);
-
+        CHECK(HasWarning(result, "not PNG or JPEG"));
         const ModelMetaData model = ModelMeta(tree.File("m.gltf"));
-        REQUIRE(model.materials.size() == 1);
-        CHECK(model.materials[0].key == "material:A");
-        CHECK(fs::exists(tree.File("m_materials/B.noxmat")));
+        REQUIRE(model.subAssets.size() == 2); // the mesh and the material
+        CHECK_FALSE(CookedMaterial(tree, SubAsset(model, "material:M").id).normalTexture.IsValid());
     }
 
     TEST_CASE("A texture outside the asset folder or missing is skipped with a warning") {
@@ -437,26 +524,46 @@ TEST_SUITE("Model import - end to end") {
 
         AssetScanner          scanner(tree.Src(), tree.Cooked());
         AssetTable            table;
-        const AssetScanResult result = scanner.Scan(table);
+        const AssetScanResult result = ScanAndCook(scanner, table);
 
         CHECK(HasWarning(result, "outside the asset folder"));
         CHECK(HasWarning(result, "not found"));
-        const MaterialData material = ReadMaterial(tree.File("m_materials/M.noxmat"));
+        const MaterialData material = CookedMaterial(tree, SubAsset(ModelMeta(tree.File("m.gltf")), "material:M").id);
         CHECK_FALSE(material.texture.IsValid());
         CHECK_FALSE(material.normalTexture.IsValid());
     }
 
-    TEST_CASE("CookAll imports a model's materials on its first cook") {
+    TEST_CASE("The step-5 materials list is ignored and dropped on the next write") {
+        ScratchTree tree("old_list");
+        WriteFile(tree.File("m.gltf"), Gltf("\"materials\":[{\"name\":\"A\"}]", "", {0}));
+        WriteFile(tree.File("m.gltf.meta"),
+                  "{\"uuid\":\"5b1c2d3e-4f50-4617-8899-aabbccddeeff\",\"type\":\"model\","
+                  "\"materials\":[{\"key\":\"material:A\",\"uuid\":\"11111111-2222-4333-8444-555555555555\"}],"
+                  "\"metaVersion\":1}");
+
+        AssetScanner scanner(tree.Src(), tree.Cooked());
+        AssetTable   table;
+        ScanAndCook(scanner, table);
+
+        const ModelMetaData model = ModelMeta(tree.File("m.gltf"));
+        CHECK(model.materialRemap.empty());
+        CHECK(model.Find("material:A") != nullptr);
+        CHECK(ReadFile(tree.File("m.gltf.meta")).find("\"materials\"") == std::string::npos);
+    }
+
+    TEST_CASE("CookAll imports a model on its first cook and cooks every sub-asset") {
         ScratchTree tree("cook_all");
         WriteBytes(tree.File("tex/albedo.png"), PngBytes());
-        WriteBytes(tree.File("tex/normal.png"), PngBytes());
-        WriteFile(tree.File("m.gltf"), Gltf(kTwoMaterials, kTwoTextures, {0}));
+        WriteFile(tree.File("m.gltf"), Gltf(kTwoMaterials, MixedImages(), {0}));
 
         CookAllResult result;
         CookAll(tree.Src().c_str(), tree.Cooked().c_str(), &result);
-        CHECK(fs::exists(tree.File("m_materials/Steel.noxmat")));
+
         const ModelMetaData model = ModelMeta(tree.File("m.gltf"));
-        REQUIRE(model.materials.size() == 2);
-        CHECK(CookedSubmeshes(tree, model.subAssets[0].id)[0].defaultMaterial == model.materials[0].id);
+        REQUIRE(model.subAssets.size() == 4);
+        for (const SubAssetEntry& entry : model.subAssets) CHECK(fs::exists(CookedPath(tree, entry.id, entry.type)));
+        CHECK(CookedSubmeshes(tree, model.subAssets[0].id)[0].defaultMaterial == SubAsset(model, "material:Steel").id);
+        CHECK(FilesIn(tree) == std::vector<std::string>{"m.gltf", "m.gltf.meta", "tex/albedo.png",
+                                                         "tex/albedo.png.meta"});
     }
 }

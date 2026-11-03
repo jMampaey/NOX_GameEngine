@@ -385,30 +385,25 @@ AssetScanResult AssetScanner::Scan(AssetTable& table) const {
         }
 
         // Re-import when it was never imported or the file changed since:
-        // the mesh list, then the materials and textures (model_import.hpp)
+        // its meshes, textures and materials (model_import.hpp)
         if (read == SubAssetReadResult::Absent || IsNewer(source, metaPath)) {
             ImportedScene scene;
             std::string   parseError;
             if (ParseGltfFile(source.c_str(), &scene, &parseError)) {
-                std::vector<std::string> keys;
-                for (const ImportedMesh& mesh : scene.meshes)
-                    if (!mesh.primitives.empty()) keys.push_back(mesh.key);
-
                 ModelMetaData updated = data;
                 updated.container.id   = f.id;
                 updated.container.type = AssetType::Model;
                 updated.hasSubAssets   = true;
-                updated.subAssets      = SyncSubAssets(data.subAssets, keys, AssetType::Mesh);
 
                 std::vector<std::string> importWarnings;
-                ImportModelMaterials(m_sourceRoot, source, scene, read == SubAssetReadResult::Absent, &updated,
-                                     &importWarnings);
+                ImportModel(m_sourceRoot, source, scene, read == SubAssetReadResult::Absent, &updated,
+                            &importWarnings);
                 for (const std::string& warning : importWarnings) warn("'" + f.relative + "': " + warning);
 
                 if (WriteModelMeta(metaPath.c_str(), updated)) data = std::move(updated);
-                else warn("could not update '" + f.relative + ".meta' - its meshes are unchanged");
+                else warn("could not update '" + f.relative + ".meta' - its sub-assets are unchanged");
             } else {
-                warn("cannot read '" + f.relative + "': " + parseError + " - its meshes are unchanged");
+                warn("cannot read '" + f.relative + "': " + parseError + " - its sub-assets are unchanged");
             }
         }
         const std::vector<SubAssetEntry>& subAssets = data.subAssets;
@@ -428,7 +423,7 @@ AssetScanResult AssetScanner::Scan(AssetTable& table) const {
         // hand-copied .meta): the first one wins, the other is skipped
         if (FindRecord(next, e.id)) {
             warn("'" + e.path + "' has the same UUID as '" + FindRecord(next, e.id)->sourcePath + "' (" +
-                 IdText(e.id) + ") - skipped; delete the model's .meta to give its meshes new UUIDs");
+                 IdText(e.id) + ") - skipped; delete the model's .meta to give its sub-assets new UUIDs");
             continue;
         }
 
@@ -510,15 +505,11 @@ bool AssetScanner::Cook(const AssetChange& change) const {
         return false;
     }
 
-    // A sub-asset: that one mesh, from its model (and the model's import settings)
+    // A sub-asset: that one mesh, texture or material, from its model (and
+    // the model's .meta)
     std::string file, key;
-    if (SplitSubAssetPath(change.sourcePath, &file, &key)) {
-        if (change.type != AssetType::Mesh) {
-            Log::Error("[AssetScanner] '{}': only meshes are cooked from a model", change.sourcePath);
-            return false;
-        }
-        return CookModelMesh(SourcePath(file).c_str(), key, change.id, cooked.c_str());
-    }
+    if (SplitSubAssetPath(change.sourcePath, &file, &key))
+        return CookModelSubAsset(SourcePath(file).c_str(), key, change.id, cooked.c_str());
 
     // CookByType reads the source's .meta for its import settings (textures: sRGB)
     const std::string source = SourcePath(change.sourcePath);
