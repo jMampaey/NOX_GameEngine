@@ -3,7 +3,7 @@
   "type": "model",
   "scale": 1.0,
   "tangents": "auto",
-  "importMaterials": false,
+  "importMaterials": true,
   "subAssets": [
     {
       "key": "mesh:TestCutoff25Mesh",
