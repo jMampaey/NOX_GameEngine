@@ -307,8 +307,13 @@ void ImportModel(const std::string& sourceRoot, const std::string& sourcePath, c
     std::vector<SubAssetEntry> subAssets = SyncSubAssets(data->subAssets, meshKeys, AssetType::Mesh);
 
     if (!data->settings.importMaterials) {
-        data->subAssets = std::move(subAssets); // meshes only: textures and materials leave the table
-        data->materialRemap.clear();
+        // No new textures or materials, and the meshes use none of them
+        // (ModelMaterialIds). Ones imported before stay listed, so their UUIDs
+        // — and everything that refers to them, extracted materials and the
+        // remap included — survive turning the setting off and on again.
+        for (const SubAssetEntry& entry : data->subAssets)
+            if (entry.type == AssetType::Texture || entry.type == AssetType::Material) subAssets.push_back(entry);
+        data->subAssets = std::move(subAssets);
         return;
     }
 

@@ -23,8 +23,10 @@
 //     the first material slot that uses it: "Wood · normal".
 //   - Every glTF material is a material sub-asset ("material:<name>" /
 //     "material#<index>"), cooked from the model (BuildModelMaterial).
-//   - Textures and materials only with importMaterials; without it the model
-//     has meshes only, and its meshes have no default materials.
+//   - Textures and materials only with importMaterials; without it no new
+//     ones are added and the meshes have no default materials. Ones imported
+//     earlier stay listed (keeping their UUIDs), as does the remap, so the
+//     setting can be turned off and on again without losing anything.
 //
 // Texture usage (D6): normal → normal; metallic-roughness and occlusion →
 // data; base colour and emissive → color. An image used in two kinds of slot

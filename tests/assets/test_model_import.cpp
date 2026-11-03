@@ -572,6 +572,42 @@ TEST_SUITE("Model import - end to end") {
         CHECK_FALSE(CookedSubmeshes(tree, model.subAssets[0].id)[0].defaultMaterial.IsValid());
     }
 
+    TEST_CASE("Turning importMaterials off and on keeps every UUID and the remap (E5)") {
+        ScratchTree tree("toggle");
+        WriteBytes(tree.File("tex/albedo.png"), PngBytes());
+        WriteFile(tree.File("m.gltf"), Gltf(kTwoMaterials, MixedImages(), {0}));
+
+        AssetScanner scanner(tree.Src(), tree.Cooked());
+        AssetTable   table;
+        ScanAndCook(scanner, table);
+        const ModelMetaData before = ModelMeta(tree.File("m.gltf"));
+        const AssetID       glow   = AssetID::Generate(); // an extracted material
+        REQUIRE(WriteModelMetaWithRemap(MetaPath(tree.File("m.gltf")).c_str(), before.container,
+                                        {{"material:Glow", glow}}));
+
+        // What the watcher's RequestModelSettings does for a changed importMaterials
+        auto setImportMaterials = [&](const bool on) {
+            ModelMetaData data = ModelMeta(tree.File("m.gltf"));
+            data.settings.importMaterials = on;
+            data.importVersion            = 0; // re-import on the next scan
+            REQUIRE(WriteModelMeta(MetaPath(tree.File("m.gltf")).c_str(), data));
+            ScanAndCook(scanner, table);
+        };
+
+        setImportMaterials(false);
+        ModelMetaData off = ModelMeta(tree.File("m.gltf"));
+        CHECK(off.importVersion == kModelImportVersion);
+        REQUIRE(off.subAssets.size() == before.subAssets.size()); // still listed...
+        for (size_t i = 0; i < off.subAssets.size(); ++i) CHECK(off.subAssets[i].id == before.subAssets[i].id);
+        CHECK(off.materialRemap.size() == 1);
+        CHECK_FALSE(CookedSubmeshes(tree, SubAsset(off, "mesh:Box").id)[0].defaultMaterial.IsValid()); // ...unused
+
+        setImportMaterials(true);
+        const ModelMetaData on = ModelMeta(tree.File("m.gltf"));
+        for (size_t i = 0; i < on.subAssets.size(); ++i) CHECK(on.subAssets[i].id == before.subAssets[i].id);
+        CHECK(CookedSubmeshes(tree, SubAsset(on, "mesh:Box").id)[0].defaultMaterial == SubAsset(on, "material:Steel").id);
+    }
+
     TEST_CASE("An embedded image that isn't PNG or JPEG is skipped with a warning") {
         ScratchTree tree("ktx2");
         WriteFile(tree.File("m.gltf"),

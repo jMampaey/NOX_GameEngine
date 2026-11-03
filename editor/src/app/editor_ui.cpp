@@ -24,21 +24,23 @@
 // ── Notification helpers ───────────────────────────────────────────────────
 namespace {
     // Success toast with the scene name, or an error toast with the reason
-    void NotifySceneResult(Notifications& n, const SceneResult& r, const char* okTitle,
-                           const char* failTitle, const std::string& name) {
+    void NotifySceneResult(Notifications& n, const SceneResult& r, const char* okTitle, const char* failTitle,
+                           const std::string& name) {
         if (r.ok) n.Push(ToastType::Success, okTitle, name);
-        else      n.Push(ToastType::Error, failTitle, r.message);
+        else n.Push(ToastType::Error, failTitle, r.message);
     }
 
     // The lighting warnings (CheckLighting), also used by Debug > Test Toasts
     std::string SeveralDirectionalMessage(const uint32_t count) {
-        return std::format("{} entities have a nox.DirectionalLight - only the first one lights the scene. "
-                           "Remove the component from the others.", count);
+        return std::format(
+            "{} entities have a nox.DirectionalLight - only the first one lights the scene. "
+            "Remove the component from the others.", count);
     }
 
     std::string SeveralEnvironmentsMessage(const uint32_t count) {
-        return std::format("{} entities have a nox.Environment - only the first one is used. "
-                           "Remove the component from the others.", count);
+        return std::format(
+            "{} entities have a nox.Environment - only the first one is used. " "Remove the component from the others.",
+            count);
     }
 }
 
@@ -61,12 +63,12 @@ namespace {
     // glyph in the font. Returns true when clicked. Doesn't move the cursor.
     // (boxMin/boxMax, not min/max: <Windows.h> defines min and max as macros)
     bool DrawCloseButton(const float lineY, const float lineHeight) {
-        const float  dpi  = nox::editor::GetDpiScale();
-        const float  size = 28.0f * dpi;                 // hit area / hover square
-        const float  arm  = 6.0f * dpi;                  // half-length of each stroke
-        const ImVec2 windowPos  = ImGui::GetWindowPos();
-        const float  windowW    = ImGui::GetWindowWidth();
-        const float  rightInset = 12.0f * dpi;
+        const float dpi = nox::editor::GetDpiScale();
+        const float size = 28.0f * dpi; // hit area / hover square
+        const float arm = 6.0f * dpi; // half-length of each stroke
+        const ImVec2 windowPos = ImGui::GetWindowPos();
+        const float windowW = ImGui::GetWindowWidth();
+        const float rightInset = 12.0f * dpi;
 
         const ImVec2 boxMin(windowPos.x + windowW - rightInset - size, lineY + (lineHeight - size) * 0.5f);
         const ImVec2 backup = ImGui::GetCursorScreenPos();
@@ -74,15 +76,16 @@ namespace {
         ImGui::SetCursorScreenPos(boxMin);
         const bool clicked = ImGui::InvisibleButton("##close", ImVec2(size, size));
         const bool hovered = ImGui::IsItemHovered();
-        const bool held    = ImGui::IsItemActive();
+        const bool held = ImGui::IsItemActive();
         ImGui::SetCursorScreenPos(backup);
 
-        ImDrawList*  draw   = ImGui::GetWindowDrawList();
+        ImDrawList* draw = ImGui::GetWindowDrawList();
         const ImVec2 boxMax(boxMin.x + size, boxMin.y + size);
         const ImVec2 center((boxMin.x + boxMax.x) * 0.5f, (boxMin.y + boxMax.y) * 0.5f);
 
         if (hovered)
-            draw->AddRectFilled(boxMin, boxMax, ImGui::GetColorU32(held ? ImGuiCol_ButtonActive : ImGuiCol_ButtonHovered),
+            draw->AddRectFilled(boxMin, boxMax,
+                                ImGui::GetColorU32(held ? ImGuiCol_ButtonActive : ImGuiCol_ButtonHovered),
                                 ImGui::GetStyle().FrameRounding);
 
         const ImU32 color = ImGui::GetColorU32(hovered ? ImGuiCol_Text : ImGuiCol_TextDisabled);
@@ -103,15 +106,16 @@ namespace {
     // layout, colours, wrapping, merging and stacking by eye.
     void DrawToastTestMenu(Notifications& n) {
         // One of each type
-        if (ImGui::MenuItem("Info"))    n.Push(ToastType::Info,    "Info toast",    "Something happened in the background.");
+        if (ImGui::MenuItem("Info")) n.Push(ToastType::Info, "Info toast", "Something happened in the background.");
         if (ImGui::MenuItem("Success")) n.Push(ToastType::Success, "Success toast", "The operation completed.");
-        if (ImGui::MenuItem("Warning")) n.Push(ToastType::Warning, "Warning toast", "Something might need your attention.");
-        if (ImGui::MenuItem("Error"))   n.Push(ToastType::Error,   "Error toast",   "Something went wrong.");
+        if (ImGui::MenuItem("Warning")) n.Push(ToastType::Warning, "Warning toast",
+                                               "Something might need your attention.");
+        if (ImGui::MenuItem("Error")) n.Push(ToastType::Error, "Error toast", "Something went wrong.");
         if (ImGui::MenuItem("All Types")) {
-            n.Push(ToastType::Info,    "Info toast",    "Something happened in the background.");
+            n.Push(ToastType::Info, "Info toast", "Something happened in the background.");
             n.Push(ToastType::Success, "Success toast", "The operation completed.");
             n.Push(ToastType::Warning, "Warning toast", "Something might need your attention.");
-            n.Push(ToastType::Error,   "Error toast",   "Something went wrong.");
+            n.Push(ToastType::Error, "Error toast", "Something went wrong.");
         }
         ImGui::Separator();
 
@@ -128,8 +132,8 @@ namespace {
         ImGui::Separator();
 
         // Behaviour
-        if (ImGui::MenuItem("Merge (Same Toast x3)"))
-            for (int i = 0; i < 3; ++i) n.Push(ToastType::Info, "Asset updated"); // one toast, "x3"
+        if (ImGui::MenuItem("Merge (Same Toast x3)")) for (int i = 0; i < 3; ++i) n.Push(
+            ToastType::Info, "Asset updated"); // one toast, "x3"
         if (ImGui::MenuItem("Overflow (8 Toasts)")) // only the newest 5 stay
             for (int i = 1; i <= 8; ++i) {
                 char title[32];
@@ -141,49 +145,56 @@ namespace {
 
         // Look-alikes of the real notifications (no side effects)
         if (ImGui::BeginMenu("Editor Events")) {
-            if (ImGui::MenuItem("Scene Saved"))    n.Push(ToastType::Success, "Scene saved", "default.noxscene");
-            if (ImGui::MenuItem("Save Failed"))    n.Push(ToastType::Error, "Save failed", "could not open 'C:/scenes/test.noxscene' for writing");
-            if (ImGui::MenuItem("Scene Loaded"))   n.Push(ToastType::Success, "Scene loaded", "default.noxscene");
-            if (ImGui::MenuItem("Load Failed"))    n.Push(ToastType::Error, "Load failed", "entities[3].parent: 7 is not < 3");
-            if (ImGui::MenuItem("New Scene"))      n.Push(ToastType::Info, "New scene");
-            if (ImGui::MenuItem("Missing Assets")) n.Push(ToastType::Warning, "Missing assets",
-                                                          "default.noxscene references 2 assets that no longer exist. "
-                                                          "Select entities in the Inspector to see which.");
-            if (ImGui::MenuItem("Several Directional Lights"))
-                n.Push(ToastType::Warning, "Several directional lights", SeveralDirectionalMessage(2));
-            if (ImGui::MenuItem("Several Environments"))
-                n.Push(ToastType::Warning, "Several environments", SeveralEnvironmentsMessage(2));
+            if (ImGui::MenuItem("Scene Saved")) n.Push(ToastType::Success, "Scene saved", "default.noxscene");
+            if (ImGui::MenuItem("Save Failed")) n.Push(ToastType::Error, "Save failed",
+                                                       "could not open 'C:/scenes/test.noxscene' for writing");
+            if (ImGui::MenuItem("Scene Loaded")) n.Push(ToastType::Success, "Scene loaded", "default.noxscene");
+            if (ImGui::MenuItem("Load Failed")) n.Push(ToastType::Error, "Load failed",
+                                                       "entities[3].parent: 7 is not < 3");
+            if (ImGui::MenuItem("New Scene")) n.Push(ToastType::Info, "New scene");
+            if (ImGui::MenuItem("Missing Assets"))
+                n.Push(ToastType::Warning, "Missing assets",
+                       "default.noxscene references 2 assets that no longer exist. "
+                       "Select entities in the Inspector to see which.");
+            if (ImGui::MenuItem("Several Directional Lights")) n.Push(ToastType::Warning, "Several directional lights",
+                                                                      SeveralDirectionalMessage(2));
+            if (ImGui::MenuItem("Several Environments")) n.Push(ToastType::Warning, "Several environments",
+                                                                SeveralEnvironmentsMessage(2));
             ImGui::Separator();
-            if (ImGui::MenuItem("Asset Updated"))  n.Push(ToastType::Info, "Asset updated");
-            if (ImGui::MenuItem("Asset Added"))    n.Push(ToastType::Info, "Asset added", "meshes/crate.obj");
-            if (ImGui::MenuItem("Asset Removed"))  n.Push(ToastType::Warning, "Asset removed", "textures/old_brick.png");
-            if (ImGui::MenuItem("Asset Moved"))    n.Push(ToastType::Info, "Asset moved", "meshes/props/crate.obj");
-            if (ImGui::MenuItem("Cook Failed"))    n.Push(ToastType::Error, "Cook failed",
-                                                          "meshes/broken.obj - fix and save the file to retry. "
-                                                          "See the Console for details.");
-            if (ImGui::MenuItem("Delete Failed"))  n.Push(ToastType::Error, "Delete failed",
-                                                          "meshes/crate.obj - the Recycle Bin operation was "
-                                                          "aborted (a file may be in use)");
-            if (ImGui::MenuItem("Import Failed"))  n.Push(ToastType::Error, "Import failed",
-                                                          "notes.txt - only .obj and .png files can be imported");
-            if (ImGui::MenuItem("Rename Refused")) n.Push(ToastType::Warning, "Rename refused",
-                                                          "crate.obj - Something with that name already exists here.");
-            if (ImGui::MenuItem("Import Skipped")) n.Push(ToastType::Warning, "Import skipped",
-                                                          "2 items skipped - only .obj and .png files can be imported");
-            if (ImGui::MenuItem("Drop Outside"))   n.Push(ToastType::Warning, "Import",
-                                                          "Drop files onto the Content Browser to import them.");
-            if (ImGui::MenuItem("Materials Migrated")) n.Push(ToastType::Info, "Materials migrated",
-                                                          "3 old materials became 2 new assets in materials/ "
-                                                          "(1 reused). Save the scene to keep the change.");
-            if (ImGui::MenuItem("Material Changed On Disk")) n.Push(ToastType::Warning, "Material changed on disk",
-                                                          "stone was changed outside the editor while it has unsaved "
-                                                          "edits. Your edits are kept: Save overwrites the file, "
-                                                          "Revert loads the disk version.");
+            if (ImGui::MenuItem("Asset Updated")) n.Push(ToastType::Info, "Asset updated");
+            if (ImGui::MenuItem("Asset Added")) n.Push(ToastType::Info, "Asset added", "meshes/crate.obj");
+            if (ImGui::MenuItem("Asset Removed")) n.Push(ToastType::Warning, "Asset removed", "textures/old_brick.png");
+            if (ImGui::MenuItem("Asset Moved")) n.Push(ToastType::Info, "Asset moved", "meshes/props/crate.obj");
+            if (ImGui::MenuItem("Cook Failed"))
+                n.Push(ToastType::Error, "Cook failed",
+                       "meshes/broken.obj - fix and save the file to retry. " "See the Console for details.");
+            if (ImGui::MenuItem("Delete Failed"))
+                n.Push(ToastType::Error, "Delete failed",
+                       "meshes/crate.obj - the Recycle Bin operation was " "aborted (a file may be in use)");
+            if (ImGui::MenuItem("Import Failed"))
+                n.Push(ToastType::Error, "Import failed", "notes.txt - only .obj and .png files can be imported");
+            if (ImGui::MenuItem("Rename Refused"))
+                n.Push(ToastType::Warning, "Rename refused",
+                       "crate.obj - Something with that name already exists here.");
+            if (ImGui::MenuItem("Import Skipped"))
+                n.Push(ToastType::Warning, "Import skipped",
+                       "2 items skipped - only .obj and .png files can be imported");
+            if (ImGui::MenuItem("Drop Outside"))
+                n.Push(ToastType::Warning, "Import", "Drop files onto the Content Browser to import them.");
+            if (ImGui::MenuItem("Materials Migrated"))
+                n.Push(ToastType::Info, "Materials migrated",
+                       "3 old materials became 2 new assets in materials/ "
+                       "(1 reused). Save the scene to keep the change.");
+            if (ImGui::MenuItem("Material Changed On Disk"))
+                n.Push(ToastType::Warning, "Material changed on disk",
+                       "stone was changed outside the editor while it has unsaved "
+                       "edits. Your edits are kept: Save overwrites the file, " "Revert loads the disk version.");
             ImGui::Separator();
-            if (ImGui::MenuItem("Game Loaded"))    n.Push(ToastType::Success, "Game module loaded", "game.dll");
-            if (ImGui::MenuItem("Game Reloaded"))  n.Push(ToastType::Success, "Game module reloaded", "game.dll");
-            if (ImGui::MenuItem("Reload Failed"))  n.Push(ToastType::Error, "Game module reload failed",
-                                                          "Could not load the new DLL (error 32). The old game keeps running.");
+            if (ImGui::MenuItem("Game Loaded")) n.Push(ToastType::Success, "Game module loaded", "game.dll");
+            if (ImGui::MenuItem("Game Reloaded")) n.Push(ToastType::Success, "Game module reloaded", "game.dll");
+            if (ImGui::MenuItem("Reload Failed"))
+                n.Push(ToastType::Error, "Game module reload failed",
+                       "Could not load the new DLL (error 32). The old game keeps running.");
             ImGui::EndMenu();
         }
     }
@@ -192,8 +203,7 @@ namespace {
 
     // One legend row: a small swatch followed by a label
     void LegendRow(const char* label, const vec3& color) {
-        ImGui::ColorButton(label, ToImVec4(color),
-                           ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoPicker,
+        ImGui::ColorButton(label, ToImVec4(color), ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoPicker,
                            ImVec2(12.f, 12.f));
         ImGui::SameLine();
         ImGui::TextUnformatted(label);
@@ -216,9 +226,9 @@ namespace {
         Log::Warning("[Test] Log::Warning multi-line, line 1\n[Test] Log::Warning multi-line, line 2");
 
         Log::Info("[Test] Log::Info long line for horizontal scrolling: "
-                  "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt "
-                  "ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco "
-                  "laboris nisi ut aliquip ex ea commodo consequat.");
+            "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt "
+            "ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco "
+            "laboris nisi ut aliquip ex ea commodo consequat.");
     }
 
     // Cases the old keyword guessing got wrong; with tags they come out right
@@ -258,7 +268,7 @@ namespace {
     // Several threads logging at once — every line should arrive whole, with
     // no text from one thread spliced into another's line
     void PrintWorkerThreadTests() {
-        constexpr int kThreads        = 4;
+        constexpr int kThreads = 4;
         constexpr int kLinesPerThread = 5;
 
         std::vector<std::thread> threads;
@@ -266,23 +276,21 @@ namespace {
         for (int t = 0; t < kThreads; ++t) {
             threads.emplace_back([t] {
                 for (int i = 0; i < kLinesPerThread; ++i) {
-                    if (i == kLinesPerThread - 1)
-                        Log::Warning("[Test] worker {} line {} (last line is a warning)", t, i);
-                    else if (i == 0)
-                        Log::Debug("[Test] worker {} line {} (first line is debug)", t, i);
-                    else
-                        Log::Info("[Test] worker {} line {}", t, i);
+                    if (i == kLinesPerThread - 1) Log::Warning("[Test] worker {} line {} (last line is a warning)", t,
+                                                               i);
+                    else if (i == 0) Log::Debug("[Test] worker {} line {} (first line is debug)", t, i);
+                    else Log::Info("[Test] worker {} line {}", t, i);
                 }
             });
         }
-        for (std::thread& thread : threads) thread.join();
+        for (std::thread& thread: threads) thread.join();
     }
 }
 
 bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, const DXGI_FORMAT rtv_format,
                     ID3D12DescriptorHeap* srv_heap, const D3D12_CPU_DESCRIPTOR_HANDLE srv_cpu,
-                    const D3D12_GPU_DESCRIPTOR_HANDLE srv_gpu,
-                    EventBus* eventBus, const char* assetSourceDir, const char* assetOutputDir) {
+                    const D3D12_GPU_DESCRIPTOR_HANDLE srv_gpu, EventBus* eventBus, const char* assetSourceDir,
+                    const char* assetOutputDir) {
     m_hwnd = hwnd;
 
     IMGUI_CHECKVERSION();
@@ -298,12 +306,12 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
     {
         namespace fs = std::filesystem;
         std::error_code error;
-        const fs::path  stateDir = fs::path(NOX_PROJECT_ROOT) / ".nox";
+        const fs::path stateDir = fs::path(NOX_PROJECT_ROOT) / ".nox";
         fs::create_directories(stateDir, error);
         m_iniPath = (stateDir / "imgui.ini").string();
-        if (!fs::exists(m_iniPath, error) && fs::exists("imgui.ini", error))
-            fs::copy_file("imgui.ini", m_iniPath, error);
-        io.IniFilename    = m_iniPath.c_str();
+        if (!fs::exists(m_iniPath, error) && fs::exists("imgui.ini", error)) fs::copy_file(
+            "imgui.ini", m_iniPath, error);
+        io.IniFilename = m_iniPath.c_str();
         m_editorStatePath = (stateDir / "editor_state.json").string();
     }
 
@@ -311,10 +319,9 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
     settings.RegisterAll();
     m_userSettingsPath = UserSettings::DefaultPath();
     if (!m_userSettingsPath.empty()) {
-        const SettingsLoadResult loaded =
-            SettingsFile::Load(m_userSettingsPath.c_str(), settings, SettingsScope::User);
-        if (loaded.warnings > 0)
-            notifications.Push(ToastType::Warning, "Preferences partly reset to defaults", loaded.firstWarning);
+        const SettingsLoadResult loaded = SettingsFile::Load(m_userSettingsPath.c_str(), settings, SettingsScope::User);
+        if (loaded.warnings > 0) notifications.Push(ToastType::Warning, "Preferences partly reset to defaults",
+                                                    loaded.firstWarning);
     }
     m_userAutosave.MarkSaved(settings);
     preferences.SetSettings(&settings);
@@ -324,27 +331,26 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
     // with the defaults right away, so there is something to commit.
     m_projectSettingsPath = NOX_PROJECT_FILE;
     {
-        const SettingsLoadResult loaded =
-            SettingsFile::Load(m_projectSettingsPath.c_str(), settings, SettingsScope::Project);
-        if (loaded.warnings > 0)
-            notifications.Push(ToastType::Warning, "Project settings partly reset to defaults", loaded.firstWarning);
+        const SettingsLoadResult loaded = SettingsFile::Load(m_projectSettingsPath.c_str(), settings,
+                                                             SettingsScope::Project);
+        if (loaded.warnings > 0) notifications.Push(ToastType::Warning, "Project settings partly reset to defaults",
+                                                    loaded.firstWarning);
         if (!loaded.found) SettingsFile::Save(m_projectSettingsPath.c_str(), settings, SettingsScope::Project);
     }
     m_projectSaved.MarkSaved(settings);
-    projectSettings.isDirty  = [this] { return ProjectSettingsDirty(); };
-    projectSettings.onSave   = [this] { SaveProjectSettings(); };
+    projectSettings.isDirty = [this] { return ProjectSettingsDirty(); };
+    projectSettings.onSave = [this] { SaveProjectSettings(); };
     projectSettings.onRevert = [this] { RevertProjectSettings(); };
 
     // Editor state: missing on first run (defaults, no warning); a broken
     // file just starts fresh — it is only where things were left
-    if (!m_editorStatePath.empty())
-        SettingsFile::Load(m_editorStatePath.c_str(), settings, SettingsScope::EditorState);
+    if (!m_editorStatePath.empty()) SettingsFile::Load(m_editorStatePath.c_str(), settings, SettingsScope::EditorState);
     m_stateAutosave.MarkSaved(settings);
 
     // Match the monitor's Windows scaling (1.0 at 100%, 1.5 at 150%, ...),
     // times the user's own UI scale
-    nox::editor::ApplyEditorTheme(ImGui_ImplWin32_GetDpiScaleForHwnd(hwnd) *
-                                  settings.Get<EditorThemeSettings>().uiScale);
+    nox::editor::ApplyEditorTheme(
+        ImGui_ImplWin32_GetDpiScaleForHwnd(hwnd) * settings.Get<EditorThemeSettings>().uiScale);
     io.Fonts->Build();
 
     // Panel tabs get their icon in front of the title (EditorPanel::GetName);
@@ -374,7 +380,7 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
 
     // Each view's view mode, from where it was left (TrackEditorState keeps it)
     sceneView.viewMode = ViewModeFromIndex(settings.Get<EditorSessionState>().sceneViewMode);
-    gameView.viewMode  = ViewModeFromIndex(settings.Get<EditorSessionState>().gameViewMode);
+    gameView.viewMode = ViewModeFromIndex(settings.Get<EditorSessionState>().gameViewMode);
 
     // ── Asset pipeline ─────────────────────────────────────────────────────
     // BeginFrame drains the watcher's queue into this bus every frame, so it
@@ -397,8 +403,8 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
         // 3. The watcher takes over the table (Decision 7); its first poll cooks
         //    everything stale synchronously, before the game loads any asset
         //    (warnings the startup scan already logged aren't logged again)
-        m_watcherRunning = m_assetWatcher.Init(assetSourceDir, assetOutputDir, m_assetDatabase.Snapshot(), 500,
-                                               true, m_assetDatabase.Warnings());
+        m_watcherRunning = m_assetWatcher.Init(assetSourceDir, assetOutputDir, m_assetDatabase.Snapshot(), 500, true,
+                                               m_assetDatabase.Warnings());
         if (!m_watcherRunning) {
             Log::Error("EditorUI: AssetWatcher::Init failed - asset hot-reload unavailable");
             notifications.Push(ToastType::Warning, "Asset hot-reload unavailable",
@@ -412,40 +418,44 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
         // operations on the same watcher (Phase 18, Decision 2)
         contentBrowser.Init(&m_assetWatcher, &m_assetDatabase, eventBus);
         contentBrowser.onShowInAssets = [this](const AssetID id) { assets.RevealAsset(id); };
-        contentBrowser.onRefused      = [this](const char* title, const std::string& message) {
+        contentBrowser.onRefused = [this](const char* title, const std::string& message) {
             notifications.Push(ToastType::Warning, title, message);
         };
 
         // 4. Toasts for asset changes. The watcher's synchronous first poll has
         //    already queued its events; they are flushed (and toasted) in the
         //    first BeginFrame, so startup cook failures show up too.
-        eventBus->Subscribe(EVENT_ASSET_UPDATED,     &EditorUI::OnAssetUpdated,    this);
-        eventBus->Subscribe(EVENT_ASSET_ADDED,       &EditorUI::OnAssetAdded,      this);
-        eventBus->Subscribe(EVENT_ASSET_REMOVED,     &EditorUI::OnAssetRemoved,    this);
-        eventBus->Subscribe(EVENT_ASSET_MOVED,       &EditorUI::OnAssetMoved,      this);
+        eventBus->Subscribe(EVENT_ASSET_UPDATED, &EditorUI::OnAssetUpdated, this);
+        eventBus->Subscribe(EVENT_ASSET_ADDED, &EditorUI::OnAssetAdded, this);
+        eventBus->Subscribe(EVENT_ASSET_REMOVED, &EditorUI::OnAssetRemoved, this);
+        eventBus->Subscribe(EVENT_ASSET_MOVED, &EditorUI::OnAssetMoved, this);
         eventBus->Subscribe(EVENT_ASSET_COOK_FAILED, &EditorUI::OnAssetCookFailed, this);
-        eventBus->Subscribe(EVENT_ASSET_FILE_OP,     &EditorUI::OnAssetFileOp,     this);
-    } else {
-        Log::Warning("EditorUI: asset pipeline not started (missing event bus or asset directories) "
-                     "- asset hot-reload unavailable");
+        eventBus->Subscribe(EVENT_ASSET_FILE_OP, &EditorUI::OnAssetFileOp, this);
+    }
+    else {
+        Log::Warning(
+            "EditorUI: asset pipeline not started (missing event bus or asset directories) "
+            "- asset hot-reload unavailable");
         notifications.Push(ToastType::Warning, "Asset pipeline not started",
                            "Missing event bus or asset directories - asset hot-reload is unavailable.");
     }
 
     // Register panels in draw order — also the order of the Window menu
-    m_panels = {&sceneTree,   &inspector, &materials,      &sceneView, &gameView,
-                &performance, &assets,    &contentBrowser, &console,
-                &preferences, &projectSettings}; // floating, closed until opened from Edit
+    m_panels = {
+        &sceneTree, &inspector, &materials, &sceneView, &gameView, &performance, &assets, &contentBrowser, &console,
+        &preferences, &projectSettings
+    }; // floating, closed until opened from Edit
     preferences.SetOpen(false);
     projectSettings.SetOpen(false);
 
     // The window layout: ImGui reads .nox/imgui.ini in the first NewFrame,
     // including which panels were open (RegisterPanelIniHandler)
-    for (const EditorPanel* panel : m_panels) m_panelDefaultOpen.push_back(panel->IsOpen());
+    for (const EditorPanel* panel: m_panels) m_panelDefaultOpen.push_back(panel->IsOpen());
     RegisterPanelIniHandler();
-    preferences.footerActions.push_back(
-        {"Reset Layout", "Dock every panel back where it starts on a fresh install, and reopen the default panels",
-         "Put every panel back in the default layout?\nYour current layout is replaced.", [this] { ResetLayout(); }});
+    preferences.footerActions.push_back({
+        "Reset Layout", "Dock every panel back where it starts on a fresh install, and reopen the default panels",
+        "Put every panel back in the default layout?\nYour current layout is replaced.", [this] { ResetLayout(); }
+    });
 
     // Clicking in the Scene view selects like clicking in the Scene Tree
     // (Multi-select): Ctrl toggles, Shift adds, a plain click on empty space
@@ -475,12 +485,10 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
     // The gizmo edits the selection's primary, with the same follow-up as
     // an Inspector transform edit: mark the scene dirty, and while playing
     // move the entity's physics body along
-    sceneView.getSelected       = [this] { return sceneTree.GetSelected(); };
+    sceneView.getSelected = [this] { return sceneTree.GetSelected(); };
     // ...and the outline, billboard tint and light / camera shapes cover the
     // whole selection (Multi-select, step 3)
-    sceneView.getSelection = [this]() -> const std::vector<EntityID>& {
-        return sceneTree.GetSelection().Entities();
-    };
+    sceneView.getSelection = [this]() -> const std::vector<EntityID>& { return sceneTree.GetSelection().Entities(); };
     sceneView.onTransformEdited = [this](const EntityID entity) {
         if (m_play) m_play->OnTransformEdited(entity);
         if (m_document) m_document->MarkDirty();
@@ -496,12 +504,12 @@ void EditorUI::Shutdown() {
     contentBrowser.Shutdown(); // unsubscribes from the bus
     materialEditor.Shutdown();
     if (m_eventBus) {
-        m_eventBus->Unsubscribe(EVENT_ASSET_UPDATED,     &EditorUI::OnAssetUpdated);
-        m_eventBus->Unsubscribe(EVENT_ASSET_ADDED,       &EditorUI::OnAssetAdded);
-        m_eventBus->Unsubscribe(EVENT_ASSET_REMOVED,     &EditorUI::OnAssetRemoved);
-        m_eventBus->Unsubscribe(EVENT_ASSET_MOVED,       &EditorUI::OnAssetMoved);
+        m_eventBus->Unsubscribe(EVENT_ASSET_UPDATED, &EditorUI::OnAssetUpdated);
+        m_eventBus->Unsubscribe(EVENT_ASSET_ADDED, &EditorUI::OnAssetAdded);
+        m_eventBus->Unsubscribe(EVENT_ASSET_REMOVED, &EditorUI::OnAssetRemoved);
+        m_eventBus->Unsubscribe(EVENT_ASSET_MOVED, &EditorUI::OnAssetMoved);
         m_eventBus->Unsubscribe(EVENT_ASSET_COOK_FAILED, &EditorUI::OnAssetCookFailed);
-        m_eventBus->Unsubscribe(EVENT_ASSET_FILE_OP,     &EditorUI::OnAssetFileOp);
+        m_eventBus->Unsubscribe(EVENT_ASSET_FILE_OP, &EditorUI::OnAssetFileOp);
     }
 
     // Carries out what is still queued — a material saved just before Exit
@@ -535,9 +543,9 @@ void EditorUI::BeginFrame() {
     SetupDockspace();
     HandleFileShortcuts();
 
-    for (EditorPanel* panel : m_panels) {
-        panel->Tick();                       // always — e.g. Console keeps draining logs
-        if (panel->IsOpen()) panel->Draw();  // only open panels submit a window
+    for (EditorPanel* panel: m_panels) {
+        panel->Tick(); // always — e.g. Console keeps draining logs
+        if (panel->IsOpen()) panel->Draw(); // only open panels submit a window
     }
     TrackPanelOpenState();
     CheckLighting(); // after the panels: this frame's Inspector edits are in
@@ -574,9 +582,9 @@ void EditorUI::SetupDockspace() {
     // NewFrame, before this); the default layout on a first run or after
     // Reset Layout. Checked before DockSpace(), which would create the node.
     const ImGuiID dockspaceId = ImGui::GetID("MainDockspace");
-    const bool    buildDefault = m_resetLayout || (!m_layoutChecked && ImGui::DockBuilderGetNode(dockspaceId) == nullptr);
+    const bool buildDefault = m_resetLayout || (!m_layoutChecked && ImGui::DockBuilderGetNode(dockspaceId) == nullptr);
     m_layoutChecked = true;
-    m_resetLayout   = false;
+    m_resetLayout = false;
 
     ImGui::DockSpace(dockspaceId, ImVec2(0, 0), ImGuiDockNodeFlags_PassthruCentralNode);
     if (buildDefault) BuildDefaultLayout(dockspaceId);
@@ -586,20 +594,17 @@ void EditorUI::SetupDockspace() {
 }
 
 void EditorUI::BuildDefaultLayout(const unsigned int dockspaceIdIn) {
-    const ImGuiViewport* vp           = ImGui::GetMainViewport();
-    ImGuiID              dockspace_id = dockspaceIdIn;
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGuiID dockspace_id = dockspaceIdIn;
     ImGui::DockBuilderRemoveNode(dockspace_id);
     ImGui::DockBuilderAddNode(dockspace_id, ImGuiDockNodeFlags_PassthruCentralNode);
     ImGui::DockBuilderSetNodeSize(dockspace_id, vp->Size);
 
-    const ImGuiID dock_left =
-            ImGui::DockBuilderSplitNode(dockspace_id, ImGuiDir_Left, 0.2f, nullptr, &dockspace_id);
-    const ImGuiID dock_right = ImGui::DockBuilderSplitNode(dockspace_id, ImGuiDir_Right, 0.25f, nullptr,
-                                                           &dockspace_id);
+    const ImGuiID dock_left = ImGui::DockBuilderSplitNode(dockspace_id, ImGuiDir_Left, 0.2f, nullptr, &dockspace_id);
+    const ImGuiID dock_right = ImGui::DockBuilderSplitNode(dockspace_id, ImGuiDir_Right, 0.25f, nullptr, &dockspace_id);
 
     // Console along the bottom of the centre column, under the viewport
-    const ImGuiID dock_bottom = ImGui::DockBuilderSplitNode(dockspace_id, ImGuiDir_Down, 0.28f, nullptr,
-                                                            &dockspace_id);
+    const ImGuiID dock_bottom = ImGui::DockBuilderSplitNode(dockspace_id, ImGuiDir_Down, 0.28f, nullptr, &dockspace_id);
 
     // Split the right column: Performance on top, Inspector below
     ImGuiID dock_right_bottom;
@@ -608,23 +613,22 @@ void EditorUI::BuildDefaultLayout(const unsigned int dockspaceIdIn) {
 
     // Split the left column: Scene Tree on top, Assets below
     ImGuiID dock_left_bottom;
-    const ImGuiID dock_left_top = ImGui::DockBuilderSplitNode(dock_left, ImGuiDir_Up, 0.6f, nullptr,
-                                                              &dock_left_bottom);
+    const ImGuiID dock_left_top = ImGui::DockBuilderSplitNode(dock_left, ImGuiDir_Up, 0.6f, nullptr, &dock_left_bottom);
 
     // Window names come from the panels, so a title is defined in one place.
     // Docking a closed panel only decides where it lands when it's opened.
-    ImGui::DockBuilderDockWindow(sceneTree.GetName(),   dock_left_top);
-    ImGui::DockBuilderDockWindow(assets.GetName(),      dock_left_bottom);
-    ImGui::DockBuilderDockWindow(materials.GetName(),   dock_left_bottom); // tab next to Assets
+    ImGui::DockBuilderDockWindow(sceneTree.GetName(), dock_left_top);
+    ImGui::DockBuilderDockWindow(assets.GetName(), dock_left_bottom);
+    ImGui::DockBuilderDockWindow(materials.GetName(), dock_left_bottom); // tab next to Assets
     ImGui::DockBuilderDockWindow(performance.GetName(), dock_right_top);
-    ImGui::DockBuilderDockWindow(inspector.GetName(),   dock_right_bottom);
-    ImGui::DockBuilderDockWindow(console.GetName(),     dock_bottom);
+    ImGui::DockBuilderDockWindow(inspector.GetName(), dock_right_bottom);
+    ImGui::DockBuilderDockWindow(console.GetName(), dock_bottom);
     // The Content Browser needs width for its tree + grid, so it gets the
     // bottom strip as a tab next to the Console (the Assets panel's
     // column is too narrow)
     ImGui::DockBuilderDockWindow(contentBrowser.GetName(), dock_bottom);
-    ImGui::DockBuilderDockWindow(sceneView.GetName(),    dockspace_id);
-    ImGui::DockBuilderDockWindow(gameView.GetName(),    dockspace_id); // tab next to Scene
+    ImGui::DockBuilderDockWindow(sceneView.GetName(), dockspace_id);
+    ImGui::DockBuilderDockWindow(gameView.GetName(), dockspace_id); // tab next to Scene
     ImGui::DockBuilderFinish(dockspace_id);
     ImGui::MarkIniSettingsDirty();
 }
@@ -645,12 +649,12 @@ void EditorUI::ResetLayout() {
 
 void EditorUI::RegisterPanelIniHandler() {
     ImGuiSettingsHandler handler;
-    handler.TypeName   = "NoxPanels";
-    handler.TypeHash   = ImHashStr("NoxPanels");
+    handler.TypeName = "NoxPanels";
+    handler.TypeHash = ImHashStr("NoxPanels");
     handler.ReadOpenFn = &EditorUI::PanelIniReadOpen;
     handler.ReadLineFn = &EditorUI::PanelIniReadLine;
     handler.WriteAllFn = &EditorUI::PanelIniWriteAll;
-    handler.UserData   = this;
+    handler.UserData = this;
     ImGui::AddSettingsHandler(&handler);
 }
 
@@ -659,18 +663,17 @@ void* EditorUI::PanelIniReadOpen(ImGuiContext*, ImGuiSettingsHandler* handler, c
 }
 
 void EditorUI::PanelIniReadLine(ImGuiContext*, ImGuiSettingsHandler*, void* entry, const char* line) {
-    auto*       ui     = static_cast<EditorUI*>(entry);
+    auto* ui = static_cast<EditorUI*>(entry);
     const char* equals = std::strrchr(line, '=');
     if (!equals || (equals[1] != '0' && equals[1] != '1')) return;
     const std::string name(line, equals);
-    for (EditorPanel* panel : ui->m_panels)
-        if (name == panel->GetLabel()) panel->SetOpen(equals[1] == '1');
+    for (EditorPanel* panel: ui->m_panels) if (name == panel->GetLabel()) panel->SetOpen(equals[1] == '1');
 }
 
 void EditorUI::PanelIniWriteAll(ImGuiContext*, ImGuiSettingsHandler* handler, ImGuiTextBuffer* buffer) {
     const auto* ui = static_cast<const EditorUI*>(handler->UserData);
     buffer->appendf("[%s][Open]\n", handler->TypeName);
-    for (const EditorPanel* panel : ui->m_panels) buffer->appendf("%s=%d\n", panel->GetLabel(), panel->IsOpen() ? 1 : 0);
+    for (const EditorPanel* panel: ui->m_panels) buffer->appendf("%s=%d\n", panel->GetLabel(), panel->IsOpen() ? 1 : 0);
     buffer->append("\n");
 }
 
@@ -693,10 +696,10 @@ void EditorUI::DrawMainMenuBar() {
             // Scene files can't change while playing: Stop restores the
             // snapshot and would silently throw a newly opened scene away
             ImGui::BeginDisabled(!m_document || !IsEditing());
-            if (ImGui::MenuItem(MenuLabel(EditorIcons::NewFile, "New Scene").c_str(), "Ctrl+N"))
-                RequestSceneAction(SceneAction::New);
-            if (ImGui::MenuItem(MenuLabel(EditorIcons::Open, "Open Scene...").c_str(), "Ctrl+O"))
-                RequestSceneAction(SceneAction::Open);
+            if (ImGui::MenuItem(MenuLabel(EditorIcons::NewFile, "New Scene").c_str(), "Ctrl+N")) RequestSceneAction(
+                SceneAction::New);
+            if (ImGui::MenuItem(MenuLabel(EditorIcons::Open, "Open Scene...").c_str(), "Ctrl+O")) RequestSceneAction(
+                SceneAction::Open);
             ImGui::Separator();
             if (ImGui::MenuItem(MenuLabel(EditorIcons::Save, "Save Scene").c_str(), "Ctrl+S")) Save();
             if (ImGui::MenuItem(MenuLabel(EditorIcons::Save, "Save Scene As...").c_str(), "Ctrl+Shift+S")) SaveAs();
@@ -710,15 +713,13 @@ void EditorUI::DrawMainMenuBar() {
             // while playing (the stack is frozen) or with nothing to apply.
             const std::string undoLabel = undoStack.UndoLabel();
             const std::string redoLabel = undoStack.RedoLabel();
-            const std::string undoItem  = undoLabel.empty() ? "Undo" : "Undo " + undoLabel;
-            const std::string redoItem  = redoLabel.empty() ? "Redo" : "Redo " + redoLabel;
+            const std::string undoItem = undoLabel.empty() ? "Undo" : "Undo " + undoLabel;
+            const std::string redoItem = redoLabel.empty() ? "Redo" : "Redo " + redoLabel;
             // "###" keeps the item's ID fixed while its text changes
             if (ImGui::MenuItem(MenuLabel(EditorIcons::Undo, undoItem, "Undo").c_str(), "Ctrl+Z", false,
-                                undoStack.CanUndo()))
-                UndoRedo(true);
+                                undoStack.CanUndo())) UndoRedo(true);
             if (ImGui::MenuItem(MenuLabel(EditorIcons::Redo, redoItem, "Redo").c_str(), "Ctrl+Y", false,
-                                undoStack.CanRedo()))
-                UndoRedo(false);
+                                undoStack.CanRedo())) UndoRedo(false);
             ImGui::Separator();
             if (ImGui::MenuItem(MenuLabel(EditorIcons::Settings, "Preferences...").c_str())) preferences.Open();
             if (ImGui::MenuItem(MenuLabel(EditorIcons::Project, "Project Settings...").c_str())) projectSettings.Open();
@@ -728,8 +729,7 @@ void EditorUI::DrawMainMenuBar() {
         if (ImGui::BeginMenu("Window")) {
             // One item per registered panel. Passing the panel's open flag makes
             // ImGui show a checkmark and toggle it on click.
-            for (EditorPanel* panel : m_panels)
-                ImGui::MenuItem(panel->GetName(), nullptr, panel->OpenFlag());
+            for (EditorPanel* panel: m_panels) ImGui::MenuItem(panel->GetName(), nullptr, panel->OpenFlag());
             ImGui::Separator();
             if (ImGui::MenuItem(MenuLabel(EditorIcons::Layout, "Reset Layout").c_str())) ResetLayout();
             ImGui::EndMenu();
@@ -745,12 +745,12 @@ void EditorUI::DrawMainMenuBar() {
 void EditorUI::DrawDebugMenu() {
     // Logging — independent of the debug draw module, so always available
     if (ImGui::BeginMenu("Test Logs")) {
-        if (ImGui::MenuItem("Log:: API"))              PrintLogApiTests();
+        if (ImGui::MenuItem("Log:: API")) PrintLogApiTests();
         if (ImGui::MenuItem("Tag Overrides Keywords")) PrintTagOverrideTests();
         if (ImGui::MenuItem("Plain printf (Fallback)")) PrintPlainPrintfTests();
-        if (ImGui::MenuItem("Worker Threads"))         PrintWorkerThreadTests();
+        if (ImGui::MenuItem("Worker Threads")) PrintWorkerThreadTests();
         ImGui::Separator();
-        if (ImGui::MenuItem("All"))                    PrintTestLogs();
+        if (ImGui::MenuItem("All")) PrintTestLogs();
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Test Toasts")) {
@@ -779,21 +779,21 @@ void EditorUI::DrawDebugMenu() {
     // but keep their state so turning Physics back on restores them.
     ImGui::BeginDisabled(!debugSettings->physics);
     ImGui::Indent();
-    ImGui::MenuItem("Dynamic",   nullptr, &debugSettings->physicsDynamic);
-    ImGui::MenuItem("Static",    nullptr, &debugSettings->physicsStatic);
+    ImGui::MenuItem("Dynamic", nullptr, &debugSettings->physicsDynamic);
+    ImGui::MenuItem("Static", nullptr, &debugSettings->physicsStatic);
     ImGui::MenuItem("Kinematic", nullptr, &debugSettings->physicsKinematic);
     ImGui::Unindent();
 
     if (ImGui::BeginMenu("Legend")) {
         ImGui::SeparatorText("Shape");
-        LegendRow("Box",     m_debugDraw->GetPhysicsColor(ShapeType::Box,     MotionType::Dynamic));
-        LegendRow("Sphere",  m_debugDraw->GetPhysicsColor(ShapeType::Sphere,  MotionType::Dynamic));
+        LegendRow("Box", m_debugDraw->GetPhysicsColor(ShapeType::Box, MotionType::Dynamic));
+        LegendRow("Sphere", m_debugDraw->GetPhysicsColor(ShapeType::Sphere, MotionType::Dynamic));
         LegendRow("Capsule", m_debugDraw->GetPhysicsColor(ShapeType::Capsule, MotionType::Dynamic));
 
         ImGui::SeparatorText("Brightness (Box shown)");
-        LegendRow("Dynamic",   m_debugDraw->GetPhysicsColor(ShapeType::Box, MotionType::Dynamic));
+        LegendRow("Dynamic", m_debugDraw->GetPhysicsColor(ShapeType::Box, MotionType::Dynamic));
         LegendRow("Kinematic", m_debugDraw->GetPhysicsColor(ShapeType::Box, MotionType::Kinematic));
-        LegendRow("Static",    m_debugDraw->GetPhysicsColor(ShapeType::Box, MotionType::Static));
+        LegendRow("Static", m_debugDraw->GetPhysicsColor(ShapeType::Box, MotionType::Static));
         ImGui::EndMenu();
     }
     ImGui::EndDisabled();
@@ -824,7 +824,7 @@ void EditorUI::PrintTestLogs() {
 // ── Scene files ────────────────────────────────────────────────────────────
 
 void EditorUI::SetSceneDocument(SceneDocument* document, const char* sceneDirectory) {
-    m_document       = document;
+    m_document = document;
 
     // Every recorded edit, undo and redo marks the scene dirty. The exact
     // answer is still HasUnsavedChanges (it compares text), so undoing back
@@ -840,18 +840,16 @@ void EditorUI::SetSceneDocument(SceneDocument* document, const char* sceneDirect
     };
 
     contentBrowser.SetSceneDocument(document);
-    contentBrowser.isEditing   = [this] { return IsEditing(); };
+    contentBrowser.isEditing = [this] { return IsEditing(); };
     contentBrowser.isMaterialDirty = [this](const AssetID& id) { return materialEditor.IsDirty(id); };
     contentBrowser.onOpenScene = [this](const std::string& path) {
         if (IsEditing()) RequestSceneAction(SceneAction::OpenPath, path); // asks about unsaved changes
     };
-    contentBrowser.onSceneFileMoved = [this](const std::string& path) {
-        if (m_document) m_document->SetPath(path);
-    };
+    contentBrowser.onSceneFileMoved = [this](const std::string& path) { if (m_document) m_document->SetPath(path); };
 
     if (document) {
         // Play-time edits are discarded by Stop, so they don't make the scene dirty
-        document->isEditing       = [this] { return IsEditing(); };
+        document->isEditing = [this] { return IsEditing(); };
         document->onSceneReplaced = [this] {
             sceneTree.SetSelected(INVALID_ENTITY);
             m_lightingWarnings.Reset(); // a scene opened with several suns still warns
@@ -871,8 +869,8 @@ void EditorUI::RequestSceneAction(const SceneAction action, const std::string& p
     // can't lose work, and an edit undone by hand doesn't prompt. Materials
     // with unsaved edits count too.
     if (HasUnsavedWork()) {
-        m_pendingAction    = action;
-        m_pendingPath      = path;
+        m_pendingAction = action;
+        m_pendingPath = path;
         m_openUnsavedPopup = true;
         return;
     }
@@ -881,31 +879,26 @@ void EditorUI::RequestSceneAction(const SceneAction action, const std::string& p
 
 void EditorUI::PerformSceneAction(const SceneAction action, const std::string& path) {
     switch (action) {
-        case SceneAction::None:
-            break;
-        case SceneAction::New:
-            if (m_document) {
+        case SceneAction::None: break;
+        case SceneAction::New: if (m_document) {
                 m_document->New();
                 undoStack.Clear(); // the history belongs to the old scene
                 notifications.Push(ToastType::Info, "New scene");
             }
             break;
-        case SceneAction::Open:
-            if (const std::string chosen = ShowOpenDialog(); !chosen.empty() && m_document) {
+        case SceneAction::Open: if (const std::string chosen = ShowOpenDialog(); !chosen.empty() && m_document) {
                 const SceneResult opened = m_document->Open(chosen.c_str()); // Open also logs
                 if (opened.ok) undoStack.Clear();
                 NotifySceneOpened(opened);
             }
             break;
-        case SceneAction::OpenPath:
-            if (m_document) {
+        case SceneAction::OpenPath: if (m_document) {
                 const SceneResult opened = m_document->Open(path.c_str());
                 if (opened.ok) undoStack.Clear();
                 NotifySceneOpened(opened);
             }
             break;
-        case SceneAction::Exit:
-            m_exitApproved = true;
+        case SceneAction::Exit: m_exitApproved = true;
             break;
     }
 }
@@ -914,9 +907,9 @@ void EditorUI::DrawUnsavedChangesPopup() {
     constexpr const char* kPopup = "Unsaved Changes";
 
     // Sizes at 100% scaling, multiplied by the DPI scale
-    const float dpi          = nox::editor::GetDpiScale();
-    const float width        = 520.0f * dpi;
-    const float buttonWidth  = 120.0f * dpi;
+    const float dpi = nox::editor::GetDpiScale();
+    const float width = 520.0f * dpi;
+    const float buttonWidth = 120.0f * dpi;
     const float buttonHeight = 36.0f * dpi;
 
     if (m_openUnsavedPopup) {
@@ -925,7 +918,8 @@ void EditorUI::DrawUnsavedChangesPopup() {
     }
 
     // Centred on the editor window, fixed width, height fits the content
-    const ImGuiViewport* mainViewport = ImGui::GetMainViewport(); // not "viewport": avoids confusion with the sceneView panel
+    const ImGuiViewport* mainViewport = ImGui::GetMainViewport();
+    // not "viewport": avoids confusion with the sceneView panel
     ImGui::SetNextWindowPos(mainViewport->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSize(ImVec2(width, 0.0f));
 
@@ -939,10 +933,10 @@ void EditorUI::DrawUnsavedChangesPopup() {
 
     // Heading in the 24px bold font (the modal has no title bar of its own)
     ImFont* headingFont = nox::editor::GetHeadingFont();
-    ImFont* largeFont   = nox::editor::GetLargeFont();
+    ImFont* largeFont = nox::editor::GetLargeFont();
     if (headingFont) ImGui::PushFont(headingFont);
-    const ImVec2 headingPos    = ImGui::GetCursorScreenPos();
-    const float  headingHeight = ImGui::GetTextLineHeight();
+    const ImVec2 headingPos = ImGui::GetCursorScreenPos();
+    const float headingHeight = ImGui::GetTextLineHeight();
     ImGui::TextUnformatted(kPopup);
     if (headingFont) ImGui::PopFont();
 
@@ -954,8 +948,8 @@ void EditorUI::DrawUnsavedChangesPopup() {
     // Body text and buttons in the 18px font
     if (largeFont) ImGui::PushFont(largeFont);
 
-    const std::string          name           = m_document ? m_document->DisplayName() : "The scene";
-    const bool                 sceneUnsaved   = m_document && m_document->HasUnsavedChanges();
+    const std::string name = m_document ? m_document->DisplayName() : "The scene";
+    const bool sceneUnsaved = m_document && m_document->HasUnsavedChanges();
     const std::vector<AssetID> dirtyMaterials = materialEditor.Dirty();
     ImGui::PushTextWrapPos(0.0f);
     if (sceneUnsaved) ImGui::Text("'%s' has unsaved changes.", name.c_str());
@@ -977,7 +971,7 @@ void EditorUI::DrawUnsavedChangesPopup() {
 
     auto finish = [this](const bool perform) {
         const SceneAction action = m_pendingAction;
-        const std::string path   = m_pendingPath;
+        const std::string path = m_pendingPath;
         m_pendingAction = SceneAction::None;
         m_pendingPath.clear();
         ImGui::CloseCurrentPopup();
@@ -988,8 +982,8 @@ void EditorUI::DrawUnsavedChangesPopup() {
     if (closeClicked || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) finish(false);
 
     // Buttons right-aligned: Discard, Save (primary, accent-coloured)
-    const ImGuiStyle& style  = ImGui::GetStyle();
-    const float       row    = buttonWidth * 2.0f + style.ItemSpacing.x;
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const float row = buttonWidth * 2.0f + style.ItemSpacing.x;
     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - row);
 
     const ImVec2 buttonSize(buttonWidth, buttonHeight);
@@ -1000,11 +994,11 @@ void EditorUI::DrawUnsavedChangesPopup() {
     }
     ImGui::SameLine();
 
-    ImGui::PushStyleColor(ImGuiCol_Button,        style.Colors[ImGuiCol_SliderGrab]);        // accent
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, style.Colors[ImGuiCol_SeparatorHovered]);  // accent, lighter
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive,  style.Colors[ImGuiCol_SliderGrabActive]);  // accent, darker
-    const bool save = ImGui::Button("Save", buttonSize) ||
-                      ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
+    ImGui::PushStyleColor(ImGuiCol_Button, style.Colors[ImGuiCol_SliderGrab]); // accent
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, style.Colors[ImGuiCol_SeparatorHovered]); // accent, lighter
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, style.Colors[ImGuiCol_SliderGrabActive]); // accent, darker
+    const bool save = ImGui::Button("Save", buttonSize) || ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
+                      ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
     ImGui::PopStyleColor(3);
     // Only continue if the save really happened (not cancelled, not failed)
     if (save && SaveUnsaved()) finish(true);
@@ -1020,7 +1014,8 @@ void EditorUI::HandleFileShortcuts() {
 
     // Undo / redo. A focused text field handles Ctrl+Z itself.
     if (!io.WantTextInput) {
-        const bool redo = ImGui::IsKeyPressed(ImGuiKey_Y, true) || (io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z, true));
+        const bool redo = ImGui::IsKeyPressed(ImGuiKey_Y, true) || (
+                              io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z, true));
         const bool undo = !redo && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z, true);
         if (undo || redo) {
             UndoRedo(undo);
@@ -1031,30 +1026,27 @@ void EditorUI::HandleFileShortcuts() {
     if (ImGui::IsKeyPressed(ImGuiKey_S, false)) {
         if (io.KeyShift) SaveAs();
         else Save();
-    } else if (ImGui::IsKeyPressed(ImGuiKey_O, false)) {
-        RequestSceneAction(SceneAction::Open);
-    } else if (ImGui::IsKeyPressed(ImGuiKey_N, false)) {
-        RequestSceneAction(SceneAction::New);
     }
+    else if (ImGui::IsKeyPressed(ImGuiKey_O, false)) { RequestSceneAction(SceneAction::Open); }
+    else if (ImGui::IsKeyPressed(ImGuiKey_N, false)) { RequestSceneAction(SceneAction::New); }
 }
 
 void EditorUI::ApplyUserSettings() {
     UserSettings::ApplyToCamera(settings, sceneView.camera);
-    const auto& gizmo              = settings.Get<EditorGizmoSettings>();
-    sceneView.gizmo.translateSnap  = gizmo.translateSnap;
-    sceneView.gizmo.rotateSnap     = gizmo.rotateSnap;
-    sceneView.gizmo.scaleSnap      = gizmo.scaleSnap;
-    sceneView.outlineStyle         = UserSettings::OutlineFrom(settings);
+    const auto& gizmo = settings.Get<EditorGizmoSettings>();
+    sceneView.gizmo.translateSnap = gizmo.translateSnap;
+    sceneView.gizmo.rotateSnap = gizmo.rotateSnap;
+    sceneView.gizmo.scaleSnap = gizmo.scaleSnap;
+    sceneView.outlineStyle = UserSettings::OutlineFrom(settings);
 
     if (m_userAutosave.Update(settings, ImGui::GetIO().DeltaTime)) SaveUserSettings();
 }
 
 void EditorUI::SaveUserSettings() {
     if (m_userSettingsPath.empty()) return;
-    if (SettingsFile::Save(m_userSettingsPath.c_str(), settings, SettingsScope::User))
-        m_userAutosave.MarkSaved(settings);
-    else
-        notifications.Push(ToastType::Error, "Could not save preferences", m_userSettingsPath);
+    if (SettingsFile::Save(m_userSettingsPath.c_str(), settings, SettingsScope::User)) m_userAutosave.
+            MarkSaved(settings);
+    else notifications.Push(ToastType::Error, "Could not save preferences", m_userSettingsPath);
 }
 
 std::string EditorUI::ProjectStartupScene() const {
@@ -1087,24 +1079,25 @@ void EditorUI::TrackEditorState() {
     // The open scene changed (Open, New, Save As, a move in the Content
     // Browser): the camera's pose so far belongs to the old scene, and the
     // new one gets back where it was left
-    const std::string current =
-        m_document && m_document->HasPath() ? EditorState::NormalizePath(m_document->Path()) : std::string();
+    const std::string current = m_document && m_document->HasPath()
+                                    ? EditorState::NormalizePath(m_document->Path())
+                                    : std::string();
     if (!m_trackingStarted || current != m_trackedScene) {
-        if (m_trackingStarted && !m_trackedScene.empty())
-            EditorState::RememberCamera(settings, m_trackedScene, EditorState::PoseOf(sceneView.camera));
-        if (EditorState::CameraPose pose; EditorState::FindCamera(settings, current, &pose))
-            EditorState::Apply(pose, sceneView.camera);
-        m_trackedScene    = current;
+        if (m_trackingStarted && !m_trackedScene.empty()) EditorState::RememberCamera(
+            settings, m_trackedScene, EditorState::PoseOf(sceneView.camera));
+        if (EditorState::CameraPose pose; EditorState::FindCamera(settings, current, &pose)) EditorState::Apply(
+            pose, sceneView.camera);
+        m_trackedScene = current;
         m_trackingStarted = true;
         EditorState::SetLastScene(settings, current);
     }
 
     // Kept current every frame, so the periodic save has it after a crash
-    if (!m_trackedScene.empty())
-        EditorState::RememberCamera(settings, m_trackedScene, EditorState::PoseOf(sceneView.camera));
-    settings.Get<EditorSessionState>().tileSize      = contentBrowser.TileSize();
+    if (!m_trackedScene.empty()) EditorState::RememberCamera(settings, m_trackedScene,
+                                                             EditorState::PoseOf(sceneView.camera));
+    settings.Get<EditorSessionState>().tileSize = contentBrowser.TileSize();
     settings.Get<EditorSessionState>().sceneViewMode = static_cast<uint32_t>(sceneView.viewMode);
-    settings.Get<EditorSessionState>().gameViewMode  = static_cast<uint32_t>(gameView.viewMode);
+    settings.Get<EditorSessionState>().gameViewMode = static_cast<uint32_t>(gameView.viewMode);
     EditorState::SetContentFolder(settings, contentBrowser.CurrentFolder());
 
     if (m_stateAutosave.Update(settings, ImGui::GetIO().DeltaTime)) SaveEditorState();
@@ -1113,8 +1106,8 @@ void EditorUI::TrackEditorState() {
 void EditorUI::SaveEditorState() {
     if (m_editorStatePath.empty()) return;
     // No toast on failure: it is logged, and losing where the camera was is harmless
-    if (SettingsFile::Save(m_editorStatePath.c_str(), settings, SettingsScope::EditorState))
-        m_stateAutosave.MarkSaved(settings);
+    if (SettingsFile::Save(m_editorStatePath.c_str(), settings, SettingsScope::EditorState)) m_stateAutosave.
+            MarkSaved(settings);
 }
 
 void EditorUI::UndoRedo(const bool undo) {
@@ -1130,8 +1123,7 @@ void EditorUI::UndoRedo(const bool undo) {
 }
 
 bool EditorUI::HasUnsavedWork() const {
-    return (m_document && m_document->HasUnsavedChanges()) || materialEditor.DirtyCount() > 0 ||
-           ProjectSettingsDirty();
+    return (m_document && m_document->HasUnsavedChanges()) || materialEditor.DirtyCount() > 0 || ProjectSettingsDirty();
 }
 
 bool EditorUI::SaveUnsaved() {
@@ -1191,16 +1183,15 @@ void EditorUI::CheckLighting() {
 
     // The same lookup the renderer does (cheap: it only visits the light
     // components); the lighting itself is thrown away
-    SceneLighting                      lighting;
-    const RenderSystem::LightingCounts counts  = RenderSystem::CollectLighting(m_scene, &m_lightingScratch, &lighting);
-    const uint32_t                     started = m_lightingWarnings.Update(counts);
+    SceneLighting lighting;
+    const RenderSystem::LightingCounts counts = RenderSystem::CollectLighting(m_scene, &m_lightingScratch, &lighting);
+    const uint32_t started = m_lightingWarnings.Update(counts);
 
     if (started & RenderSystem::kSeveralDirectionalLights)
         notifications.Push(ToastType::Warning, "Several directional lights",
                            SeveralDirectionalMessage(counts.directionalLights));
     if (started & RenderSystem::kSeveralEnvironments)
-        notifications.Push(ToastType::Warning, "Several environments",
-                           SeveralEnvironmentsMessage(counts.environments));
+        notifications.Push(ToastType::Warning, "Several environments", SeveralEnvironmentsMessage(counts.environments));
 }
 
 void EditorUI::MigrateLegacyMaterials() {
@@ -1216,14 +1207,15 @@ void EditorUI::MigrateLegacyMaterials() {
 
     // The material assets there already, for reuse: read from their sources
     // (read-only — writes go through the watcher)
-    const std::string&            root = m_assetWatcher.SourceRoot();
+    const std::string& root = m_assetWatcher.SourceRoot();
     std::vector<ExistingMaterial> existing;
     m_assetDatabase.ForEach(AssetType::Material, [&](const AssetRecord& record) {
-        std::string    text;
+        std::string text;
         MaterialSource data;
         if (ReadWholeFile((root + "/" + record.sourcePath).c_str(), &text, 64 * 1024) &&
-            ParseMaterialSource(text, &data, nullptr))
-            existing.push_back({record.id, record.sourcePath, data});
+            ParseMaterialSource(text, &data, nullptr)) existing.push_back({
+            record.id, record.sourcePath, data
+        });
     });
     const auto isTaken = [&](const std::string& relative) {
         std::error_code error;
@@ -1233,11 +1225,10 @@ void EditorUI::MigrateLegacyMaterials() {
     const MaterialMigrationPlan plan = PlanMaterialMigration(legacy, existing, "materials", isTaken);
 
     // The UUIDs are chosen now, so the references are right before the files exist
-    for (const MaterialMigrationPlan::NewMaterial& material : plan.create)
-        m_assetWatcher.RequestCreateMaterial(material.path, material.data, material.id);
+    for (const MaterialMigrationPlan::NewMaterial& material: plan.create) m_assetWatcher.RequestCreateMaterial(
+        material.path, material.data, material.id);
     const uint32_t filled = ApplyMaterialMigration(m_scene, legacy, plan);
-    if (m_materials)
-        for (const AssetID& id : plan.assetForEntry) m_materials->Request(id); // load once cooked
+    if (m_materials) for (const AssetID& id: plan.assetForEntry) m_materials->Request(id); // load once cooked
 
     const size_t tableSize = legacy.materials.size();
     m_document->ClearLegacyMaterials(); // `legacy` dangles from here on
@@ -1247,9 +1238,8 @@ void EditorUI::MigrateLegacyMaterials() {
     char message[256];
     std::snprintf(message, sizeof(message),
                   "%zu old material%s became %zu new asset%s in materials/ (%u reused). "
-                  "Save the scene to keep the change.",
-                  tableSize, tableSize == 1 ? "" : "s", plan.create.size(), plan.create.size() == 1 ? "" : "s",
-                  plan.reused);
+                  "Save the scene to keep the change.", tableSize, tableSize == 1 ? "" : "s", plan.create.size(),
+                  plan.create.size() == 1 ? "" : "s", plan.reused);
     notifications.Push(ToastType::Info, "Materials migrated", message);
 }
 
@@ -1269,7 +1259,7 @@ void EditorUI::ReportMissingAssets(const std::string& sceneName) {
         AssetID mesh;
         if (m_scene->GetMesh(entities[i], &mesh)) note(mesh);
 
-        AssetID  material;
+        AssetID material;
         uint32_t tint = 0;
         m_scene->GetMaterial(entities[i], &material, &tint);
         note(material); // the material asset itself
@@ -1278,10 +1268,9 @@ void EditorUI::ReportMissingAssets(const std::string& sceneName) {
 
     if (missing.empty()) return;
     char message[160];
-    std::snprintf(message, sizeof(message), "%s references %zu asset%s that no longer exist%s. "
-                  "Select entities in the Inspector to see which.",
-                  sceneName.c_str(), missing.size(), missing.size() == 1 ? "" : "s",
-                  missing.size() == 1 ? "s" : "");
+    std::snprintf(message, sizeof(message),
+                  "%s references %zu asset%s that no longer exist%s. " "Select entities in the Inspector to see which.",
+                  sceneName.c_str(), missing.size(), missing.size() == 1 ? "" : "s", missing.size() == 1 ? "s" : "");
     notifications.Push(ToastType::Warning, "Missing assets", message);
 }
 
@@ -1311,13 +1300,12 @@ void EditorUI::OnAssetMoved(const void* data, void* user) {
 
 void EditorUI::OnAssetCookFailed(const void* data, void* user) {
     const auto* event = static_cast<const AssetCookFailedEvent*>(data);
-    static_cast<EditorUI*>(user)->notifications.Push(
-        ToastType::Error, "Cook failed",
-        std::string(event->sourcePath) + " - fix and save the file to retry. See the Console for details.");
+    static_cast<EditorUI*>(user)->notifications.Push(ToastType::Error, "Cook failed",
+                                                     std::string(event->sourcePath) +
+                                                     " - fix and save the file to retry. See the Console for details.");
 }
 
-void EditorUI::HandleDroppedFiles(const std::vector<std::string>& files, const float clientX,
-                                  const float clientY) {
+void EditorUI::HandleDroppedFiles(const std::vector<std::string>& files, const float clientX, const float clientY) {
     if (files.empty()) return;
     // Client → ImGui coordinates: the main viewport's position is the client
     // area's screen position with multi-viewports on, and 0,0 without
@@ -1325,8 +1313,9 @@ void EditorUI::HandleDroppedFiles(const std::vector<std::string>& files, const f
     if (contentBrowser.ImportDroppedFiles(files, origin.x + clientX, origin.y + clientY)) return;
 
     notifications.Push(ToastType::Warning, "Import",
-                       contentBrowser.IsOpen() ? "Drop files onto the Content Browser to import them."
-                                               : "Open the Content Browser (Window menu) and drop the files onto it.");
+                       contentBrowser.IsOpen()
+                           ? "Drop files onto the Content Browser to import them."
+                           : "Open the Content Browser (Window menu) and drop the files onto it.");
 }
 
 void EditorUI::OnAssetFileOp(const void* data, void* user) {
@@ -1335,14 +1324,13 @@ void EditorUI::OnAssetFileOp(const void* data, void* user) {
     const auto* event = static_cast<const AssetFileOpEvent*>(data);
     if (event->succeeded) return;
 
-    static constexpr const char* k_titles[] = {"Move failed",          "Delete failed",
-                                           "Create folder failed", "Import failed",
-                                           "Create scene failed",  "Create material failed",
-                                           "Save material failed", "Extract materials failed",
-                                           "Use embedded material failed"};
-    static_cast<EditorUI*>(user)->notifications.Push(
-        ToastType::Error, k_titles[static_cast<uint8_t>(event->op)],
-        std::string(event->path) + " - " + event->reason);
+    static constexpr const char* k_titles[] = {
+        "Move failed", "Delete failed", "Create folder failed", "Import failed", "Create scene failed",
+        "Create material failed", "Save material failed", "Extract materials failed", "Use embedded material failed",
+        "Save material failed", "Extract materials failed", "Use embedded material failed", "Import settings failed"
+    };
+    static_cast<EditorUI*>(user)->notifications.Push(ToastType::Error, k_titles[static_cast<uint8_t>(event->op)],
+                                                     std::string(event->path) + " - " + event->reason);
 }
 
 void EditorUI::OnGameBeforeUnload(void* user) {
@@ -1358,8 +1346,9 @@ void EditorUI::RestoreReloadSnapshot() {
 
     if (result.skippedFields > 0 || result.unresolved > 0) {
         char detail[160];
-        snprintf(detail, sizeof(detail), "%u field(s) no longer exist, %u component(s) kept as stored data. "
-                                         "Details in the Console.", result.skippedFields, result.unresolved);
+        snprintf(detail, sizeof(detail),
+                 "%u field(s) no longer exist, %u component(s) kept as stored data. " "Details in the Console.",
+                 result.skippedFields, result.unresolved);
         notifications.Push(ToastType::Warning, "Hot reload changed game components", detail);
     }
 }
@@ -1405,7 +1394,7 @@ namespace {
         char saved[MAX_PATH] = {};
         WorkingDirectoryGuard() { GetCurrentDirectoryA(MAX_PATH, saved); }
         ~WorkingDirectoryGuard() { if (saved[0]) SetCurrentDirectoryA(saved); }
-        WorkingDirectoryGuard(const WorkingDirectoryGuard&)            = delete;
+        WorkingDirectoryGuard(const WorkingDirectoryGuard&) = delete;
         WorkingDirectoryGuard& operator=(const WorkingDirectoryGuard&) = delete;
     };
 
@@ -1424,15 +1413,15 @@ std::string EditorUI::ShowOpenDialog() const {
     char file[MAX_PATH] = {};
     const std::string folder = DialogFolder(m_sceneDirectory);
 
-    OPENFILENAMEA ofn   = {};
-    ofn.lStructSize     = sizeof(ofn);
-    ofn.hwndOwner       = static_cast<HWND>(m_hwnd);
-    ofn.lpstrFilter     = kSceneFilter;
-    ofn.lpstrFile       = file;
-    ofn.nMaxFile        = sizeof(file);
+    OPENFILENAMEA ofn = {};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = static_cast<HWND>(m_hwnd);
+    ofn.lpstrFilter = kSceneFilter;
+    ofn.lpstrFile = file;
+    ofn.nMaxFile = sizeof(file);
     ofn.lpstrInitialDir = folder.empty() ? nullptr : folder.c_str();
-    ofn.lpstrTitle      = "Open Scene";
-    ofn.Flags           = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    ofn.lpstrTitle = "Open Scene";
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
 
     return GetOpenFileNameA(&ofn) ? std::string(file) : std::string();
 }
@@ -1440,22 +1429,21 @@ std::string EditorUI::ShowOpenDialog() const {
 std::string EditorUI::ShowSaveDialog() const {
     const WorkingDirectoryGuard keepWorkingDirectory;
     char file[MAX_PATH] = {};
-    if (m_document && m_document->HasPath())
-        snprintf(file, sizeof(file), "%s", m_document->Path().c_str());
+    if (m_document && m_document->HasPath()) snprintf(file, sizeof(file), "%s", m_document->Path().c_str());
     const std::string folder = DialogFolder(m_sceneDirectory);
 
-    OPENFILENAMEA ofn   = {};
-    ofn.lStructSize     = sizeof(ofn);
-    ofn.hwndOwner       = static_cast<HWND>(m_hwnd);
-    ofn.lpstrFilter     = kSceneFilter;
-    ofn.lpstrFile       = file;
-    ofn.nMaxFile        = sizeof(file);
+    OPENFILENAMEA ofn = {};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = static_cast<HWND>(m_hwnd);
+    ofn.lpstrFilter = kSceneFilter;
+    ofn.lpstrFile = file;
+    ofn.nMaxFile = sizeof(file);
     ofn.lpstrInitialDir = folder.empty() ? nullptr : folder.c_str();
-    ofn.lpstrTitle      = "Save Scene As";
-    ofn.lpstrDefExt     = "noxscene";
+    ofn.lpstrTitle = "Save Scene As";
+    ofn.lpstrDefExt = "noxscene";
     // OFN_NOCHANGEDIR works for the save dialog (not the open one); the guard
     // above covers both
-    ofn.Flags           = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
 
     return GetSaveFileNameA(&ofn) ? std::string(file) : std::string();
 }

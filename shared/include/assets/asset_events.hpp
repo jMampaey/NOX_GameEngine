@@ -61,7 +61,8 @@ constexpr auto EVENT_ASSET_COOK_FAILED = EVENT_ID(20);
 ///
 /// Sent for AssetWatcher::RequestMove, RequestDelete, RequestCreateFolder,
 /// RequestImport, RequestCreateScene, RequestCreateMaterial,
-/// RequestWriteMaterial, RequestExtractMaterials and RequestUseEmbeddedMaterial.
+/// RequestWriteMaterial, RequestExtractMaterials, RequestUseEmbeddedMaterial,
+/// RequestModelSettings and RequestTextureSettings.
 /// Asset files also produce the normal ADDED / MOVED / REMOVED events on the
 /// same poll; folders and scene files produce only this one, so the Content
 /// Browser listens to it to refresh. The editor shows failures as
@@ -84,6 +85,10 @@ enum class AssetFileOp : uint8_t {
     /// Remove a remap entry: the model's meshes use its embedded material
     /// again. The path is the model's.
     UseEmbeddedMaterial,
+    /// Change import settings: a model's (scale, tangents, importMaterials)
+    /// or a texture's (usage, flipGreen; a .png or a model's embedded one).
+    /// The path is the file's, or the sub-asset's "<model>|<key>".
+    ImportSettings,
 };
 
 /// Size of AssetFileOpEvent::path, including the NUL.

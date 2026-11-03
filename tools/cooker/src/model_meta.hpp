@@ -61,7 +61,9 @@
 // What the import puts in a model's .meta; bumped when that changes (a new
 // kind of sub-asset, labels), so models imported before are re-imported once
 // — keeping their UUIDs — without anyone touching the file:
-//   0  no "importVersion": meshes only (steps 2-5)
+//   0  no "importVersion": meshes only (steps 2-5). Also written on purpose
+//      to have a model re-imported on the next scan — a setting changed
+//      that changes the sub-asset list (importMaterials)
 //   1  textures and materials as sub-assets, labels (5b, 6a)
 constexpr uint32_t kModelImportVersion = 1;
 

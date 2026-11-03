@@ -293,6 +293,7 @@ void ContentBrowserPanel::Draw() {
     if (m_openDelete) { ImGui::OpenPopup(kDeletePopup); m_openDelete = false; }
     DrawDeletePopup();
     m_extractPopup.Draw(m_watcher);
+    m_settingsPopup.Draw(m_watcher);
 
     HandleHistoryInput();
 
@@ -800,7 +801,13 @@ void ContentBrowserPanel::DrawTileContextMenu() {
         if (keys.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
             ImGui::SetTooltip("Already extracted, or no materials to extract");
     }
-    if (single && (single->kind == BrowserItemKind::Model ||
+    // E5: a model's or a texture's import settings (a file or an embedded one)
+    if (single && (single->kind == BrowserItemKind::Model || single->kind == BrowserItemKind::Texture)) {
+        if (ImGui::MenuItem("Import Settings...") && !m_settingsPopup.Open(m_watcher, single->path, single->name) &&
+            onRefused)
+            onRefused("Import settings", single->name + " - its .meta can't be read");
+    }
+    if (single && (single->kind == BrowserItemKind::Model || single->kind == BrowserItemKind::Texture ||
                    (single->kind == BrowserItemKind::Material && single->IsSubAsset())))
         ImGui::Separator();
 

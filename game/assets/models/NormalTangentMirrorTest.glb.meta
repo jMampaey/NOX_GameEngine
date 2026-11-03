@@ -2,7 +2,7 @@
   "uuid": "d4c0a8ed-ed79-475b-8fec-8ae2b8b6a0fa",
   "type": "model",
   "scale": 1.0,
-  "tangents": "auto",
+  "tangents": "generate",
   "importMaterials": true,
   "subAssets": [
     {

@@ -5,11 +5,13 @@
 #include "file_utils.hpp"
 #include "log.hpp"
 #include "model_import.hpp" // ExtractModelMaterials, UseEmbeddedMaterial
+#include "model_meta.hpp"   // import settings in a model's .meta
 #include "nox_scene.hpp"
 #include "recycle_bin.hpp"
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <chrono>
 #include <cstring>
 #include <fstream>
@@ -325,6 +327,22 @@ void AssetWatcher::RequestUseEmbeddedMaterial(std::string modelRelative, std::st
     m_fileRequests.push_back({AssetFileOp::UseEmbeddedMaterial, {std::move(key)}, std::move(modelRelative)});
 }
 
+void AssetWatcher::RequestModelSettings(std::string modelRelative, const ModelImportSettings settings) {
+    std::lock_guard lock(m_requestsLock);
+    FileRequest     request{AssetFileOp::ImportSettings, {}, std::move(modelRelative)};
+    request.forModel      = true;
+    request.modelSettings = settings;
+    m_fileRequests.push_back(std::move(request));
+}
+
+void AssetWatcher::RequestTextureSettings(std::string textureRelative, const TextureUsage usage, const bool flipGreen) {
+    std::lock_guard lock(m_requestsLock);
+    FileRequest     request{AssetFileOp::ImportSettings, {}, std::move(textureRelative)};
+    request.usage     = usage;
+    request.flipGreen = flipGreen;
+    m_fileRequests.push_back(std::move(request));
+}
+
 void AssetWatcher::RequestCleanOrphans(std::vector<std::string> paths) {
     std::lock_guard lock(m_requestsLock);
     m_cleanRequests.insert(m_cleanRequests.end(), std::make_move_iterator(paths.begin()),
@@ -407,6 +425,11 @@ void AssetWatcher::ProcessRequests() {
                     ReportFileOp(AssetFileOp::ExtractMaterials, false, model, reason);
                 break;
             }
+            case AssetFileOp::ImportSettings: {
+                const bool ok = WriteImportSettings(request, &reason);
+                ReportFileOp(AssetFileOp::ImportSettings, ok, Normalise(request.target), reason);
+                break;
+            }
             case AssetFileOp::UseEmbeddedMaterial: {
                 const std::string model = Normalise(request.target);
                 bool ok = false;
@@ -426,8 +449,9 @@ void AssetWatcher::ReportFileOp(const AssetFileOp op, const bool succeeded, cons
                                 const std::string& reason) {
     static constexpr const char* k_names[] = {"move",           "delete",          "create folder",
                                               "import",         "create scene",    "create material",
-                                              "write material", "extract material", "use embedded material"};
-    static_assert(std::size(k_names) == static_cast<size_t>(AssetFileOp::UseEmbeddedMaterial) + 1,
+                                              "write material", "extract material", "use embedded material",
+                                              "import settings"};
+    static_assert(std::size(k_names) == static_cast<size_t>(AssetFileOp::ImportSettings) + 1,
                   "one name per AssetFileOp");
     const char* name = k_names[static_cast<uint8_t>(op)];
 
@@ -445,6 +469,55 @@ void AssetWatcher::ReportFileOp(const AssetFileOp op, const bool succeeded, cons
         event.reason[length] = '\0';
     }
     Enqueue(EVENT_ASSET_FILE_OP, event);
+}
+
+bool AssetWatcher::WriteImportSettings(const FileRequest& request, std::string* reason) {
+    auto refuse = [&](std::string why) {
+        *reason = std::move(why);
+        return false;
+    };
+
+    std::string file, key;
+    const bool  sub = SplitSubAssetPath(Normalise(request.target), &file, &key);
+    if (!sub) file = Normalise(request.target);
+    if (!IsSafeRelativePath(file)) return refuse("invalid path");
+    const std::string metaPath = m_scanner->SourcePath(file) + ".meta";
+
+    // ── A model ────────────────────────────────────────────────────────────
+    if (request.forModel) {
+        if (sub || !IsModel(file)) return refuse("not a model file");
+        if (!std::isfinite(request.modelSettings.scale) || request.modelSettings.scale <= 0.f)
+            return refuse("the scale must be greater than 0");
+        ModelMetaData data;
+        if (ReadModelMeta(metaPath.c_str(), &data) != SubAssetReadResult::Ok) return refuse("its .meta can't be read");
+        // A different importMaterials changes the sub-asset list: have the
+        // next scan re-import it (kModelImportVersion, model_meta.hpp)
+        if (data.settings.importMaterials != request.modelSettings.importMaterials) data.importVersion = 0;
+        data.settings = request.modelSettings;
+        if (!WriteModelMeta(metaPath.c_str(), data)) return refuse("could not write its .meta");
+        return true;
+    }
+
+    // ── An embedded texture: its entry in the model's .meta ────────────────
+    if (sub) {
+        if (!IsModel(file)) return refuse("not a model's texture");
+        AssetMeta container;
+        if (ReadMeta(metaPath.c_str(), &container) != MetaReadResult::Ok) return refuse("the model's .meta can't be read");
+        if (!WriteModelMetaWithTextureSettings(metaPath.c_str(), container, key, request.usage, request.flipGreen))
+            return refuse("not one of the model's textures, or its .meta can't be written");
+        return true;
+    }
+
+    // ── A texture file ─────────────────────────────────────────────────────
+    AssetType type{};
+    if (ClassifyFile(file, &type) != ManagedKind::Asset || type != AssetType::Texture) return refuse("not a texture");
+    AssetMeta meta;
+    if (ReadMeta(metaPath.c_str(), &meta) != MetaReadResult::Ok) return refuse("its .meta can't be read");
+    if (meta.usage == request.usage && meta.flipGreen == request.flipGreen) return true; // nothing changes: no re-cook
+    meta.usage     = request.usage;
+    meta.flipGreen = request.flipGreen;
+    if (!WriteMeta(metaPath.c_str(), meta)) return refuse("could not write its .meta");
+    return true;
 }
 
 void AssetWatcher::ProcessCleanOrphans(const std::vector<std::string>& paths) {

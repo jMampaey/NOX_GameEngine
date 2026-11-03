@@ -5,6 +5,7 @@
 #include "cooker.hpp" // MaterialSource
 #include "event_bus.hpp"
 #include "event_payload.hpp"
+#include "model_meta.hpp" // ModelImportSettings
 
 #include <atomic>
 #include <condition_variable>
@@ -167,6 +168,19 @@ public:
     // EVENT_ASSET_FILE_OP (UseEmbeddedMaterial) with the model's path.
     void RequestUseEmbeddedMaterial(std::string modelRelative, std::string key);
 
+    // ── Import settings (glTF import, E5) ──────────────────────────────────
+    // A model's settings, written to its .meta (keeping everything else).
+    // Scale and tangents re-cook its sub-assets; a change of importMaterials
+    // also has it re-imported (its sub-asset list changes). One
+    // EVENT_ASSET_FILE_OP (ImportSettings) with the model's path.
+    void RequestModelSettings(std::string modelRelative, ModelImportSettings settings);
+
+    // A texture's usage and flipGreen: a texture file's .meta, or — for
+    // "<model>|<key>" — the embedded texture's entry in its model's .meta.
+    // The texture (or the model's sub-assets) is re-cooked. One
+    // EVENT_ASSET_FILE_OP (ImportSettings) with the given path.
+    void RequestTextureSettings(std::string textureRelative, TextureUsage usage, bool flipGreen);
+
     // Delete the given files — but only those that are STILL orphaned when
     // the request runs (FindOrphanedFiles against the watcher's own table),
     // so a file that was adopted or re-used in the meantime is kept.
@@ -243,6 +257,7 @@ private:
     // CreateMaterial: target, material, id. WriteMaterial: target, material.
     // ExtractMaterials: target = model, folder, paths = keys.
     // UseEmbeddedMaterial: target = model, paths = {key}.
+    // ImportSettings: target = the file or sub-asset path, and the settings.
     struct FileRequest {
         FileRequest(const AssetFileOp op_, std::vector<std::string> paths_, std::string target_)
             : op(op_), paths(std::move(paths_)), target(std::move(target_)) {}
@@ -253,7 +268,15 @@ private:
         MaterialSource           material; // CreateMaterial / WriteMaterial
         AssetID                  id;       // CreateMaterial
         std::string              folder;   // ExtractMaterials
+        // ImportSettings: a model's (modelSettings) or a texture's (usage, flipGreen)
+        bool                     forModel  = false;
+        ModelImportSettings      modelSettings;
+        TextureUsage             usage     = TextureUsage::Color;
+        bool                     flipGreen = false;
     };
+    // ImportSettings requests (model or texture); false + *reason on failure
+    bool WriteImportSettings(const FileRequest& request, std::string* reason);
+
     std::mutex               m_requestsLock;
     std::vector<FileRequest> m_fileRequests;
     std::vector<std::string> m_cleanRequests;

@@ -92,9 +92,9 @@ Pick these up between larger items, or fold them into the item noted.
 5. ~~**Materials and textures** (first version, generated files).~~ Done; replaced by 5b.
    5b. **Embedded materials and textures (D9):** texture and material sub-assets cooked from the model; per-sub-asset texture usage; `materialRemap` read by the mesh cook; remove the generated-file path. Tests: no files written into the source tree but `.meta`s, UUIDs and texture usage kept across re-import, remap overrides the default material and survives re-import, and CookAll cooks every sub-asset.
 6. **Editor** (decisions E1–E6 below), in three deliveries:
-    - **6a — Browse and place:** E1, E2, E3, E6.
-    - **6b — Embedded materials:** E4.
-    - **6c — Import settings:** E5.
+    - ~~**6a — Browse and place:** E1, E2, E3, E6.~~ Done (plus `importVersion` in the model `.meta`, so models imported by an older import are re-imported once).
+    - ~~**6b — Embedded materials:** E4.~~ Done.
+    - **6c — Import settings:** E5. Delivered, being tested.
 7. **Validation:** Khronos samples (BoxTextured, DamagedHelmet, NormalTangentMirrorTest, AlphaBlendModeTest) side by side with the glTF Sample Viewer; packaged `nox_game.exe` check.
 
 **Editor decisions (agreed, step 6):**
@@ -102,7 +102,7 @@ Pick these up between larger items, or fold them into the item noted.
 - **E2 — Dragging a model into the scene:** one mesh → that mesh. Several → a parent entity named after the file with one child per mesh, all at the origin (the node transforms are baked, D5); one undo step.
 - **E3 — Sub-assets belong to their file:** rename, move and delete are disabled on sub-asset tiles and rows ("Part of crate.glb"); moving or deleting the file takes them along.
 - **E4 — Embedded materials are read-only** in the Materials panel ("Embedded in X.glb") with **Extract**; the model's context menu and settings have **Extract Materials…** for all of them. A dialog picks the folder (default: the model's folder); names come from the materials (`_2` if taken). The watcher writes the `.noxmat` files and the remap together. Extracted materials say "Extracted from X.glb" and have **Use embedded**, which removes the remap entry. Not an undo step (like creating a material).
-- **E5 — Import settings** where texture usage is edited today: scale, tangents and import materials on the model; usage and flip green on an embedded texture. **Apply / Revert**, because every change re-cooks the whole model.
+- **E5 — Import settings:** an **Import Settings…** dialog from the Content Browser's context menu (there was no texture-settings UI yet, so `.png` textures get it too): scale, tangents and import materials on a model; usage and flip green on a texture file or an embedded texture. **Apply / Revert**, because every change re-cooks the whole model. Turning import materials off keeps the textures and materials already imported (and their UUIDs and the remap); the meshes just stop using them.
 - **E6 — Labels:** the import stores an optional `"label"` per sub-asset (an unnamed texture gets "<material> · <slot>"); the editor shows it, keys are unchanged.
 
 **Done when:** a `.glb` dropped into the Content Browser gives a mesh with correct tangents and PBR materials that match Blender and the Sample Viewer, without writing any files next to it, and re-importing keeps its UUIDs and your extracted material edits.

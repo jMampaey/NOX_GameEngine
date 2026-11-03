@@ -6,6 +6,7 @@
 #include "asset_watcher.hpp"
 #include "content_browser_model.hpp"
 #include "extract_materials_popup.hpp"
+#include "import_settings_popup.hpp"
 #include "scene_document.hpp"
 
 #include <algorithm>
@@ -53,7 +54,9 @@
 // follow it on a tinted background (E1). Dragging a model places its meshes
 // (E2). Sub-asset tiles can't be renamed, moved or deleted (E3); trying says
 // so in a toast. A model's context menu has Extract Materials... and an
-// embedded material's Extract... (E4, ExtractMaterialsPopup).
+// embedded material's Extract... (E4, ExtractMaterialsPopup). Models and
+// textures (files and embedded ones) have Import Settings... (E5,
+// ImportSettingsPopup).
 //
 // The tile size and the open folder are editor state (Phase 21): EditorUI
 // saves them in .nox/editor_state.json.
@@ -224,7 +227,8 @@ private:
     bool m_openGridContext = false;
     bool m_openDelete      = false;
 
-    ExtractMaterialsPopup m_extractPopup; // E4
+    ExtractMaterialsPopup m_extractPopup;  // E4
+    ImportSettingsPopup   m_settingsPopup; // E5
 
     struct DeleteEntry {
         std::string label;  // "crate.obj", "props/ (3 assets, 1 scene)"
