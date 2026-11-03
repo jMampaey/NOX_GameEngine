@@ -78,7 +78,7 @@ libraries, because a DLL boundary would add cost without benefit:
 |---|---|---|
 | `engine.core.objects` | Allocators, ECS registry, event bus, asset IDs, file helpers, mesh / texture / material registries and loaders | Everything, including `game.dll` |
 | `engine.systems.objects` | Scene serializer, reflected JSON, settings, render system, physics sync, play session, engine host, project settings, input bindings | Editor, tests, `nox_game.exe`; **never `game.dll`** |
-| `engine.cooker.objects` | Cooker, OBJ parser, asset scanner, `.meta` files, texture mips, mesh tangents (MikkTSpace), packaging | Cooker, editor, tests |
+| `engine.cooker.objects` | Cooker, OBJ and glTF (cgltf) parsers, model import, asset scanner, `.meta` files, texture mips, mesh tangents (MikkTSpace), packaging | Cooker, editor, tests |
 | `engine.interfaces` | Header-only: everything in `shared/include` | Everything |
 
 `engine.systems.objects` is kept out of `game.dll` on purpose: an OBJECT library puts
@@ -217,7 +217,8 @@ binary files named by UUID, in the build's `bin/assets`:
 
 | Asset | Source | Cooked |
 |---|---|---|
-| Mesh | `.obj` | `<uuid>.noxmesh` (v4): header + 52-byte vertices (position, normal, UV, colour, tangent) + indices; two reads, no parsing |
+| Mesh | `.obj` | `<uuid>.noxmesh` (v5): header + submesh table (index offset, index count, default material `AssetID`) + 52-byte vertices (position, normal, UV, colour, tangent) + indices; two reads, no parsing |
+| Model | `.gltf` / `.glb` | No file of its own: one `.noxmesh` / `.noxtex` / `.noxmtl` per sub-asset ([Models (glTF)](#models-gltf)) |
 | Texture | `.png` / `.jpg` / `.tga` | `<uuid>.noxtex` (v4): 48-byte header (flags, mip count) + RGBA8 pixels, every mip level after the header |
 | Material | `.noxmat` (JSON, version 2) | `<uuid>.noxmtl` (v2): one fixed 144-byte record |
 | Scene | `.noxscene` (JSON) | Not cooked; copied as-is |
@@ -256,12 +257,78 @@ One `usage` setting instead of separate colour-space and filter switches, so the
 disagree. The older `"srgb": true / false` is still read (as color / data) when there is
 no `usage`, and never written. A setting of the wrong type or an unknown value makes the
 `.meta` malformed rather than silently meaning the default. Changing a setting recooks
-the texture (the `.meta` is newer than the cooked file).
+the texture (the `.meta` is newer than the cooked file). Settings are edited in the
+Content Browser's *Import Settings…* dialog ([Models (glTF)](#models-gltf)).
 
 **Editor resources are not assets.** The editor's own files (the icon font and its
 licence) live in `editor/resources/` and are copied next to the editor exe
 (`bin/resources/`) by a post-build step. They have no UUID or `.meta`, the watcher
 never sees them, and they are never packaged with `nox_game.exe`.
+
+### Models (glTF)
+
+`.gltf` and `.glb` files are **models**: one source that holds several assets
+(meshes, materials, embedded textures; later skeletons and clips). Skins and
+animations are skipped by the parser for now.
+
+| Decision | Choice | Why / rejected |
+|---|---|---|
+| Parser | cgltf (vcpkg, MIT, one C header) in `engine.cooker.objects`, wrapped behind an importer-neutral `ImportedScene` (primitives already in engine space, materials, images). | Another backend (ufbx, assimp for FBX) can be added without touching the cook, scanner or `.meta` code. |
+| Sub-assets | `AssetType::Model` is a container. Its parts are listed in the model's `.meta` (`subAssets: [{ key, uuid, type, ... }]`) and get display paths `"<file>\|<key>"`. Keys are `mesh:<name>`, `material:<name>`, `texture:<name>`, falling back to `<kind>#<index>`. | Every part has its own permanent `AssetID`, so scenes reference a mesh, not a file. |
+| Nothing next to the source | Only the `.meta` is written next to a model. Embedded textures are cooked straight from the image bytes in the file (`CookTextureFromMemory`), materials straight from the glTF material (`WriteCookedMaterial`). Textures referenced by URI are the tree's own `.png`s. | Generated `<stem>_materials/` and `<stem>_textures/` folders rejected: clutter, and two sources of truth. A model is one file in the tree, as in Unity and Godot. |
+| Submeshes | `.noxmesh` v5 has a submesh table; each submesh is drawn on its own with its default material. An entity's `nox.Material` overrides every submesh. OBJ cooks to one submesh without a default material, so older scenes look the same. | Per-slot overrides wait for the material editor or prefabs. |
+| Coordinates | glTF is right-handed, +Y up, metres, CCW front faces, UV origin top-left: positions, normals and winding are taken as-is and **V is not flipped** (unlike OBJ). Both are pinned by tests, so a change to the engine's convention fails a test instead of mirroring imports. | |
+| Node transforms | The world transform of the first node that uses a mesh is baked into it; a mesh no node uses keeps identity. | Importing nodes as entities waits for prefabs. |
+| Materials | baseColor → base colour; metallicRoughness → the same packing, no repack; normal + scale; occlusion + strength; emissive + `KHR_materials_emissive_strength`; MASK + cutoff → Mask. BLEND imports as opaque and double-sided as one-sided, each with a warning, until those features exist. Texture usage comes from the slot (normal → Normal; MR, occlusion → Data; base colour, emissive → Color), so packed ORM textures just work. | The glTF material model *is* the engine's ([Materials](#materials-pbr)). |
+| Re-import | The model is the cook unit: one cook writes every sub-asset, and the model needs a cook when any of them is stale. Keys keep their UUIDs, new keys get new ones, and a vanished key is reported Removed (its cooked file stays until *Clean Orphaned Files*). | |
+
+**Model `.meta`** (written by the watcher only):
+
+| Field | Meaning |
+|---|---|
+| `scale` | Import scale, default 1 |
+| `tangents` | `auto` (the file's when every primitive has them, else MikkTSpace) or `generate` (always MikkTSpace) |
+| `importMaterials` | Default on. Off keeps the texture and material entries already imported, their UUIDs and the remap; the meshes just get no default materials. |
+| `subAssets` | `key`, `uuid`, `type`; textures also `usage` and `flipGreen`; optional `label` |
+| `materialRemap` | `[{ key, uuid }]`: submeshes whose default material is that key use the extracted material instead |
+| `importVersion` | `kModelImportVersion` (1). A lower or missing value makes the scanner re-import the model once; the watcher writes 0 when `importMaterials` changes, to force it. |
+
+There is no up-axis setting: glTF is always Y-up.
+
+**Labels:** the import stores a `label` for parts without a good name (an unnamed
+texture becomes `"<material> · <slot>"`). The editor shows it (`AssetDatabase::SubAssetName`);
+keys never change.
+
+**Extracted materials:** embedded materials are read-only. *Extract Materials…*
+writes one `.noxmat` per material into a folder you pick (default: the model's folder;
+names from the materials, `_2` if taken) and records the remap in the same watcher
+operation. Re-import never touches extracted files; textures stay embedded. *Use
+embedded* removes a remap entry. `AssetDatabase` reads labels and remaps from model
+metas at Scan and on Added, Updated and Moved events, and answers `ExtractedFrom(id)`
+and `IsExtracted(model, key)`. Neither action is an undo step (like creating a
+material). The watcher operations are `AssetFileOp::ExtractMaterials`,
+`UseEmbeddedMaterial` and `ImportSettings`.
+
+**In the editor:**
+- **Model tiles expand in place** (▸, as in Unity): meshes, materials and textures
+  follow the model as smaller tiles on a tinted background. Search finds parts too.
+- **Parts belong to their file:** rename, move and delete are disabled on them
+  ("Part of crate.glb"); moving or deleting the model takes them along.
+- **Dragging a model** into the scene: one mesh → one entity; several → a parent named
+  after the file with one child per mesh, all at the origin (transforms are baked).
+  One undo step. Payload items `Model` and `ModelMesh` (`AssetDragDrop::CreateDropped`).
+- **Materials panel:** an embedded material says "Embedded in X.glb" and has *Extract*;
+  an extracted one says "Extracted from X.glb" and has *Use embedded*.
+- **Import Settings…** (Content Browser context menu) for models (scale, tangents,
+  import materials), texture files and embedded textures (usage, flip green), with
+  Apply / Revert because every change re-cooks the whole model.
+
+**Validation:** the Khronos samples BoxTextured, DamagedHelmet, NormalTangentMirrorTest,
+AlphaBlendModeTest, Lantern and AntiqueCamera were compared with the glTF Sample Viewer
+and in a packaged `nox_game.exe`. Expected differences: AlphaBlendModeTest's blended
+quads draw opaque, and rough metals are a little darker until IBL exists. **Licences:**
+Lantern and AntiqueCamera are CC0 (fine for the demo); DamagedHelmet and
+AlphaBlendModeTest are CC BY 4.0 and need attribution if they ship.
 
 ### The watcher: one writer for the source tree
 
@@ -270,8 +337,9 @@ never sees them, and they are never packaged with `nox_game.exe`.
 thread), and the `AssetWatcher` thread runs its own instance every 500 ms after that.
 The watcher is the **only** code that writes to the source tree. The editor's file
 operations (move, rename, delete, create folder, import, create scene, create or
-write material) are requests to the watcher, carried out on its thread in request
-order. Requests still queued at shutdown are carried out before the watcher stops.
+write material, extract materials, import settings) are requests to the watcher,
+carried out on its thread in request order. Requests still queued at shutdown are
+carried out before the watcher stops.
 
 Rules:
 
@@ -330,6 +398,10 @@ every draw (an empty or unloaded slot resolves to `INVALID_TEXTURE`, which the
 renderer replaces with that slot's default). A missing or unloaded material draws
 with the default material. An entity's `tintOverride` is multiplied with the
 material's base colour (`Math::CombineTint`), never with the emissive colour.
+
+`MeshRegistry::FlushPending` takes the material registry (`FlushPending(renderer, &materials)`),
+so a mesh's submesh default materials are requested when it loads. Every host must pass
+it; without it a packaged game draws every model with the default (white) material.
 
 **Known limits:** assets are never unloaded (no reference counting), and there's no
 dependency tracking.
@@ -504,7 +576,7 @@ with a warning. Collider sizes come from the component, not the entity's scale.
 | **Game** view | The scene through its primary camera; takes game input while playing |
 | **Scene Tree** | Hierarchy and the editor's [selection](#selection); create, rename, duplicate, delete, drag to reparent; drop target for meshes and materials |
 | **Inspector** | Every component, drawn generically from reflection; Add Component; lockable |
-| **Content Browser** | Browse, create, rename, move, delete and import assets and scenes; drag source |
+| **Content Browser** | Browse, create, rename, move, delete and import assets and scenes; expand models; import settings; drag source |
 | **Assets** | Flat asset list, Recook All, Clean Orphaned Files, watcher warnings |
 | **Materials** | Edit material assets: every PBR parameter in groups, five texture slots, Save, Revert ([Material editing](#material-editing)) |
 | **Console** | Log output by level |
@@ -584,8 +656,8 @@ Ctrl+Shift+Z). The Edit menu names the step: *Undo Move "Box"*.
   A new edit after an undo drops the redo list. New, Open and scene reloads clear it.
 - **A step whose target is gone** (an asset deleted meanwhile) fails cleanly with a
   Warning toast and is dropped.
-- **Not undo steps:** selecting, settings edits, material Save / Revert, and Content
-  Browser file operations.
+- **Not undo steps:** selecting, settings edits, material Save / Revert, Content
+  Browser file operations, extracting materials and import settings.
 
 To make a new kind of edit undoable: if it's a component value, call
 `EditorCommands::SetComponent` (or `RecordComponentEdit` if the value was already
@@ -715,31 +787,34 @@ preferences. Size and opacity are in Preferences.
 
 ### Content Browser
 
-- Shows folders, meshes, textures, materials and scenes under `game/assets`; never
-  `.meta` files or cooked output.
+- Shows folders, meshes, models (with their parts, [Models (glTF)](#models-gltf)),
+  textures, materials and scenes under `game/assets`; never `.meta` files or cooked output.
 - **Every change goes through the watcher** as a request; the browser never touches
   the disk itself and refreshes from the resulting events.
 - **Rename and move keep the `.meta`**, so the UUID and every reference survive.
   **Delete goes to the Recycle Bin**; the confirmation lists how many entities in the
   open scene use each asset. The open scene can't be deleted, and renaming it updates
-  the document's path.
+  the document's path. A model's parts can't be renamed, moved or deleted on their own.
 - **Import:** drop files from Explorer onto the browser, or use *Import…*. Files are
   copied into the current folder; a name clash gets a suffix; every import gets a new
   UUID.
+- **Context menu** on a model or texture: *Import Settings…*; on a model also
+  *Extract Materials…* ([Models (glTF)](#models-gltf)).
 - **Navigation:** breadcrumb (with subfolder menus), Back / Forward (also Alt+arrows
   and the mouse side buttons), double-click folders. Selection with click, Ctrl and Shift.
 - **Tiles** show the asset kind's icon, tinted with theme colours (folders in the
-  accent colour), drawn at a baked icon size ([Editor icons](#editor-icons)).
+  accent colour), drawn at a baked icon size ([Editor icons](#editor-icons)). A model's
+  parts are smaller tiles on a tinted background after it.
 - **Drag and drop** (payload `NOX_ASSETS`, assets by `AssetID` and type):
 
 | Drop target | Accepts | Result |
 |---|---|---|
 | Inspector asset field | Exactly one asset of the field's type | Sets the field (an undo step) |
-| Scene view, empty space | Meshes | One entity per mesh, at the cursor's hit point, the ground plane, or in front of the camera; all of them selected |
+| Scene view, empty space | Meshes and models | One entity per mesh (a model with several meshes: a parent with one child per mesh), at the cursor's hit point, the ground plane, or in front of the camera; all of them selected, one undo step |
 | Scene view, entity under the cursor | One material | Assigns it |
 | Scene Tree entity | One mesh or one material | Assigns it |
 | Materials panel texture slot (any of the five) | One texture | Sets that slot (an undo step) |
-| Browser folder, breadcrumb | Anything | Move there |
+| Browser folder, breadcrumb | Anything but a model's parts | Move there |
 
 A refused drop shows a red outline, never a toast. **Rule:** copy an ImGui payload out
 before `EndDragDropTarget`; its buffer is freed there.
@@ -755,6 +830,9 @@ Materials are assets, so they're saved deliberately, not with the scene.
   Mask). Each texture slot is a combo of every texture asset plus "(none)", a drop
   target, and a tooltip saying what an empty slot falls back to. Save / Revert stay
   above the groups.
+- **Embedded and extracted materials:** a material embedded in a model is read-only
+  ("Embedded in X.glb", with *Extract*); an extracted one says "Extracted from X.glb"
+  and has *Use embedded* ([Models (glTF)](#models-gltf)).
 - **Values are always valid:** sliders clamp, and `MaterialFields::Clamp`
   (`editor/src/assets/material_fields.hpp`, no ImGui, tested) brings typed values
   (Ctrl+click), NaN and infinity into range before an edit, so `MaterialEditor` never
@@ -798,7 +876,8 @@ Three kinds of persistent settings, each with its own owner and file:
   camera per scene, the Content Browser folder and each view's view mode. Startup opens
   the last scene, else the project's startup scene, else an empty scene. *Reset
   Layout* restores the default docking.
-- Settings are engine and editor only for now; `game.dll` declares none.
+- Settings are engine and editor only for now; `game.dll` declares none. Asset import
+  settings are not settings in this sense: they live in the asset's `.meta`.
 
 ### Editor icons
 
@@ -839,7 +918,7 @@ dependency, so it is unit-tested.
 
 - Named icons for fixed UI: `Play`, `Pause`, `Stop`, `Step`, `Move`, `Rotate`, `Scale`,
   `World`, `Local`, `Save`, `Undo`, `Entity` (default), ...
-- `ForAssetKind(kind)`: folder, box, image, map, palette.
+- `ForAssetKind(kind)`: folder, box, boxes (model), image, map, palette.
 - `ForPanel(label)`: the icon for a panel tab.
 - `ByName("lightbulb")`: icons by Lucide name, for component metadata; `nullptr` for a
   name that isn't in the table (it isn't in the atlas either).
@@ -1042,6 +1121,8 @@ Meshes are drawn by `mesh_shader.hlsl` (`VSMain`, `PSMain`). Its root signature:
 | 3 | `t5` root SRV | The view's point lights, a `StructuredBuffer` of 32-byte `GpuPointLight` |
 | 4–7 | `t1`–`t4` tables | Metallic-roughness, normal, occlusion and emissive textures |
 
+- **Submeshes:** a mesh with several submeshes is drawn one submesh at a time, each with
+  its own material ([Models (glTF)](#models-gltf)).
 - **Texture slots:** each of the five tables points straight at the texture's own SRV
   in the renderer's heap; nothing is copied per draw. An empty slot (`INVALID_TEXTURE`)
   binds a 1×1 default that makes it do nothing: white for base colour,
@@ -1084,7 +1165,7 @@ Meshes are drawn by `mesh_shader.hlsl` (`VSMain`, `PSMain`). Its root signature:
 ### Materials (PBR)
 
 Physically based **metallic-roughness** materials: the glTF model, also used by Unreal
-and Unity's standard shaders, so glTF materials will map 1:1.
+and Unity's standard shaders, so glTF materials map 1:1 ([Models (glTF)](#models-gltf)).
 
 **Parameters** (`MaterialData`, `shared/include/assets/nox_mat.hpp`; the renderer's
 `Material` in `types.hpp` holds the same factors with texture handles):
@@ -1114,7 +1195,8 @@ need sorting and their own pass.
   Save; nothing is rewritten in bulk.
 - `.noxmtl` version 2: one fixed 144-byte record (`NoxMatFile`: five texture
   `AssetID`s and the factors), produced by `MaterialToCooked` and read by
-  `MaterialFromCooked`. The registry still reads a 48-byte v1 record.
+  `MaterialFromCooked`. The registry still reads a 48-byte v1 record. Materials embedded
+  in a model are cooked straight to this record, with no `.noxmat`.
 
 **Shading** (`mesh_shader.hlsl` with `lighting_common.hlsl`; CPU copy in
 `lighting_math.hpp`, tested in `engine.tests` — change both together):
@@ -1127,7 +1209,7 @@ need sorting and their own pass.
 | Normal mapping | Per-pixel TBN from the interpolated normal and the vertex tangent, re-orthogonalised (Gram-Schmidt); bitangent = `cross(N, T) × sign`, where the sign is the tangent's `w` times the sign of the world matrix's determinant (mirrored instances). A degenerate tangent falls back to the vertex normal. `PerturbNormal`. | Shader-derivative tangents rejected: baked normal maps assume MikkTSpace. |
 | Occlusion | `lerp(1, texture.r, strength)`, applied to ambient light only, never to direct light. | |
 | Emission | `texture × colour × intensity`, added after lighting; not occluded. | |
-| Ambient | The sky / ground hemisphere is the environment: diffuse ambient is the hemisphere at the normal; specular ambient is the hemisphere along the reflection, bent towards the normal as roughness rises (`SpecularDominantDir`, Frostbite), weighted by Karis' analytic split-sum `EnvBrdfApprox` (clamped to 0–1). Diffuse gets `(1 - env)`, so a white dielectric in a uniform environment reflects exactly that environment. Occlusion darkens diffuse fully and specular through `SpecularOcclusion` (Lagarde). | Full IBL from HDR environment maps is the next roadmap item; only `AmbientLighting` changes. Known limit: the analytic fit loses energy on rough metals, so they come out darker than in the glTF viewer. |
+| Ambient | The sky / ground hemisphere is the environment: diffuse ambient is the hemisphere at the normal; specular ambient is the hemisphere along the reflection, bent towards the normal as roughness rises (`SpecularDominantDir`, Frostbite), weighted by Karis' analytic split-sum `EnvBrdfApprox` (clamped to 0–1). Diffuse gets `(1 - env)`, so a white dielectric in a uniform environment reflects exactly that environment. Occlusion darkens diffuse fully and specular through `SpecularOcclusion` (Lagarde). | Full IBL from HDR environment maps is a roadmap item; only `AmbientLighting` changes. Known limit: the analytic fit loses energy on rough metals, so they come out darker than in the glTF viewer. |
 | Alpha mask | In Mask mode, a pixel whose alpha (texture × vertex colour × tint) is below the cutoff is discarded, in every view mode, in the Masked pipeline only. | |
 
 **Validation scene:** `game/assets/scenes/pbr_validation.noxscene` — a 5 × 5 sphere grid
@@ -1369,9 +1451,9 @@ builds a folder that runs on another PC:
 
 - Every scene is checked first (version 3 or newer, no legacy materials table); a
   failure stops before anything is written.
-- Every cooked asset, every scene at its relative path, the project file, `nox_game.exe`,
-  the engine DLLs and `game.dll`, the shaders, and the debug-text font with its licence
-  (`.ttf` and `LICENSE-*.txt` at the bin root).
+- Every cooked asset (a model's sub-assets included), every scene at its relative path,
+  the project file, `nox_game.exe`, the engine DLLs and `game.dll`, the shaders, and the
+  debug-text font with its licence (`.ttf` and `LICENSE-*.txt` at the bin root).
 - Never: `engine.scripting.dll`, other executables, `.pdb` / `.lib` / `.ilk`, sources,
   `.meta` files or editor resources. `engine.debugdraw.dll` only with `--debug-draw`.
 - The output folder must be missing, empty or a previous package (`.noxpackage`
@@ -1429,6 +1511,8 @@ gets one line there.
   looks down +Z. Entities and cameras look down their local −Z, which `camera_math.hpp`
   turns into view-space +Z. Tests that build a view by hand put "in front" at +Z.
 - doctest's `MESSAGE` with an inline expression mangles it: build the text first.
+- Run the local test harness with `_GLIBCXX_ASSERTIONS` (or MSVC's debug iterators):
+  an out-of-range `operator[]` must fail loudly, not pass by accident.
 
 ### Static analysis
 
