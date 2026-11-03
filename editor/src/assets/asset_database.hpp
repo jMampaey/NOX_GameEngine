@@ -19,7 +19,13 @@
 // own copy from that point on and is the only writer of .meta files
 // (Decision 7). After that the database follows the watcher through the
 // asset events (Subscribe): ADDED inserts, MOVED updates the path, REMOVED
-// erases. UPDATED needs nothing here — identity and path don't change.
+// erases.
+//
+// Sub-asset labels (glTF import, E6): a record's label comes from its
+// model's .meta. Scan gets it from the scanner; the events carry no label, so
+// for a sub-asset that is ADDED or UPDATED (re-imported) the database reads
+// it from the .meta itself (a small file, read on the main thread). Only
+// reading: the watcher stays the only writer.
 //
 // Main thread only.
 
@@ -43,6 +49,7 @@ public:
     void Apply(const AssetAddedEvent& event);
     void Apply(const AssetMovedEvent& event);
     void Apply(const AssetRemovedEvent& event);
+    void Apply(const AssetUpdatedEvent& event); // a sub-asset's label may have changed
 
     [[nodiscard]] const AssetRecord* Find(AssetID id) const;
 
@@ -66,15 +73,26 @@ public:
 
     [[nodiscard]] uint32_t Count() const { return static_cast<uint32_t>(m_table.size()); }
 
-    // File name without folders or extension: "props/crate.obj" → "crate"
+    // File name without folders or extension: "props/crate.obj" → "crate".
+    // A sub-asset: "<model> / <part>" (SubAssetName), e.g. "crate / Lid".
     [[nodiscard]] static std::string DisplayName(const AssetRecord& record);
+
+    // The part of a sub-asset's name after its model's: its label if it has
+    // one ("Wood · normal"), else its key without the kind ("mesh:Lid" →
+    // "Lid", "texture#3" → "texture 3"). "" for a record that isn't a sub-asset.
+    [[nodiscard]] static std::string SubAssetName(const AssetRecord& record);
 
 private:
     static void OnAdded(const void* data, void* user);
     static void OnMoved(const void* data, void* user);
     static void OnRemoved(const void* data, void* user);
+    static void OnUpdated(const void* data, void* user);
+
+    // A sub-asset's label from its model's .meta ("" if none, or unreadable)
+    [[nodiscard]] std::string ReadLabel(const std::string& sourcePath) const;
 
     AssetTable               m_table;
     std::vector<std::string> m_warnings;
+    std::string              m_sourceRoot; // from Scan; empty: labels aren't read
     EventBus*                m_bus = nullptr;
 };

@@ -310,14 +310,14 @@ bool CookModel(const char* source, const AssetMeta& meta, const char* cookedDir,
     }
     LogWarnings(source, scene);
 
-    if (read != SubAssetReadResult::Ok) {
-        // Never imported: import it now, as the scanner would
+    if (read != SubAssetReadResult::Ok || data.importVersion < kModelImportVersion) {
+        // Never imported (or by an older import): import it now, as the scanner would
         data.container    = meta;
         data.hasSubAssets = true;
 
         std::vector<std::string> warnings;
         const std::filesystem::path root = std::filesystem::path(source).parent_path(); // the model's own folder
-        ImportModel(root.string(), source, scene, /*firstImport=*/true, &data, &warnings);
+        ImportModel(root.string(), source, scene, /*firstImport=*/read != SubAssetReadResult::Ok, &data, &warnings);
         for (const std::string& warning : warnings) Log::Warning("[cooker] '{}': {}", source, warning);
 
         if (!WriteModelMeta(metaPath.c_str(), data)) {

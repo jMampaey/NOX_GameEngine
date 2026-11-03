@@ -9,6 +9,7 @@
 bool AssetDatabase::Scan(const char* sourceRoot, const char* cookedDir) {
     m_table.clear();
     m_warnings.clear();
+    m_sourceRoot.clear();
     if (!sourceRoot || !cookedDir) return false;
 
     std::error_code error;
@@ -16,6 +17,7 @@ bool AssetDatabase::Scan(const char* sourceRoot, const char* cookedDir) {
         m_warnings.push_back(std::string("source folder '") + sourceRoot + "' does not exist");
         return false;
     }
+    m_sourceRoot = sourceRoot;
 
     const AssetScanner scanner(sourceRoot, cookedDir);
     AssetScanResult result = scanner.Scan(m_table);
@@ -33,6 +35,7 @@ void AssetDatabase::Subscribe(EventBus* bus) {
     m_bus->Subscribe(EVENT_ASSET_ADDED,   OnAdded,   this);
     m_bus->Subscribe(EVENT_ASSET_MOVED,   OnMoved,   this);
     m_bus->Subscribe(EVENT_ASSET_REMOVED, OnRemoved, this);
+    m_bus->Subscribe(EVENT_ASSET_UPDATED, OnUpdated, this);
 }
 
 void AssetDatabase::Unsubscribe() {
@@ -40,6 +43,7 @@ void AssetDatabase::Unsubscribe() {
     m_bus->Unsubscribe(EVENT_ASSET_ADDED,   OnAdded);
     m_bus->Unsubscribe(EVENT_ASSET_MOVED,   OnMoved);
     m_bus->Unsubscribe(EVENT_ASSET_REMOVED, OnRemoved);
+    m_bus->Unsubscribe(EVENT_ASSET_UPDATED, OnUpdated);
     m_bus = nullptr;
 }
 
@@ -52,26 +56,47 @@ void AssetDatabase::OnMoved(const void* data, void* user) {
 void AssetDatabase::OnRemoved(const void* data, void* user) {
     static_cast<AssetDatabase*>(user)->Apply(*static_cast<const AssetRemovedEvent*>(data));
 }
+void AssetDatabase::OnUpdated(const void* data, void* user) {
+    static_cast<AssetDatabase*>(user)->Apply(*static_cast<const AssetUpdatedEvent*>(data));
+}
 
 void AssetDatabase::Apply(const AssetAddedEvent& event) {
     if (AssetRecord* existing = FindRecord(m_table, event.id)) {
         existing->type       = event.type; // already known (e.g. a replayed event): just refresh
         existing->sourcePath = event.sourcePath;
+        existing->label      = ReadLabel(existing->sourcePath);
         return;
     }
-    m_table.push_back({event.id, event.type, event.sourcePath});
+    m_table.push_back({event.id, event.type, event.sourcePath, ReadLabel(event.sourcePath)});
 }
 
 void AssetDatabase::Apply(const AssetMovedEvent& event) {
     if (AssetRecord* record = FindRecord(m_table, event.id)) {
-        record->sourcePath = event.newSourcePath;
+        record->sourcePath = event.newSourcePath; // a move doesn't change a label
         return;
     }
-    m_table.push_back({event.id, event.type, event.newSourcePath}); // unknown until now: treat as added
+    // unknown until now: treat as added
+    m_table.push_back({event.id, event.type, event.newSourcePath, ReadLabel(event.newSourcePath)});
 }
 
 void AssetDatabase::Apply(const AssetRemovedEvent& event) {
     std::erase_if(m_table, [&](const AssetRecord& record) { return record.id == event.id; });
+}
+
+void AssetDatabase::Apply(const AssetUpdatedEvent& event) {
+    // A re-imported model rewrites its sub-assets' labels (a renamed material)
+    if (AssetRecord* record = FindRecord(m_table, event.id); record && SplitSubAssetPath(record->sourcePath, nullptr, nullptr))
+        record->label = ReadLabel(record->sourcePath);
+}
+
+std::string AssetDatabase::ReadLabel(const std::string& sourcePath) const {
+    std::string file, key;
+    if (m_sourceRoot.empty() || !SplitSubAssetPath(sourcePath, &file, &key)) return {};
+    ModelMetaData data;
+    const std::string meta = m_sourceRoot + "/" + file + ".meta";
+    if (ReadModelMeta(meta.c_str(), &data) != SubAssetReadResult::Ok) return {};
+    const SubAssetEntry* entry = data.Find(key);
+    return entry ? entry->label : std::string();
 }
 
 // ── Lookups ────────────────────────────────────────────────────────────────
@@ -90,22 +115,29 @@ const AssetRecord* AssetDatabase::FindBySourcePath(const char* relativePath) con
     return nullptr;
 }
 
+std::string AssetDatabase::SubAssetName(const AssetRecord& record) {
+    std::string key;
+    if (!SplitSubAssetPath(record.sourcePath, nullptr, &key)) return {};
+    if (!record.label.empty()) return record.label;
+
+    // "mesh:Lid" → "Lid"; "texture#3" → "texture 3"
+    const size_t colon = key.find(':');
+    const size_t hash  = key.find('#');
+    if (colon != std::string::npos && (hash == std::string::npos || colon < hash)) return key.substr(colon + 1);
+    if (hash != std::string::npos) return key.substr(0, hash) + " " + key.substr(hash + 1);
+    return key;
+}
+
 std::string AssetDatabase::DisplayName(const AssetRecord& record) {
     // A sub-asset: "<model> / <name>", e.g. "crate / Lid" ("crate / mesh 1"
     // for an unnamed mesh), so meshes from different models can be told apart
-    std::string file = record.sourcePath;
-    std::string key;
-    const bool  sub = SplitSubAssetPath(record.sourcePath, &file, &key);
+    const std::string file = SourceFileOf(record.sourcePath);
 
     const size_t slash = file.find_last_of('/');
     const size_t start = slash == std::string::npos ? 0 : slash + 1;
     const size_t dot   = file.find_last_of('.');
     const size_t end   = (dot == std::string::npos || dot < start) ? file.size() : dot;
     std::string  name  = file.substr(start, end - start);
-    if (!sub) return name;
-
-    std::string part = key;
-    if (part.rfind("mesh:", 0) == 0) part = part.substr(5);
-    else if (part.rfind("mesh#", 0) == 0) part = "mesh " + part.substr(5);
-    return name + " / " + part;
+    if (file == record.sourcePath) return name;
+    return name + " / " + SubAssetName(record);
 }

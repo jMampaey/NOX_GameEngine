@@ -16,7 +16,7 @@
 // and forwards clicks.
 //
 // Where the data comes from:
-//   - assets (meshes, textures): the AssetDatabase — UUID, type, path
+//   - assets (meshes, textures, materials, models): the AssetDatabase — UUID, type, path
 //   - folders and scene files: ListSourceTree, a read-only walk of the source
 //     tree (the scanner doesn't track either)
 // The model never touches the disk itself; Rebuild takes both inputs. The
@@ -27,6 +27,14 @@
 // survive a Rebuild; anything that no longer exists is dropped (the current
 // folder falls back to its nearest surviving parent).
 //
+// Models (glTF import, E1): a .gltf / .glb is one Model tile. Its sub-assets
+// (meshes, materials, embedded textures — records whose path is
+// "<file>|<key>") are not tiles of their own until the model is expanded
+// (SetExpanded); then they follow right after it, meshes first, then
+// materials, then textures. A search lists matching sub-assets as tiles too,
+// expanded or not. Sub-asset tiles belong to their file (E3): RenameTarget
+// refuses them, and the panel doesn't move or delete them.
+//
 // Main thread only.
 
 enum class BrowserItemKind : uint8_t {
@@ -35,14 +43,19 @@ enum class BrowserItemKind : uint8_t {
     Texture,
     Scene,
     Material, // Phase 19 (appended: DraggedKind mirrors this order)
+    Model,    // glTF import, step 6 (appended)
 };
 
 struct BrowserItem {
     BrowserItemKind kind = BrowserItemKind::Folder;
-    std::string     path;     // "props/crate.obj"
-    std::string     fileName; // "crate.obj" — what a rename edits
-    std::string     name;     // "crate" — what the tile shows (folders: the folder name)
-    AssetID         id;       // meshes and textures only
+    std::string     path;     // "props/crate.obj"; a sub-asset: "props/crate.glb|mesh:Lid"
+    std::string     fileName; // "crate.obj" — what a rename edits (a sub-asset: its key)
+    std::string     name;     // "crate" — what the tile shows (folders: the folder name; a sub-asset: "Lid")
+    AssetID         id;       // assets only
+    std::string     model;    // a sub-asset: its model's path ("props/crate.glb"); empty otherwise
+    uint32_t        meshes = 0; // a Model: how many mesh sub-assets it has
+
+    [[nodiscard]] bool IsSubAsset() const { return !model.empty(); }
 };
 
 struct BrowserFolder {
@@ -77,8 +90,8 @@ public:
     // rootName: what the root folder is called in the tree and breadcrumb
     explicit ContentBrowserModel(std::string rootName = "assets");
 
-    // Replace the contents. Keeps the current folder, search and selection
-    // where they still exist.
+    // Replace the contents. Keeps the current folder, search, selection and
+    // expanded models where they still exist.
     void Rebuild(const AssetDatabase& database, const SourceTreeListing& listing);
 
     // ── Folder tree ────────────────────────────────────────────────────────
@@ -96,13 +109,25 @@ public:
 
     // ── Search ─────────────────────────────────────────────────────────────
     // Non-empty: Items() lists everything in the current folder AND below
-    // whose name contains the text, case-insensitive. Empty: just the
-    // current folder's direct contents.
+    // whose name contains the text, case-insensitive — sub-assets included.
+    // Empty: just the current folder's direct contents.
     void SetSearch(std::string text);
     [[nodiscard]] const std::string& Search() const { return m_search; }
 
+    // ── Expanded models (E1) ───────────────────────────────────────────────
+    // An expanded model's sub-assets are tiles right after it. Collapsing
+    // drops them from the selection. False for a path that isn't a model.
+    bool SetExpanded(const std::string& modelPath, bool expanded);
+    bool ToggleExpanded(const std::string& modelPath);
+    [[nodiscard]] bool IsExpanded(const std::string& modelPath) const;
+
+    // A model's mesh sub-assets, in the order they are listed (as tiles):
+    // what dragging the model places (E2)
+    [[nodiscard]] std::vector<const BrowserItem*> MeshesOf(const std::string& modelPath) const;
+
     // ── Tiles ──────────────────────────────────────────────────────────────
-    // Folders first, then by name (case-insensitive), then by type
+    // Folders first, then by name (case-insensitive), then by type; an
+    // expanded model's sub-assets right after it
     [[nodiscard]] const std::vector<BrowserItem>& Items() const { return m_items; }
     [[nodiscard]] int32_t FindItem(const std::string& path) const; // index into Items(), or -1
 
@@ -119,10 +144,13 @@ public:
     [[nodiscard]] uint32_t SelectedCount() const { return static_cast<uint32_t>(m_selection.size()); }
     [[nodiscard]] std::vector<const BrowserItem*> SelectedItems() const; // in Items() order
     [[nodiscard]] std::vector<std::string> SelectedPaths() const;        // in Items() order
+    // True if any selected tile is a sub-asset (rename / move / delete don't apply, E3)
+    [[nodiscard]] bool SelectionHasSubAssets() const;
 
     // ── Queries for actions ────────────────────────────────────────────────
-    // Every asset at or under the given paths (a file, or a folder's whole
-    // subtree), each once — what a delete would remove.
+    // Every asset at or under the given paths (a file, a model with its
+    // sub-assets, or a folder's whole subtree), each once — what a delete
+    // would remove.
     [[nodiscard]] std::vector<const AssetRecord*> AssetsUnder(const std::vector<std::string>& paths) const;
 
     // Every scene file at or under the given paths — what a delete would remove
@@ -137,7 +165,8 @@ public:
     // Where renaming item to newName goes. newName is the tile name: the
     // whole folder name, or a file's name WITHOUT its extension (the
     // extension is kept, the type can't change). Refused, with *error set,
-    // for an empty name, characters Windows doesn't allow (backslash / : * ? quote < > |),
+    // for a sub-asset (it belongs to its file, E3), an empty name, characters
+    // Windows doesn't allow (backslash / : * ? quote < > |),
     // "." / "..", a trailing dot or space, or a name another item in the same
     // folder already has. A case-only change is allowed. Returns true with
     // *target == item.path when nothing would change.
@@ -151,7 +180,7 @@ private:
     std::string m_rootName;
 
     std::vector<BrowserFolder> m_folders;
-    std::vector<BrowserItem>   m_all;    // every folder (except the root), asset and scene
+    std::vector<BrowserItem>   m_all;    // every folder (except the root), asset (sub-assets too) and scene
     std::vector<AssetRecord>   m_assets; // copy of the database at the last Rebuild
     std::vector<BrowserItem>   m_items;  // current view
 
@@ -159,6 +188,7 @@ private:
     std::string              m_search;
     std::vector<std::string> m_selection; // paths
     std::string              m_anchor;    // last clicked path, for Shift ranges
+    std::vector<std::string> m_expanded;  // model paths
 };
 
 // path as a source-relative path ("scenes/default.noxscene") if it lies

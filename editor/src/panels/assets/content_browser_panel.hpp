@@ -47,6 +47,12 @@
 // breadcrumb accept it and move the dragged items there. The Inspector, the
 // Scene view and the Scene Tree accept it too (see their headers).
 //
+// Models (glTF import, step 6): a model tile has an expand arrow in its
+// corner (also double-click, Enter, or Right / Left); its sub-assets then
+// follow it on a tinted background (E1). Dragging a model places its meshes
+// (E2). Sub-asset tiles can't be renamed, moved or deleted (E3); trying says
+// so in a toast.
+//
 // The tile size and the open folder are editor state (Phase 21): EditorUI
 // saves them in .nox/editor_state.json.
 //
@@ -136,6 +142,8 @@ private:
     void CommitRename();
     void BeginDelete(const std::vector<std::string>& paths);
     void RevealInExplorer(const std::string& relative, bool isFolder) const;
+    // A rename or delete of a sub-asset (E3): a toast saying why not
+    void Refuse(const char* title, const std::string& name) const;
 
     // Go to a folder after this frame's item loops. Normal navigation is
     // recorded in the history; Back / Forward move along it.
@@ -172,14 +180,19 @@ private:
     std::string m_navigateTo;
     NavKind     m_navigateKind = NavKind::Normal;
 
+    // A model to expand or collapse after the item loops (it rebuilds the tile list)
+    std::string m_toggleModel;
+
     // Back / Forward: folders visited, most recent last
     std::vector<std::string> m_backHistory;
     std::vector<std::string> m_forwardHistory;
 
     // The drag in progress: its payload and the dragged paths (folder moves
-    // use the paths; other panels only see the payload)
+    // use the paths; other panels only see the payload). No paths when a
+    // sub-asset is dragged: it can't move on its own.
     AssetDragPayload         m_dragPayload;
     std::vector<std::string> m_dragPaths;
+    bool                     m_dragBuilt = false; // the payload of this drag exists
 
     // Waiting for a tile to appear after a rebuild
     std::string m_selectAfterRebuild; // rename / move target

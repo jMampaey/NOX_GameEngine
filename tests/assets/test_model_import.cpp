@@ -400,6 +400,26 @@ TEST_SUITE("Model import - end to end") {
         CHECK(scanner.Scan(table).changes.empty());
     }
 
+    TEST_CASE("An unnamed embedded texture is labelled after its first material slot (E6)") {
+        ScratchTree       tree("labels");
+        const std::string images = std::string("\"textures\":[{\"source\":0}],"
+                                               "\"images\":[{\"uri\":\"data:image/png;base64,") +
+                                   kPng + "\"}]";
+        WriteFile(tree.File("m.gltf"),
+                  Gltf("\"materials\":[{\"name\":\"Steel\",\"normalTexture\":{\"index\":0}},"
+                       "{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0}}}]",
+                       images, {0, 1}));
+
+        AssetScanner scanner(tree.Src(), tree.Cooked());
+        AssetTable   table;
+        ScanAndCook(scanner, table);
+
+        const SubAssetEntry texture = SubAsset(ModelMeta(tree.File("m.gltf")), "texture#0");
+        CHECK(texture.label == "Steel \xC2\xB7 normal");
+        CHECK(FindRecord(table, texture.id)->label == texture.label); // the scanner's table carries it
+        CHECK(SubAsset(ModelMeta(tree.File("m.gltf")), "material:Steel").label.empty());
+    }
+
     TEST_CASE("A re-import keeps every UUID and the user's texture usage") {
         ScratchTree tree("reimport");
         WriteBytes(tree.File("tex/albedo.png"), PngBytes());
@@ -549,6 +569,36 @@ TEST_SUITE("Model import - end to end") {
         CHECK(model.materialRemap.empty());
         CHECK(model.Find("material:A") != nullptr);
         CHECK(ReadFile(tree.File("m.gltf.meta")).find("\"materials\"") == std::string::npos);
+    }
+
+    TEST_CASE("A model imported by an older import is re-imported once, keeping its UUIDs") {
+        ScratchTree tree("old_import");
+        WriteBytes(tree.File("tex/albedo.png"), PngBytes());
+        WriteFile(tree.File("m.gltf"), Gltf(kTwoMaterials, MixedImages(), {0}));
+
+        // What steps 2-5 wrote: the mesh only, no "importVersion"
+        const AssetID mesh = AssetID::Generate();
+        char          meshText[AssetID::kStringSize];
+        mesh.ToString(meshText, sizeof(meshText));
+        WriteFile(tree.File("m.gltf.meta"),
+                  std::string("{\"uuid\":\"5b1c2d3e-4f50-4617-8899-aabbccddeeff\",\"type\":\"model\","
+                              "\"subAssets\":[{\"key\":\"mesh:Box\",\"uuid\":\"") +
+                      meshText + "\",\"type\":\"mesh\"}],\"metaVersion\":1}");
+        // The .meta is newer than the file: only the version says "re-import"
+        fs::last_write_time(tree.File("m.gltf.meta"), fs::last_write_time(tree.File("m.gltf")) + std::chrono::seconds(2));
+
+        AssetScanner scanner(tree.Src(), tree.Cooked());
+        AssetTable   table;
+        ScanAndCook(scanner, table);
+
+        const ModelMetaData model = ModelMeta(tree.File("m.gltf"));
+        CHECK(model.importVersion == kModelImportVersion);
+        REQUIRE(model.subAssets.size() == 4);
+        CHECK(SubAsset(model, "mesh:Box").id == mesh); // kept
+        CHECK(SubAsset(model, "material:Steel").type == AssetType::Material);
+
+        // Once: the next scan leaves it alone
+        CHECK(scanner.Scan(table).changes.empty());
     }
 
     TEST_CASE("CookAll imports a model on its first cook and cooks every sub-asset") {

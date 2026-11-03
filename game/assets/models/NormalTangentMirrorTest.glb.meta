@@ -9,13 +9,37 @@
       "key": "mesh:NormalTangentTest_low",
       "uuid": "6160c6d6-0c4c-4177-8c7f-6bfad755eab0",
       "type": "mesh"
-    }
-  ],
-  "materials": [
+    },
+    {
+      "key": "texture#0",
+      "uuid": "df5e59a7-dc0d-41ea-896c-7fdb2bb2ce28",
+      "type": "texture",
+      "usage": "data",
+      "flipGreen": false,
+      "label": "Material · metallic-roughness"
+    },
+    {
+      "key": "texture#1",
+      "uuid": "2e3045a4-aa1b-4b8b-9d0b-437b362cb555",
+      "type": "texture",
+      "usage": "normal",
+      "flipGreen": false,
+      "label": "Material · normal"
+    },
+    {
+      "key": "texture#2",
+      "uuid": "befbc25a-f878-43a2-afc1-cf011a4d817b",
+      "type": "texture",
+      "usage": "color",
+      "flipGreen": false,
+      "label": "Material · base colour"
+    },
     {
       "key": "material:Material",
-      "uuid": "68749ba1-b2d3-4d0b-b35b-31844e828aed"
+      "uuid": "1c7bf49c-0314-4559-aab6-797dc4554abf",
+      "type": "material"
     }
   ],
+  "importVersion": 1,
   "metaVersion": 1
 }

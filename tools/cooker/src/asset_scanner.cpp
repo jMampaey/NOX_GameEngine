@@ -89,6 +89,7 @@ namespace {
         AssetType   type = AssetType::Mesh;
         std::string path; // table path ("<file>|<key>" for a sub-asset)
         bool        cook = false;
+        std::string label; // sub-assets only (AssetRecord::label)
     };
 }
 
@@ -386,7 +387,9 @@ AssetScanResult AssetScanner::Scan(AssetTable& table) const {
 
         // Re-import when it was never imported or the file changed since:
         // its meshes, textures and materials (model_import.hpp)
-        if (read == SubAssetReadResult::Absent || IsNewer(source, metaPath)) {
+        // (or by an older import, which leaves things out: kModelImportVersion)
+        if (read == SubAssetReadResult::Absent || IsNewer(source, metaPath) ||
+            data.importVersion < kModelImportVersion) {
             ImportedScene scene;
             std::string   parseError;
             if (ParseGltfFile(source.c_str(), &scene, &parseError)) {
@@ -411,7 +414,7 @@ AssetScanResult AssetScanner::Scan(AssetTable& table) const {
         entries.push_back({f.id, AssetType::Model, f.relative, false});
         for (const SubAssetEntry& entry : subAssets)
             entries.push_back({entry.id, entry.type, MakeSubAssetPath(f.relative, entry.key),
-                               NeedsCook(f.relative, entry.id, entry.type)}); // against the model file
+                               NeedsCook(f.relative, entry.id, entry.type), entry.label}); // against the model file
     }
 
     // ── 3. Compare with the table ──────────────────────────────────────────
@@ -449,7 +452,7 @@ AssetScanResult AssetScanner::Scan(AssetTable& table) const {
             result.changes.push_back(change);
         }
 
-        next.push_back({e.id, e.type, e.path});
+        next.push_back({e.id, e.type, e.path, e.label});
     }
 
     // ── 4. Removals ────────────────────────────────────────────────────────

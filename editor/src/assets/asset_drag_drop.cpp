@@ -1,4 +1,5 @@
 ﻿#include "asset_drag_drop.hpp"
+#include "scene_edit.hpp"
 
 #include <cmath>
 #include <cstdio>
@@ -14,6 +15,15 @@ namespace AssetDragDrop {
         return true;
     }
 
+    bool AddModel(AssetDragPayload& payload, const AssetID model, const char* name, const std::vector<AssetID>& meshes,
+                  const std::vector<const char*>& meshNames) {
+        if (meshes.empty() || payload.count + 1 + meshes.size() > kMaxDraggedAssets) return false;
+        Add(payload, DraggedKind::Model, model, name);
+        for (size_t i = 0; i < meshes.size(); ++i)
+            Add(payload, DraggedKind::ModelMesh, meshes[i], i < meshNames.size() ? meshNames[i] : "");
+        return true;
+    }
+
     bool AcceptsField(const AssetDragPayload& payload, const AssetType fieldType, AssetID* outId) {
         if (payload.count != 1) return false;
         const DraggedAsset& item   = payload.items[0];
@@ -22,6 +32,7 @@ namespace AssetDragDrop {
             case AssetType::Mesh:     wanted = DraggedKind::Mesh;     break;
             case AssetType::Texture:  wanted = DraggedKind::Texture;  break;
             case AssetType::Material: wanted = DraggedKind::Material; break;
+            case AssetType::Model:    return false; // no field holds a model
         }
         if (item.kind != wanted || !item.id.IsValid()) return false;
         if (outId) *outId = item.id;
@@ -30,9 +41,67 @@ namespace AssetDragDrop {
 
     bool AcceptsSceneView(const AssetDragPayload& payload) {
         if (payload.count == 0 || payload.count > kMaxDraggedAssets) return false;
-        for (uint32_t i = 0; i < payload.count; ++i)
-            if (payload.items[i].kind != DraggedKind::Mesh || !payload.items[i].id.IsValid()) return false;
+        for (uint32_t i = 0; i < payload.count; ++i) {
+            const DraggedAsset& item = payload.items[i];
+            if (!item.id.IsValid()) return false;
+            switch (item.kind) {
+                case DraggedKind::Mesh: break;
+                case DraggedKind::Model: // needs a mesh right after it
+                    if (i + 1 >= payload.count || payload.items[i + 1].kind != DraggedKind::ModelMesh) return false;
+                    break;
+                case DraggedKind::ModelMesh: // only after its model (or the model's previous mesh)
+                    if (i == 0 || (payload.items[i - 1].kind != DraggedKind::Model &&
+                                   payload.items[i - 1].kind != DraggedKind::ModelMesh))
+                        return false;
+                    break;
+                default: return false;
+            }
+        }
         return true;
+    }
+
+    uint32_t TopLevelCount(const AssetDragPayload& payload) {
+        uint32_t count = 0;
+        for (uint32_t i = 0; i < payload.count && i < kMaxDraggedAssets; ++i)
+            if (payload.items[i].kind != DraggedKind::ModelMesh) ++count;
+        return count;
+    }
+
+    std::vector<EntityID> CreateDropped(IScene* scene, const AssetDragPayload& payload,
+                                        const std::vector<vec3>& positions, std::vector<AssetID>* meshes) {
+        std::vector<EntityID> roots;
+        if (!scene || !AcceptsSceneView(payload) || positions.size() < TopLevelCount(payload)) return roots;
+
+        size_t   next   = 0;              // the next position
+        EntityID parent = INVALID_ENTITY; // the model the ModelMesh items go under
+        for (uint32_t i = 0; i < payload.count; ++i) {
+            const DraggedAsset& item = payload.items[i];
+            const char*         name = item.name[0] ? item.name : "Mesh";
+
+            if (item.kind == DraggedKind::ModelMesh) {
+                if (parent == INVALID_ENTITY) continue; // the model's entity couldn't be made
+                const EntityID child = SceneEdit::CreateEntity(scene, name, parent); // at the parent's origin
+                if (child == INVALID_ENTITY) continue;
+                scene->SetMesh(child, item.id);
+                if (meshes) meshes->push_back(item.id);
+                continue;
+            }
+
+            const vec3     position = positions[next++];
+            const EntityID entity   = SceneEdit::CreateEntity(scene, item.kind == DraggedKind::Model && !item.name[0]
+                                                                         ? "Model" : name);
+            parent = INVALID_ENTITY;
+            if (entity == INVALID_ENTITY) continue;
+            scene->SetLocalPosition(entity, position);
+            if (item.kind == DraggedKind::Mesh) {
+                scene->SetMesh(entity, item.id);
+                if (meshes) meshes->push_back(item.id);
+            } else {
+                parent = entity; // a model: its meshes follow
+            }
+            roots.push_back(entity);
+        }
+        return roots;
     }
 
     bool AcceptsEntity(const AssetDragPayload& payload, AssetID* outId) {

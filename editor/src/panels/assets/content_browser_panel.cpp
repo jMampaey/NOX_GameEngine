@@ -2,7 +2,8 @@
 #include "editor_icons.hpp"
 #include "editor_theme.hpp"
 #include "panel_utils.hpp"
-#include "cooker.hpp" // AssetTypeFromSourcePath
+#include "cooker.hpp"     // AssetTypeFromSourcePath
+#include "model_meta.hpp" // SourceFileOf
 
 #include <imgui.h>
 #include <imgui_internal.h> // ImGui::RenderArrow (breadcrumb chevrons without the icon font)
@@ -42,6 +43,9 @@ namespace {
     // How much of a tile its type icon fills
     constexpr float kTileIconFill = 0.62f;
 
+    // A model tile's expand arrow: this fraction of the tile, in its top-right corner
+    constexpr float kExpandArrowFill = 0.3f;
+
     // Fallback refresh for changes that send no event (folders and scenes
     // made in Explorer)
     constexpr auto kRefreshInterval = std::chrono::seconds(2);
@@ -53,6 +57,11 @@ namespace {
     std::string ParentOf(const std::string& path) {
         const size_t slash = path.rfind('/');
         return slash == std::string::npos ? std::string() : path.substr(0, slash);
+    }
+
+    std::string FileNameOf(const std::string& path) {
+        const size_t slash = path.rfind('/');
+        return slash == std::string::npos ? path : path.substr(slash + 1);
     }
 
     // text cut to width with "..." — tile labels are one line
@@ -79,11 +88,12 @@ namespace {
 
     const char* KindLabel(const BrowserItemKind kind) {
         switch (kind) {
-            case BrowserItemKind::Folder:  return "Folder";
-            case BrowserItemKind::Mesh:    return "Mesh";
-            case BrowserItemKind::Texture: return "Texture";
+            case BrowserItemKind::Folder:   return "Folder";
+            case BrowserItemKind::Mesh:     return "Mesh";
+            case BrowserItemKind::Texture:  return "Texture";
             case BrowserItemKind::Scene:    return "Scene";
             case BrowserItemKind::Material: return "Material";
+            case BrowserItemKind::Model:    return "Model";
         }
         return "";
     }
@@ -122,6 +132,27 @@ namespace {
                       {min.x + (size - extent.x) * 0.5f, min.y + (size - extent.y) * 0.5f}, color, letter);
     }
 
+    // A model tile's expand arrow (E1): a chevron in the size x size square
+    // at min, right when collapsed, down when expanded
+    void DrawExpandArrow(ImDrawList* draw, const ImVec2 min, const float size, const bool expanded,
+                         const bool hovered) {
+        const ImU32 color = ImGui::GetColorU32(hovered ? ImGuiCol_Text : ImGuiCol_TextDisabled);
+        if (hovered)
+            draw->AddRectFilled(min, {min.x + size, min.y + size}, ImGui::GetColorU32(ImGuiCol_ButtonHovered),
+                                ImGui::GetStyle().FrameRounding);
+        if (nox::editor::IconsLoaded()) {
+            const char*  glyph  = expanded ? EditorIcons::ChevronDown : EditorIcons::ChevronRight;
+            const ImVec2 extent = ImGui::CalcTextSize(glyph);
+            draw->AddText({std::floor(min.x + (size - extent.x) * 0.5f), std::floor(min.y + (size - extent.y) * 0.5f)},
+                          color, glyph);
+            return;
+        }
+        const float scale = 0.6f;
+        const float arrow = ImGui::GetFontSize() * scale;
+        ImGui::RenderArrow(draw, {min.x + (size - arrow) * 0.5f, min.y + (size - arrow) * 0.5f}, color,
+                           expanded ? ImGuiDir_Down : ImGuiDir_Right, scale);
+    }
+
     // Keeps GetOpenFileName from changing the working directory, which asset
     // and shader paths are relative to (same as EditorUI's dialogs)
     struct WorkingDirectoryGuard {
@@ -145,6 +176,7 @@ void ContentBrowserPanel::Init(AssetWatcher* watcher, const AssetDatabase* datab
     m_bus->Subscribe(EVENT_ASSET_ADDED,   &ContentBrowserPanel::OnAssetEvent, this);
     m_bus->Subscribe(EVENT_ASSET_MOVED,   &ContentBrowserPanel::OnAssetEvent, this);
     m_bus->Subscribe(EVENT_ASSET_REMOVED, &ContentBrowserPanel::OnAssetEvent, this);
+    m_bus->Subscribe(EVENT_ASSET_UPDATED, &ContentBrowserPanel::OnAssetEvent, this); // a sub-asset's label (E6)
     m_bus->Subscribe(EVENT_ASSET_FILE_OP, &ContentBrowserPanel::OnFileOp,     this);
 }
 
@@ -153,6 +185,7 @@ void ContentBrowserPanel::Shutdown() {
     m_bus->Unsubscribe(EVENT_ASSET_ADDED,   &ContentBrowserPanel::OnAssetEvent);
     m_bus->Unsubscribe(EVENT_ASSET_MOVED,   &ContentBrowserPanel::OnAssetEvent);
     m_bus->Unsubscribe(EVENT_ASSET_REMOVED, &ContentBrowserPanel::OnAssetEvent);
+    m_bus->Unsubscribe(EVENT_ASSET_UPDATED, &ContentBrowserPanel::OnAssetEvent);
     m_bus->Unsubscribe(EVENT_ASSET_FILE_OP, &ContentBrowserPanel::OnFileOp);
     m_bus = nullptr;
 }
@@ -224,7 +257,10 @@ void ContentBrowserPanel::Tick() {
 // ── Frame ──────────────────────────────────────────────────────────────────
 
 void ContentBrowserPanel::Draw() {
-    if (!ImGui::GetDragDropPayload()) m_dragPaths.clear(); // the last drag ended
+    if (!ImGui::GetDragDropPayload()) { // the last drag ended
+        m_dragPaths.clear();
+        m_dragBuilt = false;
+    }
 
     m_windowVisible = false; // until Begin says otherwise (a closed panel or hidden tab takes no drops)
     if (!ImGui::Begin(GetName(), OpenFlag())) {
@@ -259,7 +295,12 @@ void ContentBrowserPanel::Draw() {
 
     HandleHistoryInput();
 
-    // Navigation last: it rebuilds the tile list the loops above walked
+    // Expanding / collapsing a model and navigation last: both rebuild the
+    // tile list the loops above walked
+    if (!m_toggleModel.empty()) {
+        m_model.ToggleExpanded(m_toggleModel);
+        m_toggleModel.clear();
+    }
     ApplyNavigation();
 
     ImGui::End();
@@ -497,19 +538,42 @@ void ContentBrowserPanel::BeginTileDrag(const uint32_t index) {
     // Dragging an unselected tile drags it alone
     if (!m_model.IsSelected(index)) m_model.Click(index);
 
-    if (m_dragPaths.empty()) { // first frame of this drag: build the payload once
+    if (!m_dragBuilt) { // first frame of this drag: build the payload once
+        m_dragBuilt   = true;
         m_dragPayload = AssetDragPayload{};
+        m_dragPaths.clear();
+        // A sub-asset can't be moved on its own (E3), so a drag with one in
+        // it moves nothing in the browser; other panels still take the payload
+        const bool canMove = !m_model.SelectionHasSubAssets();
         for (const BrowserItem* item : m_model.SelectedItems()) {
-            DraggedKind kind = DraggedKind::Folder;
+            bool added = true;
             switch (item->kind) {
-                case BrowserItemKind::Folder:  kind = DraggedKind::Folder;  break;
-                case BrowserItemKind::Mesh:    kind = DraggedKind::Mesh;    break;
-                case BrowserItemKind::Texture: kind = DraggedKind::Texture; break;
-                case BrowserItemKind::Scene:    kind = DraggedKind::Scene;    break;
-                case BrowserItemKind::Material: kind = DraggedKind::Material; break;
+                case BrowserItemKind::Folder:   added = AssetDragDrop::Add(m_dragPayload, DraggedKind::Folder, item->id, item->name.c_str()); break;
+                case BrowserItemKind::Mesh:     added = AssetDragDrop::Add(m_dragPayload, DraggedKind::Mesh, item->id, item->name.c_str()); break;
+                case BrowserItemKind::Texture:  added = AssetDragDrop::Add(m_dragPayload, DraggedKind::Texture, item->id, item->name.c_str()); break;
+                case BrowserItemKind::Scene:    added = AssetDragDrop::Add(m_dragPayload, DraggedKind::Scene, item->id, item->name.c_str()); break;
+                case BrowserItemKind::Material: added = AssetDragDrop::Add(m_dragPayload, DraggedKind::Material, item->id, item->name.c_str()); break;
+                case BrowserItemKind::Model: {
+                    // E2: one mesh is that mesh; several are the model with its meshes
+                    const std::vector<const BrowserItem*> meshes = m_model.MeshesOf(item->path);
+                    if (meshes.size() == 1) {
+                        added = AssetDragDrop::Add(m_dragPayload, DraggedKind::Mesh, meshes[0]->id, item->name.c_str());
+                        break;
+                    }
+                    std::vector<AssetID>     ids;
+                    std::vector<const char*> names;
+                    for (const BrowserItem* mesh : meshes) {
+                        ids.push_back(mesh->id);
+                        names.push_back(mesh->name.c_str());
+                    }
+                    added = meshes.empty()
+                                ? AssetDragDrop::Add(m_dragPayload, DraggedKind::Model, item->id, item->name.c_str()) // nothing to place
+                                : AssetDragDrop::AddModel(m_dragPayload, item->id, item->name.c_str(), ids, names);
+                    break;
+                }
             }
-            if (!AssetDragDrop::Add(m_dragPayload, kind, item->id, item->name.c_str())) break;
-            m_dragPaths.push_back(item->path);
+            if (!added) break;
+            if (canMove) m_dragPaths.push_back(item->path);
         }
     }
     ImGui::SetDragDropPayload(kAssetPayloadType, &m_dragPayload, sizeof(m_dragPayload), ImGuiCond_Once);
@@ -519,18 +583,19 @@ void ContentBrowserPanel::BeginTileDrag(const uint32_t index) {
     const ImVec2 min  = ImGui::GetCursorScreenPos();
     ImGui::Dummy({icon, icon});
     if (m_dragPayload.count > 0) {
-        const auto kind = static_cast<BrowserItemKind>(m_dragPayload.items[0].kind); // same order
+        const auto kind = static_cast<BrowserItemKind>(m_dragPayload.items[0].kind); // same order (never a ModelMesh)
         DrawTypeIcon(ImGui::GetWindowDrawList(), kind, min, icon);
         ImGui::SameLine();
         ImGui::AlignTextToFramePadding();
-        if (m_dragPayload.count == 1) ImGui::TextUnformatted(m_dragPayload.items[0].name);
-        else ImGui::Text("%u items", m_dragPayload.count);
+        const uint32_t things = AssetDragDrop::TopLevelCount(m_dragPayload); // a model's meshes go with it
+        if (things == 1) ImGui::TextUnformatted(m_dragPayload.items[0].name);
+        else ImGui::Text("%u items", things);
     }
     ImGui::EndDragDropSource();
 }
 
 bool ContentBrowserPanel::CanMoveInto(const std::string& folder) const {
-    if (m_dragPaths.empty()) return false; // not a drag from this browser
+    if (m_dragPaths.empty()) return false; // not a drag from this browser (or one that can't move)
     bool anyMoves = false;
     for (const std::string& path : m_dragPaths) {
         std::string unused;
@@ -543,7 +608,7 @@ bool ContentBrowserPanel::CanMoveInto(const std::string& folder) const {
 void ContentBrowserPanel::MoveInto(const std::string& folder) {
     for (const std::string& path : m_dragPaths) {
         if (ParentOf(path) == folder) continue;
-        const std::string name = path.substr(path.rfind('/') == std::string::npos ? 0 : path.rfind('/') + 1);
+        const std::string name = FileNameOf(path);
         RequestMove(path, folder.empty() ? name : folder + "/" + name);
     }
     m_dragPaths.clear();
@@ -628,24 +693,47 @@ void ContentBrowserPanel::DrawTile(const uint32_t index, const float tileSize, c
     const ImVec2 min      = ImGui::GetCursorScreenPos();
     const ImVec2 size     = {tileSize, tileSize + labelHeight};
 
+    // A model's expand arrow, in the top-right corner of the icon (E1)
+    const bool   isModel   = item.kind == BrowserItemKind::Model;
+    const float  arrowSize = std::max(ImGui::GetFrameHeight(), tileSize * kExpandArrowFill);
+    const ImVec2 arrowMin  = {min.x + tileSize - arrowSize, min.y};
+    const bool   overArrow = isModel && ImGui::IsMouseHoveringRect(arrowMin, {arrowMin.x + arrowSize, arrowMin.y + arrowSize});
+
     if (ImGui::Selectable("##tile", selected, ImGuiSelectableFlags_AllowDoubleClick, size)) {
         const ImGuiIO& io = ImGui::GetIO();
+        if (overArrow) m_toggleModel = item.path; // the arrow toggles, and selects the model too
         m_model.Click(index, {io.KeyCtrl, io.KeyShift});
     }
     BeginTileDrag(index);
     if (item.kind == BrowserItemKind::Folder) FolderDropTarget(item.path);
     const bool hovered = ImGui::IsItemHovered();
-    if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) Activate(item);
+    if (hovered && !overArrow && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) Activate(item);
     if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
         if (!selected) m_model.Click(index); // right-click on an unselected tile acts on it alone
         m_openTileContext = true;
     }
-    if (hovered && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
-        ImGui::SetTooltip("%s\n%s%s", item.path.c_str(), KindLabel(item.kind),
-                          unsaved ? "\nUnsaved changes" : "");
+    if (hovered && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) {
+        if (item.IsSubAsset())
+            ImGui::SetTooltip("%s\n%s - part of %s", item.name.c_str(), KindLabel(item.kind),
+                              FileNameOf(item.model).c_str());
+        else if (isModel)
+            ImGui::SetTooltip("%s\nModel - %u mesh%s", item.path.c_str(), item.meshes, item.meshes == 1 ? "" : "es");
+        else
+            ImGui::SetTooltip("%s\n%s%s", item.path.c_str(), KindLabel(item.kind), unsaved ? "\nUnsaved changes" : "");
+    }
 
     ImDrawList* draw = ImGui::GetWindowDrawList();
+
+    // A sub-asset sits on a tinted background, so it reads as part of the model before it
+    if (item.IsSubAsset()) {
+        ImVec4 tint = ImGui::GetStyleColorVec4(ImGuiCol_CheckMark); // the accent
+        tint.w      = 0.10f;
+        draw->AddRectFilled(min, {min.x + size.x, min.y + size.y}, ImGui::GetColorU32(tint),
+                            ImGui::GetStyle().FrameRounding);
+    }
+
     DrawTypeIcon(draw, item.kind, min, tileSize);
+    if (isModel) DrawExpandArrow(draw, arrowMin, arrowSize, m_model.IsExpanded(item.path), overArrow);
 
     const std::string label = FitText(unsaved ? item.name + "*" : item.name, tileSize);
     const float       textWidth = ImGui::CalcTextSize(label.c_str()).x;
@@ -659,20 +747,35 @@ void ContentBrowserPanel::HandleGridKeys() {
     if (!ImGui::IsWindowFocused() || !m_renamePath.empty() || ImGui::GetIO().WantTextInput) return;
 
     const std::vector<const BrowserItem*> selection = m_model.SelectedItems();
-    if (ImGui::IsKeyPressed(ImGuiKey_F2) && selection.size() == 1) BeginRename(selection[0]->path);
-    if (ImGui::IsKeyPressed(ImGuiKey_Delete) && !selection.empty()) BeginDelete(m_model.SelectedPaths());
+    const bool subAssets = m_model.SelectionHasSubAssets(); // can't be renamed or deleted (E3)
+    if (ImGui::IsKeyPressed(ImGuiKey_F2) && selection.size() == 1) {
+        if (subAssets) Refuse("Rename refused", selection[0]->name);
+        else BeginRename(selection[0]->path);
+    }
+    if (ImGui::IsKeyPressed(ImGuiKey_Delete) && !selection.empty()) {
+        if (subAssets) Refuse("Delete refused", selection[0]->name);
+        else BeginDelete(m_model.SelectedPaths());
+    }
     if (ImGui::IsKeyPressed(ImGuiKey_Enter) && selection.size() == 1) Activate(*selection[0]);
     if (ImGui::IsKeyPressed(ImGuiKey_Backspace) && !m_model.CurrentFolder().empty()) {
         Navigate(ParentOf(m_model.CurrentFolder()));
     }
     if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_A)) m_model.SelectAll();
+
+    // Right / Left expand and collapse the selected model (Alt+arrows are Back / Forward)
+    if (!ImGui::GetIO().KeyAlt && selection.size() == 1 && selection[0]->kind == BrowserItemKind::Model) {
+        const bool expanded = m_model.IsExpanded(selection[0]->path);
+        if ((ImGui::IsKeyPressed(ImGuiKey_RightArrow) && !expanded) || (ImGui::IsKeyPressed(ImGuiKey_LeftArrow) && expanded))
+            m_toggleModel = selection[0]->path;
+    }
 }
 
 void ContentBrowserPanel::DrawTileContextMenu() {
     if (!ImGui::BeginPopup(kTileContextMenu)) return;
 
     const std::vector<const BrowserItem*> selection = m_model.SelectedItems();
-    const BrowserItem* single = selection.size() == 1 ? selection[0] : nullptr;
+    const BrowserItem* single    = selection.size() == 1 ? selection[0] : nullptr;
+    const bool         subAssets = m_model.SelectionHasSubAssets();
 
     if (single && (single->kind == BrowserItemKind::Folder || single->kind == BrowserItemKind::Scene ||
                    single->kind == BrowserItemKind::Material)) {
@@ -681,10 +784,21 @@ void ContentBrowserPanel::DrawTileContextMenu() {
         if (ImGui::MenuItem("Open", "Enter", false, canOpen)) Activate(*single);
         ImGui::Separator();
     }
+    if (single && single->kind == BrowserItemKind::Model) {
+        const bool expanded = m_model.IsExpanded(single->path);
+        if (ImGui::MenuItem(expanded ? "Collapse" : "Expand", expanded ? "Left" : "Right")) m_toggleModel = single->path;
+        ImGui::Separator();
+    }
+
     // Disabled unless exactly one tile is selected; the explicit check also lets
-    // the compiler and static analysis see that `single` is valid when it is used
-    if (ImGui::MenuItem("Rename", "F2", false, single != nullptr) && single) BeginRename(single->path);
-    if (ImGui::MenuItem("Delete", "Del", false, !selection.empty())) BeginDelete(m_model.SelectedPaths());
+    // the compiler and static analysis see that `single` is valid when it is used.
+    // A sub-asset belongs to its file (E3): no rename or delete of its own.
+    if (ImGui::MenuItem("Rename", "F2", false, single != nullptr && !subAssets) && single) BeginRename(single->path);
+    if (subAssets && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("Part of its model file - rename the file instead");
+    if (ImGui::MenuItem("Delete", "Del", false, !selection.empty() && !subAssets)) BeginDelete(m_model.SelectedPaths());
+    if (subAssets && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("Part of its model file - delete the file instead");
 
     if (single) {
         ImGui::Separator();
@@ -694,10 +808,12 @@ void ContentBrowserPanel::DrawTileContextMenu() {
                 single->id.ToString(uuid, sizeof(uuid));
                 ImGui::SetClipboardText(uuid);
             }
-            if (ImGui::MenuItem("Show in Assets panel") && onShowInAssets) onShowInAssets(single->id);
+            const bool listed = single->kind == BrowserItemKind::Mesh || single->kind == BrowserItemKind::Texture;
+            if (listed && ImGui::MenuItem("Show in Assets panel") && onShowInAssets) onShowInAssets(single->id);
         }
-        if (ImGui::MenuItem("Reveal in Explorer"))
-            RevealInExplorer(single->path, single->kind == BrowserItemKind::Folder);
+        // A sub-asset: its model's file
+        const std::string file = single->IsSubAsset() ? single->model : single->path;
+        if (ImGui::MenuItem("Reveal in Explorer")) RevealInExplorer(file, single->kind == BrowserItemKind::Folder);
     }
     ImGui::EndPopup();
 }
@@ -756,7 +872,8 @@ void ContentBrowserPanel::BeginDelete(const std::vector<std::string>& paths) {
         }
     }
 
-    // Assets still used by the open scene (other scene files aren't scanned)
+    // Assets still used by the open scene (other scene files aren't scanned);
+    // a model's sub-assets are deleted with it
     const std::vector<const AssetRecord*> assets = m_model.AssetsUnder(paths);
     for (const AssetRecord* record : assets)
         if (record->type == AssetType::Material && isMaterialDirty && isMaterialDirty(record->id))
@@ -769,7 +886,7 @@ void ContentBrowserPanel::BeginDelete(const std::vector<std::string>& paths) {
         char usage[96];
         std::snprintf(usage, sizeof(usage), "used by %u entit%s in the open scene", counts[i],
                       counts[i] == 1 ? "y" : "ies");
-        m_deletePlan.entries.push_back({assets[i]->sourcePath, usage});
+        m_deletePlan.entries.push_back({AssetDatabase::DisplayName(*assets[i]), usage});
     }
 
     m_openDelete = true;
@@ -854,7 +971,14 @@ void ContentBrowserPanel::Activate(const BrowserItem& item) {
         case BrowserItemKind::Texture:
             if (onShowInAssets) onShowInAssets(item.id);
             break;
+        case BrowserItemKind::Model:
+            m_toggleModel = item.path; // after the item loops (it changes the tile list)
+            break;
     }
+}
+
+void ContentBrowserPanel::Refuse(const char* title, const std::string& name) const {
+    if (onRefused) onRefused(title, name + " is part of its model file - change the file instead");
 }
 
 void ContentBrowserPanel::NewFolder(const std::string& parent) {
@@ -888,7 +1012,8 @@ void ContentBrowserPanel::Import() {
     OPENFILENAMEA     ofn = {};
     ofn.lStructSize = sizeof(ofn);
     ofn.hwndOwner   = static_cast<HWND>(m_hwnd);
-    ofn.lpstrFilter = "Assets (*.obj;*.png;*.jpg;*.jpeg;*.tga;*.noxmat)\0*.obj;*.png;*.jpg;*.jpeg;*.tga;*.noxmat\0";
+    ofn.lpstrFilter = "Assets (*.obj;*.gltf;*.glb;*.png;*.jpg;*.jpeg;*.tga;*.noxmat)\0"
+                      "*.obj;*.gltf;*.glb;*.png;*.jpg;*.jpeg;*.tga;*.noxmat\0";
     ofn.lpstrFile   = buffer.data();
     ofn.nMaxFile    = static_cast<DWORD>(buffer.size());
     ofn.lpstrTitle  = "Import Assets";
@@ -924,8 +1049,9 @@ bool ContentBrowserPanel::ImportDroppedFiles(const std::vector<std::string>& fil
 
     if (skipped > 0 && onRefused) {
         char message[128];
-        std::snprintf(message, sizeof(message), "%u item%s skipped - only meshes, textures and materials can be imported",
-                      skipped, skipped == 1 ? "" : "s");
+        std::snprintf(message, sizeof(message),
+                      "%u item%s skipped - only models, meshes, textures and materials can be imported", skipped,
+                      skipped == 1 ? "" : "s");
         onRefused("Import skipped", message);
     }
     if (!accepted.empty()) m_watcher->RequestImport(std::move(accepted), m_model.CurrentFolder());
@@ -935,8 +1061,12 @@ bool ContentBrowserPanel::ImportDroppedFiles(const std::vector<std::string>& fil
 void ContentBrowserPanel::BeginRename(const std::string& path) {
     const int32_t index = m_model.FindItem(path);
     if (index < 0) return;
-    std::snprintf(m_renameBuffer, sizeof(m_renameBuffer), "%s",
-                  m_model.Items()[static_cast<size_t>(index)].name.c_str());
+    const BrowserItem& item = m_model.Items()[static_cast<size_t>(index)];
+    if (item.IsSubAsset()) { // E3
+        Refuse("Rename refused", item.name);
+        return;
+    }
+    std::snprintf(m_renameBuffer, sizeof(m_renameBuffer), "%s", item.name.c_str());
     m_renamePath  = path;
     m_renameFocus = true;
 }
@@ -968,7 +1098,7 @@ void ContentBrowserPanel::RequestMove(const std::string& from, const std::string
 
 void ContentBrowserPanel::RevealInExplorer(const std::string& relative, const bool isFolder) const {
     std::error_code error;
-    fs::path path = fs::absolute(FullPath(relative), error);
+    fs::path path = fs::absolute(FullPath(SourceFileOf(relative)), error); // a sub-asset: its model
     if (error) return;
     path.make_preferred(); // Explorer needs backslashes
 

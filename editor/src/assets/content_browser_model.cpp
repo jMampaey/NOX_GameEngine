@@ -1,4 +1,5 @@
 ﻿#include "content_browser_model.hpp"
+#include "model_meta.hpp" // SourceFileOf, SplitSubAssetPath
 #include "reflection.hpp"
 #include "component_registry.hpp"
 
@@ -53,6 +54,14 @@ namespace {
         return path.size() == folder.size() || path[folder.size()] == '/';
     }
 
+    // The same for an asset path, where a model also contains its
+    // sub-assets ("props/crate.glb|mesh:Lid" is under "props/crate.glb")
+    bool IsAssetAtOrUnder(const std::string& path, const std::string& at) {
+        if (IsAtOrUnder(path, at)) return true;
+        return path.size() > at.size() && path[at.size()] == kSubAssetSeparator &&
+               EqualNoCase(path.substr(0, at.size()), at);
+    }
+
     std::string Normalise(std::string path) {
         std::replace(path.begin(), path.end(), '\\', '/');
         while (!path.empty() && path.back() == '/') path.pop_back();
@@ -71,11 +80,29 @@ namespace {
         return a.path < b.path;
     }
 
+    // A model's sub-assets: meshes, then materials, then textures; then by name
+    int SubAssetRank(const BrowserItemKind kind) {
+        switch (kind) {
+            case BrowserItemKind::Mesh:     return 0;
+            case BrowserItemKind::Material: return 1;
+            case BrowserItemKind::Texture:  return 2;
+            default:                        return 3;
+        }
+    }
+
+    bool SubAssetLess(const BrowserItem* a, const BrowserItem* b) {
+        if (SubAssetRank(a->kind) != SubAssetRank(b->kind)) return SubAssetRank(a->kind) < SubAssetRank(b->kind);
+        if (LessNoCase(a->name, b->name)) return true;
+        if (LessNoCase(b->name, a->name)) return false;
+        return a->path < b->path;
+    }
+
     BrowserItemKind KindOf(const AssetType type) {
         switch (type) {
             case AssetType::Mesh:     return BrowserItemKind::Mesh;
             case AssetType::Texture:  return BrowserItemKind::Texture;
             case AssetType::Material: return BrowserItemKind::Material;
+            case AssetType::Model:    return BrowserItemKind::Model;
         }
         return BrowserItemKind::Mesh;
     }
@@ -112,7 +139,8 @@ void ContentBrowserModel::Rebuild(const AssetDatabase& database, const SourceTre
 
     // ── Folders: listed ones plus every parent of every file ───────────────
     // (an asset the database knows about but the listing missed — a race
-    // with the watcher — still gets its folder)
+    // with the watcher — still gets its folder). A sub-asset's folder is its
+    // model's: a key may contain '/'.
     std::vector<std::string> folderPaths;
     auto addFolderChain = [&](std::string folder) {
         while (!folder.empty()) {
@@ -121,7 +149,7 @@ void ContentBrowserModel::Rebuild(const AssetDatabase& database, const SourceTre
         }
     };
     for (const std::string& folder : listing.folders) addFolderChain(Normalise(folder));
-    for (const AssetRecord& record : m_assets) addFolderChain(ParentOf(record.sourcePath));
+    for (const AssetRecord& record : m_assets) addFolderChain(ParentOf(SourceFileOf(record.sourcePath)));
     for (const std::string& scene : listing.scenes) addFolderChain(ParentOf(Normalise(scene)));
 
     std::sort(folderPaths.begin(), folderPaths.end());
@@ -145,19 +173,39 @@ void ContentBrowserModel::Rebuild(const AssetDatabase& database, const SourceTre
     // ── Every tile ─────────────────────────────────────────────────────────
     m_all.clear();
     for (size_t i = 1; i < m_folders.size(); ++i)
-        m_all.push_back({BrowserItemKind::Folder, m_folders[i].path, m_folders[i].name, m_folders[i].name, {}});
+        m_all.push_back({BrowserItemKind::Folder, m_folders[i].path, m_folders[i].name, m_folders[i].name, {}, {}, 0});
     for (const AssetRecord& record : m_assets) {
+        std::string file, key;
+        if (SplitSubAssetPath(record.sourcePath, &file, &key)) {
+            m_all.push_back({KindOf(record.type), record.sourcePath, key, AssetDatabase::SubAssetName(record),
+                             record.id, file, 0});
+            continue;
+        }
         const std::string fileName = FileNameOf(record.sourcePath);
-        m_all.push_back({KindOf(record.type), record.sourcePath, fileName, StemOf(fileName), record.id});
+        m_all.push_back({KindOf(record.type), record.sourcePath, fileName, StemOf(fileName), record.id, {}, 0});
     }
     for (const std::string& raw : listing.scenes) {
         const std::string path     = Normalise(raw);
         const std::string fileName = FileNameOf(path);
-        m_all.push_back({BrowserItemKind::Scene, path, fileName, StemOf(fileName), {}});
+        m_all.push_back({BrowserItemKind::Scene, path, fileName, StemOf(fileName), {}, {}, 0});
+    }
+
+    // How many meshes each model has (a drag places them, E2)
+    for (BrowserItem& item : m_all) {
+        if (item.kind != BrowserItemKind::Model) continue;
+        for (const BrowserItem& other : m_all)
+            if (other.kind == BrowserItemKind::Mesh && other.model == item.path) ++item.meshes;
     }
 
     // ── Keep the current folder (or its nearest surviving parent) ──────────
     while (!m_currentFolder.empty() && FindFolder(m_currentFolder) < 0) m_currentFolder = ParentOf(m_currentFolder);
+
+    // ── Expanded models that are gone are forgotten ────────────────────────
+    std::erase_if(m_expanded, [&](const std::string& path) {
+        return std::none_of(m_all.begin(), m_all.end(), [&](const BrowserItem& item) {
+            return item.kind == BrowserItemKind::Model && item.path == path;
+        });
+    });
 
     RebuildView();
     PruneSelection();
@@ -205,21 +253,78 @@ void ContentBrowserModel::SetSearch(std::string text) {
     PruneSelection();
 }
 
+// ── Expanded models ────────────────────────────────────────────────────────
+
+bool ContentBrowserModel::SetExpanded(const std::string& modelPath, const bool expanded) {
+    const bool isModel = std::any_of(m_all.begin(), m_all.end(), [&](const BrowserItem& item) {
+        return item.kind == BrowserItemKind::Model && item.path == modelPath;
+    });
+    if (!isModel) return false;
+
+    const auto it = std::find(m_expanded.begin(), m_expanded.end(), modelPath);
+    if (expanded == (it != m_expanded.end())) return true; // already so
+    if (expanded) m_expanded.push_back(modelPath);
+    else m_expanded.erase(it);
+    RebuildView();
+    PruneSelection();
+    return true;
+}
+
+bool ContentBrowserModel::ToggleExpanded(const std::string& modelPath) {
+    return SetExpanded(modelPath, !IsExpanded(modelPath));
+}
+
+bool ContentBrowserModel::IsExpanded(const std::string& modelPath) const {
+    return std::find(m_expanded.begin(), m_expanded.end(), modelPath) != m_expanded.end();
+}
+
+std::vector<const BrowserItem*> ContentBrowserModel::MeshesOf(const std::string& modelPath) const {
+    std::vector<const BrowserItem*> meshes;
+    for (const BrowserItem& item : m_all)
+        if (item.kind == BrowserItemKind::Mesh && item.model == modelPath) meshes.push_back(&item);
+    std::sort(meshes.begin(), meshes.end(), SubAssetLess);
+    return meshes;
+}
+
+// ── View ───────────────────────────────────────────────────────────────────
+
 void ContentBrowserModel::RebuildView() {
     m_items.clear();
     const std::string needle = Lowercase(m_search);
 
     for (const BrowserItem& item : m_all) {
         if (needle.empty()) {
+            if (item.IsSubAsset()) continue; // only under an expanded model (below)
             if (!EqualNoCase(ParentOf(item.path), m_currentFolder)) continue;
         } else {
-            // Below the current folder (not the folder itself) and matching
-            if (EqualNoCase(item.path, m_currentFolder) || !IsAtOrUnder(item.path, m_currentFolder)) continue;
+            // Below the current folder (not the folder itself) and matching;
+            // a sub-asset is where its model is
+            const std::string& place = item.IsSubAsset() ? item.model : item.path;
+            if (EqualNoCase(place, m_currentFolder) || !IsAtOrUnder(place, m_currentFolder)) continue;
             if (Lowercase(item.name).find(needle) == std::string::npos) continue;
         }
         m_items.push_back(item);
     }
     std::sort(m_items.begin(), m_items.end(), TileLess);
+
+    // An expanded model's sub-assets right after it. Not while searching:
+    // matching sub-assets are already tiles then, and twice would be once too many.
+    if (!needle.empty() || m_expanded.empty()) return;
+    std::vector<BrowserItem> view;
+    view.reserve(m_items.size());
+    for (BrowserItem& item : m_items) {
+        const bool expand = item.kind == BrowserItemKind::Model && IsExpanded(item.path);
+        const std::string model = item.path;
+        view.push_back(std::move(item));
+        if (!expand) continue;
+
+        std::vector<const BrowserItem*> parts;
+        for (const BrowserItem& other : m_all)
+            if (other.model == model) parts.push_back(&other);
+        std::sort(parts.begin(), parts.end(), SubAssetLess);
+        for (const BrowserItem* part : parts) view.push_back(*part);
+    }
+    m_items = std::move(view);
 }
 
 int32_t ContentBrowserModel::FindItem(const std::string& path) const {
@@ -297,6 +402,12 @@ std::vector<std::string> ContentBrowserModel::SelectedPaths() const {
     return paths;
 }
 
+bool ContentBrowserModel::SelectionHasSubAssets() const {
+    for (const BrowserItem* item : SelectedItems())
+        if (item->IsSubAsset()) return true;
+    return false;
+}
+
 void ContentBrowserModel::PruneSelection() {
     m_selection.erase(std::remove_if(m_selection.begin(), m_selection.end(),
                                      [&](const std::string& path) { return FindItem(path) < 0; }),
@@ -310,7 +421,7 @@ std::vector<const AssetRecord*> ContentBrowserModel::AssetsUnder(const std::vect
     std::vector<const AssetRecord*> found;
     for (const AssetRecord& record : m_assets)
         for (const std::string& path : paths)
-            if (IsAtOrUnder(record.sourcePath, Normalise(path))) {
+            if (IsAssetAtOrUnder(record.sourcePath, Normalise(path))) {
                 found.push_back(&record);
                 break; // each asset once, even if two selected paths contain it
             }
@@ -346,10 +457,13 @@ std::string ContentBrowserModel::UniquePath(const std::string& folder, const std
 
 bool ContentBrowserModel::RenameTarget(const BrowserItem& item, const std::string& newName, std::string* target,
                                        std::string* error) const {
-    auto refuse = [&](const char* why) {
+    auto refuse = [&](const std::string& why) {
         *error = why;
         return false;
     };
+
+    // A sub-asset's name comes from its file (E3)
+    if (item.IsSubAsset()) return refuse("Part of " + FileNameOf(item.model) + " - rename it in the file it comes from.");
 
     // Leading/trailing spaces are almost always accidental
     const size_t first = newName.find_first_not_of(' ');

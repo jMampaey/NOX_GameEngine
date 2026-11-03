@@ -133,9 +133,18 @@ SubAssetReadResult ReadModelMeta(const char* metaPath, ModelMetaData* out, std::
                     return Fail(error, "a \"subAssets\" entry has a bad \"flipGreen\" (textures only, true or false)");
                 entry.flipGreen = flip->get<bool>();
             }
+            if (const auto label = item.find("label"); label != item.end()) {
+                if (!label->is_string()) return Fail(error, "a \"subAssets\" entry has a \"label\" that isn't text");
+                entry.label = label->get<std::string>();
+            }
             data.subAssets.push_back(std::move(entry));
         }
         if (HasDuplicates(data.subAssets)) return Fail(error, "two \"subAssets\" entries share a \"key\" or \"uuid\"");
+    }
+
+    if (const auto version = json.find("importVersion"); version != json.end()) {
+        if (!version->is_number_unsigned()) return Fail(error, "\"importVersion\" must be a whole number");
+        data.importVersion = version->get<uint32_t>();
     }
 
     // ── materialRemap ──────────────────────────────────────────────────────
@@ -185,9 +194,11 @@ bool WriteModelMeta(const char* metaPath, const ModelMetaData& data) {
                 item["usage"]     = TextureUsageName(entry.usage);
                 item["flipGreen"] = entry.flipGreen;
             }
+            if (!entry.label.empty()) item["label"] = entry.label;
             list.push_back(std::move(item));
         }
-        json["subAssets"] = std::move(list);
+        json["subAssets"]     = std::move(list);
+        json["importVersion"] = data.importVersion;
     }
     if (!data.materialRemap.empty()) {
         nlohmann::ordered_json list = nlohmann::ordered_json::array();

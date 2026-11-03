@@ -9,13 +9,21 @@
       "key": "mesh:Mesh",
       "uuid": "b0ccfc83-021f-4a6f-9560-74d864453cf2",
       "type": "mesh"
-    }
-  ],
-  "materials": [
+    },
+    {
+      "key": "texture#0",
+      "uuid": "6f51bba8-dc83-43d6-8867-cfb9e962529c",
+      "type": "texture",
+      "usage": "color",
+      "flipGreen": false,
+      "label": "Texture · base colour"
+    },
     {
       "key": "material:Texture",
-      "uuid": "08ba3c92-9fce-4b3b-81e0-9d22b13fbe1a"
+      "uuid": "234b1ea4-d82f-4dcc-b47e-b9551e95a766",
+      "type": "material"
     }
   ],
+  "importVersion": 1,
   "metaVersion": 1
 }

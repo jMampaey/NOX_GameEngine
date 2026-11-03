@@ -1,4 +1,5 @@
 ﻿#include "assets_panel.hpp"
+#include "model_meta.hpp" // SourceFileOf, SplitSubAssetPath
 
 #include <algorithm>
 #include <cstdio>
@@ -19,10 +20,12 @@ namespace {
     const ImVec4 kWarningColor = {1.00f, 0.80f, 0.30f, 1.f};
     const ImVec4 kErrorColor   = {1.00f, 0.40f, 0.40f, 1.f};
 
-    // "props/crates/crate.obj" → "props/crates"; "" for the root
+    // "props/crates/crate.obj" → "props/crates"; "" for the root. A
+    // sub-asset ("props/crate.glb|mesh:Lid") is in its model's folder.
     std::string FolderOf(const std::string& relative) {
-        const size_t slash = relative.find_last_of('/');
-        return slash == std::string::npos ? std::string() : relative.substr(0, slash);
+        const std::string file  = SourceFileOf(relative);
+        const size_t      slash = file.find_last_of('/');
+        return slash == std::string::npos ? std::string() : file.substr(0, slash);
     }
 
     // "props/crate.obj" → "crate.obj"
@@ -42,9 +45,12 @@ namespace {
             case AssetType::Mesh:     return "Mesh";
             case AssetType::Texture:  return "Texture";
             case AssetType::Material: return "Material";
+            case AssetType::Model:    return "Model";
         }
         return "?";
     }
+
+    bool IsSubAsset(const AssetRecord& record) { return SplitSubAssetPath(record.sourcePath, nullptr, nullptr); }
 }
 
 // ── Frame ──────────────────────────────────────────────────────────────────
@@ -176,7 +182,8 @@ void AssetsPanel::DrawScenes() {
 // ── Asset list ─────────────────────────────────────────────────────────────
 
 void AssetsPanel::DrawAssetTable() {
-    // Folder first, then name — assets in the same folder stay together
+    // Folder first, then name — assets in the same folder stay together (a
+    // model's sub-assets after it, in its folder)
     std::vector<const AssetRecord*> rows;
     rows.reserve(m_database->Count());
     for (const AssetType type : {AssetType::Mesh, AssetType::Texture})
@@ -241,7 +248,16 @@ void AssetsPanel::DrawAssetTable() {
 }
 
 void AssetsPanel::DrawContextMenu(const AssetRecord& record) {
-    if (ImGui::MenuItem("Rename...")) {
+    // A sub-asset belongs to its model file (glTF import, E3): the file is
+    // what gets renamed or moved, from the Content Browser
+    const bool sub = IsSubAsset(record);
+    auto partOf = [&] {
+        if (sub && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            ImGui::SetTooltip("Part of %s - rename or move the file instead",
+                              FileNameOf(SourceFileOf(record.sourcePath)).c_str());
+    };
+
+    if (ImGui::MenuItem("Rename...", nullptr, false, !sub)) {
         const std::string fileName = FileNameOf(record.sourcePath);
         const std::string stem     = fileName.substr(0, fileName.size() - ExtensionOf(fileName).size());
         snprintf(m_nameBuffer, sizeof(m_nameBuffer), "%s", stem.c_str());
@@ -249,12 +265,14 @@ void AssetsPanel::DrawContextMenu(const AssetRecord& record) {
         m_popupError.clear();
         m_openRename = true;
     }
-    if (ImGui::MenuItem("Move to Folder...")) {
+    partOf();
+    if (ImGui::MenuItem("Move to Folder...", nullptr, false, !sub)) {
         snprintf(m_folderBuffer, sizeof(m_folderBuffer), "%s", FolderOf(record.sourcePath).c_str());
         m_popupAsset = record.id;
         m_popupError.clear();
         m_openMove = true;
     }
+    partOf();
     ImGui::Separator();
     if (ImGui::MenuItem("Copy UUID")) {
         char uuid[AssetID::kStringSize];
@@ -267,6 +285,10 @@ void AssetsPanel::DrawContextMenu(const AssetRecord& record) {
 // ── Rename / Move ──────────────────────────────────────────────────────────
 
 bool AssetsPanel::SubmitMove(const AssetRecord& record, const std::string& newRelative) {
+    if (IsSubAsset(record)) { // the menu doesn't offer it; a stale popup might
+        m_popupError = "This is part of a model file - rename or move the file instead.";
+        return false;
+    }
     if (!IsSafeRelativePath(newRelative)) {
         m_popupError = "Not a valid name or folder (no \"..\", drive letters or < > : \" | ? *).";
         return false;
@@ -404,7 +426,8 @@ void AssetsPanel::DrawCleanPopup() {
 
 void AssetsPanel::RevealInExplorer(const AssetRecord& record) const {
     std::error_code error;
-    fs::path path = fs::absolute(m_watcher->SourceRoot() + "/" + record.sourcePath, error);
+    // A sub-asset: its model's file
+    fs::path path = fs::absolute(m_watcher->SourceRoot() + "/" + SourceFileOf(record.sourcePath), error);
     if (error) return;
     path.make_preferred(); // Explorer needs backslashes
 

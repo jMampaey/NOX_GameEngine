@@ -87,6 +87,7 @@ struct AssetRecord {
     AssetID     id;
     AssetType   type = AssetType::Mesh;
     std::string sourcePath; // relative to the source root, '/' separators; "<file>|<key>" for a sub-asset
+    std::string label;      // a sub-asset's display label from its model's .meta (glTF import, E6); usually empty
 };
 
 using AssetTable = std::vector<AssetRecord>;

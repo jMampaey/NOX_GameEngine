@@ -35,7 +35,7 @@ namespace {
     };
 
     // BrowserItemKind values in order - extend when a kind is appended
-    constexpr BrowserItemKind kLastKind = BrowserItemKind::Material;
+    constexpr BrowserItemKind kLastKind = BrowserItemKind::Model;
 
     // A hand-built description: only the name and icon matter here
     ComponentInfo Info(const char* name, const char* icon) {

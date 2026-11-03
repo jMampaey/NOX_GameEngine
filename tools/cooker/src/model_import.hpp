@@ -19,6 +19,8 @@
 //     when the name is empty or not unique), cooked from the model's bytes.
 //     Only PNG and JPEG (by MIME type or magic bytes); others are skipped
 //     with a warning and that slot stays empty.
+//     An unnamed image's entry gets a "label" for the editor (E6), from
+//     the first material slot that uses it: "Wood · normal".
 //   - Every glTF material is a material sub-asset ("material:<name>" /
 //     "material#<index>"), cooked from the model (BuildModelMaterial).
 //   - Textures and materials only with importMaterials; without it the model

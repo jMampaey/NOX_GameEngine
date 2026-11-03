@@ -24,8 +24,11 @@
 //       { "key": "mesh:Crate",       "uuid": "<mesh>",     "type": "mesh" },
 //       { "key": "texture:Wood_N",   "uuid": "<texture>",  "type": "texture",
 //         "usage": "normal", "flipGreen": false },
+//       { "key": "texture#3",        "uuid": "<texture>",  "type": "texture",
+//         "usage": "color", "flipGreen": false, "label": "Wood · base colour" },
 //       { "key": "material:Wood",    "uuid": "<material>", "type": "material" }
 //     ],
+//     "importVersion": 1,
 //     "materialRemap": [
 //       { "key": "material:Wood", "uuid": "<an extracted .noxmat asset>" }
 //     ],
@@ -38,7 +41,10 @@
 // so the model's sub-assets are re-cooked.
 //
 // "usage" / "flipGreen" are a texture sub-asset's import settings, as in a
-// texture's own .meta; they are written only for textures.
+// texture's own .meta; they are written only for textures. "label" (E6) is
+// what the editor shows for a sub-asset whose key says little (an unnamed
+// texture: "texture#3"); the import writes it, and it is written only when
+// set. Never an identity: references go by UUID, matching by key.
 //
 // "materialRemap" (Extract Materials, D9): a glTF material whose key is
 // listed is drawn with that .noxmat instead of the embedded material. The
@@ -52,16 +58,24 @@
 //
 // Cooker-internal (std::vector / std::string), never in a shared header.
 
+// What the import puts in a model's .meta; bumped when that changes (a new
+// kind of sub-asset, labels), so models imported before are re-imported once
+// — keeping their UUIDs — without anyone touching the file:
+//   0  no "importVersion": meshes only (steps 2-5)
+//   1  textures and materials as sub-assets, labels (5b, 6a)
+constexpr uint32_t kModelImportVersion = 1;
+
 struct SubAssetEntry {
     std::string  key;                          // "mesh:<name>", "texture#<index>", ... (unique in the model)
     AssetID      id;
     AssetType    type      = AssetType::Mesh;
     TextureUsage usage     = TextureUsage::Color; // textures only
     bool         flipGreen = false;               // textures only
+    std::string  label;                           // what the editor shows instead of the key (E6); may be empty
 
     bool operator==(const SubAssetEntry& other) const {
         return key == other.key && id == other.id && type == other.type && usage == other.usage &&
-               flipGreen == other.flipGreen;
+               flipGreen == other.flipGreen && label == other.label;
     }
 };
 
@@ -94,6 +108,7 @@ struct ModelMetaData {
     AssetMeta                  container;            // uuid and type (AssetType::Model)
     ModelImportSettings        settings;
     bool                       hasSubAssets = false; // false: never imported ("subAssets" absent)
+    uint32_t                   importVersion = 0;    // "importVersion": what import wrote the list (kModelImportVersion)
     std::vector<SubAssetEntry> subAssets;
     std::vector<MaterialRef>   materialRemap;
 

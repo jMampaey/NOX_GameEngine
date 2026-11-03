@@ -308,25 +308,21 @@ void SceneViewPanel::HandleAssetDrop(const ImVec2& imageMin, const ImVec2& image
     constexpr float kSpacing = 2.f; // metres between meshes dropped together
     const vec3              center    = AssetDragDrop::DropPoint(ray, hitDistance);
     const std::vector<vec3> positions = AssetDragDrop::SpreadPositions(center, AssetDragDrop::GroundRight(ray),
-                                                                       drop.count, kSpacing);
+                                                                   AssetDragDrop::TopLevelCount(drop), kSpacing);
 
-    std::vector<EntityID> created;
-    for (uint32_t i = 0; i < drop.count; ++i) {
-        const DraggedAsset& item   = drop.items[i];
-        const EntityID      entity = SceneEdit::CreateEntity(m_scene, item.name[0] ? item.name : "Mesh");
-        if (entity == INVALID_ENTITY) continue;
-        m_scene->SetLocalPosition(entity, positions[i]);
-        m_scene->SetMesh(entity, item.id);
-        if (m_meshes) m_meshes->Request(item.id); // loaded at the next FlushPending
-        created.push_back(entity);
-    }
+    // Meshes become entities; a model becomes a parent with a child per mesh (E2)
+    std::vector<AssetID>        meshes;
+    const std::vector<EntityID> created = AssetDragDrop::CreateDropped(m_scene, drop, positions, &meshes);
+    if (m_meshes)
+        for (const AssetID& mesh : meshes) m_meshes->Request(mesh); // loaded at the next FlushPending
+
     // All of them are one undo step
     if (m_commands && !created.empty()) {
         char name[64] = {};
         m_scene->GetEntityName(created.front(), name, sizeof(name));
         m_commands->RecordCreated(created, created.size() == 1
                                                ? "Drop \"" + std::string(name) + "\""
-                                               : "Drop " + std::to_string(created.size()) + " meshes");
+                                               : "Drop " + std::to_string(created.size()) + " items");
     }
     Log::Info("Scene: created {} entit{} from dropped meshes", created.size(), created.size() == 1 ? "y" : "ies");
     if (!created.empty() && onEntitiesCreated) onEntitiesCreated(created);

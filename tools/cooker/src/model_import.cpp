@@ -169,6 +169,33 @@ namespace {
         return image.uri.empty() && !image.bytes.empty() && !ImageExtension(image).empty();
     }
 
+    // E6: a label for every image whose key says little — an unnamed image,
+    // keyed by index — from the first material slot that uses it:
+    // "Wood · normal", "material 2 · base colour". "" for the others.
+    std::vector<std::string> ImageLabels(const ImportedScene& scene) {
+        std::vector<std::string> labels(scene.images.size());
+        for (size_t m = 0; m < scene.materials.size(); ++m) {
+            const ImportedMaterial& material = scene.materials[m];
+            const std::string       name =
+                material.name.empty() ? "material " + std::to_string(m) : material.name;
+            const struct {
+                int32_t     image;
+                const char* slot;
+            } slots[] = {{material.baseColorImage, "base colour"},
+                         {material.metallicRoughnessImage, "metallic-roughness"},
+                         {material.normalImage, "normal"},
+                         {material.occlusionImage, "occlusion"},
+                         {material.emissiveImage, "emissive"}};
+            for (const auto& slot : slots) {
+                if (slot.image < 0 || slot.image >= static_cast<int32_t>(labels.size())) continue;
+                std::string& label = labels[static_cast<size_t>(slot.image)];
+                if (label.empty() && scene.images[static_cast<size_t>(slot.image)].name.empty())
+                    label = name + " \xC2\xB7 " + slot.slot; // U+00B7 middle dot
+            }
+        }
+        return labels;
+    }
+
     template <typename List>
     int32_t IndexOfKey(const List& keys, const std::string& key) {
         for (size_t i = 0; i < keys.size(); ++i)
@@ -270,6 +297,7 @@ void ImportModel(const std::string& sourceRoot, const std::string& sourcePath, c
                  const bool firstImport, ModelMetaData* data, std::vector<std::string>* warnings) {
     if (!data || !warnings) return;
     const fs::path model = fs::path(sourcePath);
+    data->importVersion  = kModelImportVersion;
 
     // ── Meshes ─────────────────────────────────────────────────────────────
     std::vector<std::string> meshKeys;
@@ -291,9 +319,12 @@ void ImportModel(const std::string& sourceRoot, const std::string& sourcePath, c
     for (const std::string& key : textureKeys)
         if (!key.empty()) embeddedKeys.push_back(key);
     std::vector<SubAssetEntry> textures = SyncSubAssets(data->subAssets, embeddedKeys, AssetType::Texture);
+    const std::vector<std::string> labels = ImageLabels(scene);
     for (SubAssetEntry& entry : textures) {
+        const int32_t image = IndexOfKey(textureKeys, entry.key);
+        entry.label         = image >= 0 ? labels[static_cast<size_t>(image)] : std::string(); // follows the file
         if (data->Find(entry.key)) continue; // known: its usage is the user's
-        const auto usage = usages.find(IndexOfKey(textureKeys, entry.key));
+        const auto usage = usages.find(image);
         if (usage != usages.end()) entry.usage = usage->second;
     }
 
