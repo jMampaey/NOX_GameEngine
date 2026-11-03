@@ -1,4 +1,5 @@
 ﻿#include "cooker.hpp"
+#include "model_cook.hpp"
 #include "obj_parser.hpp"
 #include "texture_mips.hpp"
 #include "mesh_tangents.hpp"
@@ -43,32 +44,9 @@ bool CookMesh(const char* src, const AssetID id, const char* dst) {
     const auto vertexCount = static_cast<uint32_t>(vertices.size());
     const auto indexCount  = static_cast<uint32_t>(indices.size());
 
-    FILE* f = nullptr;
-    if (fopen_s(&f, dst, "wb") != 0 || !f) {
-        Log::Error("[cooker] cannot write '{}'", dst);
-        return false;
-    }
-
-    NoxMeshHeader header{};
-    header.magic        = NOX_MESH_MAGIC;
-    header.version      = NOX_MESH_VERSION;
-    header.vertexCount  = vertexCount;
-    header.indexCount   = indexCount;
-    header.id           = id;
-    header.submeshCount = 1;
-
     // An OBJ is one submesh covering everything, with no default material:
     // it draws with the entity's nox.Material, as it always has
-    const NoxSubmesh submesh{0, indexCount, INVALID_ASSET};
-
-    bool ok = true;
-    ok = ok && (fwrite(&header,         sizeof(header),   1,           f) == 1);
-    ok = ok && (fwrite(&submesh,        sizeof(submesh),  1,           f) == 1);
-    ok = ok && (fwrite(vertices.data(), sizeof(Vertex),   vertexCount, f) == vertexCount);
-    ok = ok && (fwrite(indices.data(),  sizeof(uint32_t), indexCount,  f) == indexCount);
-    ok = (fclose(f) == 0) && ok;
-
-    if (!ok) {
+    if (!WriteNoxMesh(dst, id, vertices, indices, {{0, indexCount, INVALID_ASSET}})) {
         Log::Error("[cooker] failed to write '{}'", dst);
         return false;
     }
@@ -386,9 +364,9 @@ bool CookByType(const AssetType type, const char* src, const AssetID id, const c
         case AssetType::Texture:  return CookTexture(src, id, dst); // import settings from <src>.meta
         case AssetType::Material: return CookMaterial(src, id, dst);
         case AssetType::Model:
-            // A model has no single cooked file; its meshes are cooked
-            // together from the model (glTF import step 4)
-            Log::Error("[cooker] '{}': model cooking arrives with glTF import step 4", src ? src : "");
+            // A model has no single cooked file: each of its meshes is cooked
+            // on its own (CookModelMesh), or all at once (CookModel)
+            Log::Error("[cooker] '{}': a model is cooked per mesh, not to one file", src ? src : "");
             return false;
     }
     Log::Error("[cooker] '{}': unknown asset type {}", src ? src : "", static_cast<uint32_t>(type));
@@ -487,8 +465,10 @@ bool CookSourceFile(const char* src, const char* cookedDir, AssetID* outId) {
     if (!ResolveSourceMeta(src, &meta)) return false;
 
     if (meta.type == AssetType::Model) {
-        Log::Error("[cooker] '{}': model cooking arrives with glTF import step 4", src);
-        return false;
+        // Every mesh in it; outId gets the model's own ID
+        const bool ok = CookModel(src, meta, cookedDir);
+        if (ok && outId) *outId = meta.id;
+        return ok;
     }
 
     std::error_code error;
@@ -576,10 +556,13 @@ bool CookAll(const char* sourceRoot, const char* cookedDir, CookAllResult* outRe
     }
 
     for (const Source& source : toCook) {
-        // Models aren't cooked yet (glTF import step 4). Skipped, not failed,
-        // so a project with a .glb in it still passes CI's --all cook
+        // A model counts each of its meshes
         if (source.meta.type == AssetType::Model) {
-            Log::Info("[cooker] '{}': model skipped - model cooking arrives with glTF import step 4", *source.path);
+            CookModelResult model;
+            const bool      ok = CookModel(source.path->c_str(), source.meta, cookedDir, &model);
+            result.cooked += model.cooked;
+            result.failed += model.failed;
+            if (!ok && model.failed == 0) ++result.failed; // the model itself (parse, .meta) failed
             continue;
         }
         char dst[1024];

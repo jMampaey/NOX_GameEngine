@@ -13,7 +13,8 @@
 // ── Model sources (roadmap: glTF import, step 2) ───────────────────────────
 // A .gltf is one AssetType::Model container plus one Mesh sub-asset per mesh,
 // listed in its .meta. These tests drive the real scanner over small .gltf
-// files written to a scratch folder: one triangle, shared by every mesh.
+// files written to a scratch folder: one triangle, shared by every mesh. The
+// cook itself is tested in test_model_cook.cpp.
 
 namespace fs = std::filesystem;
 
@@ -90,6 +91,15 @@ namespace {
         for (const AssetChange& change : result.changes)
             if (change.kind == kind) ++n;
         return n;
+    }
+
+    // Scan, then cook what needs it, like the watcher does: afterwards a
+    // rescan only reports what changed since
+    AssetScanResult ScanAndCook(const AssetScanner& scanner, AssetTable& table) {
+        AssetScanResult result = scanner.Scan(table);
+        for (const AssetChange& change : result.changes)
+            if (change.needsCook) REQUIRE(scanner.Cook(change));
+        return result;
     }
 
     const AssetChange* FindChange(const AssetScanResult& result, const AssetID id) {
@@ -191,7 +201,8 @@ TEST_SUITE("Model sources in the asset scanner") {
 
         REQUIRE(result.changes.size() == 3);
         CHECK(Count(result, AssetChangeKind::Added) == 3);
-        for (const AssetChange& change : result.changes) CHECK_FALSE(change.needsCook); // until step 4
+        for (const AssetChange& change : result.changes)
+            CHECK(change.needsCook == (change.type == AssetType::Mesh)); // the model itself has no cooked file
 
         const std::vector<SubAssetEntry> subs = SubAssets(tree.File("props/crate.gltf"));
         REQUIRE(subs.size() == 2);
@@ -237,7 +248,7 @@ TEST_SUITE("Model sources in the asset scanner") {
 
         AssetScanner scanner(tree.Src(), tree.Cooked());
         AssetTable   table;
-        scanner.Scan(table);
+        ScanAndCook(scanner, table);
         const std::string meta     = ReadFile(tree.File("m.gltf.meta"));
         const auto        metaTime = fs::last_write_time(tree.File("m.gltf.meta"));
 
@@ -254,7 +265,7 @@ TEST_SUITE("Model sources in the asset scanner") {
 
         AssetScanner scanner(tree.Src(), tree.Cooked());
         AssetTable   table;
-        scanner.Scan(table);
+        ScanAndCook(scanner, table);
         const std::vector<SubAssetEntry> before = SubAssets(tree.File("m.gltf"));
 
         SUBCASE("a mesh added") {
@@ -266,10 +277,14 @@ TEST_SUITE("Model sources in the asset scanner") {
             REQUIRE(after.size() == 3);
             CHECK(after[1].id == before[0].id); // A
             CHECK(after[2].id == before[1].id); // B
-            REQUIRE(result.changes.size() == 1);
-            CHECK(result.changes[0].kind == AssetChangeKind::Added);
-            CHECK(result.changes[0].id == after[0].id);
-            CHECK(result.changes[0].sourcePath == "m.gltf|mesh:C");
+            CHECK(Count(result, AssetChangeKind::Added) == 1);
+            const AssetChange* added = FindChange(result, after[0].id);
+            REQUIRE(added);
+            CHECK(added->kind == AssetChangeKind::Added);
+            CHECK(added->sourcePath == "m.gltf|mesh:C");
+            // A and B: the file changed, so they are re-cooked under their old UUIDs
+            CHECK(Count(result, AssetChangeKind::Modified) == 2);
+            CHECK(Count(result, AssetChangeKind::Removed) == 0);
         }
 
         SUBCASE("a mesh removed") {
@@ -280,9 +295,10 @@ TEST_SUITE("Model sources in the asset scanner") {
             const std::vector<SubAssetEntry> after = SubAssets(tree.File("m.gltf"));
             REQUIRE(after.size() == 1);
             CHECK(after[0].id == before[0].id);
-            REQUIRE(result.changes.size() == 1);
-            CHECK(result.changes[0].kind == AssetChangeKind::Removed);
-            CHECK(result.changes[0].id == before[1].id);
+            CHECK(Count(result, AssetChangeKind::Removed) == 1);
+            const AssetChange* removed = FindChange(result, before[1].id);
+            REQUIRE(removed);
+            CHECK(removed->kind == AssetChangeKind::Removed);
             CHECK_FALSE(FindRecord(table, before[1].id));
         }
     }
@@ -293,7 +309,7 @@ TEST_SUITE("Model sources in the asset scanner") {
 
         AssetScanner scanner(tree.Src(), tree.Cooked());
         AssetTable   table;
-        scanner.Scan(table);
+        ScanAndCook(scanner, table);
         const std::vector<SubAssetEntry> subs = SubAssets(tree.File("m.gltf"));
 
         fs::create_directories(tree.File("props"));
@@ -307,6 +323,7 @@ TEST_SUITE("Model sources in the asset scanner") {
         REQUIRE(a);
         CHECK(a->sourcePath == "props/m.gltf|mesh:A");
         CHECK(a->previousPath == "m.gltf|mesh:A");
+        CHECK_FALSE(a->needsCook); // moves never need a re-cook: the cooked file is named by UUID
     }
 
     TEST_CASE("A model moved without its .meta keeps its UUIDs") {
@@ -362,14 +379,17 @@ TEST_SUITE("Model sources in the asset scanner") {
 
         AssetScanner scanner(tree.Src(), tree.Cooked());
         AssetTable   table;
-        scanner.Scan(table);
+        ScanAndCook(scanner, table);
         const std::vector<SubAssetEntry> subs = SubAssets(tree.File("m.gltf"));
 
         WriteFile(tree.File("m.gltf"), "{ this is not glTF");
         MarkNewerThanMeta(tree.File("m.gltf"));
         const AssetScanResult result = scanner.Scan(table);
 
-        CHECK(result.changes.empty());
+        // The mesh is kept; being newer than its cooked file it is due a
+        // cook (which fails and keeps the old cooked file), never a removal
+        CHECK(Count(result, AssetChangeKind::Removed) == 0);
+        CHECK(Count(result, AssetChangeKind::Added) == 0);
         CHECK_FALSE(result.warnings.empty());
         CHECK(FindRecord(table, subs[0].id));
         CHECK(SubAssets(tree.File("m.gltf")) == subs);
@@ -381,7 +401,7 @@ TEST_SUITE("Model sources in the asset scanner") {
 
         AssetScanner scanner(tree.Src(), tree.Cooked());
         AssetTable   table;
-        scanner.Scan(table);
+        ScanAndCook(scanner, table);
         const std::vector<SubAssetEntry> subs = SubAssets(tree.File("m.gltf"));
 
         std::string meta = ReadFile(tree.File("m.gltf.meta"));

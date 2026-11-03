@@ -1,6 +1,7 @@
 #include "asset_scanner.hpp"
 #include "cooker.hpp"
 #include "gltf_parser.hpp"
+#include "model_cook.hpp"
 #include "model_meta.hpp"
 #include "nox_mesh.hpp"
 #include "nox_tex.hpp"
@@ -119,8 +120,8 @@ std::string AssetScanner::CookedPath(const AssetID id, const AssetType type) con
 }
 
 bool AssetScanner::NeedsCook(const std::string& relativeSource, const AssetID id, const AssetType type) const {
-    // A model has no cooked file of its own; its sub-assets are cooked by the
-    // model cook (glTF import step 4) and report false until then
+    // A model has no cooked file of its own; each sub-asset has one, checked
+    // against the model file and its .meta (NeedsCook is called with the file)
     if (type == AssetType::Model) return false;
 
     const std::string cooked = CookedPath(id, type);
@@ -370,6 +371,16 @@ AssetScanResult AssetScanner::Scan(AssetTable& table) const {
         const std::string source   = SourcePath(f.relative);
         const std::string metaPath = source + kMetaExtension;
 
+        // Settings that can't be read make the model as broken as a bad list:
+        // cooking it with the defaults would silently ignore the user's edit
+        ModelImportSettings settings;
+        std::string         settingsError;
+        if (!ReadModelImportSettings(metaPath.c_str(), &settings, &settingsError)) {
+            warn("'" + f.relative + ".meta': " + settingsError + " - model skipped until it is fixed");
+            brokenMetas.push_back(f.relative);
+            continue;
+        }
+
         std::vector<SubAssetEntry> subAssets;
         std::string                listError;
         const SubAssetReadResult   read = ReadSubAssets(metaPath.c_str(), &subAssets, &listError);
@@ -403,7 +414,8 @@ AssetScanResult AssetScanner::Scan(AssetTable& table) const {
 
         entries.push_back({f.id, AssetType::Model, f.relative, false});
         for (const SubAssetEntry& entry : subAssets)
-            entries.push_back({entry.id, entry.type, MakeSubAssetPath(f.relative, entry.key), false});
+            entries.push_back({entry.id, entry.type, MakeSubAssetPath(f.relative, entry.key),
+                               NeedsCook(f.relative, entry.id, entry.type)}); // against the model file
     }
 
     // ── 3. Compare with the table ──────────────────────────────────────────
@@ -435,11 +447,9 @@ AssetScanResult AssetScanner::Scan(AssetTable& table) const {
             change.previousPath = known->sourcePath;
             result.changes.push_back(change);
         } else if (e.cook || known->type != e.type) {
-            // A type change means a different cooked file; models and
-            // sub-assets aren't cooked by the scanner yet (step 4)
-            const bool cookable = e.type != AssetType::Model && !SplitSubAssetPath(e.path, nullptr, nullptr);
+            // A type change means a different cooked file; a model itself has none
             change.kind      = AssetChangeKind::Modified;
-            change.needsCook = cookable;
+            change.needsCook = e.type != AssetType::Model;
             result.changes.push_back(change);
         }
 
@@ -484,10 +494,7 @@ AssetScanResult AssetScanner::Scan(AssetTable& table) const {
 bool AssetScanner::Cook(const AssetChange& change) const {
     if (change.kind == AssetChangeKind::Removed) return false;
 
-    if (change.type == AssetType::Model || SplitSubAssetPath(change.sourcePath, nullptr, nullptr)) {
-        Log::Error("[AssetScanner] '{}': model cooking arrives with glTF import step 4", change.sourcePath);
-        return false;
-    }
+    if (change.type == AssetType::Model) return true; // nothing of its own to cook
 
     const std::string cooked = CookedPath(change.id, change.type);
     if (cooked.empty()) {
@@ -500,6 +507,16 @@ bool AssetScanner::Cook(const AssetChange& change) const {
     if (error) {
         Log::Error("[AssetScanner] cannot create '{}': {}", m_cookedDir, error.message());
         return false;
+    }
+
+    // A sub-asset: that one mesh, from its model (and the model's import settings)
+    std::string file, key;
+    if (SplitSubAssetPath(change.sourcePath, &file, &key)) {
+        if (change.type != AssetType::Mesh) {
+            Log::Error("[AssetScanner] '{}': only meshes are cooked from a model", change.sourcePath);
+            return false;
+        }
+        return CookModelMesh(SourcePath(file).c_str(), key, change.id, cooked.c_str());
     }
 
     // CookByType reads the source's .meta for its import settings (textures: sRGB)

@@ -70,8 +70,9 @@
 // A cook is needed when the cooked file "<cookedDir>/<uuid>.<ext>" is
 // missing, older than the source or its .meta, or written in an older format
 // version. needsCook is set on Added / Moved / Modified changes accordingly.
-// Models and their sub-assets are never marked for a cook yet: the model
-// cook arrives with glTF import step 4.
+// A model has no cooked file; each of its sub-assets is checked like any
+// asset, against the model file and the model's .meta, and Cook() cooks just
+// that mesh from the model (CookModelMesh, model_cook.hpp).
 //
 // Paths in the table and in changes are relative to the source root, with
 // forward slashes ("props/crate.obj").
@@ -118,8 +119,8 @@ public:
     AssetScanResult Scan(AssetTable& table) const;
 
     // Cook the source of an Added / Moved / Modified change to its UUID-named
-    // cooked file. Returns false (logged) on failure, and for models and
-    // sub-assets until the model cook exists (glTF import step 4).
+    // cooked file (a sub-asset: that mesh, from its model). Returns false
+    // (logged) on failure; true without doing anything for a model itself.
     bool Cook(const AssetChange& change) const;
 
     // "<cookedDir>/<uuid>.noxmesh|.noxtex|.noxmtl"; empty for a model
