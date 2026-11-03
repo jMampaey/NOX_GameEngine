@@ -1,5 +1,260 @@
 {
   "format": "noxscene",
   "version": 4,
-  "entities": []
+  "entities": [
+    {
+      "name": "AlphaBlendModeTest",
+      "uuid": "ae554a79-a7db-48b7-9d4b-d153ee033d8a",
+      "parent": -1,
+      "order": 0,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "name": "BedMesh",
+      "uuid": "f972d69c-e769-4a7c-bd9a-fa1acd40066f",
+      "parent": 0,
+      "order": 0,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.Mesh": {
+          "mesh": "775cabd4-0ae6-4ce7-bd31-dfdae6172ff1"
+        }
+      }
+    },
+    {
+      "name": "DecalBlendMesh",
+      "uuid": "a36f229e-d17a-4803-9a25-0a6b903ac4d5",
+      "parent": 0,
+      "order": 1,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.Mesh": {
+          "mesh": "eab4171e-97f4-48ab-9ab9-623b9693621a"
+        }
+      }
+    },
+    {
+      "name": "DecalOpaqueMesh",
+      "uuid": "068cf9db-ba8c-41a0-b752-6c815b40950b",
+      "parent": 0,
+      "order": 2,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.Mesh": {
+          "mesh": "15063824-ae01-49f4-a5c4-38ece01b858e"
+        }
+      }
+    },
+    {
+      "name": "GreenArrowsMesh",
+      "uuid": "3800eb7d-b081-443e-be31-05c0e6c219b6",
+      "parent": 0,
+      "order": 3,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.Mesh": {
+          "mesh": "f70716dc-fbd5-4cf2-8273-4726eba6f076"
+        }
+      }
+    },
+    {
+      "name": "TestBlendMesh",
+      "uuid": "e3e5ffb2-972d-4029-a86f-a03ab3434998",
+      "parent": 0,
+      "order": 4,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.Mesh": {
+          "mesh": "bb3fcf80-0709-4e92-b8fc-578fc7aa1251"
+        }
+      }
+    },
+    {
+      "name": "TestCutoff25Mesh",
+      "uuid": "c56c1b79-8a9a-4291-9cb7-785d380aa6f3",
+      "parent": 0,
+      "order": 5,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.Mesh": {
+          "mesh": "cc54dd04-2d3d-41dd-859a-63d8ef05fbd1"
+        }
+      }
+    },
+    {
+      "name": "TestCutoff75Mesh",
+      "uuid": "ad65d26e-8672-4b01-9a12-2bf90f752a5e",
+      "parent": 0,
+      "order": 6,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.Mesh": {
+          "mesh": "b0e37ca0-22a9-443a-a1ba-bc9b344098a8"
+        }
+      }
+    },
+    {
+      "name": "TestCutoffDefaultMesh",
+      "uuid": "69d99da3-a5ba-4a38-9ef7-40c9d0d9c9fc",
+      "parent": 0,
+      "order": 7,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.Mesh": {
+          "mesh": "b75974f9-03ed-4088-8f41-c10b2fe25195"
+        }
+      }
+    },
+    {
+      "name": "TestOpaqueMesh",
+      "uuid": "0d803343-9d04-4aa9-abaa-6fd6624b85e3",
+      "parent": 0,
+      "order": 8,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.Mesh": {
+          "mesh": "623338ba-0079-4aa1-b9e8-42128d396d69"
+        }
+      }
+    },
+    {
+      "name": "AntiqueCamera",
+      "uuid": "6174fd42-4506-4716-959e-2fac4e771d7a",
+      "parent": -1,
+      "order": 1,
+      "components": {
+        "nox.Transform": {
+          "position": [5.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "name": "camera_uv",
+      "uuid": "ce0cbcf7-137f-414f-b552-5104c07dafd6",
+      "parent": 10,
+      "order": 0,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.Mesh": {
+          "mesh": "100e5b02-3615-496b-a4a9-df9dadd7629b"
+        }
+      }
+    },
+    {
+      "name": "tripod_uv",
+      "uuid": "bc57d0c3-6848-4e79-8b52-00ac3269690a",
+      "parent": 10,
+      "order": 1,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.Mesh": {
+          "mesh": "8bbe0a98-c61b-4511-9312-7e3504404bb1"
+        }
+      }
+    },
+    {
+      "name": "DamagedHelmet",
+      "uuid": "466fdd02-2182-4671-8688-beea72dc2e10",
+      "parent": -1,
+      "order": 2,
+      "components": {
+        "nox.Transform": {
+          "position": [-5.261762, 0.71571517, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.Mesh": {
+          "mesh": "b90681c3-0a0c-4465-b17a-feb3c54fa218"
+        }
+      }
+    },
+    {
+      "name": "directional light",
+      "uuid": "0d4f9777-812e-4f87-bd2f-f71cc7e85d6a",
+      "parent": -1,
+      "order": 3,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [-75.022995, 13.329691, -40.755928],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.DirectionalLight": {
+          "color": "FFFFFFFF",
+          "intensity": 1.0
+        }
+      }
+    },
+    {
+      "name": "camera",
+      "uuid": "8d415c3e-dd62-44bc-bd52-a0c62497fcf9",
+      "parent": -1,
+      "order": 4,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 2.1200128, 6.220057],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.Camera": {
+          "fovYDegrees": 60.0,
+          "nearPlane": 0.1,
+          "farPlane": 1000.0,
+          "primary": true
+        }
+      }
+    }
+  ]
 }

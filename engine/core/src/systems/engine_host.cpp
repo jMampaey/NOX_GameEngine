@@ -145,7 +145,7 @@ void EngineHost::FlushAssets() {
     // Before BeginFrame: destroying old handles while command recording is in
     // progress hangs the device. Materials before textures: a loaded material
     // requests the texture it uses, which then loads in the same frame.
-    meshes.FlushPending(m_renderer);
+    meshes.FlushPending(m_renderer, &materials);
     materials.FlushPending(&textures);
     textures.FlushPending(m_renderer);
 }
