@@ -50,14 +50,20 @@ bool CookMesh(const char* src, const AssetID id, const char* dst) {
     }
 
     NoxMeshHeader header{};
-    header.magic       = NOX_MESH_MAGIC;
-    header.version     = NOX_MESH_VERSION;
-    header.vertexCount = vertexCount;
-    header.indexCount  = indexCount;
-    header.id          = id;
+    header.magic        = NOX_MESH_MAGIC;
+    header.version      = NOX_MESH_VERSION;
+    header.vertexCount  = vertexCount;
+    header.indexCount   = indexCount;
+    header.id           = id;
+    header.submeshCount = 1;
+
+    // An OBJ is one submesh covering everything, with no default material:
+    // it draws with the entity's nox.Material, as it always has
+    const NoxSubmesh submesh{0, indexCount, INVALID_ASSET};
 
     bool ok = true;
     ok = ok && (fwrite(&header,         sizeof(header),   1,           f) == 1);
+    ok = ok && (fwrite(&submesh,        sizeof(submesh),  1,           f) == 1);
     ok = ok && (fwrite(vertices.data(), sizeof(Vertex),   vertexCount, f) == vertexCount);
     ok = ok && (fwrite(indices.data(),  sizeof(uint32_t), indexCount,  f) == indexCount);
     ok = (fclose(f) == 0) && ok;

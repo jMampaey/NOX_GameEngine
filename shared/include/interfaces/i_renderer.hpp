@@ -11,6 +11,13 @@
 /// @file
 /// Renderer module interface (engine.renderer, Direct3D 12).
 
+/// A part of a mesh's index buffer, for IRenderer::DrawMesh(): one submesh.
+/// An indexCount of 0 (the default) draws the whole mesh.
+struct MeshRange {
+    uint32_t firstIndex = 0; ///< First index to draw.
+    uint32_t indexCount = 0; ///< Number of indices; 0 = every index of the mesh.
+};
+
 /// The Direct3D 12 renderer.
 ///
 /// Implemented by engine.renderer. D3D12 types never cross this interface;
@@ -285,11 +292,15 @@ struct IRenderer : IModule {
     ///
     /// Scene phase only: after an overlay call in the same view the mesh is
     /// dropped, with one warning per frame (see the call-sequence contract).
+    /// Frustum culling uses the whole mesh's bounds, whatever @p range is.
     /// @param mesh        Mesh to draw.
     /// @param worldMatrix World transform (row-major).
     /// @param material    Surface appearance; defaults to the white fallback texture, no tint.
+    /// @param range       The indices to draw (one submesh); the default draws the
+    ///                    whole mesh. A range reaching past the mesh's last index
+    ///                    draws nothing.
     virtual void DrawMesh(MeshHandle mesh, const mat4& worldMatrix,
-                          const Material& material = {}) = 0;
+                          const Material& material = {}, MeshRange range = {}) = 0;
 
     /// Draws an outline around a group of meshes, e.g. the selected entity and its children.
     ///

@@ -26,6 +26,7 @@ struct RecordingRenderer : IRenderer {
         MeshHandle mesh;
         mat4       world;
         Material   material;
+        MeshRange  range; // {0, 0}: the whole mesh
     };
 
     // One DrawDebugText call. The text is copied, as the real renderer does
@@ -97,8 +98,9 @@ struct RecordingRenderer : IRenderer {
     void DestroyTexture(const TextureHandle handle) override { if (handle != INVALID_TEXTURE) ++textureDestroys; }
 
     // ── Drawing ────────────────────────────────────────────────────────────
-    void DrawMesh(const MeshHandle mesh, const mat4& world, const Material& material) override {
-        draws.push_back({mesh, world, material});
+    void DrawMesh(const MeshHandle mesh, const mat4& world, const Material& material = {},
+                  const MeshRange range = {}) override {
+        draws.push_back({mesh, world, material, range});
     }
     void DrawDebugLines(const vec3*, uint32_t, const vec3&, bool) override {}
     void DrawDebugText(const vec3& anchor, const char* text, const vec3& color, const bool depthTest) override {

@@ -1603,7 +1603,8 @@ void D3D12Renderer::SetViewMode(const ViewMode mode) {
     m_frameConstantsAddress = 0;
 }
 
-void D3D12Renderer::DrawMesh(MeshHandle mesh, const mat4& worldMatrix, const Material& material) {
+void D3D12Renderer::DrawMesh(MeshHandle mesh, const mat4& worldMatrix, const Material& material,
+                             const MeshRange range) {
     if (mesh == INVALID_MESH || mesh >= MAX_MESHES || !m_meshes[mesh].alive || m_meshes[mesh].pendingDestroy) return;
     if (!m_rootSignature || !m_meshPSO || !m_currentList) return; // outside BeginView/EndView
 
@@ -1619,6 +1620,12 @@ void D3D12Renderer::DrawMesh(MeshHandle mesh, const mat4& worldMatrix, const Mat
     }
 
     const GPUMesh& gm = m_meshes[mesh];
+
+    // The submesh to draw (glTF import step 3): the whole mesh by default; a
+    // range past the last index draws nothing (checked without overflow)
+    const uint32_t firstIndex = range.indexCount == 0 ? 0 : range.firstIndex;
+    const uint32_t indexCount = range.indexCount == 0 ? gm.indexCount : range.indexCount;
+    if (firstIndex > gm.indexCount || indexCount > gm.indexCount - firstIndex) return;
 
     // Frustum culling: outside the camera, nothing is written or recorded
     if (!m_culler.ShouldDraw(gm.boundsMin, gm.boundsMax, worldMatrix)) return;
@@ -1646,7 +1653,7 @@ void D3D12Renderer::DrawMesh(MeshHandle mesh, const mat4& worldMatrix, const Mat
     m_currentList->IASetVertexBuffers(0, 1, &gm.vbv);
     m_currentList->IASetIndexBuffer(&gm.ibv);
 
-    m_currentList->DrawIndexedInstanced(gm.indexCount, 1, 0, 0, 0);
+    m_currentList->DrawIndexedInstanced(indexCount, 1, firstIndex, 0, 0);
 }
 
 // ── Selection outline ──────────────────────────────────────────────────────

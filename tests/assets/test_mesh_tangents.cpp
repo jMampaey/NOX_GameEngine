@@ -16,7 +16,7 @@
 
 // ── Mesh tangent tests (PBR step 2) ────────────────────────────────────────
 // MeshTangents::Generate on hand-built meshes (frame, handedness, seam
-// splitting, fallbacks, bad input), then the cook -> .noxmesh v4 -> loader
+// splitting, fallbacks, bad input), then the cook -> .noxmesh v5 -> loader
 // path.
 
 namespace fs = std::filesystem;
@@ -66,16 +66,23 @@ bool WriteText(const std::string& path, const char* text) {
     return ok;
 }
 
-// Reads a cooked mesh's header and vertices; false if the file can't be read
-bool ReadCookedMesh(const std::string& path, NoxMeshHeader& header, std::vector<Vertex>& vertices) {
+// Reads a cooked mesh's header, submesh table and vertices; false if the file can't be read
+bool ReadCookedMesh(const std::string& path, NoxMeshHeader& header, std::vector<Vertex>& vertices,
+                    std::vector<NoxSubmesh>* submeshes = nullptr) {
     FILE* f = nullptr;
     if (fopen_s(&f, path.c_str(), "rb") != 0 || !f) return false;
     bool ok = fread(&header, sizeof(header), 1, f) == 1;
+    std::vector<NoxSubmesh> table;
+    if (ok) {
+        table.resize(header.submeshCount);
+        ok = table.empty() || fread(table.data(), sizeof(NoxSubmesh), table.size(), f) == table.size();
+    }
     if (ok) {
         vertices.resize(header.vertexCount);
         ok = fread(vertices.data(), sizeof(Vertex), vertices.size(), f) == vertices.size();
     }
     fclose(f);
+    if (ok && submeshes) *submeshes = std::move(table);
     return ok;
 }
 
@@ -241,14 +248,19 @@ TEST_SUITE("Mesh tangents - cook and load") {
         const AssetID id = AssetID::Generate();
         REQUIRE(CookMesh((dir / "quad.obj").c_str(), id, (dir / "quad.noxmesh").c_str()));
 
-        NoxMeshHeader       header{};
-        std::vector<Vertex> vertices;
-        REQUIRE(ReadCookedMesh(dir / "quad.noxmesh", header, vertices));
+        NoxMeshHeader           header{};
+        std::vector<Vertex>     vertices;
+        std::vector<NoxSubmesh> submeshes;
+        REQUIRE(ReadCookedMesh(dir / "quad.noxmesh", header, vertices, &submeshes));
 
         CHECK(header.version == NOX_MESH_VERSION);
         CHECK(header.vertexCount == 4);
         CHECK(header.indexCount == 6);
-        CHECK(fs::file_size(dir / "quad.noxmesh") == sizeof(NoxMeshHeader) + 4 * 52 + 6 * sizeof(uint32_t));
+        REQUIRE(submeshes.size() == 1);
+        CHECK(submeshes[0].firstIndex == 0);
+        CHECK(submeshes[0].indexCount == 6);
+        CHECK(fs::file_size(dir / "quad.noxmesh") ==
+              sizeof(NoxMeshHeader) + sizeof(NoxSubmesh) + 4 * 52 + 6 * sizeof(uint32_t));
         CheckValidFrames(vertices);
         for (const Vertex& v : vertices) CHECK(v.tangent[0] == doctest::Approx(1.f));
 

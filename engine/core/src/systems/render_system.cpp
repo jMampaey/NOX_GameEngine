@@ -105,6 +105,13 @@ namespace RenderSystem {
                                    ? 0
                                    : scene->GetAllEntities(entities.data(), static_cast<uint32_t>(entities.size()));
 
+        // Resolve returns the white fallback for no, unloaded or deleted materials
+        auto resolve = [&](const AssetID& id, const uint32_t tintOverride) {
+            Material material = materials ? materials->Resolve(id, textures) : Material{};
+            material.tint     = Math::CombineTint(material.tint, tintOverride);
+            return material;
+        };
+
         for (uint32_t i = 0; i < count; ++i) {
             const EntityID entity = entities[i];
 
@@ -118,13 +125,27 @@ namespace RenderSystem {
             uint32_t tintOverride = 0xFFFFFFFF;
             scene->GetMaterial(entity, &materialId, &tintOverride);
 
-            // Resolve returns the white fallback for no, unloaded or deleted materials
-            Material material = materials ? materials->Resolve(materialId, textures) : Material{};
-            material.tint     = Math::CombineTint(material.tint, tintOverride);
-
             mat4 world;
             scene->GetWorldTransform(entity, &world);
-            renderer->DrawMesh(mesh, world, material);
+
+            // One draw per submesh (glTF import, D3). The entity's own material
+            // overrides every submesh; without one, each submesh is drawn with
+            // its default material. The tint override applies either way
+            uint32_t          submeshCount = 0;
+            const NoxSubmesh* submeshes    = meshes->GetSubmeshes(meshId, &submeshCount);
+            if (!submeshes || submeshCount == 0) {
+                renderer->DrawMesh(mesh, world, resolve(materialId, tintOverride)); // no table: the whole mesh
+                continue;
+            }
+
+            const bool     overridden = materialId.IsValid();
+            const Material entityMaterial = overridden ? resolve(materialId, tintOverride) : Material{};
+            for (uint32_t s = 0; s < submeshCount; ++s) {
+                const NoxSubmesh& submesh = submeshes[s];
+                const MeshRange   range{submesh.firstIndex, submesh.indexCount};
+                renderer->DrawMesh(mesh, world, overridden ? entityMaterial : resolve(submesh.defaultMaterial, tintOverride),
+                                   range);
+            }
         }
     }
 

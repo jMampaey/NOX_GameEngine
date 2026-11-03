@@ -116,7 +116,7 @@ bool WriteTextureMeta(const std::string& metaPath, const AssetID id, const Textu
 
 TEST_SUITE("Cooked asset headers") {
 
-    TEST_CASE("CookMesh writes a v4 header carrying the AssetID") {
+    TEST_CASE("CookMesh writes a v5 header carrying the AssetID and one whole-mesh submesh") {
         ScratchDir dir("cooked_mesh_header");
         REQUIRE(WriteText(dir / "tri.obj", k_triangleObj));
 
@@ -126,9 +126,15 @@ TEST_SUITE("Cooked asset headers") {
         NoxMeshHeader header;
         REQUIRE(ReadHeader(dir / "tri.noxmesh", &header));
         CHECK(header.magic == NOX_MESH_MAGIC);
-        CHECK(header.version == 4);
+        CHECK(header.version == 5);
         CHECK(header.id == id);
         CHECK(header.vertexCount == 3);
+        CHECK(header.submeshCount == 1);
+        CHECK(header.reserved == 0);
+
+        // Header, one submesh, then the vertices and indices, tightly packed
+        CHECK(fs::file_size(dir / "tri.noxmesh") ==
+              sizeof(NoxMeshHeader) + sizeof(NoxSubmesh) + 3 * sizeof(Vertex) + 3 * sizeof(uint32_t));
     }
 
     TEST_CASE("CookTexture writes a v4 header carrying the AssetID, colour space and mip count") {
@@ -202,7 +208,7 @@ TEST_SUITE("Loaders check the AssetID") {
         REQUIRE(WriteFile(dir / "old.noxmesh", meshFile, sizeof(meshFile)));
         CHECK(MeshLoader::Load((dir / "old.noxmesh").c_str(), &r) == INVALID_MESH);
 
-        // v3 .noxmesh: today's 32-byte header, 36-byte vertices (no tangent).
+        // v3 .noxmesh: a 32-byte header, 36-byte vertices (no tangent).
         // Only the version rejects it, so the scanner re-cooks it
         NoxMeshHeader v3Mesh{};
         v3Mesh.magic       = NOX_MESH_MAGIC;
@@ -213,6 +219,15 @@ TEST_SUITE("Loaders check the AssetID") {
         memcpy(v3MeshFile, &v3Mesh, sizeof(v3Mesh));
         REQUIRE(WriteFile(dir / "v3.noxmesh", v3MeshFile, sizeof(v3MeshFile)));
         CHECK(MeshLoader::Load((dir / "v3.noxmesh").c_str(), &r) == INVALID_MESH);
+
+        // v4 .noxmesh: the 32-byte header straight before the 52-byte
+        // vertices (no submesh table). Only the version rejects it
+        struct { uint32_t magic, version, vertexCount, indexCount; AssetID id; } v4Mesh = {NOX_MESH_MAGIC, 4, 3, 3, {}};
+        static_assert(sizeof(v4Mesh) == 32);
+        uint8_t v4MeshFile[sizeof(v4Mesh) + 3 * sizeof(Vertex) + 3 * sizeof(uint32_t)] = {};
+        memcpy(v4MeshFile, &v4Mesh, sizeof(v4Mesh));
+        REQUIRE(WriteFile(dir / "v4.noxmesh", v4MeshFile, sizeof(v4MeshFile)));
+        CHECK(MeshLoader::Load((dir / "v4.noxmesh").c_str(), &r) == INVALID_MESH);
 
         // v1 .noxtex: the old 16-byte header followed by one pixel
         struct { uint32_t magic, version, width, height; } oldTex = {NOX_TEX_MAGIC, 1, 1, 1};
@@ -408,6 +423,11 @@ TEST_SUITE("UUID-based cooking") {
             CAPTURE(image);
             CHECK(AssetTypeFromSourcePath(image, &type));
             CHECK(type == AssetType::Texture);
+        }
+        for (const char* model : {"a.gltf", "a.GLB"}) {
+            CAPTURE(model);
+            CHECK(AssetTypeFromSourcePath(model, &type));
+            CHECK(type == AssetType::Model);
         }
         CHECK_FALSE(AssetTypeFromSourcePath("a.fbx", &type));
         CHECK_FALSE(AssetTypeFromSourcePath("a.obj.meta", &type));
