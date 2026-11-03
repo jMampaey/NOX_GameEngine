@@ -79,10 +79,17 @@ constexpr AssetID INVALID_ASSET = {};
 static_assert(sizeof(AssetID) == 16, "AssetID must stay a 16-byte POD");
 
 /// Kind of asset.
+///
+/// New values go at the end: the numbers appear in event payloads.
 enum class AssetType : uint32_t {
     Mesh,     ///< Cooked to .noxmesh.
     Texture,  ///< Cooked to .noxtex.
     Material, ///< .noxmat source, cooked to .noxmtl.
+    /// A model file (.gltf / .glb) as a whole: a container for the assets
+    /// inside it (its meshes; later skeletons and clips), which are listed in
+    /// its .meta as sub-assets with their own IDs. Has no cooked file of its
+    /// own and is never loaded at runtime.
+    Model,
 };
 
 /// Builds the cooked file path for an asset: `<cookedRoot>/<uuid>.noxmesh`, `.noxtex` or `.noxmtl`.
@@ -95,5 +102,6 @@ enum class AssetType : uint32_t {
 /// @param id        The asset.
 /// @param type      The asset's type, which picks the extension.
 /// @return False (and an empty string when @p size > 0) for a null root, an
-///         invalid ID, an unknown type, or a buffer that is too small.
+///         invalid ID, a type without a cooked file (AssetType::Model), an
+///         unknown type, or a buffer that is too small.
 bool MakeCookedPath(char* out, uint32_t size, const char* cookedRoot, AssetID id, AssetType type);

@@ -379,6 +379,11 @@ bool CookByType(const AssetType type, const char* src, const AssetID id, const c
         case AssetType::Mesh:     return CookMesh(src, id, dst);
         case AssetType::Texture:  return CookTexture(src, id, dst); // import settings from <src>.meta
         case AssetType::Material: return CookMaterial(src, id, dst);
+        case AssetType::Model:
+            // A model has no single cooked file; its meshes are cooked
+            // together from the model (glTF import step 4)
+            Log::Error("[cooker] '{}': model cooking arrives with glTF import step 4", src ? src : "");
+            return false;
     }
     Log::Error("[cooker] '{}': unknown asset type {}", src ? src : "", static_cast<uint32_t>(type));
     return false;
@@ -415,6 +420,10 @@ bool AssetTypeFromSourcePath(const char* sourcePath, AssetType* out) {
         *out = AssetType::Material;
         return true;
     }
+    if (EndsWithI(sourcePath, ".gltf") || EndsWithI(sourcePath, ".glb")) {
+        *out = AssetType::Model;
+        return true;
+    }
     return false;
 }
 
@@ -423,7 +432,7 @@ bool ResolveSourceMeta(const char* src, AssetMeta* out) {
 
     AssetType sourceType;
     if (!AssetTypeFromSourcePath(src, &sourceType)) {
-        Log::Error("[cooker] '{}': unsupported source type (.obj .png .jpg .jpeg .tga .noxmat)", src);
+        Log::Error("[cooker] '{}': unsupported source type (.obj .png .jpg .jpeg .tga .noxmat .gltf .glb)", src);
         return false;
     }
 
@@ -470,6 +479,11 @@ bool CookSourceFile(const char* src, const char* cookedDir, AssetID* outId) {
 
     AssetMeta meta;
     if (!ResolveSourceMeta(src, &meta)) return false;
+
+    if (meta.type == AssetType::Model) {
+        Log::Error("[cooker] '{}': model cooking arrives with glTF import step 4", src);
+        return false;
+    }
 
     std::error_code error;
     std::filesystem::create_directories(cookedDir, error);
@@ -556,6 +570,12 @@ bool CookAll(const char* sourceRoot, const char* cookedDir, CookAllResult* outRe
     }
 
     for (const Source& source : toCook) {
+        // Models aren't cooked yet (glTF import step 4). Skipped, not failed,
+        // so a project with a .glb in it still passes CI's --all cook
+        if (source.meta.type == AssetType::Model) {
+            Log::Info("[cooker] '{}': model skipped - model cooking arrives with glTF import step 4", *source.path);
+            continue;
+        }
         char dst[1024];
         const bool ok = MakeCookedPath(dst, sizeof(dst), cookedDir, source.meta.id, source.meta.type) &&
                         CookByType(source.meta.type, source.path->c_str(), source.meta.id, dst);

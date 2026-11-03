@@ -28,6 +28,20 @@
 /// }
 /// @endcode
 ///
+/// A model's meta (.gltf / .glb, AssetType::Model) also lists the assets
+/// inside the file, each with its own UUID:
+/// @code{.json}
+/// {
+///   "uuid": "...",
+///   "type": "model",
+///   "subAssets": [ { "key": "mesh:Crate", "uuid": "...", "type": "mesh" } ],
+///   "metaVersion": 1
+/// }
+/// @endcode
+/// That list is read and written by the cooker's model_meta.hpp (it needs
+/// std::vector, which this header must not expose). ReadMeta ignores it;
+/// WriteMeta on a model keeps the list already in the file.
+///
 /// **Import settings** (textures only, all optional when reading):
 /// - `"usage"` (`"color"` | `"data"` | `"normal"`, default `"color"`): what
 ///   the pixels are. **color** (albedo, emissive, UI art) is sRGB-encoded:
@@ -136,6 +150,8 @@ bool MakeMetaPath(char* out, uint32_t size, const char* sourcePath);
 MetaReadResult ReadMeta(const char* metaPath, AssetMeta* out);
 
 /// Writes a .meta file atomically (temp file, then replace).
+///
+/// For a model, the "subAssets" list already in the file is kept.
 /// @param metaPath Path to the .meta file.
 /// @param meta     Contents to write; an invalid ID, unknown type or unknown usage is refused.
 /// @return False on any failure; the previous file, if any, is then left as it was.

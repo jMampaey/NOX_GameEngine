@@ -1,4 +1,5 @@
 #include "asset_database.hpp"
+#include "model_meta.hpp"
 #include "log.hpp"
 
 #include <cstring>
@@ -90,10 +91,21 @@ const AssetRecord* AssetDatabase::FindBySourcePath(const char* relativePath) con
 }
 
 std::string AssetDatabase::DisplayName(const AssetRecord& record) {
-    const std::string& path  = record.sourcePath;
-    const size_t       slash = path.find_last_of('/');
-    const size_t       start = slash == std::string::npos ? 0 : slash + 1;
-    const size_t       dot   = path.find_last_of('.');
-    const size_t       end   = (dot == std::string::npos || dot < start) ? path.size() : dot;
-    return path.substr(start, end - start);
+    // A sub-asset: "<model> / <name>", e.g. "crate / Lid" ("crate / mesh 1"
+    // for an unnamed mesh), so meshes from different models can be told apart
+    std::string file = record.sourcePath;
+    std::string key;
+    const bool  sub = SplitSubAssetPath(record.sourcePath, &file, &key);
+
+    const size_t slash = file.find_last_of('/');
+    const size_t start = slash == std::string::npos ? 0 : slash + 1;
+    const size_t dot   = file.find_last_of('.');
+    const size_t end   = (dot == std::string::npos || dot < start) ? file.size() : dot;
+    std::string  name  = file.substr(start, end - start);
+    if (!sub) return name;
+
+    std::string part = key;
+    if (part.rfind("mesh:", 0) == 0) part = part.substr(5);
+    else if (part.rfind("mesh#", 0) == 0) part = "mesh " + part.substr(5);
+    return name + " / " + part;
 }

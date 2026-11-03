@@ -1,5 +1,7 @@
 #include "asset_scanner.hpp"
 #include "cooker.hpp"
+#include "gltf_parser.hpp"
+#include "model_meta.hpp"
 #include "nox_mesh.hpp"
 #include "nox_tex.hpp"
 #include "nox_mat.hpp"
@@ -62,12 +64,29 @@ namespace {
         return ok;
     }
 
+    // True when `a` was written after `b` (false if either can't be read)
+    bool IsNewer(const std::string& a, const std::string& b) {
+        std::error_code error;
+        const auto aTime = fs::last_write_time(a, error);
+        if (error) return false;
+        const auto bTime = fs::last_write_time(b, error);
+        return !error && aTime > bTime;
+    }
+
     // A source found in this scan
     struct Found {
         std::string relative;
         AssetType   type     = AssetType::Mesh;
         AssetID     id;
         uint64_t    creation = 0;
+    };
+
+    // One asset this scan saw: a source, or a sub-asset of a model
+    struct Entry {
+        AssetID     id;
+        AssetType   type = AssetType::Mesh;
+        std::string path; // table path ("<file>|<key>" for a sub-asset)
+        bool        cook = false;
     };
 }
 
@@ -100,6 +119,10 @@ std::string AssetScanner::CookedPath(const AssetID id, const AssetType type) con
 }
 
 bool AssetScanner::NeedsCook(const std::string& relativeSource, const AssetID id, const AssetType type) const {
+    // A model has no cooked file of its own; its sub-assets are cooked by the
+    // model cook (glTF import step 4) and report false until then
+    if (type == AssetType::Model) return false;
+
     const std::string cooked = CookedPath(id, type);
     if (cooked.empty()) return true;
 
@@ -121,6 +144,7 @@ bool AssetScanner::NeedsCook(const std::string& relativeSource, const AssetID id
         case AssetType::Mesh:     return magic != NOX_MESH_MAGIC || version != NOX_MESH_VERSION;
         case AssetType::Texture:  return magic != NOX_TEX_MAGIC  || version != NOX_TEX_VERSION;
         case AssetType::Material: return magic != NOX_MAT_MAGIC  || version != NOX_MAT_VERSION;
+        case AssetType::Model:    return false; // handled above
     }
     return true; // unknown type: cook, and let the cook report it
 }
@@ -202,7 +226,8 @@ AssetScanResult AssetScanner::Scan(AssetTable& table) const {
     // file name and type — but only when exactly one of each exists, so the
     // guess is never ambiguous. The .meta is moved next to the source and the
     // asset keeps its UUID: a normal Moved change, no new cooked file, no
-    // orphan left behind.
+    // orphan left behind. A model's sub-assets move with it, because they are
+    // listed in the .meta that moves.
     struct NewOrphan {
         std::string metaRelative;
         AssetMeta   meta;
@@ -305,7 +330,22 @@ AssetScanResult AssetScanner::Scan(AssetTable& table) const {
         if (ReadMeta(loserMeta.c_str(), &renewed) != MetaReadResult::Ok) renewed = AssetMeta{};
         renewed.id   = AssetID::Generate();
         renewed.type = found[loser].type;
-        if (!WriteMeta(loserMeta.c_str(), renewed)) {
+
+        bool written;
+        if (renewed.type == AssetType::Model) {
+            // A copied model is a new model: every mesh in it gets a new
+            // identity too, or the two files would fight over the same meshes
+            std::vector<SubAssetEntry> subAssets;
+            if (ReadSubAssets(loserMeta.c_str(), &subAssets) == SubAssetReadResult::Ok) {
+                for (SubAssetEntry& entry : subAssets) entry.id = AssetID::Generate();
+                written = WriteModelMeta(loserMeta.c_str(), renewed, subAssets);
+            } else {
+                written = WriteModelMetaKeepingSubAssets(loserMeta.c_str(), renewed); // no list: imported next
+            }
+        } else {
+            written = WriteMeta(loserMeta.c_str(), renewed);
+        }
+        if (!written) {
             warn("'" + found[loser].relative + "' duplicates the UUID of '" + found[winner].relative +
                  "' and its .meta could not be rewritten - asset skipped");
             continue;
@@ -315,37 +355,95 @@ AssetScanResult AssetScanner::Scan(AssetTable& table) const {
              IdText(oldId) + ") - the newer copy got a new UUID " + IdText(renewed.id));
         kept.push_back(loser);
     }
+    std::sort(kept.begin(), kept.end()); // back to path order
+
+    // ── 2b. Everything this scan saw, models expanded into their sub-assets ──
+    std::vector<Entry> entries;
+    entries.reserve(kept.size());
+    for (const size_t k : kept) {
+        const Found& f = found[k];
+        if (f.type != AssetType::Model) {
+            entries.push_back({f.id, f.type, f.relative, NeedsCook(f.relative, f.id, f.type)});
+            continue;
+        }
+
+        const std::string source   = SourcePath(f.relative);
+        const std::string metaPath = source + kMetaExtension;
+
+        std::vector<SubAssetEntry> subAssets;
+        std::string                listError;
+        const SubAssetReadResult   read = ReadSubAssets(metaPath.c_str(), &subAssets, &listError);
+        if (read == SubAssetReadResult::Malformed || read == SubAssetReadResult::NotFound) {
+            warn("'" + f.relative + ".meta': \"subAssets\" " +
+                 (listError.empty() ? std::string("can't be read") : listError) +
+                 " - model skipped until it is fixed");
+            brokenMetas.push_back(f.relative);
+            continue;
+        }
+
+        // Re-read the file when it was never imported or has changed since
+        if (read == SubAssetReadResult::Absent || IsNewer(source, metaPath)) {
+            ImportedScene scene;
+            std::string   parseError;
+            if (ParseGltfFile(source.c_str(), &scene, &parseError)) {
+                std::vector<std::string> keys;
+                for (const ImportedMesh& mesh : scene.meshes)
+                    if (!mesh.primitives.empty()) keys.push_back(mesh.key);
+
+                std::vector<SubAssetEntry> synced = SyncSubAssets(subAssets, keys, AssetType::Mesh);
+                AssetMeta                  container;
+                container.id   = f.id;
+                container.type = AssetType::Model;
+                if (WriteModelMeta(metaPath.c_str(), container, synced)) subAssets = std::move(synced);
+                else warn("could not update '" + f.relative + ".meta' - its meshes are unchanged");
+            } else {
+                warn("cannot read '" + f.relative + "': " + parseError + " - its meshes are unchanged");
+            }
+        }
+
+        entries.push_back({f.id, AssetType::Model, f.relative, false});
+        for (const SubAssetEntry& entry : subAssets)
+            entries.push_back({entry.id, entry.type, MakeSubAssetPath(f.relative, entry.key), false});
+    }
 
     // ── 3. Compare with the table ──────────────────────────────────────────
     AssetTable next;
-    next.reserve(kept.size() + table.size());
-    std::sort(kept.begin(), kept.end()); // back to path order
+    next.reserve(entries.size() + table.size());
 
-    for (const size_t k : kept) {
-        const Found&       f     = found[k];
-        const AssetRecord* known = FindRecord(table, f.id);
-        const bool         cook  = NeedsCook(f.relative, f.id, f.type);
+    for (const Entry& e : entries) {
+        // A sub-asset whose UUID another asset already uses this scan (a
+        // hand-copied .meta): the first one wins, the other is skipped
+        if (FindRecord(next, e.id)) {
+            warn("'" + e.path + "' has the same UUID as '" + FindRecord(next, e.id)->sourcePath + "' (" +
+                 IdText(e.id) + ") - skipped; delete the model's .meta to give its meshes new UUIDs");
+            continue;
+        }
+
+        const AssetRecord* known = FindRecord(table, e.id);
 
         AssetChange change;
-        change.id         = f.id;
-        change.type       = f.type;
-        change.sourcePath = f.relative;
-        change.needsCook  = cook;
+        change.id         = e.id;
+        change.type       = e.type;
+        change.sourcePath = e.path;
+        change.needsCook  = e.cook;
 
         if (!known) {
             change.kind = AssetChangeKind::Added;
             result.changes.push_back(change);
-        } else if (known->sourcePath != f.relative) {
+        } else if (known->sourcePath != e.path) {
             change.kind         = AssetChangeKind::Moved;
             change.previousPath = known->sourcePath;
             result.changes.push_back(change);
-        } else if (cook || known->type != f.type) {
+        } else if (e.cook || known->type != e.type) {
+            // A type change means a different cooked file; models and
+            // sub-assets aren't cooked by the scanner yet (step 4)
+            const bool cookable = e.type != AssetType::Model && !SplitSubAssetPath(e.path, nullptr, nullptr);
             change.kind      = AssetChangeKind::Modified;
-            change.needsCook = true;
+            change.needsCook = cookable;
             result.changes.push_back(change);
         }
 
-        next.push_back({f.id, f.type, f.relative});
+        next.push_back({e.id, e.type, e.path});
     }
 
     // ── 4. Removals ────────────────────────────────────────────────────────
@@ -353,8 +451,10 @@ AssetScanResult AssetScanner::Scan(AssetTable& table) const {
         if (FindRecord(next, record.id)) continue;
 
         // The source is still there but its meta is broken: keep the entry
-        // rather than reporting a removal the user didn't make
-        if (std::find(brokenMetas.begin(), brokenMetas.end(), record.sourcePath) != brokenMetas.end()) {
+        // (and a broken model's sub-assets) rather than reporting a removal
+        // the user didn't make
+        const std::string file = SourceFileOf(record.sourcePath);
+        if (std::find(brokenMetas.begin(), brokenMetas.end(), file) != brokenMetas.end()) {
             next.push_back(record);
             continue;
         }
@@ -383,6 +483,11 @@ AssetScanResult AssetScanner::Scan(AssetTable& table) const {
 
 bool AssetScanner::Cook(const AssetChange& change) const {
     if (change.kind == AssetChangeKind::Removed) return false;
+
+    if (change.type == AssetType::Model || SplitSubAssetPath(change.sourcePath, nullptr, nullptr)) {
+        Log::Error("[AssetScanner] '{}': model cooking arrives with glTF import step 4", change.sourcePath);
+        return false;
+    }
 
     const std::string cooked = CookedPath(change.id, change.type);
     if (cooked.empty()) {

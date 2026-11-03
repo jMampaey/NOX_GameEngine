@@ -94,11 +94,12 @@ bool MakeCookedPath(char* out, const uint32_t size, const char* cookedRoot, cons
 
     const char* extension = nullptr;
     switch (type) {
-        case AssetType::Mesh:    extension = ".noxmesh"; break;
+        case AssetType::Mesh:     extension = ".noxmesh"; break;
         case AssetType::Texture:  extension = ".noxtex";  break;
         case AssetType::Material: extension = ".noxmtl";  break;
+        case AssetType::Model:    break; // a container: its sub-assets have the cooked files
     }
-    if (!extension) return false; // out-of-range enum value
+    if (!extension) return false; // a model, or an out-of-range enum value
 
     char uuid[AssetID::kStringSize];
     id.ToString(uuid, sizeof(uuid));

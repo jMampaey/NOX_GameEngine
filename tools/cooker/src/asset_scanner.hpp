@@ -16,10 +16,10 @@
 //
 // Scan() compares the file system against the table from the previous scan
 // and returns a list of changes. It writes .meta files where the rules say so
-// (a missing meta, or the newer copy of a duplicated UUID) but it never cooks
-// and never publishes events — the caller decides what to do with the changes
-// (Cook() is provided for that). No threads, no sleeping: tests call Scan()
-// directly and deterministically.
+// (a missing meta, the newer copy of a duplicated UUID, a model's sub-asset
+// list) but it never cooks and never publishes events — the caller decides
+// what to do with the changes (Cook() is provided for that). No threads, no
+// sleeping: tests call Scan() directly and deterministically.
 //
 // Warnings are returned, never logged: a lasting problem such as an orphaned
 // .meta is found again on every scan, and logging it each time would flood the
@@ -27,8 +27,8 @@
 // watcher logs only warnings that weren't there on the previous poll.
 //
 // Rules, applied in this order within one scan:
-//   1. Every supported source (.obj .png .jpg .jpeg .tga) under the root is
-//      matched with "<source>.meta".
+//   1. Every supported source (.obj .png .jpg .jpeg .tga .noxmat .gltf .glb)
+//      under the root is matched with "<source>.meta".
 //        - no meta          → generate a UUID and write the meta
 //        - broken meta      → warning; the asset is skipped, and an entry the
 //                             table already had for that path is KEPT (never
@@ -44,11 +44,24 @@
 //      with the OLDEST creation time keeps the UUID, every other copy gets a
 //      new UUID written to its meta (Decision 8). Creation time, because
 //      Windows keeps the last-write time on copy but sets a new creation time.
+//      A model copy also gets new UUIDs for all of its sub-assets.
+//   2b. Models (glTF import, step 2): the file is re-read (ParseGltfFile) when
+//      its meta has no "subAssets" list yet or the file is newer than its
+//      meta, and the list is synced: known keys keep their UUIDs, new keys
+//      get new ones, vanished keys are dropped (SyncSubAssets). The meta is
+//      rewritten after every re-read — identical bytes when nothing changed,
+//      so no Git diff, but newer than the file, so the next poll doesn't
+//      read it again. A file that can't be parsed keeps the list it had
+//      (warning); a broken list is treated like a broken meta.
+//      The table holds the model itself (AssetType::Model, the file's path)
+//      and one record per sub-asset, whose path is "<file>|<key>"
+//      (MakeSubAssetPath, model_meta.hpp).
 //   3. Each remaining (UUID, path) is compared with the table:
 //        - UUID unknown                  → Added
 //        - UUID known at another path    → Moved (moves never need a re-cook:
 //                                          the cooked file name is the UUID)
 //        - UUID known at the same path   → Modified, only if it needs a cook
+//      Moving a model moves its sub-assets too: each gets its own Moved.
 //   4. Table entries whose UUID was not seen anywhere → Removed. Because moves
 //      are matched by UUID first, a move is never reported as remove + add.
 //   5. A .meta whose source file doesn't exist is reported as an orphan
@@ -57,6 +70,8 @@
 // A cook is needed when the cooked file "<cookedDir>/<uuid>.<ext>" is
 // missing, older than the source or its .meta, or written in an older format
 // version. needsCook is set on Added / Moved / Modified changes accordingly.
+// Models and their sub-assets are never marked for a cook yet: the model
+// cook arrives with glTF import step 4.
 //
 // Paths in the table and in changes are relative to the source root, with
 // forward slashes ("props/crate.obj").
@@ -67,7 +82,7 @@
 struct AssetRecord {
     AssetID     id;
     AssetType   type = AssetType::Mesh;
-    std::string sourcePath; // relative to the source root, '/' separators
+    std::string sourcePath; // relative to the source root, '/' separators; "<file>|<key>" for a sub-asset
 };
 
 using AssetTable = std::vector<AssetRecord>;
@@ -103,10 +118,11 @@ public:
     AssetScanResult Scan(AssetTable& table) const;
 
     // Cook the source of an Added / Moved / Modified change to its UUID-named
-    // cooked file. Returns false (logged) on failure.
+    // cooked file. Returns false (logged) on failure, and for models and
+    // sub-assets until the model cook exists (glTF import step 4).
     bool Cook(const AssetChange& change) const;
 
-    // "<cookedDir>/<uuid>.noxmesh|.noxtex"
+    // "<cookedDir>/<uuid>.noxmesh|.noxtex|.noxmtl"; empty for a model
     [[nodiscard]] std::string CookedPath(AssetID id, AssetType type) const;
 
     // Absolute-ish path of a table/change path: "<sourceRoot>/<relative>"
@@ -128,7 +144,8 @@ private:
 // AssetWatcher::RequestCleanOrphans, so the watcher stays the only writer).
 //   cookedFiles — files in the cooked folder with a cooked extension whose
 //                 name is not "<uuid>.<ext>" of an asset in the table (this
-//                 includes old path-named files like "cube.noxmesh")
+//                 includes old path-named files like "cube.noxmesh", and the
+//                 cooked meshes of sub-assets a re-export dropped)
 //   metaFiles   — "<x>.meta" under the source root whose source "<x>" is missing
 // Paths are full paths (root + relative, '/' separators), sorted.
 struct OrphanedFiles {

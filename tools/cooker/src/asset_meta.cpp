@@ -1,4 +1,5 @@
 #include "asset_meta.hpp"
+#include "model_meta.hpp"
 #include "log.hpp"
 #include "file_utils.hpp"
 
@@ -28,6 +29,7 @@ const char* AssetTypeName(const AssetType type) {
         case AssetType::Mesh:     return "mesh";
         case AssetType::Texture:  return "texture";
         case AssetType::Material: return "material";
+        case AssetType::Model:    return "model";
     }
     return nullptr;
 }
@@ -37,6 +39,7 @@ bool AssetTypeFromName(const char* name, AssetType* out) {
     if (strcmp(name, "mesh") == 0)     { *out = AssetType::Mesh;     return true; }
     if (strcmp(name, "texture") == 0)  { *out = AssetType::Texture;  return true; }
     if (strcmp(name, "material") == 0) { *out = AssetType::Material; return true; }
+    if (strcmp(name, "model") == 0)    { *out = AssetType::Model;    return true; }
     return false;
 }
 
@@ -120,7 +123,7 @@ MetaReadResult ReadMeta(const char* metaPath, AssetMeta* out) {
     const auto type = json.find("type");
     if (type == json.end() || !type->is_string()) return malformed("missing or non-string \"type\"");
     if (!AssetTypeFromName(type->get_ref<const std::string&>().c_str(), &meta.type))
-        return malformed("unknown \"type\" (expected \"mesh\", \"texture\" or \"material\")");
+        return malformed("unknown \"type\" (expected \"mesh\", \"texture\", \"material\" or \"model\")");
 
     // ── Import settings (optional) ─────────────────────────────────────────
     // Missing: the default. Present with the wrong JSON type or an unknown
@@ -156,6 +159,8 @@ MetaReadResult ReadMeta(const char* metaPath, AssetMeta* out) {
         meta.flipGreen = flipGreen;
     }
 
+    // A model's "subAssets" list is read by ReadSubAssets (model_meta.hpp)
+
     *out = meta;
     return MetaReadResult::Ok;
 }
@@ -167,6 +172,10 @@ bool WriteMeta(const char* metaPath, const AssetMeta& meta) {
 
     const char* typeName = AssetTypeName(meta.type);
     if (!typeName) return false;
+
+    // A model keeps the sub-assets its .meta already lists: only the
+    // container's fields change here. WriteModelMeta replaces the list
+    if (meta.type == AssetType::Model) return WriteModelMetaKeepingSubAssets(metaPath, meta);
 
     const char* usageName = TextureUsageName(meta.usage);
     if (meta.type == AssetType::Texture && !usageName) return false;

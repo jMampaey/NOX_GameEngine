@@ -43,5 +43,8 @@ void AssetReloader::MarkStale(const AssetID& id, const AssetType type) const {
             // its texture is requested when it reloads; one with unsaved edits is kept as it is
             if (m_materials && !(m_materialHold && m_materialHold(id))) m_materials->MarkStale(id);
             break;
+        case AssetType::Model:
+            // Nothing is loaded for the model itself; its meshes have their own events
+            break;
     }
 }
