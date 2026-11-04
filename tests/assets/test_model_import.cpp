@@ -237,7 +237,7 @@ TEST_SUITE("Model import - materials") {
         CHECK(keys[3] == "material#3");
     }
 
-    TEST_CASE("Base colour and emissive are sRGB-encoded; the rest maps directly") {
+    TEST_CASE("Base colour and emissive are sRGB-encoded and the rest maps directly") {
         ImportedMaterial m;
         m.baseColor              = {0.5f, 0.f, 1.f, 0.25f};
         m.metallic               = 0.75f;

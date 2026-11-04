@@ -307,7 +307,7 @@ TEST_SUITE("Model import settings") {
         CHECK(subs.size() == 1);
     }
 
-    TEST_CASE("A missing file means the defaults; a bad setting is refused, never overwritten") {
+    TEST_CASE("A missing file means the defaults, and a bad setting is refused, never overwritten") {
         ScratchTree         tree("settings_bad");
         const std::string   path = tree.File("m.gltf.meta").string();
         ModelImportSettings read;

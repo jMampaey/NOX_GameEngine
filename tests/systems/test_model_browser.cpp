@@ -67,7 +67,7 @@ namespace {
 
 TEST_SUITE("Content Browser - models") {
 
-    TEST_CASE("A model is one tile; its sub-assets aren't tiles until it is expanded") {
+    TEST_CASE("A model is one tile and its sub-assets aren't tiles until it is expanded") {
         Project p;
         CHECK(p.Names() == std::vector<std::string>{"barrel", "crate", "lamp"});
 
@@ -120,7 +120,7 @@ TEST_SUITE("Content Browser - models") {
         CHECK(p.model.MeshesOf("props/barrel.obj").empty());
     }
 
-    TEST_CASE("A sub-asset can't be renamed; deleting a model includes its sub-assets") {
+    TEST_CASE("A sub-asset can't be renamed, and deleting a model includes its sub-assets") {
         Project p;
         REQUIRE(p.model.SetExpanded("props/crate.glb", true));
         const BrowserItem lid = p.model.Items()[static_cast<size_t>(p.model.FindItem("props/crate.glb|mesh:Lid"))];
@@ -183,7 +183,7 @@ TEST_SUITE("Asset drag and drop - models") {
         CHECK(full.count == kMaxDraggedAssets - 2);
     }
 
-    TEST_CASE("The Scene view takes meshes and models with their meshes; nothing else does") {
+    TEST_CASE("The Scene view takes meshes and models with their meshes, nothing else") {
         AssetDragPayload mixed;
         AssetDragDrop::Add(mixed, DraggedKind::Mesh, Id(8), "barrel");
         AssetDragDrop::AddModel(mixed, Id(1), "crate", {Id(2), Id(3)}, {"Lid", "Body"});

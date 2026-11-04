@@ -154,6 +154,7 @@ TEST_SUITE("MeshLoader submeshes") {
         const std::string path = dir.root + "/lies.noxmesh";
         FILE* f = nullptr;
         REQUIRE(fopen_s(&f, path.c_str(), "wb") == 0);
+        if (!f) return; // REQUIRE already failed; spelled out for /analyze (C6387)
         fwrite(&header, sizeof(header), 1, f);
         fclose(f);
         CHECK(MeshLoader::Load(path.c_str(), &r) == INVALID_MESH);
@@ -166,6 +167,7 @@ TEST_SUITE("MeshLoader submeshes") {
         const std::string     mesh = dir.root + "/tri.noxmesh";
         FILE* f = nullptr;
         REQUIRE(fopen_s(&f, obj.c_str(), "w") == 0);
+        if (!f) return; // REQUIRE already failed; spelled out for /analyze (C6387)
         fputs("v 0 0 0\nv 1 0 0\nv 0 1 0\nvn 0 0 1\nf 1//1 2//1 3//1\n", f);
         fclose(f);
 
