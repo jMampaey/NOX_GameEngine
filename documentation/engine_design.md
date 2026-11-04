@@ -580,7 +580,7 @@ with a warning. Collider sizes come from the component, not the entity's scale.
 | **Assets** | Flat asset list, Recook All, Clean Orphaned Files, watcher warnings |
 | **Materials** | Edit material assets: every PBR parameter in groups, five texture slots, Save, Revert ([Material editing](#material-editing)) |
 | **Console** | Log output by level |
-| **Performance** | CPU and GPU frame times, GPU time per pass, frustum-culling counts and the culling switch |
+| **Performance** | CPU and GPU frame times, GPU time per pass, the depth prepass and culling switches (not saved), frustum-culling counts |
 
 The editor's `main.cpp` is "host + UI": module lifetime comes from `EngineHost`, and
 everything else is panels and editor systems. Editor logic that can be tested without
@@ -1083,8 +1083,10 @@ BeginFrame
     SetCamera          before any draw
     SetLighting        before any DrawMesh (RenderSystem::Draw does both)
     SetViewMode        optional: debug view modes
-    DrawMesh ...       scene phase: linear colour into the view's HDR target
-    -- tonemap --      at the first overlay, or at EndView
+    DrawMesh ...       scene phase: queued (culled, constants written)
+    -- scene --        at the first overlay, or at EndView: the queue is recorded,
+                       depth prepass then shading, into the view's HDR target
+    -- tonemap --
     DrawOutline        overlays: straight into the display target, exact colours
     DrawDebugLines
     DrawBillboards     editor icons (Scene view only)
@@ -1130,6 +1132,10 @@ Meshes are drawn by `mesh_shader.hlsl` (`VSMain`, `PSMain`). Its root signature:
   map. So the shader samples every slot every time, with no branches on "has a
   texture". Bindless (SM 6.6, DXC) was rejected for now; a per-draw descriptor ring
   would be more code for nothing at this scale.
+- **Draws are queued, not recorded:** `DrawMesh` culls, writes the draw's constants
+  and adds a `MeshDrawItem` (`mesh_draw_queue.hpp`) to the view's queue, with the
+  frame constants it saw. The queue is recorded once the scene phase ends
+  ([Depth prepass](#depth-prepass)).
 - **Two pipelines**, picked per draw by `MeshPipelineFor(material.alphaMode)`
   (`gpu_constants.hpp`): **Opaque** (`PSMain` as written) and **Masked** (`PSMain`
   compiled with `NOX_ALPHA_MASK=1`, which adds the `clip()`). A pixel shader that can
@@ -1245,6 +1251,32 @@ constants and records no draw.
 
 `RecordingRenderer` records the switch but culls nothing, so tests still see every
 `DrawMesh`.
+
+### Depth prepass
+
+Every view draws its meshes' **depth first**, then shades them with depth test `EQUAL`,
+so each visible pixel runs the light loop once, however many surfaces cover it. It is
+also the depth-only pipeline shadows reuse.
+
+| Decision | Choice | Why / rejected |
+|---|---|---|
+| Feeding two passes | A draw queue per view (`MeshDrawQueue`). `DrawMesh` culls, writes the constants into the upload ring and queues a `MeshDrawItem` (mesh, index range, frame-constants / lights / draw-constants addresses, the material's texture handles and alpha mode). `TonemapCurrentView` (the first overlay or `EndView`) records the queue: depth, then shading, from the same items. Each item keeps the frame constants it was queued with, so `SetCamera` / `SetViewMode` between draws still works. | `RenderSystem` drawing twice with a pass flag rejected: an `IRenderer` change every host would see. Two lists recorded side by side rejected: more lists and barriers for nothing. |
+| Depth pipelines | Opaque: `VSMain` only, no pixel shader, no colour target. Masked: `VSMain` + `PSDepthMask` (base colour alpha and the clip, the same maths as `PSMain` and `PSMask`), so cut-out pixels write no depth. Chosen by `DepthPipelineFor(alphaMode)`. | |
+| Shading pipeline | `PSMain` without the clip, depth `EQUAL`, no depth write, for **every** material (`ShadingPipelineFor(alphaMode, prepass)` gives `Equal`). A Mask material's holes already fail `EQUAL`, so it needs no clip and keeps early-Z. Without the prepass `ShadingPipelineFor` gives the old Opaque / Masked pipelines. | |
+| Identical depth | Every pipeline uses the same `VSMain` bytecode and input layout, and its position maths is `precise`, so the prepass, the shading pass and the outline mask get bit-identical depth. | `LESS_EQUAL` rejected: it would hide a mismatch instead of showing it as missing pixels. |
+| Switch | `IRenderer::SetDepthPrepass(bool)`, on by default. A project setting, `settings.Project.Rendering` → `depthPrepass` (on), applied at startup by both hosts (`ProjectSettings::ApplyRendering`). The editor re-applies it only when it **changes** (`RenderingSettingsSync`, `editor/src/app/`), so the Performance panel's checkbox overrides it for the session (not saved). `nox_game.exe --depth-prepass on\|off`. | A user setting rejected: the packaged game would render differently per machine. |
+| Fallback | If any of the three prepass PSOs fails to build, the renderer logs "depth prepass unavailable - single pass" and always draws in one pass. | |
+| Timing | `RenderPass::DepthPrepass` (7) and `RenderPass::Shading` (0, the old `Scene`, still an alias). With the prepass off, Depth prepass is 0. | |
+| Sorting | None yet. A front-to-back sort of the prepass by bounds centre is the follow-up if prepass overdraw shows. | |
+
+The depth pass binds no colour target; the HDR target is bound again for shading.
+Overlays (outline, billboards, debug lines and text) are unchanged: they test against
+the same depth buffer. Validated visually (every view mode, cut-outs, outlines, the
+packaged game); no before / after GPU numbers were recorded.
+
+**Code:** `mesh_draw_queue.hpp` (tested), `DepthPipelineFor` / `ShadingPipelineFor` in
+`gpu_constants.hpp` (tested), `D3D12Renderer::RecordMeshQueue` / `RecordMeshPass` /
+`CreateDepthPrepassPipelines`, `PSDepthMask` in `mesh_shader.hlsl`.
 
 ### Lighting
 
@@ -1409,17 +1441,17 @@ before the device.
 **GPU timing:** timestamp queries, read back in `BeginFrame` for the same frame slot, so
 the CPU never waits on the GPU.
 - Frame time (`GetLastGPUFrameTimeMs`): the first timestamp of the frame to the last.
-- Per pass (`GetPassTimings`, the Performance panel's "GPU passes" table): Scene,
-  Tonemap, Outline, Debug lines, Debug text, Billboards and Editor UI, summed over the
+- Per pass (`GetPassTimings`, the Performance panel's "GPU passes" table, in frame
+  order `kRenderPassFrameOrder`): Depth prepass, Shading, Tonemap, Outline, Debug lines,
+  Debug text, Billboards and Editor UI, summed over the
   views and averaged over 30 frames. Each view writes a timestamp whenever its pass
   changes ("marks", `gpu_timing.hpp`); a pass's time is the sum of its intervals, and an
   end mark keeps the gaps between views out. Lists handed to `SubmitCommandList` are
   already closed, so they are timed by two one-query lists around them. At most 64
   marks a frame; a pass mark always leaves room for its view's end mark. "Other" in the
   panel is what no pass covers: back-buffer clear, barriers, gaps between lists.
-- Lighting has no row of its own: in forward shading it runs inside the Scene pass.
-  Compare Scene in Lit and Base Colour for its cost (a depth prepass would split it
-  out; see the roadmap).
+- With the depth prepass on, Shading is almost all lighting; compare it in Lit and Base
+  Colour for the light loop's cost.
 
 ---
 
@@ -1442,7 +1474,8 @@ camera means a black window and one warning. Exit code 0, or 1 with the reason l
 
 **Command line:** `--project <dir>`, `--scene <path>`, `--frames <n>` (exit 0 after n
 frames, for CI), `--debug-draw`,
-`--view-mode <lit|base-color|lighting-only|normals|roughness|metallic|ao>`.
+`--view-mode <lit|base-color|lighting-only|normals|roughness|metallic|ao>`,
+`--depth-prepass <on|off>` (overrides the project setting).
 
 ### Packaging
 

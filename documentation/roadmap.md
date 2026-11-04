@@ -25,30 +25,29 @@ Rules for everything on this list:
 The goal of v0.1.0 is one claim, backed by a playable demo and an article:
 **a DLL-based engine with a real editor, built for a hack & slash.** The editor side
 already supports it; what's missing is what the demo and the article's screenshots show:
-a character that animates, shadows, a sky, and one attack that hits. glTF import is done
-([Models (glTF)](engine_design.md#models-gltf)).
+a character that animates, shadows, a sky, and one attack that hits. glTF import and the depth prepass are done
+([Models (glTF)](engine_design.md#models-gltf), [Depth prepass](engine_design.md#depth-prepass)).
 
 | | What | Needs first |
 |---|---|---|
-| 1 | [Depth prepass](#depth-prepass) | — |
-| 2 | [Shadows](#shadows) | Depth prepass |
-| 3 | [Skeletal animation](#skeletal-animation) (release scope only) | — |
-| 4 | [HDR environment maps and sky](#hdr-environment-maps-and-sky) | — |
-| 5 | [Physics triggers and a first attack](#physics-triggers-and-a-first-attack) | Skeletal animation (notifies, sockets) |
-| 6 | [Stats overlay in nox_game.exe](#stats-overlay-in-nox_gameexe) | — |
-| 7 | [Demo scene](#demo-scene) | 1–6 |
-| 8 | [Release v0.1.0](#release-v010) | Demo scene |
+| 1 | [Shadows](#shadows) | — |
+| 2 | [Skeletal animation](#skeletal-animation) (release scope only) | — |
+| 3 | [HDR environment maps and sky](#hdr-environment-maps-and-sky) | — |
+| 4 | [Physics triggers and a first attack](#physics-triggers-and-a-first-attack) | Skeletal animation (notifies, sockets) |
+| 5 | [Stats overlay in nox_game.exe](#stats-overlay-in-nox_gameexe) | — |
+| 6 | [Demo scene](#demo-scene) | 1–5 |
+| 7 | [Release v0.1.0](#release-v010) | Demo scene |
 
 **Why this order:**
-- **Depth prepass → Shadows next:** shadows are the biggest visual gain per hour (objects stop floating, depth reads clearly in combat) and reuse the depth-only pipeline. This line can run in parallel with the animation line.
+- **Shadows next:** the biggest visual gain per hour (objects stop floating, depth reads clearly in combat); they reuse the depth prepass's depth-only pipelines. This line can run in parallel with the animation line.
 - **Skeletal animation** turns the demo from a tech test into a game. Only its release scope is needed for v0.1.0 (see the item).
 - **HDR sky** finishes the look of every screenshot; rough metals stop looking too dark.
 - **Triggers + attack** prove "built for hack & slash"; the **stats overlay** gives the article real numbers.
 - **Demo scene** last among features: building it surfaces the bugs that actually matter, and those are fixed before the release.
 
-**Cut line if v0.1.0 needs to ship sooner:** drop 4 (HDR sky) and 6 (stats overlay). Shadows, animation and the demo are never cut.
+**Cut line if v0.1.0 needs to ship sooner:** drop 3 (HDR sky) and 5 (stats overlay). Shadows, animation and the demo are never cut.
 
-The rendering line (Depth prepass → Shadows → HDR sky) and the animation line (Skeletal animation → Triggers) don't depend on each other.
+The rendering line (Shadows → HDR sky) and the animation line (Skeletal animation → Triggers) don't depend on each other.
 
 ---
 
@@ -64,40 +63,13 @@ Pick these up between larger items, or fold them into the item noted.
 
 ---
 
-## Depth prepass
-
-**Goal:** split the scene pass into a depth-only pass and a shading pass, so every visible pixel is shaded once and lighting gets its own GPU time.
-
-**Why:** in forward shading the light loop runs for every pixel of every mesh, including ones later covered by something closer (overdraw), and lighting can't be timed apart from the rest of the scene pass. A depth prepass fixes both, and it's the usual first step for shadows (same depth-only pipeline), SSAO and clustered forward.
-
-**Decisions (agreed):**
-- **P1 — A draw queue per view.** `DrawMesh` still culls and writes the draw's constants into the upload ring, then queues a small `MeshDrawItem` (mesh, index range, frame-constants / lights / draw-constants addresses, the material's texture handles and alpha mode) instead of recording. At the end of the scene phase (`TonemapCurrentView`: the first overlay or `EndView`) the queue is recorded: depth, then shading. No `IRenderer` change; `RenderSystem` is untouched. Each item keeps the frame constants it was submitted with, so a `SetCamera` / `SetViewMode` between draws still works. *Rejected:* `RenderSystem` drawing twice with a pass flag (an interface change every host would see); two command lists recorded side by side (more lists and barriers for nothing).
-- **P2 — Pipelines.** Depth opaque: the same `VSMain` bytecode, no pixel shader, no colour target. Depth masked: `VSMain` + `PSDepthMask` (base colour alpha and the clip, the same maths as `PSMask` and the Masked pipeline). Shading: the existing pipelines with depth `EQUAL` and depth write off. With the prepass on, **masked materials shade with the opaque pixel shader** (no `clip`): their cut-out pixels already fail `EQUAL`, so the shading pass keeps early-Z. `MeshPipelineFor` becomes `DepthPipelineFor(alphaMode)` and `ShadingPipelineFor(alphaMode, prepass)` in `gpu_constants.hpp`, both tested.
-- **P3 — `EQUAL`**, not `LESS_EQUAL`: exact, and a vertex-shader mismatch shows at once as missing pixels instead of hiding.
-- **P4 — Switch:** a project setting (`settings.Project.Rendering`, `depthPrepass`, default on) applied at startup in both hosts through `IRenderer::SetDepthPrepass(bool)`; a Performance panel checkbox next to culling overrides it for the session (not saved), for A/B comparisons; `nox_game.exe --depth-prepass on|off`. *Rejected:* a user setting (the packaged game would behave differently per machine).
-- **P5 — Timing:** `RenderPass::Scene` becomes **Shading**, and **Depth prepass** is added at the end of the enum (existing values unchanged). With the prepass off, Depth prepass shows 0 and Shading is the old Scene time.
-- **P6 — No sorting yet.** Measure first; a front-to-back sort of the prepass by bounds centre is a one-function follow-up if prepass overdraw shows.
-- Outline, billboards, debug lines and text are unchanged: they already depth-test against the same buffer.
-
-**Steps:**
-1. ~~**Draw queue + replay, prepass off** (`mesh_draw_queue.hpp`): image and timings exactly as before.~~ Done.
-2. ~~**Depth PSOs, `EQUAL` shading**, `DepthPipelineFor` / `ShadingPipelineFor` and their tests.~~ Done: `VSMain`'s position maths is `precise`; the prepass falls back to the single pass if any of its PSOs fails to build.
-3. **Switch and timing:** `IRenderer::SetDepthPrepass`, `settings.Project.Rendering` (`ProjectSettings::ApplyRendering`; the editor's `RenderingSettingsSync` re-applies it only when it changes, so the Performance panel's override stays), `--depth-prepass on|off`, `RenderPass::Shading` (was Scene, same value) and `DepthPrepass` (7), shown in frame order (`kRenderPassFrameOrder`). *Delivered, being tested.*
-4. **Validation:** screenshots on vs off (`pbr_validation`, a dense character scene, the fence) in every view mode; packaged game; before / after numbers from the Performance panel written down.
-
-**Tests:** pipeline selection for every alpha mode with the prepass on and off; the queue keeps submit order and per-draw frame constants, refuses unusable items, and culled draws never reach it; a full upload ring still drops draws cleanly; the setting round-trips; the CLI flag parses.
-
-**Done when:** the Performance panel shows Depth prepass and Shading separately, the image is identical with the prepass on and off, and `nox_game.exe` renders the same.
-
----
-
 ## Shadows
 
 **Goal:** shadows from the directional light (and later point lights), which matter a lot for reading depth in third-person combat.
 
 **Release scope (v0.1.0):** the directional light only — a single shadow map fitted to the camera frustum, or CSM if that one isn't stable enough — with PCF, bias / normal offset, and skinned and alpha-masked casters. Point-light shadows come after the release.
 
-**Design questions to settle:** single shadow map fitted to the camera frustum first, then cascaded shadow maps (CSM) with stable cascades (no shimmering); PCF filtering; depth bias / normal offset; point-light shadows (cube maps) only for a few lights; shadow settings in project settings; skinned meshes cast shadows (skinning reused in the shadow pass); alpha-masked materials cast cut-out shadows (the masked depth-only PSO).
+**Design questions to settle:** single shadow map fitted to the camera frustum first, then cascaded shadow maps (CSM) with stable cascades (no shimmering); PCF filtering; depth bias / normal offset; point-light shadows (cube maps) only for a few lights; shadow settings in project settings; skinned meshes cast shadows (skinning reused in the shadow pass); alpha-masked materials cast cut-out shadows (the masked depth-only PSO, `PSDepthMask`, from the [depth prepass](engine_design.md#depth-prepass)).
 
 **Done when:** the character casts a stable, soft-edged shadow from the sun at all camera distances, without acne or peter-panning.
 
