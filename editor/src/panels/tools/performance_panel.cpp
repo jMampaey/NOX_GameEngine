@@ -50,6 +50,7 @@ void PerformancePanel::Draw() {
                      ImVec2(ImGui::GetContentRegionAvail().x, 55.f));
 
     DrawPassTimings();
+    DrawDepthPrepass();
     DrawCulling();
 
     ImGui::End();
@@ -89,17 +90,33 @@ void PerformancePanel::DrawPassTimings() const {
         else ImGui::TextDisabled("-");
     };
 
+    // In the order a frame runs them: depth prepass first, then shading
     float passes = 0.f;
-    for (uint32_t i = 0; i < kRenderPassCount; ++i) {
-        const float ms = timings.ms[i];
+    for (const RenderPass pass : kRenderPassFrameOrder) {
+        const float ms = timings.Of(pass);
         passes += ms;
-        row(RenderPassLabel(static_cast<RenderPass>(i)), ms, ms <= 0.f);
+        row(RenderPassLabel(pass), ms, ms <= 0.f);
     }
     const float other = timings.frameMs > passes ? timings.frameMs - passes : 0.f;
     row("Other", other, true);
 
     ImGui::EndTable();
     ImGui::TextDisabled("Averaged over the last %u frames, all views", timings.frames);
+}
+
+void PerformancePanel::DrawDepthPrepass() const {
+    if (!m_renderer) return;
+
+    ImGui::Spacing();
+    ImGui::SeparatorText("Depth prepass");
+
+    // Not saved: Project Settings > Rendering sets it at startup and again
+    // when that setting changes (RenderingSettingsSync)
+    bool enabled = m_renderer->IsDepthPrepassEnabled();
+    if (ImGui::Checkbox("Draw depth first, then shade", &enabled)) m_renderer->SetDepthPrepass(enabled);
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Turn off to compare GPU times; the image stays the same.\n"
+                          "Not saved: Project Settings > Rendering decides for the project and the game.");
 }
 
 void PerformancePanel::DrawCulling() const {

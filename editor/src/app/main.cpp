@@ -20,6 +20,7 @@
 #include "render_system.hpp"
 #include "play_controller.hpp"
 #include "project_settings.hpp"
+#include "rendering_settings_sync.hpp"
 #include "scene_document.hpp"
 #include "math.hpp"
 #include "log.hpp"
@@ -109,6 +110,7 @@ struct EditorApp {
     SceneDocument  sceneDocument;  // current scene file + unsaved changes
     EditorUI       ui;
     InputBindingsEditor bindingsEditor; // Project Settings > Project/Input (Phase 28)
+    RenderingSettingsSync renderingSync; // Project Settings > Project/Rendering into the renderer (depth prepass)
     LogCapture*    logCapture = nullptr; // owned by main(), outlives the app
 
     // ── Window state ──────────────────────────────────────────────────────
@@ -285,6 +287,11 @@ struct EditorApp {
         // so its Init already sees the project's actions.
         ApplyInputBindings();
 
+        // ── Rendering settings ────────────────────────────────────────────
+        // The depth prepass from the project, before the first frame; the
+        // main loop re-applies it whenever the setting changes
+        renderingSync.Tick(ui.settings.Get<ProjectRenderingSettings>(), renderer);
+
         // ── Game ──────────────────────────────────────────────────────────
         // game.dll only adds behaviour now — it no longer creates the scene
         const GameContext ctx = host.MakeGameContext();
@@ -397,6 +404,11 @@ struct EditorApp {
 
             // A press-to-bind whose page is no longer drawn stops listening
             bindingsEditor.Tick();
+
+            // Project Settings > Rendering edited (or reverted): into the
+            // renderer. Only on a change, so the Performance panel's
+            // depth-prepass checkbox stays as set until then
+            renderingSync.Tick(ui.settings.Get<ProjectRenderingSettings>(), renderer);
 
             // ── Move the editor camera (matrices are set per view below) ──
             ui.Update(dt);

@@ -52,6 +52,9 @@ struct MeshRange {
 ///   tonemaps it into the view's colour target; overlays then draw on top of
 ///   that with their exact colours, still depth-tested against the scene. A
 ///   DrawMesh() after an overlay in the same view is dropped (one warning per frame).
+/// - **Depth prepass:** DrawMesh() queues the draw; the queue is recorded when
+///   the scene phase ends, as a depth-only pass and then a shading pass
+///   (SetDepthPrepass()), or as one pass with the prepass off.
 /// - BeginOffscreen() / EndOffscreen() are BeginView(DEFAULT_VIEW) / EndView().
 /// - The debug-line budget (MAX_DEBUG_LINE_VERTS), the debug-text glyph
 ///   budget (MAX_DEBUG_TEXT_GLYPHS) and the billboard budget (MAX_BILLBOARDS)
@@ -109,10 +112,10 @@ struct IRenderer : IModule {
     /// @return Milliseconds, or 0 on the first frame.
     [[nodiscard]] virtual float GetLastGPUFrameTimeMs() const = 0;
 
-    /// GPU time per pass (scene, tonemap, outline, debug lines, debug text,
-    /// billboards, editor UI), summed over the views of a frame and averaged
-    /// over the last 30 frames. Read back a frame or two late, so it never
-    /// waits for the GPU.
+    /// GPU time per pass (depth prepass, shading, tonemap, outline, debug
+    /// lines, debug text, billboards, editor UI), summed over the views of a
+    /// frame and averaged over the last 30 frames. Read back a frame or two
+    /// late, so it never waits for the GPU.
     /// @param[out] out Receives the times.
     /// @return False (and @p out zeroed) before anything was measured, or when
     ///         the renderer can't time passes.
@@ -141,6 +144,23 @@ struct IRenderer : IModule {
         if (out) *out = CullingStats{};
         return false;
     }
+
+    /// Turns the depth prepass on or off. On by default.
+    ///
+    /// On: every view first draws its meshes' depth only, then shades them
+    /// with depth test EQUAL, so each visible pixel runs the light loop once
+    /// (RenderPass::DepthPrepass, RenderPass::Shading). Off: one pass, as
+    /// without a prepass. The image is the same either way. Hosts apply the
+    /// project setting (ProjectRenderingSettings) at startup; the renderer
+    /// stores nothing. Can be called at any time: it applies to the next view
+    /// whose scene phase ends. If the prepass pipelines could not be built
+    /// the renderer always draws in one pass (logged at Init).
+    /// @param enabled True for the prepass.
+    virtual void SetDepthPrepass(bool enabled) { (void) enabled; }
+
+    /// Whether the depth prepass is switched on (see SetDepthPrepass()).
+    /// @return False for a renderer without one.
+    [[nodiscard]] virtual bool IsDepthPrepassEnabled() const { return false; }
 
     /// @}
 

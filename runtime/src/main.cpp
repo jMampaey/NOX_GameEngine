@@ -4,7 +4,7 @@
 //
 //   1. Project settings from project.noxproject (next to the exe, or --project)
 //   2. Engine modules through EngineHost, window from the project settings,
-//      input bindings from the project settings (Phase 28)
+//      input bindings and rendering settings from the project settings
 //   3. game.dll loaded directly (Decision G) — before the scene, so its
 //      components are registered when the scene is read (F7)
 //   4. The startup scene (or --scene), then a PlaySession: the game plays
@@ -18,14 +18,16 @@
 //   <root>/project.noxproject, <root>/scenes/..., <root>/assets/<uuid>.*
 //
 // Command line:
-//   --project <file>    project file; its folder is the content root
-//   --scene <path>      scene to open instead of the startup scene
-//                       (relative to the content root, or absolute)
-//   --frames <n>        exit after n frames, exit code 0 (CI smoke test)
-//   --debug-draw        load engine.debugdraw.dll and show its output
-//   --view-mode <name>  debug view mode: lit (default), base-color,
-//                       lighting-only, normals, roughness, metallic, ao
-//                       ("unlit" still means base-color)
+//   --project <file>          project file; its folder is the content root
+//   --scene <path>            scene to open instead of the startup scene
+//                             (relative to the content root, or absolute)
+//   --frames <n>              exit after n frames, exit code 0 (CI smoke test)
+//   --debug-draw              load engine.debugdraw.dll and show its output
+//   --view-mode <name>        debug view mode: lit (default), base-color,
+//                             lighting-only, normals, roughness, metallic, ao
+//                             ("unlit" still means base-color)
+//   --depth-prepass <on|off>  overrides Project Settings > Rendering, for
+//                             measuring and CI
 //
 // Exit codes: 0 success, 1 startup failure (the reason is logged).
 
@@ -52,17 +54,21 @@ namespace {
 
 // ── Command line ───────────────────────────────────────────────────────────
 
+// --depth-prepass: not given (the project decides), on or off
+enum class PrepassOption { Project, On, Off };
+
 struct Options {
-    std::string projectFile;     // empty: <exe folder>/project.noxproject
-    std::string scene;           // empty: the project's startup scene
-    long long   frames    = -1;  // < 0: run until the window closes
-    bool        debugDraw = false;
-    ViewMode    viewMode  = ViewMode::Lit;
+    std::string   projectFile;     // empty: <exe folder>/project.noxproject
+    std::string   scene;           // empty: the project's startup scene
+    long long     frames    = -1;  // < 0: run until the window closes
+    bool          debugDraw = false;
+    ViewMode      viewMode  = ViewMode::Lit;
+    PrepassOption depthPrepass = PrepassOption::Project;
 };
 
 constexpr const char* kUsage =
     "Usage: nox_game [--project <file>] [--scene <path>] [--frames <n>] [--debug-draw] "
-    "[--view-mode lit|base-color|lighting-only|normals|roughness|metallic|ao]";
+    "[--view-mode lit|base-color|lighting-only|normals|roughness|metallic|ao] [--depth-prepass on|off]";
 
 bool ParseOptions(const int argc, char** argv, Options& out) {
     for (int i = 1; i < argc; ++i) {
@@ -86,6 +92,14 @@ bool ParseOptions(const int argc, char** argv, Options& out) {
                 Log::Error("--view-mode: unknown mode '{}' (lit, base-color, lighting-only, normals, roughness, "
                            "metallic or ao)",
                            name);
+                return false;
+            }
+        } else if (std::strcmp(arg, "--depth-prepass") == 0 && !last) {
+            const char* value = argv[++i];
+            if (std::strcmp(value, "on") == 0) out.depthPrepass = PrepassOption::On;
+            else if (std::strcmp(value, "off") == 0) out.depthPrepass = PrepassOption::Off;
+            else {
+                Log::Error("--depth-prepass: '{}' is not on or off", value);
                 return false;
             }
         } else {
@@ -190,6 +204,12 @@ struct Runtime {
         const uint32_t actions = ProjectSettings::ApplyInputBindings(settings, host.Input(), &warnings);
         for (const std::string& warning : warnings) Log::Warning("Input: {}", warning);
         Log::Info("Input: {} action(s)", actions);
+
+        // The project's rendering settings, then --depth-prepass if given
+        ProjectSettings::ApplyRendering(settings.Get<ProjectRenderingSettings>(), host.Renderer());
+        if (options.depthPrepass != PrepassOption::Project)
+            host.Renderer()->SetDepthPrepass(options.depthPrepass == PrepassOption::On);
+        Log::Info("Depth prepass: {}", host.Renderer()->IsDepthPrepassEnabled() ? "on" : "off");
 
         // The view the scene is drawn into; shown in the window by PresentView
         view = host.Renderer()->CreateView(host.Width(), host.Height());

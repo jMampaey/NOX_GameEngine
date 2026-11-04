@@ -3,6 +3,7 @@
 #include "settings.hpp"
 #include "types.hpp"
 #include "input_bindings.hpp"
+#include "i_renderer.hpp"
 
 #include <string>
 #include <vector>
@@ -70,6 +71,24 @@ NOX_META(ProjectWindowSettings) {
 }
 /// @endcond
 
+/// Rendering settings ("settings.Project.Rendering").
+///
+/// A project setting, not a user one, so the packaged game renders the same
+/// on every machine. Both hosts apply it at startup
+/// (ProjectSettings::ApplyRendering); the editor again whenever it changes.
+struct ProjectRenderingSettings {
+    /// Draw every view's depth first, then shade each visible pixel once
+    /// (IRenderer::SetDepthPrepass). The image is the same either way.
+    bool depthPrepass = true;
+};
+/// @cond INTERNAL
+NOX_SETTINGS(ProjectRenderingSettings, "settings.Project.Rendering", Project, "Project/Rendering", depthPrepass)
+NOX_META(ProjectRenderingSettings) {
+    r.Meta(&ProjectRenderingSettings::depthPrepass)
+        .Tooltip("Draw depth first, then shade each visible pixel once. Same image, usually faster with overdraw");
+}
+/// @endcond
+
 /// Size of ProjectInputSettings::bindings, including the NUL.
 constexpr uint32_t kProjectInputBindingsSize = 4096;
 
@@ -106,5 +125,12 @@ namespace ProjectSettings {
     /// @return Number of actions defined.
     uint32_t ApplyInputBindings(const SettingsRegistry& settings, IInput* input,
                                 std::vector<std::string>* warnings = nullptr);
+
+    /// Applies settings.Project.Rendering to the renderer (the depth prepass).
+    /// @param rendering The rendering settings.
+    /// @param renderer  Renderer to configure; nothing happens for null.
+    inline void ApplyRendering(const ProjectRenderingSettings& rendering, IRenderer* renderer) {
+        if (renderer) renderer->SetDepthPrepass(rendering.depthPrepass);
+    }
 
 } // namespace ProjectSettings

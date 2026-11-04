@@ -124,6 +124,16 @@ struct RecordingRenderer : IRenderer {
     bool     frustumCulling      = true;
     uint32_t frustumCullingCalls = 0;
 
+    // Depth prepass: the switch is recorded (on by default, like the real
+    // renderer); drawing is the same either way
+    void SetDepthPrepass(const bool enabled) override {
+        ++depthPrepassCalls;
+        depthPrepass = enabled;
+    }
+    [[nodiscard]] bool IsDepthPrepassEnabled() const override { return depthPrepass; }
+    bool     depthPrepass      = true;
+    uint32_t depthPrepassCalls = 0;
+
     // Records every SetLighting, with its point lights copied (the caller's
     // array only lives for the call, as with the real renderer)
     void SetLighting(const SceneLighting& value) override {

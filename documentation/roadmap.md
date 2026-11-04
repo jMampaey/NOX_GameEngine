@@ -81,8 +81,8 @@ Pick these up between larger items, or fold them into the item noted.
 
 **Steps:**
 1. ~~**Draw queue + replay, prepass off** (`mesh_draw_queue.hpp`): image and timings exactly as before.~~ Done.
-2. **Depth PSOs, `EQUAL` shading**, `DepthPipelineFor` / `ShadingPipelineFor` and their tests. `VSMain`'s position maths is `precise`; the prepass is on (internal switch) and falls back to the single pass if any of its PSOs fails to build. *Delivered, being tested.*
-3. **Switch and timing:** the project setting, the Performance panel override, `--depth-prepass`, the Depth prepass / Shading rows.
+2. ~~**Depth PSOs, `EQUAL` shading**, `DepthPipelineFor` / `ShadingPipelineFor` and their tests.~~ Done: `VSMain`'s position maths is `precise`; the prepass falls back to the single pass if any of its PSOs fails to build.
+3. **Switch and timing:** `IRenderer::SetDepthPrepass`, `settings.Project.Rendering` (`ProjectSettings::ApplyRendering`; the editor's `RenderingSettingsSync` re-applies it only when it changes, so the Performance panel's override stays), `--depth-prepass on|off`, `RenderPass::Shading` (was Scene, same value) and `DepthPrepass` (7), shown in frame order (`kRenderPassFrameOrder`). *Delivered, being tested.*
 4. **Validation:** screenshots on vs off (`pbr_validation`, a dense character scene, the fence) in every view mode; packaged game; before / after numbers from the Performance panel written down.
 
 **Tests:** pipeline selection for every alpha mode with the prepass on and off; the queue keeps submit order and per-draw frame constants, refuses unusable items, and culled draws never reach it; a full upload ring still drops draws cleanly; the setting round-trips; the CLI flag parses.

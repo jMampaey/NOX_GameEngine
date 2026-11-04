@@ -435,7 +435,7 @@ void D3D12Renderer::BeginView(const ViewHandle view) {
     m_culler.ResetView();             // no culling until this view's SetCamera
     m_meshQueue.Clear();              // this view's draws only
     m_currentPass    = nox::render::kPassMarkEnd;
-    MarkPass(RenderPass::Scene);
+    MarkPass(RenderPass::Shading); // the clears, and the whole scene phase without the prepass
 
     // Each view writes its own FrameConstants (its camera follows in SetCamera)
     m_frameConstantsAddress = 0;
@@ -1758,7 +1758,9 @@ void D3D12Renderer::RecordMeshQueue() {
         const D3D12_CPU_DESCRIPTOR_HANDLE hdrRtv = v.hdrRtvHeap->GetCPUDescriptorHandleForHeapStart();
         const D3D12_CPU_DESCRIPTOR_HANDLE dsv    = v.dsvHeap->GetCPUDescriptorHandleForHeapStart();
         list->OMSetRenderTargets(0, nullptr, FALSE, &dsv);
+        MarkPass(RenderPass::DepthPrepass);
         RecordMeshPass(true, true);
+        MarkPass(RenderPass::Shading);
         list->OMSetRenderTargets(1, &hdrRtv, FALSE, &dsv);
     }
     RecordMeshPass(false, prepass);
@@ -2148,8 +2150,9 @@ void D3D12Renderer::TonemapCurrentView() {
     if (!m_currentList || m_viewTonemapped) return;
     m_viewTonemapped = true;
 
-    // The scene phase ends here: its draws are recorded now, still inside the
-    // Scene pass that BeginView marked
+    // The scene phase ends here: its draws are recorded now (RecordMeshQueue
+    // marks Depth prepass and Shading; without the prepass they stay in the
+    // Shading pass BeginView marked)
     RecordMeshQueue();
     MarkPass(RenderPass::Tonemap); // the overlay that called this marks its own pass next
 

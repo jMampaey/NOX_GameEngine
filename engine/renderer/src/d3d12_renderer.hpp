@@ -144,6 +144,8 @@ public:
     void SetFrustumCulling(bool enabled) override { m_culler.SetEnabled(enabled); }
     [[nodiscard]] bool IsFrustumCullingEnabled() const override { return m_culler.Enabled(); }
     bool GetCullingStats(CullingStats* out) const override { return m_culler.LastFrame(out); }
+    void SetDepthPrepass(bool enabled) override { m_depthPrepass = enabled; }
+    [[nodiscard]] bool IsDepthPrepassEnabled() const override { return m_depthPrepass; }
 
     void SetCamera(const mat4& view, const mat4& proj) override;
     void SetLighting(const SceneLighting& lighting) override;
@@ -278,7 +280,8 @@ private:
     // shader, Masked with PSDepthMask (the alpha clip). Shading PSO: PSMain
     // without the clip, depth EQUAL, no depth write; with the prepass every
     // material shades with it (gpu_constants.hpp: ShadingPipelineFor).
-    // m_depthPrepass is the switch (on; IRenderer gets it in step 3).
+    // m_depthPrepass is the switch (SetDepthPrepass; on by default, the hosts
+    // apply the project setting).
     // DepthPrepassActive() is false if any of the three PSOs failed to build,
     // so a broken prepass falls back to the single pass instead of drawing wrong.
     ComPtr<ID3D12PipelineState> m_depthOpaquePSO;

@@ -9,10 +9,12 @@
 // samples keep being recorded while the panel is closed.
 //
 // Below the graphs, the GPU time per pass (IRenderer::GetPassTimings, Lighting
-// step 7): scene, tonemap and the overlays, summed over the views, averaged
-// over 30 frames. Then frustum culling (IRenderer::GetCullingStats): meshes
-// drawn and culled last frame, and a checkbox to turn culling off for
-// comparing (not saved; the renderer starts with it on).
+// step 7) in frame order: depth prepass, shading, tonemap and the overlays,
+// summed over the views, averaged over 30 frames. Then the depth prepass
+// switch and frustum culling (IRenderer::GetCullingStats): meshes drawn and
+// culled last frame. Both checkboxes are for comparing and not saved: the
+// prepass follows Project Settings > Rendering again when that setting
+// changes, culling is on again next run.
 
 class PerformancePanel : public EditorPanel {
 public:
@@ -24,14 +26,15 @@ public:
     // gpu_ms comes from IRenderer::GetLastGPUFrameTimeMs().
     void PushFrameTime(float cpu_dt, float gpu_ms);
 
-    // Optional: the per-pass table and the culling section are only shown
-    // with a renderer. Not const: the culling checkbox switches it.
+    // Optional: the per-pass table and the switches are only shown with a
+    // renderer. Not const: the checkboxes switch it.
     void SetRenderer(IRenderer* renderer) { m_renderer = renderer; }
 
     void Draw() override;
 
 private:
     void DrawPassTimings() const;
+    void DrawDepthPrepass() const;
     void DrawCulling() const;
 
     IRenderer* m_renderer = nullptr;
