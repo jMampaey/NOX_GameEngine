@@ -70,11 +70,22 @@ Pick these up between larger items, or fold them into the item noted.
 
 **Why:** in forward shading the light loop runs for every pixel of every mesh, including ones later covered by something closer (overdraw), and lighting can't be timed apart from the rest of the scene pass. A depth prepass fixes both, and it's the usual first step for shadows (same depth-only pipeline), SSAO and clustered forward.
 
-**Design questions to settle:**
-- **Pipelines:** a depth-only PSO (vertex shader only, no pixel shader, no colour target), then the mesh PSO with depth test `EQUAL` and depth write off. The vertex shaders must give bit-identical depth (reuse `VSMain`, like the outline mask).
-- **Cost vs. gain:** an extra pass over the geometry. Measure with the Performance panel on a dense scene (the character test) before and after; keep it switchable (a project or user setting) until it is clearly a win.
-- **Alpha-masked materials** need the base colour texture and the clip in the prepass too: a third, masked depth-only PSO, chosen by `MeshPipelineFor` like the shading pipelines ([Meshes and materials](engine_design.md#meshes-and-materials)).
-- **Timing:** new passes "Depth prepass" and "Shading" in `RenderPass`; Shading is then almost all lighting.
+**Decisions (agreed):**
+- **P1 — A draw queue per view.** `DrawMesh` still culls and writes the draw's constants into the upload ring, then queues a small `MeshDrawItem` (mesh, index range, frame-constants / lights / draw-constants addresses, the material's texture handles and alpha mode) instead of recording. At the end of the scene phase (`TonemapCurrentView`: the first overlay or `EndView`) the queue is recorded: depth, then shading. No `IRenderer` change; `RenderSystem` is untouched. Each item keeps the frame constants it was submitted with, so a `SetCamera` / `SetViewMode` between draws still works. *Rejected:* `RenderSystem` drawing twice with a pass flag (an interface change every host would see); two command lists recorded side by side (more lists and barriers for nothing).
+- **P2 — Pipelines.** Depth opaque: the same `VSMain` bytecode, no pixel shader, no colour target. Depth masked: `VSMain` + `PSDepthMask` (base colour alpha and the clip, the same maths as `PSMask` and the Masked pipeline). Shading: the existing pipelines with depth `EQUAL` and depth write off. With the prepass on, **masked materials shade with the opaque pixel shader** (no `clip`): their cut-out pixels already fail `EQUAL`, so the shading pass keeps early-Z. `MeshPipelineFor` becomes `DepthPipelineFor(alphaMode)` and `ShadingPipelineFor(alphaMode, prepass)` in `gpu_constants.hpp`, both tested.
+- **P3 — `EQUAL`**, not `LESS_EQUAL`: exact, and a vertex-shader mismatch shows at once as missing pixels instead of hiding.
+- **P4 — Switch:** a project setting (`settings.Project.Rendering`, `depthPrepass`, default on) applied at startup in both hosts through `IRenderer::SetDepthPrepass(bool)`; a Performance panel checkbox next to culling overrides it for the session (not saved), for A/B comparisons; `nox_game.exe --depth-prepass on|off`. *Rejected:* a user setting (the packaged game would behave differently per machine).
+- **P5 — Timing:** `RenderPass::Scene` becomes **Shading**, and **Depth prepass** is added at the end of the enum (existing values unchanged). With the prepass off, Depth prepass shows 0 and Shading is the old Scene time.
+- **P6 — No sorting yet.** Measure first; a front-to-back sort of the prepass by bounds centre is a one-function follow-up if prepass overdraw shows.
+- Outline, billboards, debug lines and text are unchanged: they already depth-test against the same buffer.
+
+**Steps:**
+1. **Draw queue + replay, prepass off** (`mesh_draw_queue.hpp`): image and timings exactly as before. *Delivered, being tested.*
+2. **Depth PSOs, `EQUAL` shading**, `DepthPipelineFor` / `ShadingPipelineFor` and their tests.
+3. **Switch and timing:** the project setting, the Performance panel override, `--depth-prepass`, the Depth prepass / Shading rows.
+4. **Validation:** screenshots on vs off (`pbr_validation`, a dense character scene, the fence) in every view mode; packaged game; before / after numbers from the Performance panel written down.
+
+**Tests:** pipeline selection for every alpha mode with the prepass on and off; the queue keeps submit order and per-draw frame constants, refuses unusable items, and culled draws never reach it; a full upload ring still drops draws cleanly; the setting round-trips; the CLI flag parses.
 
 **Done when:** the Performance panel shows Depth prepass and Shading separately, the image is identical with the prepass on and off, and `nox_game.exe` renders the same.
 

@@ -7,6 +7,7 @@
 #include "gpu_constants.hpp"
 #include "gpu_timing.hpp"
 #include "mesh_culling.hpp"
+#include "mesh_draw_queue.hpp"
 #include "upload_ring.hpp"
 
 #define WIN32_LEAN_AND_MEAN
@@ -283,6 +284,10 @@ private:
     ComPtr<ID3D12PipelineState> m_outlineEdgePSO;
     GPUMesh m_meshes[MAX_MESHES];
 
+    // The open view's mesh draws (mesh_draw_queue.hpp): DrawMesh queues them,
+    // RecordMeshQueue records them when the scene phase ends. Cleared by BeginView.
+    nox::render::MeshDrawQueue m_meshQueue;
+
     // ── Tonemap pipeline ───────────────────────────────────────────────────
     // Full-screen triangle, HDR SRV in, display colour out (tonemap.hlsl).
     // m_exposureEV comes from nox.Environment (SetLighting). m_viewMode is the
@@ -414,10 +419,15 @@ private:
     bool CreateBillboardPipeline();   // d3d12_renderer_billboards.cpp
     void ReleaseBillboardPipeline();  // d3d12_renderer_billboards.cpp; Shutdown
 
-    // Ends the current view's scene phase: tonemaps its HDR target into the
-    // display target and leaves that (plus depth) bound for the overlays.
-    // Once per view; later calls do nothing. Called by the first overlay
-    // draw, or by EndView when there is none.
+    // Records the open view's queued mesh draws into its list, in submit
+    // order, then empties the queue. Called by TonemapCurrentView, so it runs
+    // exactly once per view, at the end of the scene phase.
+    void RecordMeshQueue();
+
+    // Ends the current view's scene phase: records the queued mesh draws,
+    // tonemaps its HDR target into the display target and leaves that (plus
+    // depth) bound for the overlays. Once per view; later calls do nothing.
+    // Called by the first overlay draw, or by EndView when there is none.
     void TonemapCurrentView();
 
     // Reads the debug font next to the DLL (once) and bakes it at

@@ -431,6 +431,7 @@ void D3D12Renderer::BeginView(const ViewHandle view) {
     m_viewTonemapped = false;
     m_viewMode       = ViewMode::Lit; // per view: SetViewMode follows if the view wants another
     m_culler.ResetView();             // no culling until this view's SetCamera
+    m_meshQueue.Clear();              // this view's draws only
     m_currentPass    = nox::render::kPassMarkEnd;
     MarkPass(RenderPass::Scene);
 
@@ -741,6 +742,7 @@ void D3D12Renderer::Shutdown() {
     m_timestampHeap.Reset();
 
     // Every view (targets, descriptors, command lists)
+    m_meshQueue.Clear();
     m_currentList = nullptr;
     m_currentView = INVALID_VIEW;
     m_presentView = INVALID_VIEW;
@@ -1635,25 +1637,74 @@ void D3D12Renderer::DrawMesh(MeshHandle mesh, const mat4& worldMatrix, const Mat
     const D3D12_GPU_VIRTUAL_ADDRESS drawConstants = PushDrawConstants(worldMatrix, material);
     if (drawConstants == 0) return; // ring full (logged)
 
-    // Opaque or Masked by the material's alpha mode (MeshPipelineFor)
-    const bool masked =
-        nox::render::MeshPipelineFor(material.alphaMode) == nox::render::MeshPipeline::Masked && m_meshMaskedPSO;
-    m_currentList->SetPipelineState(masked ? m_meshMaskedPSO.Get() : m_meshPSO.Get());
-    m_currentList->SetGraphicsRootSignature(m_rootSignature.Get());
+    // Recorded when the scene phase ends (RecordMeshQueue), with the frame
+    // constants this draw saw: a later SetCamera / SetViewMode doesn't change it
+    nox::render::MeshDrawItem item;
+    item.mesh           = mesh;
+    item.firstIndex     = firstIndex;
+    item.indexCount     = indexCount;
+    item.frameConstants = m_frameConstantsAddress;
+    item.pointLights    = m_pointLightsAddress;
+    item.drawConstants  = drawConstants;
+    item.material       = material;
+    m_meshQueue.Push(item);
+}
 
-    m_currentList->SetGraphicsRootConstantBufferView(kMeshSlotFrame, m_frameConstantsAddress);
-    m_currentList->SetGraphicsRootConstantBufferView(kMeshSlotDraw, drawConstants);
-    m_currentList->SetGraphicsRootShaderResourceView(kMeshSlotLights, m_pointLightsAddress);
+void D3D12Renderer::RecordMeshQueue() {
+    if (!m_currentList || m_meshQueue.Empty()) {
+        m_meshQueue.Clear();
+        return;
+    }
+    ID3D12GraphicsCommandList* list = m_currentList;
 
+    // State every draw shares, set once
+    list->SetGraphicsRootSignature(m_rootSignature.Get());
     ID3D12DescriptorHeap* heaps[] = {m_srvHeap.Get()};
-    m_currentList->SetDescriptorHeaps(1, heaps);
-    BindMaterialTextures(m_currentList, &material); // each slot, or its default
+    list->SetDescriptorHeaps(1, heaps);
+    list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 
-    m_currentList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    m_currentList->IASetVertexBuffers(0, 1, &gm.vbv);
-    m_currentList->IASetIndexBuffer(&gm.ibv);
+    // Only what changes between draws is set again
+    ID3D12PipelineState*      boundPso    = nullptr;
+    D3D12_GPU_VIRTUAL_ADDRESS boundFrame  = 0;
+    D3D12_GPU_VIRTUAL_ADDRESS boundLights = 0;
+    MeshHandle                boundMesh   = INVALID_MESH;
 
-    m_currentList->DrawIndexedInstanced(indexCount, 1, firstIndex, 0, 0);
+    const nox::render::MeshDrawItem* items = m_meshQueue.Items();
+    for (uint32_t i = 0; i < m_meshQueue.Count(); ++i) {
+        const nox::render::MeshDrawItem& item = items[i];
+        // Still alive: a mesh destroyed mid-frame stays alive until EndFrame
+        // (pendingDestroy), so a draw queued before that still draws, as before
+        if (item.mesh >= MAX_MESHES || !m_meshes[item.mesh].alive) continue;
+        const GPUMesh& gm = m_meshes[item.mesh];
+
+        // Opaque or Masked by the material's alpha mode (MeshPipelineFor)
+        const bool masked = nox::render::MeshPipelineFor(item.material.alphaMode) ==
+                                nox::render::MeshPipeline::Masked && m_meshMaskedPSO;
+        ID3D12PipelineState* pso = masked ? m_meshMaskedPSO.Get() : m_meshPSO.Get();
+        if (pso != boundPso) {
+            list->SetPipelineState(pso);
+            boundPso = pso;
+        }
+        if (item.frameConstants != boundFrame) {
+            list->SetGraphicsRootConstantBufferView(kMeshSlotFrame, item.frameConstants);
+            boundFrame = item.frameConstants;
+        }
+        if (item.pointLights != boundLights) {
+            list->SetGraphicsRootShaderResourceView(kMeshSlotLights, item.pointLights);
+            boundLights = item.pointLights;
+        }
+        list->SetGraphicsRootConstantBufferView(kMeshSlotDraw, item.drawConstants);
+        BindMaterialTextures(list, &item.material); // each slot, or its default
+
+        if (item.mesh != boundMesh) {
+            list->IASetVertexBuffers(0, 1, &gm.vbv);
+            list->IASetIndexBuffer(&gm.ibv);
+            boundMesh = item.mesh;
+        }
+        list->DrawIndexedInstanced(item.indexCount, 1, item.firstIndex, 0, 0);
+    }
+
+    m_meshQueue.Clear();
 }
 
 // ── Selection outline ──────────────────────────────────────────────────────
@@ -1981,6 +2032,10 @@ bool D3D12Renderer::CreateTonemapPipeline() {
 void D3D12Renderer::TonemapCurrentView() {
     if (!m_currentList || m_viewTonemapped) return;
     m_viewTonemapped = true;
+
+    // The scene phase ends here: its draws are recorded now, still inside the
+    // Scene pass that BeginView marked
+    RecordMeshQueue();
     MarkPass(RenderPass::Tonemap); // the overlay that called this marks its own pass next
 
     RenderView&                v    = m_views[m_currentView];
