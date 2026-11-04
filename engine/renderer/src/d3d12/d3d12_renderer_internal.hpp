@@ -1,0 +1,71 @@
+﻿#pragma once
+
+#define WIN32_LEAN_AND_MEAN
+#include <Windows.h>
+#include <d3d12.h>
+#include <d3dcompiler.h>
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+// ── d3d12_renderer_internal.hpp ────────────────────────────────────────────
+// What the D3D12Renderer source files share that isn't part of the class:
+// the shader compile switch, the mesh root signature layout, the view clear
+// colour and the shader file helpers (d3d12_shader_compile.cpp). Only the
+// renderer's .cpp files include this.
+
+namespace nox::render::d3d12 {
+
+    // Shader compile flags shared by every D3DCompile / CompileShaderFile call.
+    // Debug:   embed debug info and skip optimisation, so RenderDoc and PIX can
+    //          step through the HLSL source and inspect every variable.
+    // Release: full optimisation, no debug info.
+    // _DEBUG is set by MSVC's debug runtime (/MDd) — the same switch the D3D12
+    // debug layer uses in CreateDevice.
+#ifdef _DEBUG
+    inline constexpr UINT kShaderCompileFlags = D3DCOMPILE_DEBUG | D3DCOMPILE_SKIP_OPTIMIZATION;
+#else
+    inline constexpr UINT kShaderCompileFlags = D3DCOMPILE_OPTIMIZATION_LEVEL3;
+#endif
+
+    // Mesh root signature slots (CreateMeshPipeline). The outline mask PSOs
+    // share this root signature.
+    inline constexpr UINT kMeshSlotFrame      = 0; // root CBV b0: FrameConstants
+    inline constexpr UINT kMeshSlotTexture    = 1; // descriptor table t0: base colour
+    inline constexpr UINT kMeshSlotDraw       = 2; // root CBV b1: DrawConstants
+    inline constexpr UINT kMeshSlotLights     = 3; // root SRV t5: the view's point lights
+    inline constexpr UINT kMeshSlotMetalRough = 4; // descriptor table t1: metallic-roughness
+    inline constexpr UINT kMeshSlotNormal     = 5; // descriptor table t2: normal map
+    inline constexpr UINT kMeshSlotOcclusion  = 6; // descriptor table t3: occlusion
+    inline constexpr UINT kMeshSlotEmissive   = 7; // descriptor table t4: emissive
+    inline constexpr UINT kMeshRootParams     = 8;
+
+    // The background of every view, as linear scene colour: sRGB (0.1, 0.1,
+    // 0.15), the old display clear colour, decoded. It goes through the
+    // tonemap like everything else, so on screen it is a little darker.
+    inline constexpr float kHdrClearColor[4] = {0.010023f, 0.010023f, 0.019608f, 1.0f};
+
+    // Full path of a file next to THIS DLL (engine.renderer.dll). CMake copies
+    // the shaders there. Resolving against the DLL — not the working
+    // directory — means a changed working directory (a file dialog, a
+    // different launcher, a test runner) can't make the shader "not found".
+    std::wstring PathNextToRenderer(const wchar_t* fileName);
+
+    // Whole file by wide path (the bin folder may have non-ASCII characters).
+    // Same limits as nox::debugtext::LoadFontFile: not empty, at most 16 MB.
+    bool ReadFileW(const std::wstring& path, std::vector<uint8_t>& out);
+
+    // Compiles a shader file that lives next to this DLL. The file is read
+    // here, any UTF-8 byte-order mark stripped, and compiled from memory:
+    // neither D3DCompileFromFile nor the standard include handler skips a
+    // BOM ("X3000: Illegal character" at 1,1), and editors on Windows add
+    // one easily. Errors name the full path, like D3DCompileFromFile did.
+    // A missing file returns ERROR_FILE_NOT_FOUND with no error blob.
+    // defines: optional, null-terminated D3D_SHADER_MACRO list (the Masked
+    // mesh pipeline builds PSMain with NOX_ALPHA_MASK=1)
+    HRESULT CompileShaderFile(const wchar_t* fileName, const char* entryPoint, const char* target,
+                              ID3DBlob** outCode, ID3DBlob** outErrors,
+                              const D3D_SHADER_MACRO* defines = nullptr);
+
+} // namespace nox::render::d3d12

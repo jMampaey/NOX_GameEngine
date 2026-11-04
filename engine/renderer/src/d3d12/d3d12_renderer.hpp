@@ -9,6 +9,7 @@
 #include "mesh_culling.hpp"
 #include "mesh_draw_queue.hpp"
 #include "upload_ring.hpp"
+#include "d3d12_renderer_types.hpp" // limits, heap slots, RenderView / GPUMesh / GPUTexture
 
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
@@ -18,101 +19,17 @@
 #include <wrl/client.h>
 #include <vector>
 
-using Microsoft::WRL::ComPtr;
-
-static constexpr uint32_t FRAME_COUNT = 2;
-// Per frame: the frame's begin and end, then the pass marks (gpu_timing.hpp)
-static constexpr uint32_t FRAME_TIMESTAMPS     = 2;
-static constexpr uint32_t TIMESTAMPS_PER_FRAME = FRAME_TIMESTAMPS + nox::render::kMaxPassMarks;
-static constexpr uint32_t MAX_PENDING_LISTS = 16;
-static constexpr uint32_t MAX_MESHES = 1024;
-static constexpr uint32_t MAX_DEBUG_LINE_VERTS = 1u << 18; // per frame, all views (262144 points, 3 MB)
-static constexpr uint32_t MAX_DEBUG_TEXT_GLYPHS = 1u << 14; // per frame, all views (16384 glyphs, 1.8 MB with shadows)
-static constexpr uint32_t MAX_BILLBOARDS = 1u << 12; // per frame, all views (4096 icons, 240 KB)
-static constexpr uint32_t MAX_VIEWS = 4; // Scene view, Game view, room to spare
-
-// Constant-buffer upload ring: bytes per frame in flight, all views. Every
-// draw takes one 256-byte slot (DrawConstants, 144 bytes, rounded up to the
-// CBV alignment) and every view one FrameConstants slot plus its point-light
-// list (at most 64 * 32 bytes): 4 MB is ~16k draws a frame. Past it, draws are skipped and logged once per frame.
-static constexpr uint64_t CONSTANT_RING_BYTES_PER_FRAME = 4ull * 1024 * 1024;
-
-// Scene colour format: meshes render linear light into it; the tonemap pass
-// turns it into the view's display target (VIEW_FORMAT)
-static constexpr DXGI_FORMAT HDR_FORMAT  = DXGI_FORMAT_R16G16B16A16_FLOAT;
-static constexpr DXGI_FORMAT VIEW_FORMAT = DXGI_FORMAT_R8G8B8A8_UNORM;
-
-// ── Offscreen view ─────────────────────────────────────────────────────────
-// One render target (colour + depth) with its own command list. Panels sample
-// the colour target through a copy of srvHeap's descriptor.
-//
-// A frame of a view: meshes draw into `hdr` (linear, HDR_FORMAT) and depth;
-// the tonemap pass then writes `target` (display colour, VIEW_FORMAT) from
-// `hdr`, and the overlays (outline, debug lines, debug text, billboards) draw
-// on top of `target`, still testing against the same depth buffer.
-struct RenderView {
-    ComPtr<ID3D12Resource>            target;
-    ComPtr<ID3D12DescriptorHeap>      rtvHeap;
-    ComPtr<ID3D12DescriptorHeap>      srvHeap; // CPU-only: copy source for the caller's shader-visible heap
-    // Scene colour before tonemapping. SRV in the shared texture heap at
-    // HDR_SRV_SLOT_BASE + view index
-    ComPtr<ID3D12Resource>            hdr;
-    ComPtr<ID3D12DescriptorHeap>      hdrRtvHeap;
-    ComPtr<ID3D12Resource>            depth;
-    // Selection mask for DrawOutline (R8G8: R = selection visible, G = covered
-    // at all). SRV lives in the shared texture heap at OUTLINE_MASK_SLOT_BASE + view index
-    ComPtr<ID3D12Resource>            mask;
-    ComPtr<ID3D12DescriptorHeap>      maskRtvHeap;
-    ComPtr<ID3D12DescriptorHeap>      dsvHeap;
-    ComPtr<ID3D12CommandAllocator>    allocators[FRAME_COUNT];
-    ComPtr<ID3D12GraphicsCommandList> list;
-    uint32_t width  = 0;
-    uint32_t height = 0;
-    uint64_t lastBegunFrame = UINT64_MAX; // m_fenceValue at the last BeginView — once per frame
-    bool     alive  = false;
-};
-
-// ── GPU mesh storage ───────────────────────────────────────────────────────
-struct GPUMesh {
-    ComPtr<ID3D12Resource> vertexBuffer;
-    ComPtr<ID3D12Resource> indexBuffer;
-    D3D12_VERTEX_BUFFER_VIEW vbv = {};
-    D3D12_INDEX_BUFFER_VIEW ibv = {};
-    uint32_t indexCount = 0;
-    vec3 boundsMin = {};  // object-space AABB of the uploaded vertices
-    vec3 boundsMax = {};
-    bool alive = false;
-    bool pendingDestroy = false; // destroyed mid-frame; freed at the end of EndFrame
-};
-
-// ── GPU texture storage ───────────────────────────────────────────────────
-static constexpr uint32_t MAX_TEXTURES = 256;
-
-// Fixed slots in the shader-visible texture heap after the texture pool:
-// one outline-mask SRV per view, one HDR scene-colour SRV per view, then the
-// debug font atlas
-static constexpr uint32_t OUTLINE_MASK_SLOT_BASE = MAX_TEXTURES;
-static constexpr uint32_t HDR_SRV_SLOT_BASE      = OUTLINE_MASK_SLOT_BASE + MAX_VIEWS;
-static constexpr uint32_t DEBUG_TEXT_ATLAS_SLOT  = HDR_SRV_SLOT_BASE + MAX_VIEWS;
-static constexpr uint32_t TEXTURE_HEAP_SIZE      = DEBUG_TEXT_ATLAS_SLOT + 1;
-
-struct GPUTexture {
-    ComPtr<ID3D12Resource>      resource;
-    D3D12_CPU_DESCRIPTOR_HANDLE cpuHandle = {};
-    D3D12_GPU_DESCRIPTOR_HANDLE gpuHandle = {};
-    bool                        alive     = false;
-    bool                        pendingDestroy = false; // see GPUMesh::pendingDestroy
-};
-
-// One glyph (or its shadow) for the debug text pipeline: a per-instance
-// vertex. Matches the input layout in CreateDebugTextPipeline.
-struct DebugTextInstance {
-    float anchor[3]; // world space
-    float color[3];
-    float rect[4];   // x0, y0, x1, y1: pixels from the anchor on screen, y down
-    float uv[4];     // u0, v0, u1, v1 in the atlas
-};
-
+// ── D3D12Renderer ──────────────────────────────────────────────────────────
+// One class, implemented across several files by feature:
+//   d3d12_renderer.cpp            Init/Shutdown, device setup, frame loop, GPU timing, DLL exports
+//   d3d12_renderer_views.cpp      offscreen views: create/resize/destroy, BeginView/EndView, present
+//   d3d12_renderer_resources.cpp  mesh and texture upload/destroy, material texture binding
+//   d3d12_renderer_mesh.cpp       constant ring, mesh + depth prepass pipelines, DrawMesh and the mesh queue
+//   d3d12_renderer_tonemap.cpp    tonemap pipeline, the end of a view's scene phase
+//   d3d12_renderer_outline.cpp    selection outline pipeline and DrawOutline
+//   d3d12_renderer_debug_draw.cpp debug lines and debug text
+//   d3d12_renderer_billboards.cpp editor billboards
+//   d3d12_shader_compile.cpp      shader file loading/compiling (d3d12_renderer_internal.hpp)
 class D3D12Renderer : public IRenderer {
 public:
     bool Init(void* windowHandle, uint32_t width, uint32_t height) override;
@@ -232,11 +149,6 @@ private:
     uint32_t m_currentPass = nox::render::kPassMarkEnd;
     nox::render::PassTimingAverager m_passTimings;
 
-    // Ends the open view's pass and starts `pass` (a RenderPass value, or
-    // kPassMarkEnd): one timestamp on the current list. Same pass: nothing.
-    void MarkPass(uint32_t pass);
-    void MarkPass(RenderPass pass) { MarkPass(static_cast<uint32_t>(pass)); }
-
     // Editor UI timing: a list handed to SubmitCommandList was recorded (and
     // closed) by its owner, so its timestamps go in two tiny lists around it,
     // one query each. Up to kMaxTimedSubmits lists a frame are timed; more
@@ -247,10 +159,6 @@ private:
     ComPtr<ID3D12CommandAllocator>    m_stampAllocators[kStampLists][FRAME_COUNT];
     ComPtr<ID3D12GraphicsCommandList> m_stampLists[kStampLists];
     uint32_t                          m_stampListsUsed = 0; // this frame
-
-    // Records one pass mark into the next stamp list and returns it (closed),
-    // or nullptr when none is free
-    ID3D12CommandList* RecordStampList(uint32_t mark);
 
     // ── Constant buffers (upload ring) ─────────────────────────────────────
     // One persistently mapped UPLOAD buffer per frame in flight, each carved
@@ -357,7 +265,6 @@ private:
     // alpha-blended without depth writes: "hidden" (depth GREATER, alpha times
     // the call's hidden alpha) drawn first, then "visible" (LESS_EQUAL). The
     // texture is the caller's (UploadTexture), sampled linear-clamp.
-    // Code in d3d12_renderer_billboards.cpp.
     ComPtr<ID3D12RootSignature>      m_billboardRootSig;
     ComPtr<ID3D12PipelineState>      m_billboardHiddenPSO;
     ComPtr<ID3D12PipelineState>      m_billboardVisiblePSO;
@@ -413,79 +320,44 @@ private:
     // by later draws
     std::vector<MeshHandle>    m_deferredMeshDestroys;
     std::vector<TextureHandle> m_deferredTextureDestroys;
-    void FlushDeferredDestroys();
 
+    // ── Private helpers, by the file they live in ──────────────────────────
 
-    // ── Private helpers ────────────────────────────────────────────────────
+    // d3d12_renderer.cpp — device, frame loop, timing
     bool CreateDevice();
     bool CreateCommandQueue();
     bool CreateSwapChain();
     bool CreateRTVHeap();
     bool CreateCommandAllocatorAndList();
     bool CreateFence();
+    bool CreateTimestampQueryHeap();
+    void FlushDeferredDestroys();
+    void WaitForGPU();
+    [[nodiscard]] D3D12_CPU_DESCRIPTOR_HANDLE CurrentRTV() const;
+    static void TransitionBarrier(ID3D12GraphicsCommandList* list, ID3D12Resource* resource,
+                                  D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after);
+    bool CreatePerFrameAllocators(ComPtr<ID3D12CommandAllocator> outAllocators[FRAME_COUNT],
+                                  ComPtr<ID3D12GraphicsCommandList>& outList, const char* debugName) const;
+
+    // Ends the open view's pass and starts `pass` (a RenderPass value, or
+    // kPassMarkEnd): one timestamp on the current list. Same pass: nothing.
+    void MarkPass(uint32_t pass);
+    void MarkPass(RenderPass pass) { MarkPass(static_cast<uint32_t>(pass)); }
+
+    // Records one pass mark into the next stamp list and returns it (closed),
+    // or nullptr when none is free
+    ID3D12CommandList* RecordStampList(uint32_t mark);
+
+    // d3d12_renderer_views.cpp
     // (Re)creates the colour/depth targets and their descriptors for a view
     bool CreateViewTargets(RenderView& view, uint32_t width, uint32_t height) const;
     [[nodiscard]] bool IsLiveView(ViewHandle view) const {
         return view < MAX_VIEWS && m_views[view].alive;
     }
-    bool CreateTimestampQueryHeap();
-    bool CreateConstantBuffers();
-    bool CreateMeshPipeline();
-    // The depth prepass PSOs; non-fatal (logged): without them the prepass is off
-    bool CreateDepthPrepassPipelines();
-    bool CreateDebugPipeline();
-    bool CreateOutlinePipeline();
-    bool CreateTonemapPipeline();
-    bool CreateDebugTextPipeline();
-    bool CreateBillboardPipeline();   // d3d12_renderer_billboards.cpp
-    void ReleaseBillboardPipeline();  // d3d12_renderer_billboards.cpp; Shutdown
 
-    // Records the open view's queued mesh draws into its list, then empties
-    // the queue: with the prepass a depth pass and a shading pass, without it
-    // one pass, each in submit order. Called by TonemapCurrentView, so it runs
-    // exactly once per view, at the end of the scene phase.
-    void RecordMeshQueue();
-
-    // One pass over the queue. depthOnly: the depth PSOs; otherwise the
-    // shading PSOs for `prepass` (ShadingPipelineFor)
-    void RecordMeshPass(bool depthOnly, bool prepass);
-
-    // Ends the current view's scene phase: records the queued mesh draws,
-    // tonemaps its HDR target into the display target and leaves that (plus
-    // depth) bound for the overlays. Once per view; later calls do nothing.
-    // Called by the first overlay draw, or by EndView when there is none.
-    void TonemapCurrentView();
-
-    // Reads the debug font next to the DLL (once) and bakes it at
-    // 16 px * m_debugTextScale into m_debugTextAtlas. False leaves debug text off.
-    bool BakeDebugTextAtlas();
-
-    // The current view's FrameConstants (b0) and point lights (t1, culled
-    // against this view): written into this frame's ring on first use after
-    // BeginView / SetCamera / SetLighting. False when the ring is full
-    // (logged) or outside BeginView/EndView.
-    bool EnsureFrameConstants();
-
-    // Writes one draw's DrawConstants (b1) into this frame's ring.
-    // @return Its GPU address, or 0 when the ring is full (logged).
-    D3D12_GPU_VIRTUAL_ADDRESS PushDrawConstants(const mat4& worldMatrix, const Material& material);
-
-    // Binds the five material texture tables (t0-t4) of the mesh root
-    // signature: each slot's own SRV, or its neutral default when the handle
-    // is invalid, destroyed or about to be (white; flat normal for t2).
-    // nullptr binds every default (the outline masks read none, but a table
-    // left unset is invalid)
-    void BindMaterialTextures(ID3D12GraphicsCommandList* list, const Material* material) const;
-
-    // The texture's GPU handle if it can be sampled now, else the fallback's
-    [[nodiscard]] D3D12_GPU_DESCRIPTOR_HANDLE TextureOr(TextureHandle texture, TextureHandle fallback) const;
-
-    // Logs a full constant ring once per frame
-    void ReportConstantOverflow();
-
+    // d3d12_renderer_resources.cpp — meshes, textures
     bool CreateTextureHeap();
     bool CreateWhiteTexture();
-    void WaitForGPU();
 
     // Upload data to a committed DEFAULT heap resource via a temporary UPLOAD heap.
     // Returns the GPU resource; the upload heap is released after the copy.
@@ -499,11 +371,66 @@ private:
     ComPtr<ID3D12Resource> UploadTexture2D(const uint8_t* pixels, uint32_t width, uint32_t height,
                                            DXGI_FORMAT format, uint32_t bytesPerPixel, uint32_t mipCount = 1);
 
-    [[nodiscard]] D3D12_CPU_DESCRIPTOR_HANDLE CurrentRTV() const;
+    // Binds the five material texture tables (t0-t4) of the mesh root
+    // signature: each slot's own SRV, or its neutral default when the handle
+    // is invalid, destroyed or about to be (white; flat normal for t2).
+    // nullptr binds every default (the outline masks read none, but a table
+    // left unset is invalid)
+    void BindMaterialTextures(ID3D12GraphicsCommandList* list, const Material* material) const;
 
-    static void TransitionBarrier(ID3D12GraphicsCommandList* list, ID3D12Resource* resource,
-                                  D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after);
+    // The texture's GPU handle if it can be sampled now, else the fallback's
+    [[nodiscard]] D3D12_GPU_DESCRIPTOR_HANDLE TextureOr(TextureHandle texture, TextureHandle fallback) const;
 
-    bool CreatePerFrameAllocators(ComPtr<ID3D12CommandAllocator> outAllocators[FRAME_COUNT],
-                                  ComPtr<ID3D12GraphicsCommandList>& outList, const char* debugName) const;
+    // d3d12_renderer_mesh.cpp — constants, mesh pipelines, the mesh queue
+    bool CreateConstantBuffers();
+    bool CreateMeshPipeline();
+    // The depth prepass PSOs; non-fatal (logged): without them the prepass is off
+    bool CreateDepthPrepassPipelines();
+
+    // The current view's FrameConstants (b0) and point lights (t1, culled
+    // against this view): written into this frame's ring on first use after
+    // BeginView / SetCamera / SetLighting. False when the ring is full
+    // (logged) or outside BeginView/EndView.
+    bool EnsureFrameConstants();
+
+    // Writes one draw's DrawConstants (b1) into this frame's ring.
+    // @return Its GPU address, or 0 when the ring is full (logged).
+    D3D12_GPU_VIRTUAL_ADDRESS PushDrawConstants(const mat4& worldMatrix, const Material& material);
+
+    // Logs a full constant ring once per frame
+    void ReportConstantOverflow();
+
+    // Records the open view's queued mesh draws into its list, then empties
+    // the queue: with the prepass a depth pass and a shading pass, without it
+    // one pass, each in submit order. Called by TonemapCurrentView, so it runs
+    // exactly once per view, at the end of the scene phase.
+    void RecordMeshQueue();
+
+    // One pass over the queue. depthOnly: the depth PSOs; otherwise the
+    // shading PSOs for `prepass` (ShadingPipelineFor)
+    void RecordMeshPass(bool depthOnly, bool prepass);
+
+    // d3d12_renderer_tonemap.cpp
+    bool CreateTonemapPipeline();
+
+    // Ends the current view's scene phase: records the queued mesh draws,
+    // tonemaps its HDR target into the display target and leaves that (plus
+    // depth) bound for the overlays. Once per view; later calls do nothing.
+    // Called by the first overlay draw, or by EndView when there is none.
+    void TonemapCurrentView();
+
+    // d3d12_renderer_outline.cpp
+    bool CreateOutlinePipeline();
+
+    // d3d12_renderer_debug_draw.cpp
+    bool CreateDebugPipeline();
+    bool CreateDebugTextPipeline();
+
+    // Reads the debug font next to the DLL (once) and bakes it at
+    // 16 px * m_debugTextScale into m_debugTextAtlas. False leaves debug text off.
+    bool BakeDebugTextAtlas();
+
+    // d3d12_renderer_billboards.cpp
+    bool CreateBillboardPipeline();
+    void ReleaseBillboardPipeline();  // Shutdown
 };

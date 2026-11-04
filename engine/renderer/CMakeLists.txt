@@ -1,11 +1,23 @@
 # engine/renderer/
 
 add_library(engine.renderer SHARED
-        src/d3d12_renderer.hpp)
+        src/d3d12/d3d12_renderer.hpp)
 
 target_sources(engine.renderer PRIVATE
-        src/d3d12_renderer.cpp
-        src/d3d12_renderer_billboards.cpp # DrawBillboards: pipeline, instance buffers, the two depth passes
+        # d3d12/: D3D12Renderer, one class split by feature (the list is in d3d12_renderer.hpp)
+        # The files directly in src/ use no D3D12 and are tested in engine.tests
+        src/d3d12/d3d12_renderer_types.hpp      # limits, heap slots, RenderView / GPUMesh / GPUTexture
+        src/d3d12/d3d12_renderer_internal.hpp   # shared by the renderer's .cpp files: compile flags, mesh root slots, shader helpers
+        src/d3d12/d3d12_renderer.cpp            # Init/Shutdown, device, frame loop, GPU timing, DLL exports
+        src/d3d12/d3d12_renderer_views.cpp      # offscreen views: targets, BeginView/EndView, present
+        src/d3d12/d3d12_renderer_resources.cpp  # mesh and texture upload/destroy, material texture binding
+        src/d3d12/d3d12_renderer_mesh.cpp       # constant ring, mesh + depth prepass pipelines, DrawMesh, mesh queue
+        src/d3d12/d3d12_renderer_tonemap.cpp    # tonemap pipeline, end of a view's scene phase
+        src/d3d12/d3d12_renderer_outline.cpp    # selection outline: mask + edge passes
+        src/d3d12/d3d12_renderer_debug_draw.cpp # DrawDebugLines, DrawDebugText, the debug font atlas
+        src/d3d12/d3d12_renderer_billboards.cpp # DrawBillboards: pipeline, instance buffers, the two depth passes
+        src/d3d12/d3d12_shader_compile.cpp      # shader files next to the DLL: path, read, BOM-safe compile
+
         src/billboard_layout.hpp    # billboard instances + pixel rects (no D3D12, tested in engine.tests)
         src/debug_line_budget.hpp   # DrawDebugLines: points that fit the frame budget (tested in engine.tests)
         src/debug_text.hpp
@@ -28,6 +40,7 @@ find_path(STB_INCLUDE_DIRS "stb_image.h")
 
 target_include_directories(engine.renderer PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/src"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/d3d12" # includes by file name only, like shared/include
         "${CMAKE_SOURCE_DIR}/engine/core/src/memory"
         ${STB_INCLUDE_DIRS}
 )
