@@ -226,6 +226,33 @@ namespace nox::render {
         return mode == MaterialAlphaMode::Mask ? MeshPipeline::Masked : MeshPipeline::Opaque;
     }
 
+    // ── Depth prepass (roadmap: Depth prepass, step 2) ─────────────────────
+
+    /// The depth-only pipelines. Opaque has no pixel shader at all; Masked
+    /// runs PSDepthMask, which clips a Mask material's cut-out pixels so they
+    /// write no depth.
+    enum class DepthPipeline : uint32_t { Opaque, Masked };
+
+    /// Which depth-only pipeline a material takes in the prepass. An alpha
+    /// mode out of range is Opaque, as everywhere else.
+    inline DepthPipeline DepthPipelineFor(const MaterialAlphaMode mode) {
+        return mode == MaterialAlphaMode::Mask ? DepthPipeline::Masked : DepthPipeline::Opaque;
+    }
+
+    /// The shading pipelines. Opaque and Masked are the single-pass ones
+    /// (MeshPipeline: depth LESS_EQUAL with write). Equal shades after the
+    /// prepass: PSMain without the clip, depth EQUAL, no depth write.
+    enum class ShadingPipeline : uint32_t { Opaque, Masked, Equal };
+
+    /// Which shading pipeline a material takes. With the prepass every
+    /// material is Equal, Mask included: its cut-out pixels wrote no depth,
+    /// so they already fail EQUAL and need no clip (which keeps early-Z).
+    /// Without it, MeshPipelineFor decides, as before the prepass existed.
+    inline ShadingPipeline ShadingPipelineFor(const MaterialAlphaMode mode, const bool prepass) {
+        if (prepass) return ShadingPipeline::Equal;
+        return MeshPipelineFor(mode) == MeshPipeline::Masked ? ShadingPipeline::Masked : ShadingPipeline::Opaque;
+    }
+
     /// Draw constants with the default material and this tint: for passes
     /// that don't shade (the outline masks) and for older call sites.
     inline DrawConstants MakeDrawConstants(const mat4& world, const uint32_t tint) {

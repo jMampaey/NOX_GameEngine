@@ -22,6 +22,12 @@
 // PSMask, the selection outline's mask shader, always clips, so the outline
 // follows the cut-out shape.
 //
+// Depth prepass: PSDepthMask is the masked depth-only shader (the alpha clip
+// and nothing else); opaque draws have no pixel shader in the prepass. After
+// it, every material shades with PSMain WITHOUT the clip and depth EQUAL: a
+// cut-out pixel wrote no depth, so it fails EQUAL by itself. VSMain must give
+// bit-identical positions in every pipeline that uses it, hence `precise`.
+//
 // PBR step 5: ambient specular - the hemisphere seen along the reflection,
 // times the environment BRDF - so metals are lit by the ambient too.
 //
@@ -134,10 +140,14 @@ void AlphaMaskClip(float alpha) {
 }
 
 VSOut VSMain(VSIn v) {
-    const float4 world = mul(float4(v.pos, 1.0f), gWorld);
+    // precise: the compiler may not reorder or fuse this maths differently
+    // per pipeline, so the depth prepass, the shading pass (depth EQUAL) and
+    // the outline mask see exactly the same depth
+    precise float4 world = mul(float4(v.pos, 1.0f), gWorld);
 
     VSOut o;
-    o.pos      = mul(world, gViewProj);
+    precise float4 clipPos = mul(world, gViewProj);
+    o.pos      = clipPos;
     o.worldPos = world.xyz;
     o.normal   = mul(v.normal, (float3x3)gNormalMat);
     o.uv       = v.uv;
@@ -228,4 +238,14 @@ float4 PSMask(VSOut v) : SV_TARGET {
     const float alpha = gBaseColorTex.Sample(gSampler, v.uv).a * v.col.a * UnpackRgba8(gTintPacked).a;
     AlphaMaskClip(alpha);
     return float4(1.0, 1.0, 0.0, 0.0);
+}
+
+// -- Depth prepass, masked materials (D3D12Renderer::RecordMeshQueue) --------
+// No colour output: only the clip matters, so a cut-out pixel writes no
+// depth. The alpha is computed exactly as in PSMain (texture * vertex colour
+// * tint alpha; the tint's alpha is not sRGB-decoded there either), so the
+// prepass and the single-pass Masked pipeline cut out the same pixels.
+void PSDepthMask(VSOut v) {
+    const float alpha = gBaseColorTex.Sample(gSampler, v.uv).a * v.col.a * UnpackRgba8(gTintPacked).a;
+    AlphaMaskClip(alpha);
 }

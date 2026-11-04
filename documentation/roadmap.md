@@ -80,8 +80,8 @@ Pick these up between larger items, or fold them into the item noted.
 - Outline, billboards, debug lines and text are unchanged: they already depth-test against the same buffer.
 
 **Steps:**
-1. **Draw queue + replay, prepass off** (`mesh_draw_queue.hpp`): image and timings exactly as before. *Delivered, being tested.*
-2. **Depth PSOs, `EQUAL` shading**, `DepthPipelineFor` / `ShadingPipelineFor` and their tests.
+1. ~~**Draw queue + replay, prepass off** (`mesh_draw_queue.hpp`): image and timings exactly as before.~~ Done.
+2. **Depth PSOs, `EQUAL` shading**, `DepthPipelineFor` / `ShadingPipelineFor` and their tests. `VSMain`'s position maths is `precise`; the prepass is on (internal switch) and falls back to the single pass if any of its PSOs fails to build. *Delivered, being tested.*
 3. **Switch and timing:** the project setting, the Performance panel override, `--depth-prepass`, the Depth prepass / Shading rows.
 4. **Validation:** screenshots on vs off (`pbr_validation`, a dense character scene, the fence) in every view mode; packaged game; before / after numbers from the Performance panel written down.
 

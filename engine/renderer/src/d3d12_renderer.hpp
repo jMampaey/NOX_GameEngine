@@ -273,6 +273,22 @@ private:
     ComPtr<ID3D12PipelineState> m_meshMaskedPSO; // PSMain with NOX_ALPHA_MASK: Mask materials (PBR step 7)
     ComPtr<ID3DBlob>            m_meshVS; // kept for the outline mask PSOs: identical clip positions, no z-fighting
 
+    // ── Depth prepass (roadmap: Depth prepass, step 2) ─────────────────────
+    // Depth-only PSOs (the mesh VS, no colour target): Opaque without a pixel
+    // shader, Masked with PSDepthMask (the alpha clip). Shading PSO: PSMain
+    // without the clip, depth EQUAL, no depth write; with the prepass every
+    // material shades with it (gpu_constants.hpp: ShadingPipelineFor).
+    // m_depthPrepass is the switch (on; IRenderer gets it in step 3).
+    // DepthPrepassActive() is false if any of the three PSOs failed to build,
+    // so a broken prepass falls back to the single pass instead of drawing wrong.
+    ComPtr<ID3D12PipelineState> m_depthOpaquePSO;
+    ComPtr<ID3D12PipelineState> m_depthMaskedPSO;
+    ComPtr<ID3D12PipelineState> m_meshEqualPSO;
+    bool                        m_depthPrepass = true;
+    [[nodiscard]] bool DepthPrepassActive() const {
+        return m_depthPrepass && m_depthOpaquePSO && m_depthMaskedPSO && m_meshEqualPSO;
+    }
+
     // ── Outline pipeline (DrawOutline) ─────────────────────────────────────
     // Mask PSOs: the mesh root signature and vertex shader, flat output into
     // the view's R8G8 mask — "visible" depth-tests against the scene and writes
@@ -412,6 +428,8 @@ private:
     bool CreateTimestampQueryHeap();
     bool CreateConstantBuffers();
     bool CreateMeshPipeline();
+    // The depth prepass PSOs; non-fatal (logged): without them the prepass is off
+    bool CreateDepthPrepassPipelines();
     bool CreateDebugPipeline();
     bool CreateOutlinePipeline();
     bool CreateTonemapPipeline();
@@ -419,10 +437,15 @@ private:
     bool CreateBillboardPipeline();   // d3d12_renderer_billboards.cpp
     void ReleaseBillboardPipeline();  // d3d12_renderer_billboards.cpp; Shutdown
 
-    // Records the open view's queued mesh draws into its list, in submit
-    // order, then empties the queue. Called by TonemapCurrentView, so it runs
+    // Records the open view's queued mesh draws into its list, then empties
+    // the queue: with the prepass a depth pass and a shading pass, without it
+    // one pass, each in submit order. Called by TonemapCurrentView, so it runs
     // exactly once per view, at the end of the scene phase.
     void RecordMeshQueue();
+
+    // One pass over the queue. depthOnly: the depth PSOs; otherwise the
+    // shading PSOs for `prepass` (ShadingPipelineFor)
+    void RecordMeshPass(bool depthOnly, bool prepass);
 
     // Ends the current view's scene phase: records the queued mesh draws,
     // tonemaps its HDR target into the display target and leaves that (plus

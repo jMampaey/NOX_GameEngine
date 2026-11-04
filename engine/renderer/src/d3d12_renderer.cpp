@@ -197,6 +197,8 @@ bool D3D12Renderer::Init(void* windowHandle, const uint32_t width, const uint32_
         printf("Renderer: CreateMeshPipeline failed\n");
         return false;
     }
+    // Non-fatal — without it every view draws in one pass, as before
+    if (!CreateDepthPrepassPipelines()) printf("Renderer: depth prepass unavailable - single pass\n");
     // Fatal: without it no view would ever show its scene
     if (!CreateTonemapPipeline()) {
         printf("Renderer: CreateTonemapPipeline failed\n");
@@ -732,6 +734,9 @@ void D3D12Renderer::Shutdown() {
     m_debugPSODepth.Reset();
     m_debugPSO.Reset();
     m_debugRootSig.Reset();
+    m_depthOpaquePSO.Reset();
+    m_depthMaskedPSO.Reset();
+    m_meshEqualPSO.Reset();
     m_meshVS.Reset();
     m_meshPSO.Reset();
     m_meshMaskedPSO.Reset();
@@ -1410,6 +1415,86 @@ bool D3D12Renderer::CreateMeshPipeline() {
     return true;
 }
 
+bool D3D12Renderer::CreateDepthPrepassPipelines() {
+    if (!m_meshVS || !m_rootSignature) return false;
+
+    // The mesh pipeline's state, VS bytecode and input layout: bit-identical
+    // depth in both passes is what makes EQUAL exact
+    D3D12_INPUT_ELEMENT_DESC input_layout[] = {
+        {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0,  0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+        {"NORMAL",   0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 12, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+        {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT,    0, 24, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+        {"COLOR",    0, DXGI_FORMAT_R8G8B8A8_UNORM,  0, 32, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+        {"TANGENT",  0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 36, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+    };
+
+    D3D12_GRAPHICS_PIPELINE_STATE_DESC pso = {};
+    pso.pRootSignature        = m_rootSignature.Get();
+    pso.VS                    = {m_meshVS->GetBufferPointer(), m_meshVS->GetBufferSize()};
+    pso.InputLayout           = {input_layout, _countof(input_layout)};
+    pso.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+    pso.DSVFormat             = DXGI_FORMAT_D32_FLOAT;
+    pso.SampleMask            = UINT_MAX;
+    pso.SampleDesc            = {1, 0};
+    pso.RasterizerState.FillMode              = D3D12_FILL_MODE_SOLID;
+    pso.RasterizerState.CullMode              = D3D12_CULL_MODE_BACK; // same as the mesh pass
+    pso.RasterizerState.FrontCounterClockwise = TRUE;
+    pso.RasterizerState.DepthClipEnable       = TRUE;
+    pso.DepthStencilState.DepthEnable    = TRUE;
+    pso.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ALL;
+    pso.DepthStencilState.DepthFunc      = D3D12_COMPARISON_FUNC_LESS_EQUAL;
+
+    // ── Depth opaque: no pixel shader, no colour target ────────────────────
+    pso.NumRenderTargets = 0;
+    pso.RTVFormats[0]    = DXGI_FORMAT_UNKNOWN;
+    if (FAILED(m_device->CreateGraphicsPipelineState(&pso, IID_PPV_ARGS(&m_depthOpaquePSO)))) {
+        printf("Renderer: depth prepass opaque PSO failed\n");
+        return false;
+    }
+
+    // ── Depth masked: PSDepthMask clips the cut-out pixels ─────────────────
+    ComPtr<ID3DBlob> mask_ps, err;
+    if (FAILED(CompileShaderFile(L"mesh_shader.hlsl", "PSDepthMask", "ps_5_0", &mask_ps, &err))) {
+        printf("Renderer: PSDepthMask compile error: %s\n",
+               err ? static_cast<char*>(err->GetBufferPointer()) : "file not found");
+        m_depthOpaquePSO.Reset();
+        return false;
+    }
+    pso.PS = {mask_ps->GetBufferPointer(), mask_ps->GetBufferSize()};
+    if (FAILED(m_device->CreateGraphicsPipelineState(&pso, IID_PPV_ARGS(&m_depthMaskedPSO)))) {
+        printf("Renderer: depth prepass masked PSO failed\n");
+        m_depthOpaquePSO.Reset();
+        return false;
+    }
+
+    // ── Shading after the prepass: PSMain without the clip, EQUAL, no write ─
+    // A Mask material's cut-out pixels wrote no depth, so they fail EQUAL:
+    // no clip needed, and the GPU keeps early depth testing for every draw
+    ComPtr<ID3DBlob> ps;
+    if (FAILED(CompileShaderFile(L"mesh_shader.hlsl", "PSMain", "ps_5_0", &ps, &err))) {
+        printf("Renderer: prepass shading PS compile error: %s\n",
+               err ? static_cast<char*>(err->GetBufferPointer()) : "file not found");
+        m_depthOpaquePSO.Reset();
+        m_depthMaskedPSO.Reset();
+        return false;
+    }
+    pso.PS                               = {ps->GetBufferPointer(), ps->GetBufferSize()};
+    pso.NumRenderTargets                 = 1;
+    pso.RTVFormats[0]                    = HDR_FORMAT;
+    pso.BlendState.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+    pso.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
+    pso.DepthStencilState.DepthFunc      = D3D12_COMPARISON_FUNC_EQUAL;
+    if (FAILED(m_device->CreateGraphicsPipelineState(&pso, IID_PPV_ARGS(&m_meshEqualPSO)))) {
+        printf("Renderer: prepass shading PSO failed\n");
+        m_depthOpaquePSO.Reset();
+        m_depthMaskedPSO.Reset();
+        return false;
+    }
+
+    printf("Renderer: depth prepass ready\n");
+    return true;
+}
+
 ComPtr<ID3D12Resource> D3D12Renderer::UploadToGPU(const void* data, uint64_t byteSize,
                                                   D3D12_RESOURCE_STATES finalState) {
     // ── Create destination resource (DEFAULT heap) ─────────────────────────
@@ -1657,13 +1742,35 @@ void D3D12Renderer::RecordMeshQueue() {
     }
     ID3D12GraphicsCommandList* list = m_currentList;
 
-    // State every draw shares, set once
+    // State every draw shares, set once for both passes
     list->SetGraphicsRootSignature(m_rootSignature.Get());
     ID3D12DescriptorHeap* heaps[] = {m_srvHeap.Get()};
     list->SetDescriptorHeaps(1, heaps);
     list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 
-    // Only what changes between draws is set again
+    // With the prepass: depth first (every visible pixel's depth is known),
+    // then shading with EQUAL, so each pixel runs the light loop once
+    // The depth pass binds no colour target (its PSOs have none), then the
+    // HDR target goes back for shading, as BeginView left it
+    const bool prepass = DepthPrepassActive();
+    if (prepass) {
+        const RenderView&                 v      = m_views[m_currentView];
+        const D3D12_CPU_DESCRIPTOR_HANDLE hdrRtv = v.hdrRtvHeap->GetCPUDescriptorHandleForHeapStart();
+        const D3D12_CPU_DESCRIPTOR_HANDLE dsv    = v.dsvHeap->GetCPUDescriptorHandleForHeapStart();
+        list->OMSetRenderTargets(0, nullptr, FALSE, &dsv);
+        RecordMeshPass(true, true);
+        list->OMSetRenderTargets(1, &hdrRtv, FALSE, &dsv);
+    }
+    RecordMeshPass(false, prepass);
+
+    m_meshQueue.Clear();
+}
+
+void D3D12Renderer::RecordMeshPass(const bool depthOnly, const bool prepass) {
+    ID3D12GraphicsCommandList* list = m_currentList;
+
+    // Only what changes between draws is set again; root bindings survive a
+    // PSO change (same root signature), so this pass starts from nothing bound
     ID3D12PipelineState*      boundPso    = nullptr;
     D3D12_GPU_VIRTUAL_ADDRESS boundFrame  = 0;
     D3D12_GPU_VIRTUAL_ADDRESS boundLights = 0;
@@ -1677,10 +1784,18 @@ void D3D12Renderer::RecordMeshQueue() {
         if (item.mesh >= MAX_MESHES || !m_meshes[item.mesh].alive) continue;
         const GPUMesh& gm = m_meshes[item.mesh];
 
-        // Opaque or Masked by the material's alpha mode (MeshPipelineFor)
-        const bool masked = nox::render::MeshPipelineFor(item.material.alphaMode) ==
-                                nox::render::MeshPipeline::Masked && m_meshMaskedPSO;
-        ID3D12PipelineState* pso = masked ? m_meshMaskedPSO.Get() : m_meshPSO.Get();
+        ID3D12PipelineState* pso = nullptr;
+        if (depthOnly) {
+            pso = nox::render::DepthPipelineFor(item.material.alphaMode) == nox::render::DepthPipeline::Masked
+                      ? m_depthMaskedPSO.Get()
+                      : m_depthOpaquePSO.Get();
+        } else {
+            switch (nox::render::ShadingPipelineFor(item.material.alphaMode, prepass)) {
+                case nox::render::ShadingPipeline::Equal:  pso = m_meshEqualPSO.Get(); break;
+                case nox::render::ShadingPipeline::Masked: pso = m_meshMaskedPSO ? m_meshMaskedPSO.Get() : m_meshPSO.Get(); break;
+                default:                                   pso = m_meshPSO.Get(); break;
+            }
+        }
         if (pso != boundPso) {
             list->SetPipelineState(pso);
             boundPso = pso;
@@ -1694,7 +1809,9 @@ void D3D12Renderer::RecordMeshQueue() {
             boundLights = item.pointLights;
         }
         list->SetGraphicsRootConstantBufferView(kMeshSlotDraw, item.drawConstants);
-        BindMaterialTextures(list, &item.material); // each slot, or its default
+        // The depth pass reads only the base colour alpha (PSDepthMask), but
+        // every table is bound either way: a table left unset is invalid
+        BindMaterialTextures(list, &item.material);
 
         if (item.mesh != boundMesh) {
             list->IASetVertexBuffers(0, 1, &gm.vbv);
@@ -1703,8 +1820,6 @@ void D3D12Renderer::RecordMeshQueue() {
         }
         list->DrawIndexedInstanced(item.indexCount, 1, item.firstIndex, 0, 0);
     }
-
-    m_meshQueue.Clear();
 }
 
 // ── Selection outline ──────────────────────────────────────────────────────
