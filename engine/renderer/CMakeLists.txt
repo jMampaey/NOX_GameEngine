@@ -33,6 +33,8 @@ target_sources(engine.renderer PRIVATE
         src/mesh_culling.hpp        # DrawMesh culling decision + per-frame counters (tested in engine.tests)
         src/light_culling.hpp
         src/light_culling.cpp       # point lights per view: frustum + nearest 64 (tested in engine.tests)
+        src/cascade_math.hpp
+        src/cascade_math.cpp        # shadow cascades: splits, stable fit, caster volumes, selection (tested in engine.tests)
 )
 
 # stb_truetype.h comes with vcpkg's stb, next to stb_image.h (the cooker finds the same folder)
