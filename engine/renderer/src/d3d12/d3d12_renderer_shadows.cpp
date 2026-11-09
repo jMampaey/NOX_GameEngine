@@ -41,7 +41,11 @@ bool D3D12Renderer::CreateShadowPipelines() {
     pso.SampleDesc            = {1, 0};
 
     pso.RasterizerState.FillMode              = D3D12_FILL_MODE_SOLID;
-    pso.RasterizerState.CullMode              = D3D12_CULL_MODE_BACK;
+    // No culling: a wall facing away from the light (the far side of a box)
+    // is what fills the texels along the caster's silhouette. Culled, a box
+    // on the ground casts from its top and lit sides only, and a texel-wide
+    // lit line shows between its base and its shadow
+    pso.RasterizerState.CullMode              = D3D12_CULL_MODE_NONE;
     pso.RasterizerState.FrontCounterClockwise = TRUE;
     // Off: a caster between the light and the cascade's near plane (up to
     // kCasterReach away) is clamped onto it instead of being clipped, so it
@@ -61,7 +65,7 @@ bool D3D12Renderer::CreateShadowPipelines() {
         return false;
     }
 
-    // ── Masked: PSDepthMask clips the cut-out pixels, both faces drawn ─────
+    // ── Masked: PSDepthMask clips the cut-out pixels, both faces drawn too ─
     ComPtr<ID3DBlob> mask_ps, err;
     if (FAILED(CompileShaderFile(L"mesh_shader.hlsl", "PSDepthMask", "ps_5_0", &mask_ps, &err))) {
         printf("Renderer: shadow PSDepthMask compile error: %s\n",
@@ -69,8 +73,7 @@ bool D3D12Renderer::CreateShadowPipelines() {
         m_shadowOpaquePSO.Reset();
         return false;
     }
-    pso.PS                       = {mask_ps->GetBufferPointer(), mask_ps->GetBufferSize()};
-    pso.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
+    pso.PS = {mask_ps->GetBufferPointer(), mask_ps->GetBufferSize()};
     if (FAILED(m_device->CreateGraphicsPipelineState(&pso, IID_PPV_ARGS(&m_shadowMaskedPSO)))) {
         printf("Renderer: shadow masked PSO failed\n");
         m_shadowOpaquePSO.Reset();

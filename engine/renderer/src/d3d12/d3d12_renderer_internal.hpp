@@ -50,8 +50,14 @@ namespace nox::render::d3d12 {
     // constant part of the bias is on the light (DirectionalLightDesc::
     // depthBias, in texels) and applied by the receiver (step 4), so it stays
     // the same size in every cascade. Tuned in step 6 (shadow_validation).
-    inline constexpr float kShadowSlopeScaledBias = 2.0f;
-    inline constexpr float kShadowDepthBiasClamp  = 0.0f; // 0: unclamped
+    //
+    // Clamped: a face almost parallel to the light (a box's side under a
+    // high sun) has a huge slope, and without a limit its bias pushes it out
+    // of the map entirely - only the top face casts, and the shadow starts a
+    // gap away from the box (peter-panning). The cascade's depth range is
+    // about kCasterReach + its diameter (~500+ m), so 1e-4 is roughly 5 cm.
+    inline constexpr float kShadowSlopeScaledBias = 1.0f;
+    inline constexpr float kShadowDepthBiasClamp  = 1.0e-4f;
 
     // The background of every view, as linear scene colour: sRGB (0.1, 0.1,
     // 0.15), the old display clear colour, decoded. It goes through the
