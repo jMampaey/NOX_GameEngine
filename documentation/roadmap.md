@@ -25,29 +25,28 @@ Rules for everything on this list:
 The goal of v0.1.0 is one claim, backed by a playable demo and an article:
 **a DLL-based engine with a real editor, built for a hack & slash.** The editor side
 already supports it; what's missing is what the demo and the article's screenshots show:
-a character that animates, shadows, a sky, and one attack that hits. glTF import and the depth prepass are done
-([Models (glTF)](engine_design.md#models-gltf), [Depth prepass](engine_design.md#depth-prepass)).
+a character that animates, a sky, and one attack that hits. glTF import, the depth prepass and shadows are done
+([Models (glTF)](engine_design.md#models-gltf), [Depth prepass](engine_design.md#depth-prepass),
+[Shadows](engine_design.md#shadows)).
 
 | | What | Needs first |
 |---|---|---|
-| 1 | [Shadows](#shadows) — **in progress** | — |
-| 2 | [Skeletal animation](#skeletal-animation) (release scope only) | — |
-| 3 | [HDR environment maps and sky](#hdr-environment-maps-and-sky) | — |
-| 4 | [Physics triggers and a first attack](#physics-triggers-and-a-first-attack) | Skeletal animation (notifies, sockets) |
-| 5 | [Stats overlay in nox_game.exe](#stats-overlay-in-nox_gameexe) | — |
-| 6 | [Demo scene](#demo-scene) | 1–5 |
-| 7 | [Release v0.1.0](#release-v010) | Demo scene |
+| 1 | [Skeletal animation](#skeletal-animation) (release scope only) | — |
+| 2 | [HDR environment maps and sky](#hdr-environment-maps-and-sky) | — |
+| 3 | [Physics triggers and a first attack](#physics-triggers-and-a-first-attack) | Skeletal animation (notifies, sockets) |
+| 4 | [Stats overlay in nox_game.exe](#stats-overlay-in-nox_gameexe) | — |
+| 5 | [Demo scene](#demo-scene) | 1–4 |
+| 6 | [Release v0.1.0](#release-v010) | Demo scene |
 
 **Why this order:**
-- **Shadows next:** the biggest visual gain per hour (objects stop floating, depth reads clearly in combat); they reuse the depth prepass's depth-only pipelines. This line can run in parallel with the animation line.
-- **Skeletal animation** turns the demo from a tech test into a game. Only its release scope is needed for v0.1.0 (see the item).
+- **Skeletal animation next:** it turns the demo from a tech test into a game. Only its release scope is needed for v0.1.0 (see the item).
 - **HDR sky** finishes the look of every screenshot; rough metals stop looking too dark.
 - **Triggers + attack** prove "built for hack & slash"; the **stats overlay** gives the article real numbers.
 - **Demo scene** last among features: building it surfaces the bugs that actually matter, and those are fixed before the release.
 
-**Cut line if v0.1.0 needs to ship sooner:** drop 3 (HDR sky) and 5 (stats overlay). Shadows, animation and the demo are never cut.
+**Cut line if v0.1.0 needs to ship sooner:** drop 2 (HDR sky) and 4 (stats overlay). Animation and the demo are never cut.
 
-The rendering line (Shadows → HDR sky) and the animation line (Skeletal animation → Triggers) don't depend on each other.
+The rendering line (HDR sky) and the animation line (Skeletal animation → Triggers) don't depend on each other.
 
 ---
 
@@ -63,51 +62,6 @@ Pick these up between larger items, or fold them into the item noted.
 
 ---
 
-## Shadows
-
-**Goal:** shadows from the directional light, which matter a lot for reading depth in third-person combat.
-
-**Release scope (v0.1.0):** the directional light only, as cascaded shadow maps with PCF, bias and normal offset, and alpha-masked casters. **Skinned casters** are part of [Skeletal animation](#skeletal-animation) (there are no skinned meshes yet). Point-light shadows (cube maps, a few lights) and contact-hardening soft shadows (PCSS) come after the release.
-
-### Decisions (agreed 2026-11-09)
-
-| # | Decision | Choice | Why / rejected |
-|---|---|---|---|
-| 1 | Technique | **Cascaded shadow maps** from the start: 1–4 cascades, default 3. One cascade is the single fitted map. | A single fitted map is low-res near the character and swims as the camera turns; a third-person camera sees a near character and a far arena at once. |
-| 2 | Stability | Each cascade covers a **bounding sphere** of its slice of the view (the radius depends only on the frustum's shape, never on where the camera looks; rounded up to 1/16 m), and its centre is **snapped to whole shadow-map texels** in light space. | Tight per-frame fitting rejected: sharper, but it shimmers. |
-| 3 | Splits | Practical split scheme (blend of logarithmic and even, λ = 0.7) up to a max shadow distance (default 60 m, never past the camera's far plane). A 10% blend band at each cascade's far end; the last cascade fades shadows out instead of ending in a line. | Without the band the resolution change shows as a seam. |
-| 4 | Storage | **One `Texture2DArray` (D32), one slice per cascade, 2048² by default, shared by every view.** Each view renders it at the start of its scene phase, then samples it. | One array per view rejected: ~48 MB × 4 views. Views execute in order on one queue, so reuse is safe with barriers. |
-| 5 | Filtering | Hardware PCF: comparison sampler, 3×3 taps (bilinear, so effectively 4×4). A quality setting picks 1 tap, 3×3 or 5×5. | PCSS after the release. |
-| 6 | Bias | Slope-scaled depth bias in the shadow PSOs' rasterizer state, plus a **normal offset** on the receiver scaled by the cascade's texel size. Both values are on the light. | Fights acne without peter-panning; constant in texels across cascades. |
-| 7 | Casters outside the view | `DrawMesh` no longer drops a mesh just because it is outside the camera: it tests the view frustum **and** each cascade's caster volume (the cascade's box stretched 500 m towards the light). Visible → queued as now; shadow-only → queued with a flag, drawn only by the shadow pass; neither → skipped. Casters in front of a cascade's near plane are clamped onto it (depth clip off). | A tree behind the camera must still shade the ground in front of it. The culling stats keep their meaning (camera visibility). |
-| 8 | Shadow-pass constants | Per cascade, a `FrameConstants` copy with the light's view-proj in the upload ring; the depth PSOs reuse `VSMain` and `PSDepthMask` unchanged. | Alpha-masked casters get cut-out shadows with no new caster shaders. |
-| 9 | Receiving | A `ShadowConstants` cbuffer (`b2`, changed in step 4 from "`FrameConstants` gains...") with the cascade matrices, splits and filter settings; the mesh root signature gains it, a table for the shadow array (`t6`) and a comparison sampler (`s1`). Shadows darken the **directional light only**, never ambient or point lights. | `gpu_constants` tests pin the new layout. |
-| 10 | Settings | **Project** (`settings.Project.Rendering`): shadows on / off, cascade count, resolution, max distance, split λ, filter quality. **`nox.DirectionalLight`**: `castShadows`, `depthBias`, `normalBias`. **`nox.Mesh`**: `castShadows` (default on). Older scenes load with the defaults. | Unity's split: quality is project-wide, bias belongs to the light, casting to the object. |
-| 11 | Interface | `IRenderer::SetShadowSettings(const ShadowSettings&)`, applied by both hosts like the depth prepass setting (the editor re-applies only on change). `RecordingRenderer` records it. | Same pattern as `SetDepthPrepass`. |
-| 12 | Debugging | View mode **Shadow Cascades** (value 7: tint per cascade, shadow factor shown); pass **Shadows** in the GPU timings; `nox_game.exe --shadows on\|off`; an editor toggle that draws the cascade bounds with debug lines. | Shadow bugs are hard to see without them. |
-
-**Code:** `cascade_math.hpp/.cpp` in `engine/renderer/src/` (CPU only, tested), `d3d12/d3d12_renderer_shadows.cpp` (the pass), following the [renderer code layout](engine_design.md#renderer-code-layout).
-
-### Steps
-
-1. **Cascade maths** (CPU, tested) — *done 2026-11-09*: `ComputeCascadeSplits`, `LightViewMatrix`, `BuildShadowCascades` (sphere fit, texel snapping, caster volumes), `CascadeCasterMask`, `SelectCascade`, `CascadeBlendWeight`, `ShadowFadeOut`.
-2. **Data** — *done 2026-11-09*: the project settings struct, the light and mesh fields (serializer and Inspector come from reflection), `ShadowSettings` + `SetShadowSettings` on both hosts.
-3. **Renderer pass** — *done 2026-11-09*: the shadow array (`R32_TYPELESS`, one DSV per slice, SRV at `SHADOW_MAP_SLOT`, a null SRV without one; recreated at `BeginFrame` when resolution or cascade count change, freed when shadows are off) and its PSOs (depth clip off, slope-scaled bias 2.0; Opaque culls back faces, Masked uses `PSDepthMask` and culls none, for single-sided alpha cards), caster queuing in `DrawMesh` (`MeshDrawItem::visible` / `shadowCascades`, `ClassifyDraw`), the shadow pass recorded before the depth prepass, barriers, `RenderPass::Shadows` (8, first in frame order). The cascades are rebuilt lazily after `SetCamera` / `SetLighting` / `SetShadowSettings`; the shadow pass uses the view's last camera.
-4. **Receiving** — *done 2026-11-09*: a separate `cbuffer Shadow : register(b2)` (`shadow_constants.hpp`: cascade matrices, split far / blend-band start / texel size per cascade, PCF radius, the light's biases) instead of growing `FrameConstants` (decision 9 changed: bound once per view after its shadow pass, so receivers use exactly the matrices the map was rendered with, and the shadow pass copies nothing). Root slots 8 (b2) and 9 (t6 table), static comparison sampler s1 (bilinear, LESS_EQUAL, white border = lit). `ShadowFactor` in `mesh_shader.hlsl`: cascade choice, PCF (1, 3×3 or 5×5 bilinear taps), blend band, fade-out; depth and normal bias move the lookup position in world space, in the cascade's texels. Only the directional light is shadowed, in Lit and Lighting Only. CPU copies tested against `cascade_math`.
-5. **Tools** — *done 2026-11-09*: view mode **Shadow Cascades** (7, `shadow-cascades`: red / green / blue / yellow per cascade, a quarter brightness in full shadow, grey without a cascade; exact colours); `IRenderer::GetShadowCascadeBounds(view, proj, lightDir)` (computed with the current settings, nothing kept; `shadow_debug.hpp`) drawn by the Scene view's **Show > Shadows > Cascades (Game Camera)** (not saved) in the same colours; the Shadows row in the Performance panel (step 3); `nox_game.exe --shadows on|off` (overrides only the switch, logs the shadow settings in use).
-6. **Validation and docs:** `shadow_validation.noxscene` (thin poles and a fence for peter-panning and cut-outs, a long ground plane for acne and cascade seams, a slow camera pan for shimmer) in the editor and a packaged `nox_game.exe`; merge the decisions into `engine_design.md`. *Scene generator (`tools/shadow_validation/make_shadow_validation.py`), tuned defaults (slope bias 1.0 clamped at 1e-4, no culling in the shadow pass, receiver biases 1 / 1) and the Shadows section of `engine_design.md` done 2026-11-09; the validation run is left. When it passes, this item is removed from the roadmap.*
-
-### Tests
-
-- Cascade maths (step 1): splits increase and end at the max distance; every slice's corners lie inside its cascade; the radius doesn't change as the camera turns; centres sit on whole texels and a small move shifts them by whole texels; casters out of view but between it and the sun are kept; selection, blend weights and fade-out at the boundaries; unusable cameras and lights give no cascades.
-- `DrawMesh` queuing: visible, shadow-only and skipped items get the right flags; culling stats unchanged; `castShadows` off never queues shadow-only.
-- `FrameConstants` offsets; settings round trip; scenes without the new fields load with the defaults.
-- Soak: toggling shadows and changing resolution leaks no handles.
-
-**Done when:** the character casts a stable, soft-edged shadow from the sun at all camera distances, without acne or peter-panning, in the editor and in `nox_game.exe`.
-
----
-
 ## Skeletal animation
 
 **Goal:** animated characters: skinned meshes, animation clips, playback and blending, driven by gameplay.
@@ -120,7 +74,7 @@ Pick these up between larger items, or fold them into the item noted.
 - **Components:** `nox.SkinnedMesh` (mesh, skeleton), `nox.Animator` (current clip, time, speed, loop). Animation update runs before rendering; skinned bounds for picking/culling.
 - **Blending:** crossfades between clips first; then a 1D blend space for locomotion (idle → walk → run by speed from the character controller). A full state machine and animation graph come later.
 - **Hack-and-slash needs:** animation events / notifies at frame times (hit windows, footsteps, VFX) delivered to game code; root motion for attacks (decide: extract on import, apply through the character controller). Attaching an entity to a joint (weapon in hand) — socket transforms.
-- **Shadows:** skinned meshes cast shadows through the [Shadows](#shadows) pass (the skinned vertex shader in the shadow and depth-prepass PSOs, or the pre-skin pass).
+- **Shadows:** skinned meshes cast shadows through the [shadow pass](engine_design.md#shadows) (the skinned vertex shader in the shadow and depth-prepass PSOs, or the pre-skin pass).
 - **Editor:** play / scrub a clip on the selected entity in Edit mode, show the skeleton with debug draw, an animation preview in the Content Browser (reuses the material editor's preview viewport).
 - Hot reload of game code mustn't reset animation state (animation state lives in components, so the hot-reload component snapshot already covers it).
 
