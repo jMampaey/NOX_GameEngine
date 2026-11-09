@@ -1,0 +1,1316 @@
+{
+  "format": "noxscene",
+  "version": 4,
+  "entities": [
+    {
+      "name": "Sun",
+      "uuid": "04caa7d4-89a5-50f7-bff2-39e0638e570f",
+      "parent": -1,
+      "order": 0,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            0.0,
+            10.0,
+            0.0
+          ],
+          "rotation": [
+            -40.0,
+            35.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "nox.DirectionalLight": {
+          "color": "FFFFFFFF",
+          "intensity": 1.0,
+          "castShadows": true,
+          "depthBias": 1.0,
+          "normalBias": 1.0
+        }
+      }
+    },
+    {
+      "name": "Environment",
+      "uuid": "bcbf8256-2c11-5799-8350-b9a256935be3",
+      "parent": -1,
+      "order": 1,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "nox.Environment": {}
+      }
+    },
+    {
+      "name": "Camera",
+      "uuid": "9618f614-232a-531d-b9f8-dea8ce08a677",
+      "parent": -1,
+      "order": 2,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            0.0,
+            1.7,
+            6.0
+          ],
+          "rotation": [
+            -8.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "nox.Camera": {
+          "fovYDegrees": 60.0,
+          "nearPlane": 0.1,
+          "farPlane": 500.0,
+          "primary": true
+        }
+      }
+    },
+    {
+      "name": "Ground",
+      "uuid": "623831d1-ba97-5282-8bcb-fd50f4695022",
+      "parent": -1,
+      "order": 3,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "ca9c3f3d-f00a-596b-a468-236e831bdfa7",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "639ff760-4922-55bb-ac39-1dce6e6a1678",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "Box On Ground",
+      "uuid": "bdc05d05-89b3-5734-a313-91e5c0ecf295",
+      "parent": -1,
+      "order": 4,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            -2.5,
+            0.5,
+            -3.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "a9ef9c5c-79d7-534b-864e-57440dd2f594",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "ce7b3546-b5e1-53d0-ba03-061b1e8fc1fc",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "Box Floating 5cm",
+      "uuid": "ebcf0456-3243-563a-acda-edc8c746904f",
+      "parent": -1,
+      "order": 5,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            0.0,
+            0.55,
+            -3.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "a9ef9c5c-79d7-534b-864e-57440dd2f594",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "ce7b3546-b5e1-53d0-ba03-061b1e8fc1fc",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "Box Casts No Shadow",
+      "uuid": "cdf2a812-ace9-5eb4-94a9-761463967810",
+      "parent": -1,
+      "order": 6,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            2.5,
+            0.5,
+            -3.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "a9ef9c5c-79d7-534b-864e-57440dd2f594",
+          "castShadows": false
+        },
+        "nox.Material": {
+          "material": "ce7b3546-b5e1-53d0-ba03-061b1e8fc1fc",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "Tall Box",
+      "uuid": "1b2bca28-6ceb-503e-88bf-fca2bb149a99",
+      "parent": -1,
+      "order": 7,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            -1.0,
+            2.0,
+            -22.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            2.0,
+            4.0,
+            2.0
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "a9ef9c5c-79d7-534b-864e-57440dd2f594",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "ce7b3546-b5e1-53d0-ba03-061b1e8fc1fc",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "Ramp",
+      "uuid": "e14e80c2-6896-53cb-ac0d-f680dd24e38c",
+      "parent": -1,
+      "order": 8,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            -6.0,
+            0.6,
+            -12.0
+          ],
+          "rotation": [
+            25.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            3.0,
+            0.2,
+            4.0
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "a9ef9c5c-79d7-534b-864e-57440dd2f594",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "ce7b3546-b5e1-53d0-ba03-061b1e8fc1fc",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "Thin Pole 2m",
+      "uuid": "20d6fe72-da33-5ec5-bf1c-522e482911d9",
+      "parent": -1,
+      "order": 9,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            -4.0,
+            1.0,
+            -2.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.05,
+            2.0,
+            0.05
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "a9ef9c5c-79d7-534b-864e-57440dd2f594",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "171a101f-b7cc-5038-8fe6-9b13f0e5dea9",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "Thin Pole 5m",
+      "uuid": "3be68468-7f60-5bd1-b232-fd63c07a6272",
+      "parent": -1,
+      "order": 10,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            -4.0,
+            1.0,
+            -5.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.05,
+            2.0,
+            0.05
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "a9ef9c5c-79d7-534b-864e-57440dd2f594",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "171a101f-b7cc-5038-8fe6-9b13f0e5dea9",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "Thin Pole 10m",
+      "uuid": "01579938-6889-51fd-851b-0d6cc9e41cb0",
+      "parent": -1,
+      "order": 11,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            -4.0,
+            1.0,
+            -10.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.05,
+            2.0,
+            0.05
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "a9ef9c5c-79d7-534b-864e-57440dd2f594",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "171a101f-b7cc-5038-8fe6-9b13f0e5dea9",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "Thin Pole 20m",
+      "uuid": "76bc0850-4af8-5bb0-a370-8367e6ce891a",
+      "parent": -1,
+      "order": 12,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            -4.0,
+            1.0,
+            -20.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.05,
+            2.0,
+            0.05
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "a9ef9c5c-79d7-534b-864e-57440dd2f594",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "171a101f-b7cc-5038-8fe6-9b13f0e5dea9",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "Thin Pole 35m",
+      "uuid": "f4659d88-5af0-56c9-9f36-facd3de170c1",
+      "parent": -1,
+      "order": 13,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            -4.0,
+            1.0,
+            -35.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.05,
+            2.0,
+            0.05
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "a9ef9c5c-79d7-534b-864e-57440dd2f594",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "171a101f-b7cc-5038-8fe6-9b13f0e5dea9",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "Thin Pole 50m",
+      "uuid": "77bcffb0-d7de-5c2b-a54d-87ba1f23fc9e",
+      "parent": -1,
+      "order": 14,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            -4.0,
+            1.0,
+            -50.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.05,
+            2.0,
+            0.05
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "a9ef9c5c-79d7-534b-864e-57440dd2f594",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "171a101f-b7cc-5038-8fe6-9b13f0e5dea9",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "Row Pole 2.5m",
+      "uuid": "561ae151-e0f6-5ca2-ad82-2fa8d704b747",
+      "parent": -1,
+      "order": 15,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            4.0,
+            1.0,
+            -2.5
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.15,
+            2.0,
+            0.15
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "a9ef9c5c-79d7-534b-864e-57440dd2f594",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "171a101f-b7cc-5038-8fe6-9b13f0e5dea9",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "Row Pole 5m",
+      "uuid": "b5ef3a0a-4ebe-532a-9f81-c16dbd8d595f",
+      "parent": -1,
+      "order": 16,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            4.0,
+            1.0,
+            -5.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.15,
+            2.0,
+            0.15
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "a9ef9c5c-79d7-534b-864e-57440dd2f594",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "171a101f-b7cc-5038-8fe6-9b13f0e5dea9",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "Row Pole 7.5m",
+      "uuid": "eb357e0b-379e-55f6-911f-352180f1192f",
+      "parent": -1,
+      "order": 17,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            4.0,
+            1.0,
+            -7.5
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.15,
+            2.0,
+            0.15
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "a9ef9c5c-79d7-534b-864e-57440dd2f594",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "171a101f-b7cc-5038-8fe6-9b13f0e5dea9",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "Row Pole 10m",
+      "uuid": "69e04361-ae63-51c7-a845-c4958d034776",
+      "parent": -1,
+      "order": 18,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            4.0,
+            1.0,
+            -10.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.15,
+            2.0,
+            0.15
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "a9ef9c5c-79d7-534b-864e-57440dd2f594",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "171a101f-b7cc-5038-8fe6-9b13f0e5dea9",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "Row Pole 12.5m",
+      "uuid": "f1666e12-c795-5728-9661-257cf1a804e3",
+      "parent": -1,
+      "order": 19,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            4.0,
+            1.0,
+            -12.5
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.15,
+            2.0,
+            0.15
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "a9ef9c5c-79d7-534b-864e-57440dd2f594",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "171a101f-b7cc-5038-8fe6-9b13f0e5dea9",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "Row Pole 15m",
+      "uuid": "15b3c03a-d80c-5446-b59a-47db28a39fbc",
+      "parent": -1,
+      "order": 20,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            4.0,
+            1.0,
+            -15.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.15,
+            2.0,
+            0.15
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "a9ef9c5c-79d7-534b-864e-57440dd2f594",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "171a101f-b7cc-5038-8fe6-9b13f0e5dea9",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "Row Pole 17.5m",
+      "uuid": "4dd96eda-d37f-5134-b42e-dc968c68fc77",
+      "parent": -1,
+      "order": 21,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            4.0,
+            1.0,
+            -17.5
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.15,
+            2.0,
+            0.15
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "a9ef9c5c-79d7-534b-864e-57440dd2f594",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "171a101f-b7cc-5038-8fe6-9b13f0e5dea9",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "Row Pole 20m",
+      "uuid": "5512e0c4-ec26-567f-a6d2-8f13ad9cd8f8",
+      "parent": -1,
+      "order": 22,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            4.0,
+            1.0,
+            -20.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.15,
+            2.0,
+            0.15
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "a9ef9c5c-79d7-534b-864e-57440dd2f594",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "171a101f-b7cc-5038-8fe6-9b13f0e5dea9",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "Row Pole 22.5m",
+      "uuid": "9ebda5fd-3851-5ed3-9b93-a414be7ccd04",
+      "parent": -1,
+      "order": 23,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            4.0,
+            1.0,
+            -22.5
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.15,
+            2.0,
+            0.15
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "a9ef9c5c-79d7-534b-864e-57440dd2f594",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "171a101f-b7cc-5038-8fe6-9b13f0e5dea9",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "Row Pole 25m",
+      "uuid": "cf9ea31d-28fa-56d0-bbf2-a7ce8c2d2c43",
+      "parent": -1,
+      "order": 24,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            4.0,
+            1.0,
+            -25.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.15,
+            2.0,
+            0.15
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "a9ef9c5c-79d7-534b-864e-57440dd2f594",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "171a101f-b7cc-5038-8fe6-9b13f0e5dea9",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "Row Pole 27.5m",
+      "uuid": "5cb1916f-f782-523c-ae91-feb039fa03e3",
+      "parent": -1,
+      "order": 25,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            4.0,
+            1.0,
+            -27.5
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.15,
+            2.0,
+            0.15
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "a9ef9c5c-79d7-534b-864e-57440dd2f594",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "171a101f-b7cc-5038-8fe6-9b13f0e5dea9",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "Row Pole 30m",
+      "uuid": "9c41ee27-4e37-5f19-aedc-6713e4621400",
+      "parent": -1,
+      "order": 26,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            4.0,
+            1.0,
+            -30.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.15,
+            2.0,
+            0.15
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "a9ef9c5c-79d7-534b-864e-57440dd2f594",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "171a101f-b7cc-5038-8fe6-9b13f0e5dea9",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "Row Pole 32.5m",
+      "uuid": "8078752d-86a6-53db-9186-a277faf0b9cd",
+      "parent": -1,
+      "order": 27,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            4.0,
+            1.0,
+            -32.5
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.15,
+            2.0,
+            0.15
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "a9ef9c5c-79d7-534b-864e-57440dd2f594",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "171a101f-b7cc-5038-8fe6-9b13f0e5dea9",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "Row Pole 35m",
+      "uuid": "4a14de9b-2e2b-5975-b990-667b774a2d2f",
+      "parent": -1,
+      "order": 28,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            4.0,
+            1.0,
+            -35.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.15,
+            2.0,
+            0.15
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "a9ef9c5c-79d7-534b-864e-57440dd2f594",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "171a101f-b7cc-5038-8fe6-9b13f0e5dea9",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "Row Pole 37.5m",
+      "uuid": "22547255-b3f7-54d4-88a4-1580cd09992e",
+      "parent": -1,
+      "order": 29,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            4.0,
+            1.0,
+            -37.5
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.15,
+            2.0,
+            0.15
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "a9ef9c5c-79d7-534b-864e-57440dd2f594",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "171a101f-b7cc-5038-8fe6-9b13f0e5dea9",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "Row Pole 40m",
+      "uuid": "c842fa24-1c6f-50b5-9ccc-84f76e804f21",
+      "parent": -1,
+      "order": 30,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            4.0,
+            1.0,
+            -40.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.15,
+            2.0,
+            0.15
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "a9ef9c5c-79d7-534b-864e-57440dd2f594",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "171a101f-b7cc-5038-8fe6-9b13f0e5dea9",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "Row Pole 42.5m",
+      "uuid": "4c543803-9a23-5359-a780-99a39e03f67a",
+      "parent": -1,
+      "order": 31,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            4.0,
+            1.0,
+            -42.5
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.15,
+            2.0,
+            0.15
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "a9ef9c5c-79d7-534b-864e-57440dd2f594",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "171a101f-b7cc-5038-8fe6-9b13f0e5dea9",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "Row Pole 45m",
+      "uuid": "02368989-614e-592e-81b7-0980ed721507",
+      "parent": -1,
+      "order": 32,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            4.0,
+            1.0,
+            -45.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.15,
+            2.0,
+            0.15
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "a9ef9c5c-79d7-534b-864e-57440dd2f594",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "171a101f-b7cc-5038-8fe6-9b13f0e5dea9",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "Row Pole 47.5m",
+      "uuid": "0425bff5-4cd7-5f15-8a2b-9e299d5cf7ad",
+      "parent": -1,
+      "order": 33,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            4.0,
+            1.0,
+            -47.5
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.15,
+            2.0,
+            0.15
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "a9ef9c5c-79d7-534b-864e-57440dd2f594",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "171a101f-b7cc-5038-8fe6-9b13f0e5dea9",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "Row Pole 50m",
+      "uuid": "a8b643de-ce39-520f-85ae-08c382cf49e4",
+      "parent": -1,
+      "order": 34,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            4.0,
+            1.0,
+            -50.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.15,
+            2.0,
+            0.15
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "a9ef9c5c-79d7-534b-864e-57440dd2f594",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "171a101f-b7cc-5038-8fe6-9b13f0e5dea9",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "Row Pole 52.5m",
+      "uuid": "255ceda7-dc16-5bc1-8479-4c0c42d5fdd8",
+      "parent": -1,
+      "order": 35,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            4.0,
+            1.0,
+            -52.5
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.15,
+            2.0,
+            0.15
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "a9ef9c5c-79d7-534b-864e-57440dd2f594",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "171a101f-b7cc-5038-8fe6-9b13f0e5dea9",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "Row Pole 55m",
+      "uuid": "8ac057e6-e0b9-506c-889f-00e7ccdb5b8e",
+      "parent": -1,
+      "order": 36,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            4.0,
+            1.0,
+            -55.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.15,
+            2.0,
+            0.15
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "a9ef9c5c-79d7-534b-864e-57440dd2f594",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "171a101f-b7cc-5038-8fe6-9b13f0e5dea9",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "Row Pole 57.5m",
+      "uuid": "3f712ab0-0266-5597-9d90-bdfa998b5731",
+      "parent": -1,
+      "order": 37,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            4.0,
+            1.0,
+            -57.5
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.15,
+            2.0,
+            0.15
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "a9ef9c5c-79d7-534b-864e-57440dd2f594",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "171a101f-b7cc-5038-8fe6-9b13f0e5dea9",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "Row Pole 60m",
+      "uuid": "61ccdcd2-ecda-57a3-a1d4-94a2338696a0",
+      "parent": -1,
+      "order": 38,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            4.0,
+            1.0,
+            -60.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.15,
+            2.0,
+            0.15
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "a9ef9c5c-79d7-534b-864e-57440dd2f594",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "171a101f-b7cc-5038-8fe6-9b13f0e5dea9",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "Fence",
+      "uuid": "b5c81db4-1b71-5aa6-808d-bc0b1790e8fd",
+      "parent": -1,
+      "order": 39,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            0.0,
+            0.0,
+            -8.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "f24ea895-a4d9-5d7b-b44a-f8427bff1214",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "c3d68c54-9400-5d77-bd4a-04d74fd12c05",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    }
+  ]
+}

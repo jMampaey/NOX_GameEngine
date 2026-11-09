@@ -783,7 +783,8 @@ renderer's other textures at shutdown.
 hidden alpha, show lights / cameras / other, always show light ranges (off). The
 Scene view reads them through a pointer `EditorUI` hands it each frame, and its
 **Show** dropdown writes the four switches directly, so they autosave with the other
-preferences. Size and opacity are in Preferences.
+preferences. Size and opacity are in Preferences. The dropdown's *Shadows > Cascades
+(Game Camera)* is not a setting: a debugging aid, off at every start ([Shadows](#shadows)).
 
 ### Content Browser
 
@@ -1070,6 +1071,34 @@ failing, so CI runners and machines without sound still start.
 `engine.renderer` is a Direct3D 12 renderer. D3D12 types never cross its interface;
 native objects are passed as `void*`.
 
+### Renderer code layout
+
+`engine/renderer/src/` holds the code that never touches D3D12 (`upload_ring`,
+`frustum`, `light_culling`, `mesh_culling`, `mesh_draw_queue`, `debug_text`,
+`debug_line_budget`, `billboard_layout`, `gpu_constants`, `color_math`,
+`lighting_math`, `gpu_timing`, `cascade_math`, `shadow_constants`, `shadow_debug`); it is tested in `engine.tests` without a GPU.
+`src/d3d12/` holds `D3D12Renderer`: one class, implemented across one file per
+feature, listed at the top of `d3d12_renderer.hpp`:
+
+| File | What |
+|---|---|
+| `d3d12_renderer.cpp` | Init / Shutdown, device and swap chain, frame loop, GPU timing, DLL exports |
+| `d3d12_renderer_views.cpp` | View targets, `BeginView` / `EndView`, `PresentView` |
+| `d3d12_renderer_resources.cpp` | Mesh and texture upload and destroy, material texture binding |
+| `d3d12_renderer_mesh.cpp` | Constant ring, mesh and depth prepass pipelines, `DrawMesh`, the mesh queue |
+| `d3d12_renderer_tonemap.cpp` | Tonemap pipeline, the end of a view's scene phase |
+| `d3d12_renderer_outline.cpp` | Selection outline |
+| `d3d12_renderer_debug_draw.cpp` | Debug lines and debug text |
+| `d3d12_renderer_billboards.cpp` | Billboards |
+| `d3d12_renderer_shadows.cpp` | Shadow map array, shadow pipelines, cascades, the shadow pass, binding `b2` / `t6` |
+| `d3d12_shader_compile.cpp` | Shader files next to the DLL: path, read, BOM-safe compile |
+
+`d3d12_renderer_types.hpp` has the limits, heap slots and GPU storage structs;
+`d3d12_renderer_internal.hpp` what the `.cpp` files share (compile flags, mesh
+root-signature slots, shader helpers). Both folders are on the include path, so
+includes are by file name only. **Rules:** code that doesn't need D3D12 goes in
+`src/` and gets tests; a new pass gets its own `d3d12_renderer_<pass>.cpp`.
+
 ### Views
 
 Every frame renders into **views**: offscreen targets (colour + depth) with their own
@@ -1122,6 +1151,10 @@ Meshes are drawn by `mesh_shader.hlsl` (`VSMain`, `PSMain`). Its root signature:
 | 2 | `b1` root CBV | `DrawConstants` (176 bytes), once per draw: world, normal matrix (inverse-transpose, in a full `mat4`), then the material factors: tint, emissive colour, metallic, roughness, normal strength, occlusion strength, emissive intensity, alpha cutoff, alpha mode |
 | 3 | `t5` root SRV | The view's point lights, a `StructuredBuffer` of 32-byte `GpuPointLight` |
 | 4–7 | `t1`–`t4` tables | Metallic-roughness, normal, occlusion and emissive textures |
+| 8 | `b2` root CBV | `ShadowConstants` (352 bytes), once per view, after its shadow pass ([Shadows](#shadows)) |
+| 9 | `t6` table | The shadow map array; a null SRV without one |
+
+Static samplers: `s0` anisotropic wrap (materials), `s1` the shadow map's comparison sampler.
 
 - **Submeshes:** a mesh with several submeshes is drawn one submesh at a time, each with
   its own material ([Models (glTF)](#models-gltf)).
@@ -1276,7 +1309,8 @@ packaged game); no before / after GPU numbers were recorded.
 
 **Code:** `mesh_draw_queue.hpp` (tested), `DepthPipelineFor` / `ShadingPipelineFor` in
 `gpu_constants.hpp` (tested), `D3D12Renderer::RecordMeshQueue` / `RecordMeshPass` /
-`CreateDepthPrepassPipelines`, `PSDepthMask` in `mesh_shader.hlsl`.
+`CreateDepthPrepassPipelines` (`d3d12_renderer_mesh.cpp`), `PSDepthMask` in
+`mesh_shader.hlsl`.
 
 ### Lighting
 
@@ -1288,7 +1322,7 @@ forward is the upgrade path; it would change how the light list is built, not th
 
 | Component | Fields | Notes |
 |---|---|---|
-| `nox.DirectionalLight` | colour, intensity | Travels along the entity's world -Z (rotate the entity to aim it). Only one is used: the lowest `EntityID`. |
+| `nox.DirectionalLight` | colour, intensity, cast shadows, depth bias, normal bias | Travels along the entity's world -Z (rotate the entity to aim it). Only one is used: the lowest `EntityID`. The biases are in shadow-map texels ([Shadows](#shadows)). |
 | `nox.PointLight` | colour, intensity, range | At the entity's world position (children follow their parent). |
 | `nox.Environment` | sky colour, ground colour, ambient intensity, exposure (EV) | Scene-wide settings on one entity; the lowest `EntityID` wins, none means the defaults. IBL, sky and fog go here later. |
 
@@ -1337,12 +1371,59 @@ end.
 | Roughness | 4 | Perceptual roughness (factor × texture) as grey | No |
 | Metallic | 5 | Metallic (factor × texture) as grey | No |
 | Ambient Occlusion | 6 | Occlusion (texture, by strength) as grey | No |
+| Shadow Cascades | 7 | Which shadow cascade covers each pixel, darker in shadow ([Shadows](#shadows)) | No |
 
 The grey modes write the linear form of the value, so after the sRGB encode the shade
 on screen *is* the value (black 0, white 1). The Scene and Game view toolbars each have
-a dropdown (the material channels after a separator), kept in `.nox/editor_state.json`;
-`nox_game.exe --view-mode <lit|base-color|lighting-only|normals|roughness|metallic|ao>`.
+a dropdown (the material channels and Shadow Cascades after separators), kept in
+`.nox/editor_state.json`;
+`nox_game.exe --view-mode <lit|base-color|lighting-only|normals|roughness|metallic|ao|shadow-cascades>`.
 The old name `unlit` still parses as Base Colour.
+
+### Shadows
+
+The directional light casts **cascaded shadow maps** onto every mesh. Point lights and
+the ambient are never shadowed. Only the lowest-`EntityID` directional light is used
+([Lighting](#lighting)), so there is at most one shadowed light.
+
+| Decision | Choice | Why / rejected |
+|---|---|---|
+| Technique | Cascaded shadow maps, 1–4 cascades (default 3), one shared `Texture2DArray` (`R32_TYPELESS`: D32 to render, R32 to sample), one slice per cascade, 2048² by default. | One map for the whole view rejected: blurry up close or far too short. Per-view maps rejected: the views render one after another, so they share it. |
+| Splits | Practical split scheme, λ 0.7 (log / uniform blend), up to the shadow distance (60 m). Each cascade's last 10% blends into the next; the last fades out, so shadows never end in a line. | |
+| Fit | A **bounding sphere** around each cascade's slice of the view frustum, in a light-aligned orthographic box, its centre **snapped to whole texels**. The box reaches `kCasterReach` (500 m) towards the light, so casters outside the view still land in it. | Fitting the box to the slice rejected: it changes size as the camera turns, and edges shimmer. The sphere wastes some resolution but never moves except in whole texels. |
+| Casters outside the view | `DrawMesh` tests every mesh against the camera (visibility, what the culling stats count) **and** each cascade's caster volume (`CascadeCasterMask`). Outside the camera but in a caster volume: queued for the shadow pass only (`MeshDrawItem::visible` false, `shadowCascades` bits set; `ClassifyDraw`). | A separate caster query in `RenderSystem` rejected: the renderer already sees every draw. |
+| Opting out | `nox.Mesh` → `castShadows` (on); `nox.DirectionalLight` → `castShadows` (on). | |
+| The pass | `RenderPass::Shadows`, recorded at the start of each view's scene phase, before the depth prepass: every slice cleared, then each cascade's casters with the cascade's matrix as `gViewProj` (a copy of the view's `FrameConstants`). The map rests in `PIXEL_SHADER_RESOURCE`; the view's own list moves it to `DEPTH_WRITE` and back. | |
+| Pipelines | `VSMain` with no colour target; Opaque without a pixel shader, Masked with `PSDepthMask` (cut-out shadows). **No culling**: a box's far wall fills the texels along its silhouette; with back faces culled, a texel-wide lit line showed between a box and its shadow. **Depth clip off**: casters between the light and a cascade are flattened onto its near plane ("pancaking"). | |
+| Bias | Rasterizer slope-scaled bias **1.0, clamped at 1e-4** (about 5 cm of a cascade's ~500 m depth range): without the clamp, faces almost parallel to the light (a box's sides under a high sun) were pushed out of the map and the shadow started a gap away from the box. Plus the **receiver** offsets on the light, in texels of the cascade being read: depth bias (towards the light) and normal bias (along the geometric normal), both **1.0** by default, 0–10. | Constant rasterizer bias rejected: in a D32 map its size depends on depth. Texels keep the bias looking the same in every cascade. |
+| Filtering | A static comparison sampler (`s1`: bilinear, `LESS_EQUAL`, white border = lit), so every tap is hardware 2×2 PCF; the kernel is 1, 3×3 or 5×5 taps (Hard / PCF 3×3 / PCF 5×5, default 3×3). | Wider soft shadows (PCSS) rejected for now. |
+| Receiving | `cbuffer Shadow : register(b2)` (`ShadowConstants`, 352 bytes, `shadow_constants.hpp`), bound **once per view after its shadow pass**, so receivers read exactly the matrices the map was rendered with; the shadow map at `t6` (a null SRV without one). `ShadowFactor` in `mesh_shader.hlsl` multiplies the directional light only, in Lit and Lighting Only. | Growing `FrameConstants` rejected: the shadow pass would copy it per cascade, and a second `SetCamera` in a view could give receivers other matrices than the map. |
+| Settings | `settings.Project.Rendering`: `shadows` (on), `shadowCascades`, `shadowResolution` (512–4096, a power of two), `shadowDistance`, `shadowSplitLambda`, `shadowFilter`; applied like the depth prepass (`ProjectSettings::ApplyRendering`, `RenderingSettingsSync`). `IRenderer::SetShadowSettings` clamps (`ShadowSettings::Clamped`). A new resolution or cascade count recreates the map at the next `BeginFrame` (after `WaitForGPU`: rare); shadows off frees it. | |
+
+**Not covered yet:** skinned meshes cast shadows with the Skeletal animation item;
+point-light shadows are a backlog item.
+
+**Tools:**
+- View mode **Shadow Cascades** (7): each pixel in its cascade's colour (red, green,
+  blue, yellow), a quarter as bright where fully shadowed, grey with no cascade.
+- Scene view **Show > Shadows > Cascades (Game Camera)** (not saved): the Game camera's
+  cascades as boxes in the same colours, from `IRenderer::GetShadowCascadeBounds`,
+  computed with the current settings.
+- The **Shadows** row in the Performance panel; `nox_game.exe --shadows on|off`.
+
+**Validation scene:** `game/assets/scenes/shadow_validation.noxscene`, generated with
+its meshes, fence texture and materials by `tools/shadow_validation/make_shadow_validation.py`
+(standard library only, UUIDs from paths): boxes on the ground (contact, no gap), one
+floating 5 cm (a real gap) and one with `castShadows` off, 5 cm poles from 2 to 50 m
+(peter-panning), a pole every 2.5 m out to 60 m (cascade seams and the fade), an
+alpha-masked fence, a ramp and a 200 m ground (acne). Shimmer is checked by panning
+slowly.
+
+**Code** (no D3D12, tested in `engine.tests`): `cascade_math.hpp/.cpp` (splits, the
+light view, stable fit, caster volumes, selection, blend, fade), `shadow_constants.hpp`
+(the `b2` layout, the lookup position; the shader's cascade choice is checked against
+`cascade_math`), `shadow_debug.hpp` (cascade boxes), `mesh_draw_queue.hpp` (visible /
+shadow-only items). D3D12: `d3d12_renderer_shadows.cpp`.
 
 ### Selection outline
 
@@ -1412,7 +1493,7 @@ world position, a size in pixels, a UV rect and a tint.
   (non-finite position, alpha 0), budget clamping.
 - **Budget:** `MAX_BILLBOARDS` (4096) per frame, shared by all views; items past it are
   dropped. Its own pass in the GPU timings.
-- The code is in `d3d12_renderer_billboards.cpp`, beside `d3d12_renderer.cpp`.
+- The code is in `d3d12_renderer_billboards.cpp` ([Renderer code layout](#renderer-code-layout)).
 
 ### Debug drawing
 
@@ -1442,7 +1523,7 @@ before the device.
 the CPU never waits on the GPU.
 - Frame time (`GetLastGPUFrameTimeMs`): the first timestamp of the frame to the last.
 - Per pass (`GetPassTimings`, the Performance panel's "GPU passes" table, in frame
-  order `kRenderPassFrameOrder`): Depth prepass, Shading, Tonemap, Outline, Debug lines,
+  order `kRenderPassFrameOrder`): Shadows, Depth prepass, Shading, Tonemap, Outline, Debug lines,
   Debug text, Billboards and Editor UI, summed over the
   views and averaged over 30 frames. Each view writes a timestamp whenever its pass
   changes ("marks", `gpu_timing.hpp`); a pass's time is the sum of its intervals, and an
@@ -1474,8 +1555,9 @@ camera means a black window and one warning. Exit code 0, or 1 with the reason l
 
 **Command line:** `--project <dir>`, `--scene <path>`, `--frames <n>` (exit 0 after n
 frames, for CI), `--debug-draw`,
-`--view-mode <lit|base-color|lighting-only|normals|roughness|metallic|ao>`,
-`--depth-prepass <on|off>` (overrides the project setting).
+`--view-mode <lit|base-color|lighting-only|normals|roughness|metallic|ao|shadow-cascades>`,
+`--depth-prepass <on|off>` and `--shadows <on|off>` (override the project settings; the
+other shadow settings stay the project's).
 
 ### Packaging
 
