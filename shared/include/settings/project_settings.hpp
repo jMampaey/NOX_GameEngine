@@ -71,21 +71,63 @@ NOX_META(ProjectWindowSettings) {
 }
 /// @endcond
 
+/// @cond INTERNAL
+NOX_REFLECT_ENUM(ShadowFilter, "Hard", "PCF3x3", "PCF5x5")
+/// @endcond
+
 /// Rendering settings ("settings.Project.Rendering").
 ///
 /// A project setting, not a user one, so the packaged game renders the same
 /// on every machine. Both hosts apply it at startup
-/// (ProjectSettings::ApplyRendering); the editor again whenever it changes.
+/// (ProjectSettings::ApplyRendering); the editor again whenever it changes
+/// (RenderingSettingsSync).
+///
+/// The shadow fields are the directional light's cascaded shadow maps
+/// (ShadowSettings). Whether a light casts shadows, and its biases, are on
+/// the light itself (nox.DirectionalLight). Project files saved before the
+/// shadow fields existed load with shadows on at the defaults.
 struct ProjectRenderingSettings {
     /// Draw every view's depth first, then shade each visible pixel once
     /// (IRenderer::SetDepthPrepass). The image is the same either way.
     bool depthPrepass = true;
+
+    /// @name Shadows (see ShadowSettings)
+    /// @{
+    bool         shadows           = true;                 ///< Directional light shadows on or off.
+    uint32_t     shadowCascades    = 3;                    ///< 1-4.
+    uint32_t     shadowResolution  = 2048;                 ///< 512, 1024, 2048 or 4096 (other values round down).
+    float        shadowDistance    = 60.f;                 ///< Metres from the camera.
+    float        shadowSplitLambda = 0.7f;                 ///< 0 = even splits, 1 = logarithmic.
+    ShadowFilter shadowFilter      = ShadowFilter::PCF3x3; ///< Edge softness.
+    /// @}
 };
 /// @cond INTERNAL
-NOX_SETTINGS(ProjectRenderingSettings, "settings.Project.Rendering", Project, "Project/Rendering", depthPrepass)
+NOX_SETTINGS(ProjectRenderingSettings, "settings.Project.Rendering", Project, "Project/Rendering", depthPrepass,
+             shadows, shadowCascades, shadowResolution, shadowDistance, shadowSplitLambda, shadowFilter)
 NOX_META(ProjectRenderingSettings) {
     r.Meta(&ProjectRenderingSettings::depthPrepass)
         .Tooltip("Draw depth first, then shade each visible pixel once. Same image, usually faster with overdraw");
+    r.Meta(&ProjectRenderingSettings::shadows)
+        .Tooltip("Shadows from the directional light (the light needs Cast Shadows on too)");
+    r.Meta(&ProjectRenderingSettings::shadowCascades)
+        .Range(1.f, 4.f)
+        .Tooltip("Shadow maps along the view: more keeps distant shadows sharp, each costs a shadow pass")
+        .VisibleIf([](const ProjectRenderingSettings& s) { return s.shadows; });
+    r.Meta(&ProjectRenderingSettings::shadowResolution)
+        .Range(512.f, 4096.f)
+        .Tooltip("Texels per side of each shadow map: 512, 1024, 2048 or 4096 (other values round down)")
+        .VisibleIf([](const ProjectRenderingSettings& s) { return s.shadows; });
+    r.Meta(&ProjectRenderingSettings::shadowDistance)
+        .Range(1.f, 1000.f)
+        .Tooltip("Metres from the camera where shadows end. Shorter is sharper")
+        .VisibleIf([](const ProjectRenderingSettings& s) { return s.shadows; });
+    r.Meta(&ProjectRenderingSettings::shadowSplitLambda)
+        .Range(0.f, 1.f)
+        .Tooltip("How the cascades split the distance: 0 evenly, 1 with much more detail near the camera")
+        .VisibleIf([](const ProjectRenderingSettings& s) { return s.shadows; });
+    r.Meta(&ProjectRenderingSettings::shadowFilter)
+        .Tooltip("Shadow edge softness: Hard (one lookup), PCF3x3 (soft), PCF5x5 (softer, more cost)")
+        .VisibleIf([](const ProjectRenderingSettings& s) { return s.shadows; });
 }
 /// @endcond
 
@@ -126,11 +168,28 @@ namespace ProjectSettings {
     uint32_t ApplyInputBindings(const SettingsRegistry& settings, IInput* input,
                                 std::vector<std::string>* warnings = nullptr);
 
-    /// Applies settings.Project.Rendering to the renderer (the depth prepass).
+    /// The shadow part of the rendering settings, as the renderer takes it.
+    /// @param rendering The rendering settings.
+    /// @return The ShadowSettings (not yet clamped: the renderer does that).
+    inline ShadowSettings ShadowSettingsFrom(const ProjectRenderingSettings& rendering) {
+        ShadowSettings shadows;
+        shadows.enabled      = rendering.shadows;
+        shadows.cascadeCount = rendering.shadowCascades;
+        shadows.resolution   = rendering.shadowResolution;
+        shadows.maxDistance  = rendering.shadowDistance;
+        shadows.splitLambda  = rendering.shadowSplitLambda;
+        shadows.filter       = rendering.shadowFilter;
+        return shadows;
+    }
+
+    /// Applies settings.Project.Rendering to the renderer: the depth prepass
+    /// and the shadow quality.
     /// @param rendering The rendering settings.
     /// @param renderer  Renderer to configure; nothing happens for null.
     inline void ApplyRendering(const ProjectRenderingSettings& rendering, IRenderer* renderer) {
-        if (renderer) renderer->SetDepthPrepass(rendering.depthPrepass);
+        if (!renderer) return;
+        renderer->SetDepthPrepass(rendering.depthPrepass);
+        renderer->SetShadowSettings(ShadowSettingsFrom(rendering));
     }
 
 } // namespace ProjectSettings

@@ -26,7 +26,8 @@ struct RecordingRenderer : IRenderer {
         MeshHandle mesh;
         mat4       world;
         Material   material;
-        MeshRange  range; // {0, 0}: the whole mesh
+        MeshRange  range;              // {0, 0}: the whole mesh
+        bool       castShadows = true; // DrawMesh's last argument (roadmap: Shadows, step 2)
     };
 
     // One DrawDebugText call. The text is copied, as the real renderer does
@@ -99,8 +100,8 @@ struct RecordingRenderer : IRenderer {
 
     // ── Drawing ────────────────────────────────────────────────────────────
     void DrawMesh(const MeshHandle mesh, const mat4& world, const Material& material = {},
-                  const MeshRange range = {}) override {
-        draws.push_back({mesh, world, material, range});
+                  const MeshRange range = {}, const bool castShadows = true) override {
+        draws.push_back({mesh, world, material, range, castShadows});
     }
     void DrawDebugLines(const vec3*, uint32_t, const vec3&, bool) override {}
     void DrawDebugText(const vec3& anchor, const char* text, const vec3& color, const bool depthTest) override {
@@ -133,6 +134,16 @@ struct RecordingRenderer : IRenderer {
     [[nodiscard]] bool IsDepthPrepassEnabled() const override { return depthPrepass; }
     bool     depthPrepass      = true;
     uint32_t depthPrepassCalls = 0;
+
+    // Shadows (roadmap: Shadows, step 2): the settings are recorded clamped,
+    // as the real renderer keeps them, and how often they were set
+    void SetShadowSettings(const ShadowSettings& settings) override {
+        ++shadowSettingsCalls;
+        shadowSettings = settings.Clamped();
+    }
+    [[nodiscard]] ShadowSettings GetShadowSettings() const override { return shadowSettings; }
+    ShadowSettings shadowSettings;
+    uint32_t       shadowSettingsCalls = 0;
 
     // Records every SetLighting, with its point lights copied (the caller's
     // array only lives for the call, as with the real renderer)

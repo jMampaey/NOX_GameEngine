@@ -1,5 +1,6 @@
 ﻿#include "render_system.hpp"
 #include "math.hpp"
+#include "mesh_component.hpp"
 
 #include <algorithm>
 #include <vector>
@@ -46,6 +47,12 @@ namespace RenderSystem {
                                             : direction;
             out->directionalColor     = light->color;
             out->directionalIntensity = light->intensity;
+
+            // Shadows (roadmap: Shadows, step 2): whether it casts them is the
+            // light's; whether shadows are on at all is the project's (the renderer)
+            out->directionalCastShadows = light->castShadows;
+            out->shadowDepthBias        = light->depthBias;
+            out->shadowNormalBias       = light->normalBias;
             break;
         }
 
@@ -121,6 +128,11 @@ namespace RenderSystem {
             const MeshHandle mesh = meshes->Get(meshId);
             if (mesh == INVALID_MESH) continue; // not loaded (yet) — skip quietly
 
+            // nox.Mesh's castShadows; GetMesh found the component, so this only
+            // falls back to "casts" if the generic lookup somehow can't see it
+            const MeshComponent* meshComponent = scene->Get<MeshComponent>(entity);
+            const bool           castShadows   = !meshComponent || meshComponent->castShadows;
+
             AssetID  materialId;
             uint32_t tintOverride = 0xFFFFFFFF;
             scene->GetMaterial(entity, &materialId, &tintOverride);
@@ -134,7 +146,8 @@ namespace RenderSystem {
             uint32_t          submeshCount = 0;
             const NoxSubmesh* submeshes    = meshes->GetSubmeshes(meshId, &submeshCount);
             if (!submeshes || submeshCount == 0) {
-                renderer->DrawMesh(mesh, world, resolve(materialId, tintOverride)); // no table: the whole mesh
+                // No table: the whole mesh
+                renderer->DrawMesh(mesh, world, resolve(materialId, tintOverride), MeshRange{}, castShadows);
                 continue;
             }
 
@@ -144,7 +157,7 @@ namespace RenderSystem {
                 const NoxSubmesh& submesh = submeshes[s];
                 const MeshRange   range{submesh.firstIndex, submesh.indexCount};
                 renderer->DrawMesh(mesh, world, overridden ? entityMaterial : resolve(submesh.defaultMaterial, tintOverride),
-                                   range);
+                                   range, castShadows);
             }
         }
     }

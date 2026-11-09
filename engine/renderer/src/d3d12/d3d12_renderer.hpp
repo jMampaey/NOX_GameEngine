@@ -63,6 +63,9 @@ public:
     bool GetCullingStats(CullingStats* out) const override { return m_culler.LastFrame(out); }
     void SetDepthPrepass(bool enabled) override { m_depthPrepass = enabled; }
     [[nodiscard]] bool IsDepthPrepassEnabled() const override { return m_depthPrepass; }
+    // Shadows (roadmap: Shadows): stored clamped; the pass that uses them is step 3
+    void SetShadowSettings(const ShadowSettings& settings) override { m_shadowSettings = settings.Clamped(); }
+    [[nodiscard]] ShadowSettings GetShadowSettings() const override { return m_shadowSettings; }
 
     void SetCamera(const mat4& view, const mat4& proj) override;
     void SetLighting(const SceneLighting& lighting) override;
@@ -78,8 +81,8 @@ public:
     void DrawOutline(const MeshHandle* meshes, const mat4* worldMatrices, uint32_t count,
                      const OutlineStyle& style, const Material* materials = nullptr) override;
     bool GetMeshBounds(MeshHandle mesh, vec3* outMin, vec3* outMax) const override;
-    void DrawMesh(MeshHandle mesh, const mat4& worldMatrix,
-                  const Material& material = {}, MeshRange range = {}) override;
+    void DrawMesh(MeshHandle mesh, const mat4& worldMatrix, const Material& material = {},
+                  MeshRange range = {}, bool castShadows = true) override;
     void DrawDebugLines(const vec3* points, uint32_t pointCount, const vec3& color, bool depthTest) override;
     void DrawDebugText(const vec3& anchor, const char* text, const vec3& color, bool depthTest) override;
     void SetDebugTextScale(float scale) override;
@@ -196,6 +199,8 @@ private:
     ComPtr<ID3D12PipelineState> m_depthMaskedPSO;
     ComPtr<ID3D12PipelineState> m_meshEqualPSO;
     bool                        m_depthPrepass = true;
+    // The project's shadow quality (SetShadowSettings), already clamped
+    ShadowSettings              m_shadowSettings;
     [[nodiscard]] bool DepthPrepassActive() const {
         return m_depthPrepass && m_depthOpaquePSO && m_depthMaskedPSO && m_meshEqualPSO;
     }

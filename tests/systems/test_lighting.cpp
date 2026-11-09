@@ -20,6 +20,7 @@
 // nox.DirectionalLight, nox.PointLight and nox.Environment: their reflection,
 // RenderSystem::CollectLighting turning them into world-space SceneLighting,
 // RenderSystem::Draw handing that to the renderer, and scene files.
+// The directional light's shadow fields are tested in test_shadow_settings.cpp.
 
 namespace {
 
@@ -65,7 +66,8 @@ TEST_SUITE("Light components") {
             uint32_t        fields;
         };
         const Expected expected[] = {
-            {"nox.DirectionalLight", ComponentID<DirectionalLightComponent>(), sizeof(DirectionalLightDesc), 2},
+            // colour, intensity + castShadows, depthBias, normalBias (Shadows, step 2)
+            {"nox.DirectionalLight", ComponentID<DirectionalLightComponent>(), sizeof(DirectionalLightDesc), 5},
             {"nox.PointLight", ComponentID<PointLightComponent>(), sizeof(PointLightDesc), 3},
             {"nox.Environment", ComponentID<EnvironmentComponent>(), sizeof(EnvironmentDesc), 4},
         };

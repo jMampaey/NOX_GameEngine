@@ -24,9 +24,22 @@
 /// The light travels along the entity's local -Z axis, the direction a camera
 /// on the same entity would look: rotate the entity to aim it. Position and
 /// scale don't matter. With several, the one with the lowest EntityID is used.
+///
+/// **Shadows** (cascaded shadow maps; quality is a project setting,
+/// ProjectRenderingSettings). Both biases are in shadow-map texels, so one
+/// value suits every cascade however large its texels are:
+/// - #depthBias moves the depth a pixel is compared with towards the light:
+///   more removes "shadow acne" (stripes on lit surfaces), too much lets
+///   shadows detach from their casters ("peter-panning").
+/// - #normalBias moves the point that is looked up along the surface normal:
+///   it fixes acne on surfaces at a grazing angle to the light, where a depth
+///   bias alone would need to be very large.
 struct DirectionalLightDesc {
-    uint32_t color     = 0xFFFFFFFF; ///< Packed RGBA8, sRGB.
-    float    intensity = 1.f;        ///< Multiplier on the colour; 1 suits the ACES tonemap at 0 EV.
+    uint32_t color       = 0xFFFFFFFF; ///< Packed RGBA8, sRGB.
+    float    intensity   = 1.f;        ///< Multiplier on the colour; 1 suits the ACES tonemap at 0 EV.
+    bool     castShadows = true;       ///< Whether the light casts shadows (and the project has them on).
+    float    depthBias   = 1.f;        ///< Shadow-map texels towards the light; 0-10.
+    float    normalBias  = 1.f;        ///< Shadow-map texels along the surface normal; 0-10.
 };
 
 /// A light radiating from the entity's position (nox.PointLight).
@@ -89,6 +102,10 @@ struct SceneLighting {
     vec3     directionalDirection = {0.f, -1.f, 0.f}; ///< Unit vector the light travels along.
     uint32_t directionalColor     = 0xFFFFFFFF;       ///< Packed RGBA8, sRGB.
     float    directionalIntensity = 0.f;              ///< Multiplier on the colour.
+    /// The directional light casts shadows. False when there is no directional light.
+    bool     directionalCastShadows = false;
+    float    shadowDepthBias        = DirectionalLightDesc{}.depthBias;  ///< See DirectionalLightDesc::depthBias.
+    float    shadowNormalBias       = DirectionalLightDesc{}.normalBias; ///< See DirectionalLightDesc::normalBias.
     /// @}
 
     /// @name Environment

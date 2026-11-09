@@ -14,7 +14,8 @@
           "scale": [72.0, 1.0, 72.0]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -130,7 +131,8 @@
           "scale": [3.0, 0.02, 0.08]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
@@ -168,7 +170,8 @@
           "scale": [3.0, 0.02, 0.08]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
@@ -206,7 +209,8 @@
           "scale": [3.0, 0.02, 0.08]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
@@ -262,7 +266,8 @@
           "scale": [6.0, 0.5, 2.5]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -306,7 +311,8 @@
           "scale": [6.0, 0.5, 2.5]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -350,7 +356,8 @@
           "scale": [6.0, 0.5, 2.5]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -394,7 +401,8 @@
           "scale": [6.0, 0.5, 2.5]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -438,7 +446,8 @@
           "scale": [6.0, 0.5, 2.5]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -482,7 +491,8 @@
           "scale": [6.0, 0.5, 2.5]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -526,7 +536,8 @@
           "scale": [6.0, 0.5, 2.5]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -570,7 +581,8 @@
           "scale": [6.0, 0.5, 2.5]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -632,7 +644,8 @@
           "scale": [3.0, 0.1, 2.5]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -676,7 +689,8 @@
           "scale": [3.0, 0.2, 2.5]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -720,7 +734,8 @@
           "scale": [3.0, 0.3, 2.5]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -764,7 +779,8 @@
           "scale": [3.0, 0.35, 2.5]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -808,7 +824,8 @@
           "scale": [3.0, 0.4, 2.5]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -852,7 +869,8 @@
           "scale": [3.0, 0.5, 2.5]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -896,7 +914,8 @@
           "scale": [5.0, 0.2, 2.5]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -922,7 +941,8 @@
           "scale": [4.65, 0.4, 2.5]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -948,7 +968,8 @@
           "scale": [4.3, 0.6, 2.5]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -974,7 +995,8 @@
           "scale": [3.95, 0.8, 2.5]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -1000,7 +1022,8 @@
           "scale": [3.6, 1.0, 2.5]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -1026,7 +1049,8 @@
           "scale": [3.25, 1.2, 2.5]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -1070,7 +1094,8 @@
           "scale": [5.0, 0.3, 2.5]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -1096,7 +1121,8 @@
           "scale": [4.7, 0.6, 2.5]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -1122,7 +1148,8 @@
           "scale": [4.4, 0.9, 2.5]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -1148,7 +1175,8 @@
           "scale": [4.1, 1.2, 2.5]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -1174,7 +1202,8 @@
           "scale": [3.8, 1.5, 2.5]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -1200,7 +1229,8 @@
           "scale": [3.5, 1.8, 2.5]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -1244,7 +1274,8 @@
           "scale": [5.0, 0.4, 2.5]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -1270,7 +1301,8 @@
           "scale": [4.7, 0.8, 2.5]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -1296,7 +1328,8 @@
           "scale": [4.4, 1.2, 2.5]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -1322,7 +1355,8 @@
           "scale": [4.1, 1.6, 2.5]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -1348,7 +1382,8 @@
           "scale": [3.8, 2.0, 2.5]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -1374,7 +1409,8 @@
           "scale": [3.5, 2.4, 2.5]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -1436,7 +1472,8 @@
           "scale": [3.0, 0.5, 2.5]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
@@ -1480,7 +1517,8 @@
           "scale": [3.0, 1.0, 2.5]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
@@ -1524,7 +1562,8 @@
           "scale": [3.0, 1.5, 2.5]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
@@ -1568,7 +1607,8 @@
           "scale": [3.0, 1.75, 2.5]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
@@ -1612,7 +1652,8 @@
           "scale": [3.0, 2.0, 2.5]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
@@ -1656,7 +1697,8 @@
           "scale": [3.0, 2.5, 2.5]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
@@ -1718,7 +1760,8 @@
           "scale": [3.0, 0.5, 3.8637]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -1744,7 +1787,8 @@
           "scale": [3.0, 1.0, 4.0]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -1788,7 +1832,8 @@
           "scale": [3.0, 1.0, 3.0]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -1832,7 +1877,8 @@
           "scale": [3.0, 1.0, 3.0]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -1876,7 +1922,8 @@
           "scale": [3.0, 1.0, 3.0]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -1920,7 +1967,8 @@
           "scale": [3.0, 1.0, 3.0]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -1964,7 +2012,8 @@
           "scale": [3.0, 1.0, 3.0]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -2008,7 +2057,8 @@
           "scale": [3.0, 1.0, 3.0]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -2052,7 +2102,8 @@
           "scale": [3.0, 1.0, 3.0]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -2114,7 +2165,8 @@
           "scale": [2.4, 0.2, 4.0]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
@@ -2140,7 +2192,8 @@
           "scale": [0.3, 2.2, 4.0]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -2166,7 +2219,8 @@
           "scale": [0.3, 2.2, 4.0]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -2210,7 +2264,8 @@
           "scale": [2.4, 0.2, 4.0]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
@@ -2236,7 +2291,8 @@
           "scale": [0.3, 2.0, 4.0]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -2262,7 +2318,8 @@
           "scale": [0.3, 2.0, 4.0]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -2306,7 +2363,8 @@
           "scale": [2.4, 0.2, 4.0]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
@@ -2332,7 +2390,8 @@
           "scale": [0.3, 1.85, 4.0]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -2358,7 +2417,8 @@
           "scale": [0.3, 1.85, 4.0]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -2402,7 +2462,8 @@
           "scale": [2.4, 0.2, 4.0]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
@@ -2428,7 +2489,8 @@
           "scale": [0.3, 1.75, 4.0]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -2454,7 +2516,8 @@
           "scale": [0.3, 1.75, 4.0]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -2498,7 +2561,8 @@
           "scale": [2.4, 0.2, 4.0]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
@@ -2524,7 +2588,8 @@
           "scale": [0.3, 1.6, 4.0]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -2550,7 +2615,8 @@
           "scale": [0.3, 1.6, 4.0]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -2612,7 +2678,8 @@
           "scale": [0.5, 2.0, 4.0]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -2638,7 +2705,8 @@
           "scale": [0.5, 2.0, 4.0]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -2682,7 +2750,8 @@
           "scale": [0.5, 2.0, 4.0]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -2708,7 +2777,8 @@
           "scale": [0.5, 2.0, 4.0]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -2752,7 +2822,8 @@
           "scale": [0.5, 2.0, 4.0]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -2778,7 +2849,8 @@
           "scale": [0.5, 2.0, 4.0]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -2822,7 +2894,8 @@
           "scale": [0.5, 2.0, 4.0]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -2848,7 +2921,8 @@
           "scale": [0.5, 2.0, 4.0]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -2910,7 +2984,8 @@
           "scale": [0.8, 0.8, 0.8]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
@@ -2937,7 +3012,8 @@
           "scale": [0.8, 0.8, 0.8]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
@@ -2964,7 +3040,8 @@
           "scale": [0.8, 0.8, 0.8]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
@@ -2991,7 +3068,8 @@
           "scale": [0.8, 0.8, 0.8]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
@@ -3018,7 +3096,8 @@
           "scale": [0.8, 0.8, 0.8]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
@@ -3045,7 +3124,8 @@
           "scale": [0.8, 0.8, 0.8]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
@@ -3072,7 +3152,8 @@
           "scale": [2.0, 2.0, 2.0]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
@@ -3117,7 +3198,8 @@
           "scale": [0.5, 0.5, 0.5]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
@@ -3144,7 +3226,8 @@
           "scale": [0.5, 0.5, 0.5]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
@@ -3171,7 +3254,8 @@
           "scale": [0.5, 0.5, 0.5]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
@@ -3198,7 +3282,8 @@
           "scale": [0.5, 0.5, 0.5]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
@@ -3243,7 +3328,8 @@
           "scale": [0.6, 4.0, 0.6]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -3269,7 +3355,8 @@
           "scale": [0.6, 4.0, 0.6]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -3295,7 +3382,8 @@
           "scale": [0.6, 4.0, 0.6]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -3321,7 +3409,8 @@
           "scale": [0.6, 4.0, 0.6]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -3347,7 +3436,8 @@
           "scale": [0.6, 4.0, 0.6]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -3373,7 +3463,8 @@
           "scale": [0.6, 4.0, 0.6]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -3399,7 +3490,8 @@
           "scale": [0.6, 4.0, 0.6]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -3425,7 +3517,8 @@
           "scale": [0.6, 4.0, 0.6]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -3451,7 +3544,8 @@
           "scale": [0.6, 4.0, 0.6]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -3477,7 +3571,8 @@
           "scale": [5.0, 0.2, 4.0]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
@@ -3503,7 +3598,8 @@
           "scale": [0.3, 2.5, 0.3]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -3529,7 +3625,8 @@
           "scale": [0.3, 2.5, 0.3]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -3555,7 +3652,8 @@
           "scale": [0.3, 2.5, 0.3]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -3581,7 +3679,8 @@
           "scale": [0.3, 2.5, 0.3]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
@@ -3646,7 +3745,8 @@
           "scale": [0.7, 1.8, 0.7]
         },
         "nox.Mesh": {
-          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37"
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
         },
         "nox.Material": {
           "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
@@ -3679,6 +3779,7 @@
           "maxPitch": 70.0,
           "mouseSensitivity": 0.15,
           "stickSpeed": 360.0,
+          "stickPitchSpeed": 180.0,
           "invertY": false,
           "followLag": 0.08,
           "returnSpeed": 4.0,
@@ -3699,7 +3800,10 @@
         },
         "nox.DirectionalLight": {
           "color": "FFE6F4FF",
-          "intensity": 1.0
+          "intensity": 1.0,
+          "castShadows": true,
+          "depthBias": 1.0,
+          "normalBias": 1.0
         }
       }
     },

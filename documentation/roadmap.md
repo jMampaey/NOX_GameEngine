@@ -91,7 +91,7 @@ Pick these up between larger items, or fold them into the item noted.
 ### Steps
 
 1. **Cascade maths** (CPU, tested) — *done 2026-11-09*: `ComputeCascadeSplits`, `LightViewMatrix`, `BuildShadowCascades` (sphere fit, texel snapping, caster volumes), `CascadeCasterMask`, `SelectCascade`, `CascadeBlendWeight`, `ShadowFadeOut`.
-2. **Data:** the project settings struct, the light and mesh fields (serializer and Inspector come from reflection), `ShadowSettings` + `SetShadowSettings` on both hosts.
+2. **Data** — *done 2026-11-09*: the project settings struct, the light and mesh fields (serializer and Inspector come from reflection), `ShadowSettings` + `SetShadowSettings` on both hosts.
 3. **Renderer pass:** the shadow array and its PSOs (with bias, depth clip off), caster queuing in `DrawMesh`, the shadow pass recorded before the depth prepass, barriers, the Shadows timing pass.
 4. **Receiving:** `FrameConstants` and root signature, PCF, normal offset, cascade blend and fade-out in `mesh_shader.hlsl` / `lighting_common.hlsl`, with the CPU copies where testable.
 5. **Tools:** Shadow Cascades view mode, cascade debug lines, Performance panel, `nox_game.exe --shadows`.

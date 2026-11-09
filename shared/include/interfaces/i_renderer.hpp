@@ -8,6 +8,8 @@
 #include "render_passes.hpp"
 #include "view_mode.hpp"
 
+#include <cmath>
+
 /// @file
 /// Renderer module interface (engine.renderer, Direct3D 12).
 
@@ -16,6 +18,56 @@
 struct MeshRange {
     uint32_t firstIndex = 0; ///< First index to draw.
     uint32_t indexCount = 0; ///< Number of indices; 0 = every index of the mesh.
+};
+
+/// How soft shadow edges are: the shadow-map lookups per pixel.
+enum class ShadowFilter : uint32_t {
+    Hard,   ///< One lookup: hard, aliased edges. Cheapest.
+    PCF3x3, ///< 3x3 filtered lookups (effectively 4x4 texels): soft edges. The default.
+    PCF5x5, ///< 5x5 filtered lookups: softer edges, more cost.
+};
+
+/// Shadow quality for IRenderer::SetShadowSettings(), from the project's
+/// rendering settings (ProjectRenderingSettings).
+///
+/// The directional light's shadows are cascaded shadow maps: the view is cut
+/// into #cascadeCount depth ranges up to #maxDistance, each with its own
+/// #resolution² shadow map, sharp near the camera and coarser further out.
+/// Whether a given light casts shadows, and its biases, are on the light
+/// (DirectionalLightDesc).
+struct ShadowSettings {
+    bool         enabled      = true;                 ///< False: no shadows anywhere.
+    uint32_t     cascadeCount = 3;                    ///< 1-4 cascades.
+    uint32_t     resolution   = 2048;                 ///< Texels per side of each cascade's map: 512, 1024, 2048 or 4096.
+    float        maxDistance  = 60.f;                 ///< Shadows end this far from the camera (metres, 1-1000).
+    float        splitLambda  = 0.7f;                 ///< 0 = even cascade splits, 1 = logarithmic (more detail near the camera).
+    ShadowFilter filter       = ShadowFilter::PCF3x3; ///< Edge softness.
+
+    /// @param o Settings to compare with. @return True if every field is equal.
+    bool operator==(const ShadowSettings& o) const = default;
+
+    /// Returns these settings brought into range, as the renderer uses them:
+    /// - #cascadeCount clamped to 1-4;
+    /// - #resolution rounded down to a power of two in 512-4096;
+    /// - #maxDistance clamped to 1-1000 (not a number: the default, 60);
+    /// - #splitLambda clamped to 0-1 (not a number: the default, 0.7);
+    /// - an unknown #filter becomes PCF3x3.
+    /// @return The clamped copy.
+    [[nodiscard]] ShadowSettings Clamped() const {
+        ShadowSettings s = *this;
+        s.cascadeCount   = s.cascadeCount < 1 ? 1 : (s.cascadeCount > 4 ? 4 : s.cascadeCount);
+
+        uint32_t power = 512;
+        while (power < 4096 && power * 2 <= s.resolution) power *= 2;
+        s.resolution = power;
+
+        s.maxDistance = std::isfinite(s.maxDistance) ? s.maxDistance : 60.f;
+        s.maxDistance = s.maxDistance < 1.f ? 1.f : (s.maxDistance > 1000.f ? 1000.f : s.maxDistance);
+        s.splitLambda = std::isfinite(s.splitLambda) ? s.splitLambda : 0.7f;
+        s.splitLambda = s.splitLambda < 0.f ? 0.f : (s.splitLambda > 1.f ? 1.f : s.splitLambda);
+        if (static_cast<uint32_t>(s.filter) > static_cast<uint32_t>(ShadowFilter::PCF5x5)) s.filter = ShadowFilter::PCF3x3;
+        return s;
+    }
 };
 
 /// The Direct3D 12 renderer.
@@ -161,6 +213,22 @@ struct IRenderer : IModule {
     /// Whether the depth prepass is switched on (see SetDepthPrepass()).
     /// @return False for a renderer without one.
     [[nodiscard]] virtual bool IsDepthPrepassEnabled() const { return false; }
+
+    /// Sets the shadow quality: on / off, cascades, resolution, distance,
+    /// filtering. The values are brought into range first
+    /// (ShadowSettings::Clamped()).
+    ///
+    /// Hosts apply the project setting (ProjectRenderingSettings) at startup;
+    /// the editor again whenever it changes. Can be called at any time: a new
+    /// resolution or cascade count recreates the shadow maps at the start of
+    /// the next frame. Shadows also need a directional light that casts them
+    /// (DirectionalLightDesc::castShadows).
+    /// @param settings The new quality.
+    virtual void SetShadowSettings(const ShadowSettings& settings) { (void) settings; }
+
+    /// The shadow quality in use (after ShadowSettings::Clamped()).
+    /// @return The settings; the defaults for a renderer without shadows.
+    [[nodiscard]] virtual ShadowSettings GetShadowSettings() const { return {}; }
 
     /// @}
 
@@ -313,14 +381,17 @@ struct IRenderer : IModule {
     /// Scene phase only: after an overlay call in the same view the mesh is
     /// dropped, with one warning per frame (see the call-sequence contract).
     /// Frustum culling uses the whole mesh's bounds, whatever @p range is.
+    /// A mesh outside the camera is still drawn into the shadow maps when it
+    /// could shade what the camera sees (unless @p castShadows is false).
     /// @param mesh        Mesh to draw.
     /// @param worldMatrix World transform (row-major).
     /// @param material    Surface appearance; defaults to the white fallback texture, no tint.
     /// @param range       The indices to draw (one submesh); the default draws the
     ///                    whole mesh. A range reaching past the mesh's last index
     ///                    draws nothing.
-    virtual void DrawMesh(MeshHandle mesh, const mat4& worldMatrix,
-                          const Material& material = {}, MeshRange range = {}) = 0;
+    /// @param castShadows False: the mesh casts no shadow (it still receives them).
+    virtual void DrawMesh(MeshHandle mesh, const mat4& worldMatrix, const Material& material = {},
+                          MeshRange range = {}, bool castShadows = true) = 0;
 
     /// Draws an outline around a group of meshes, e.g. the selected entity and its children.
     ///

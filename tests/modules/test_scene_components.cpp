@@ -3,6 +3,7 @@
 #include "component_layout.hpp"
 
 #include <cstring>
+#include <initializer_list>
 
 // Generic component storage in SceneManager (Phase 17, Step 3).
 //
@@ -409,10 +410,15 @@ TEST_SUITE("Scene - native components") {
 
         const ComponentInfo* mesh = registry.Find("nox.Mesh");
         REQUIRE(mesh != nullptr);
-        REQUIRE(mesh->fieldCount == 1);
+        CHECK(mesh->size == sizeof(MeshComponent));
+        REQUIRE(mesh->fieldCount == 2); // mesh + castShadows (Shadows, step 2)
         CHECK(mesh->fields[0].type == FieldType::AssetID);
         CHECK(mesh->fields[0].hasAssetType);
         CHECK(mesh->fields[0].assetType == AssetType::Mesh);
+        const FieldInfo* castShadows = FindField(*mesh, "castShadows");
+        REQUIRE(castShadows != nullptr);
+        CHECK(castShadows->type == FieldType::Bool);
+        CHECK(MeshComponent{}.castShadows); // on by default
 
         const ComponentInfo* showcase = registry.Find("nox.DebugShowcase");
         REQUIRE(showcase != nullptr);
@@ -434,6 +440,7 @@ TEST_SUITE("Scene - native components") {
         REQUIRE(mesh != nullptr);
         CHECK(scene.HasComponent(e, info.id));
         CHECK_FALSE(scene.GetMesh(e, nullptr));
+        CHECK(mesh->castShadows);
 
         // Generic write → typed read
         mesh->mesh = cube;
