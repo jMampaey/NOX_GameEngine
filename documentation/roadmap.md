@@ -68,15 +68,40 @@ Pick these up between larger items, or fold them into the item noted.
 
 **Release scope (v0.1.0):** skinned glTF meshes, clip playback, crossfades between clips, animation notifies delivered to `game.dll`, joint sockets (weapon in hand), skinned meshes in the shadow pass. The 1D blend space, root motion and the editor scrub / preview come after the release.
 
-**Design questions to settle:**
-- **Asset types:** `Skeleton` (joint hierarchy, inverse bind poses), skinned `Mesh` (joint indices + weights per vertex, format bump), `AnimationClip` (per-joint T/R/S keys, sampled or keyframed). Cooked binary formats like `.noxmesh`.
-- **Runtime:** sampling (lerp positions/scales, slerp/nlerp rotations), local → model-space pose, skinning matrices; **GPU skinning** in the vertex shader from a per-draw joint-matrix structured buffer (a compute pre-skin pass is the alternative when several passes reuse the result — shadows, outline).
-- **Components:** `nox.SkinnedMesh` (mesh, skeleton), `nox.Animator` (current clip, time, speed, loop). Animation update runs before rendering; skinned bounds for picking/culling.
-- **Blending:** crossfades between clips first; then a 1D blend space for locomotion (idle → walk → run by speed from the character controller). A full state machine and animation graph come later.
-- **Hack-and-slash needs:** animation events / notifies at frame times (hit windows, footsteps, VFX) delivered to game code; root motion for attacks (decide: extract on import, apply through the character controller). Attaching an entity to a joint (weapon in hand) — socket transforms.
-- **Shadows:** skinned meshes cast shadows through the [shadow pass](engine_design.md#shadows) (the skinned vertex shader in the shadow and depth-prepass PSOs, or the pre-skin pass).
-- **Editor:** play / scrub a clip on the selected entity in Edit mode, show the skeleton with debug draw, an animation preview in the Content Browser (reuses the material editor's preview viewport).
-- Hot reload of game code mustn't reset animation state (animation state lives in components, so the hot-reload component snapshot already covers it).
+### Decisions (agreed 2026-11-09)
+
+| # | Topic | Decision |
+|---|---|---|
+| 1 | Assets | Two new model sub-asset types: **Skeleton** (`skeleton:<skin>`, cooked `.noxskel`) and **AnimationClip** (`anim:<name>`, cooked `.noxanim`). A skinned mesh's `.noxmesh` names its skeleton. Separate source files per clip rejected. |
+| 2 | Skin data | `.noxmesh` v6: an optional **second vertex stream**, 4 joint indices (uint8) + 4 weights (unorm8), 8 bytes per vertex; the 52-byte `Vertex` and static meshes unchanged. 4 influences, 256 joints per skeleton. |
+| 3 | Clips | Resampled at import to a fixed **30 Hz**: every joint's T / R / S per frame (step and cubic curves baked). Sampling: two frames, lerp / nlerp (shortest path), no key search. |
+| 4 | Poses | A host-owned, non-reflected `AnimationPoses` store (entity → final joint matrices). Components stay small plain data. |
+| 5 | Components | `nox.Animator`: `clip` (AssetID), `speed`, `loop`, `crossfade` (s); writing a new `clip` starts a crossfade; time and previous clip are `Transient`. Name in `types.hpp` (`AnimatorComponent`) for `game.dll`. No `nox.SkinnedMesh`: skinning comes from the mesh. |
+| 6 | Update order | `PlaySession::Tick`: physics steps → game `Update` → **animation update** → follow cameras → render. Edit mode shows the clip's time 0. |
+| 7 | Notifies | Authored per clip in the model's `.meta` (`clips: { "<name>": { notifies: [{ time, name }] } }`), edited in *Import Settings…*. Delivered as `EVENT_ANIMATION_NOTIFY` (entity, name hash, clip) during the animation update; never skipped or doubled across loops or a large `dt`. |
+| 8 | Sockets | `nox.JointAttachment` on a **child** of the skinned entity: `joint` (name) + offset; after the animation update it sets the child's local transform from the joint's model-space pose. |
+| 9 | GPU skinning | A `NOX_SKINNED` variant of `VSMain` reading per-draw joint matrices from a root SRV (`t7`, in the upload ring), in every mesh pass: shading, depth prepass, shadow pass, outline. Compute pre-skinning is the upgrade path. |
+| 10 | Renderer API | `DrawMesh` gains optional `const mat4* joints, uint32_t jointCount`; `RenderSystem` passes the pose from `AnimationPoses`. A separate `DrawSkinnedMesh` rejected. |
+| 11 | Bounds | Each clip stores the union of its skinned vertex bounds over all frames (computed at import); culling and shadow casting use bind bounds ∪ the current clip's. |
+| 12 | Editor | `nox.Animator` in the Inspector (reflection), **Show > Skeleton** overlay, notifies in *Import Settings…*. Scrub and Content Browser preview after the release. |
+| 13 | Test assets | A **Quaternius** character (CC0, idle / run / attack) for the game; Khronos `RiggedSimple` and `CesiumMan` for import tests. Mixamo rejected (redistribution). |
+
+### Steps
+
+1. **Import and formats:** glTF skins and animations → Skeleton and Clip sub-assets, `.noxmesh` v6 skin stream, `.noxskel` / `.noxanim`, registries, model `.meta` additions.
+2. **Animation runtime (CPU):** sampling, crossfade, local → model → skinning matrices, notifies across loops, clip bounds.
+3. **Components and Play:** `nox.Animator`, `nox.JointAttachment`, `AnimationPoses`, the update order, `EVENT_ANIMATION_NOTIFY`, hot reload keeping animation state.
+4. **Renderer:** second vertex stream, `t7` joint buffer, `NOX_SKINNED` pipelines for every mesh pass, `DrawMesh` joints, skinned bounds.
+5. **Editor:** skeleton overlay, notifies in *Import Settings…*, Animator in the Inspector.
+6. **Game:** the Quaternius character: idle / run crossfade from its speed, an attack with a `Hit` notify, a sword in a hand socket.
+7. **Validation and docs:** an animation validation scene in the editor and a packaged `nox_game.exe`; merge the decisions into `engine_design.md`.
+
+### Tests
+
+- Import: skeleton hierarchy and inverse bind matrices, skin stream (weights normalised, indices in range), clip resampling (step / linear / cubic), sub-asset keys and UUIDs stable on re-import, `.noxmesh` v5 still loads.
+- Runtime: sampling at frame boundaries and between, nlerp shortest path, crossfade weights, loop wrap, notifies exactly once per pass (loop, large `dt`, speed 0, negative speed refused), skinning matrices = identity in bind pose, clip bounds contain every frame.
+- Play: update order, events delivered, sockets follow joints, hot reload keeps time and clip.
+- Renderer: `DrawMesh` with joints records them (`RecordingRenderer`), joint count limits, skinned items in the shadow queue.
 
 **Done when (v0.1.0):** the [character](engine_design.md#character-controller-noxcharactercontroller) is a skinned glTF model that crossfades between idle and run, plays an attack clip whose hit frame fires an event in `game.dll`, a sword entity follows the hand joint, and the character casts its animated shadow.
 
