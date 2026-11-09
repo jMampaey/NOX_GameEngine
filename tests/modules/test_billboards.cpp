@@ -113,7 +113,7 @@ TEST_SUITE("Billboards") {
 
     TEST_CASE("Billboards have their own pass in the timings") {
         CHECK(std::string(RenderPassLabel(RenderPass::Billboards)) == "Billboards");
-        CHECK(static_cast<uint32_t>(RenderPass::DepthPrepass) + 1 == kRenderPassCount);
+        CHECK(static_cast<uint32_t>(RenderPass::Billboards) < kRenderPassCount);
     }
 
     TEST_CASE("RecordingRenderer records billboard calls with copied items") {

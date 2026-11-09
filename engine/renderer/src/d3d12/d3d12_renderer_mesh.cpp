@@ -10,7 +10,8 @@
 // ── d3d12_renderer_mesh.cpp ────────────────────────────────────────────────
 // The scene phase of a view: the constant ring (frame and draw constants),
 // the mesh and depth prepass pipelines, camera / lighting / view mode state,
-// DrawMesh and recording the queued draws.
+// DrawMesh and recording the queued draws (the shadow pass itself is in
+// d3d12_renderer_shadows.cpp).
 
 using namespace nox::render::d3d12;
 
@@ -366,8 +367,9 @@ void D3D12Renderer::SetCamera(const mat4& view, const mat4& proj) {
     m_viewMatrix = view;
     m_projMatrix = proj;
     m_culler.SetViewProj(Math::MatMul(view, proj)); // the frustum DrawMesh culls against
-    // A new camera means new FrameConstants for the draws that follow
+    // A new camera means new FrameConstants and new shadow cascades for the draws that follow
     m_frameConstantsAddress = 0;
+    m_shadowCascadesDirty   = true;
 }
 
 void D3D12Renderer::SetLighting(const SceneLighting& lighting) {
@@ -383,8 +385,10 @@ void D3D12Renderer::SetLighting(const SceneLighting& lighting) {
     const float ev = lighting.exposure;
     m_exposureEV   = !(ev == ev) ? 0.f : (ev < -16.f ? -16.f : (ev > 16.f ? 16.f : ev));
 
-    // New lighting means new FrameConstants for the draws that follow
+    // New lighting means new FrameConstants (and cascades: the light may have
+    // turned) for the draws that follow
     m_frameConstantsAddress = 0;
+    m_shadowCascadesDirty   = true;
 }
 
 void D3D12Renderer::SetViewMode(const ViewMode mode) {
@@ -399,9 +403,6 @@ void D3D12Renderer::SetViewMode(const ViewMode mode) {
 
 void D3D12Renderer::DrawMesh(MeshHandle mesh, const mat4& worldMatrix, const Material& material,
                              const MeshRange range, const bool castShadows) {
-    // Shadow casters outside the camera are queued from step 3 of the Shadows
-    // roadmap item on; until then the flag has nothing to do
-    (void) castShadows;
     if (mesh == INVALID_MESH || mesh >= MAX_MESHES || !m_meshes[mesh].alive || m_meshes[mesh].pendingDestroy) return;
     if (!m_rootSignature || !m_meshPSO || !m_currentList) return; // outside BeginView/EndView
 
@@ -424,8 +425,17 @@ void D3D12Renderer::DrawMesh(MeshHandle mesh, const mat4& worldMatrix, const Mat
     const uint32_t indexCount = range.indexCount == 0 ? gm.indexCount : range.indexCount;
     if (firstIndex > gm.indexCount || indexCount > gm.indexCount - firstIndex) return;
 
-    // Frustum culling: outside the camera, nothing is written or recorded
-    if (!m_culler.ShouldDraw(gm.boundsMin, gm.boundsMax, worldMatrix)) return;
+    // Frustum culling decides camera visibility (and the culling stats keep
+    // meaning exactly that). A mesh outside the camera may still cast a shadow
+    // into what the camera sees (Shadows step 3): it is tested against each
+    // cascade's caster volume (the cascade's box stretched towards the light)
+    // and queued for the shadow pass only. Neither: nothing written or queued.
+    const bool     visible    = m_culler.ShouldDraw(gm.boundsMin, gm.boundsMax, worldMatrix);
+    const uint32_t casterMask = castShadows && ShadowsActiveForView()
+                                    ? nox::render::CascadeCasterMask(m_shadowCascades, gm.boundsMin, gm.boundsMax,
+                                                                     worldMatrix)
+                                    : 0u;
+    if (nox::render::ClassifyDraw(visible, casterMask) == nox::render::DrawQueueing::Skip) return;
 
     if (!EnsureFrameConstants()) return; // ring full (logged)
 
@@ -442,6 +452,8 @@ void D3D12Renderer::DrawMesh(MeshHandle mesh, const mat4& worldMatrix, const Mat
     item.pointLights    = m_pointLightsAddress;
     item.drawConstants  = drawConstants;
     item.material       = material;
+    item.visible        = visible;
+    item.shadowCascades = casterMask;
     m_meshQueue.Push(item);
 }
 
@@ -457,6 +469,11 @@ void D3D12Renderer::RecordMeshQueue() {
     ID3D12DescriptorHeap* heaps[] = {m_srvHeap.Get()};
     list->SetDescriptorHeaps(1, heaps);
     list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+
+    // The shadow maps first (Shadows step 3): every cascade this view uses,
+    // before the depth prepass. Leaves the HDR target, depth and viewport
+    // bound as BeginView left them; does nothing without shadows
+    RecordShadowPass();
 
     // With the prepass: depth first (every visible pixel's depth is known),
     // then shading with EQUAL, so each pixel runs the light loop once
@@ -491,6 +508,7 @@ void D3D12Renderer::RecordMeshPass(const bool depthOnly, const bool prepass) {
     const nox::render::MeshDrawItem* items = m_meshQueue.Items();
     for (uint32_t i = 0; i < m_meshQueue.Count(); ++i) {
         const nox::render::MeshDrawItem& item = items[i];
+        if (!item.visible) continue; // a shadow-only caster: the shadow pass drew it
         // Still alive: a mesh destroyed mid-frame stays alive until EndFrame
         // (pendingDestroy), so a draw queued before that still draws, as before
         if (item.mesh >= MAX_MESHES || !m_meshes[item.mesh].alive) continue;

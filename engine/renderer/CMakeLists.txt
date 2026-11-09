@@ -16,6 +16,7 @@ target_sources(engine.renderer PRIVATE
         src/d3d12/d3d12_renderer_outline.cpp    # selection outline: mask + edge passes
         src/d3d12/d3d12_renderer_debug_draw.cpp # DrawDebugLines, DrawDebugText, the debug font atlas
         src/d3d12/d3d12_renderer_billboards.cpp # DrawBillboards: pipeline, instance buffers, the two depth passes
+        src/d3d12/d3d12_renderer_shadows.cpp    # shadow map array, shadow PSOs, cascades, the shadow pass
         src/d3d12/d3d12_shader_compile.cpp      # shader files next to the DLL: path, read, BOM-safe compile
 
         src/billboard_layout.hpp    # billboard instances + pixel rects (no D3D12, tested in engine.tests)

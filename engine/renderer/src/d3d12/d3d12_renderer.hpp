@@ -3,6 +3,7 @@
 #include "i_renderer.hpp"
 #include "linear_allocator.hpp"
 #include "billboard_layout.hpp"
+#include "cascade_math.hpp"
 #include "debug_text.hpp"
 #include "gpu_constants.hpp"
 #include "gpu_timing.hpp"
@@ -29,6 +30,7 @@
 //   d3d12_renderer_outline.cpp    selection outline pipeline and DrawOutline
 //   d3d12_renderer_debug_draw.cpp debug lines and debug text
 //   d3d12_renderer_billboards.cpp editor billboards
+//   d3d12_renderer_shadows.cpp    shadow map array, shadow PSOs, cascades, the shadow pass
 //   d3d12_shader_compile.cpp      shader file loading/compiling (d3d12_renderer_internal.hpp)
 class D3D12Renderer : public IRenderer {
 public:
@@ -63,8 +65,13 @@ public:
     bool GetCullingStats(CullingStats* out) const override { return m_culler.LastFrame(out); }
     void SetDepthPrepass(bool enabled) override { m_depthPrepass = enabled; }
     [[nodiscard]] bool IsDepthPrepassEnabled() const override { return m_depthPrepass; }
-    // Shadows (roadmap: Shadows): stored clamped; the pass that uses them is step 3
-    void SetShadowSettings(const ShadowSettings& settings) override { m_shadowSettings = settings.Clamped(); }
+    // Shadows (roadmap: Shadows): stored clamped. A new resolution or cascade
+    // count recreates the shadow map at the next BeginFrame
+    void SetShadowSettings(const ShadowSettings& settings) override {
+        m_shadowSettings      = settings.Clamped();
+        m_shadowCascadesDirty = true;
+        m_shadowMapWarned     = false; // a failed shadow map is tried again with these
+    }
     [[nodiscard]] ShadowSettings GetShadowSettings() const override { return m_shadowSettings; }
 
     void SetCamera(const mat4& view, const mat4& proj) override;
@@ -204,6 +211,37 @@ private:
     [[nodiscard]] bool DepthPrepassActive() const {
         return m_depthPrepass && m_depthOpaquePSO && m_depthMaskedPSO && m_meshEqualPSO;
     }
+
+    // ── Shadows (roadmap: Shadows, step 3; d3d12_renderer_shadows.cpp) ─────
+    // One Texture2DArray (R32_TYPELESS: D32 to render, R32_FLOAT to sample),
+    // one slice per cascade, shared by every view: each view renders it at
+    // the start of its scene phase, then samples it (step 4). It rests in
+    // PIXEL_SHADER_RESOURCE; the shadow pass moves it to DEPTH_WRITE and back
+    // on the view's own list. Its SRV sits at SHADOW_MAP_SLOT (a null SRV
+    // while there is none). Created at Init and recreated at BeginFrame when
+    // the resolution or cascade count changes (after WaitForGPU: rare), freed
+    // when shadows are switched off.
+    //
+    // PSOs: the mesh root signature and VSMain, no colour target, depth clip
+    // off (casters in front of a cascade's near plane are clamped onto it),
+    // slope-scaled bias. Opaque without a pixel shader and back-face culled;
+    // Masked with PSDepthMask (cut-out shadows) and no culling, since alpha
+    // cards (fences, foliage) are usually single-sided.
+    //
+    // m_shadowCascades: the open view's cascades, built on first use after
+    // BeginView / SetCamera / SetLighting / SetShadowSettings
+    // (EnsureShadowCascades). DrawMesh tests casters against them; the shadow
+    // pass renders with them.
+    ComPtr<ID3D12Resource>       m_shadowMap;
+    ComPtr<ID3D12DescriptorHeap> m_shadowDsvHeap; // kMaxShadowCascades DSVs, one per slice
+    uint32_t                     m_shadowMapResolution = 0; // of m_shadowMap; 0 without one
+    uint32_t                     m_shadowMapSlices     = 0;
+    uint32_t                     m_dsvDescriptorSize   = 0;
+    ComPtr<ID3D12PipelineState>  m_shadowOpaquePSO;
+    ComPtr<ID3D12PipelineState>  m_shadowMaskedPSO;
+    nox::render::ShadowCascades  m_shadowCascades;
+    bool                         m_shadowCascadesDirty = true;
+    bool                         m_shadowMapWarned     = false; // creation failed: logged, not retried until SetShadowSettings
 
     // ── Outline pipeline (DrawOutline) ─────────────────────────────────────
     // Mask PSOs: the mesh root signature and vertex shader, flat output into
@@ -414,6 +452,35 @@ private:
     // One pass over the queue. depthOnly: the depth PSOs; otherwise the
     // shading PSOs for `prepass` (ShadingPipelineFor)
     void RecordMeshPass(bool depthOnly, bool prepass);
+
+    // d3d12_renderer_shadows.cpp
+    // The two shadow PSOs; non-fatal (logged): without them there are no shadows
+    bool CreateShadowPipelines();
+
+    // Makes the shadow map match the settings: created, recreated (new
+    // resolution or cascade count) or freed (shadows off). Waits for the GPU
+    // before replacing one. Called by Init and BeginFrame, never mid-frame.
+    void UpdateShadowMap();
+
+    // Frees the shadow map and leaves a null SRV in its slot
+    void ReleaseShadowMap();
+
+    // Writes the SRV at SHADOW_MAP_SLOT: the shadow map, or a null SRV
+    void WriteShadowMapSrv();
+
+    // Whether the open view renders shadows: settings on, PSOs and map built,
+    // a directional light that casts them, cascades that could be built for
+    // this camera. Builds the cascades first if they are stale.
+    bool ShadowsActiveForView();
+
+    // Rebuilds m_shadowCascades if a camera, lighting or settings change made them stale
+    void EnsureShadowCascades();
+
+    // The shadow pass of the open view: every cascade's slice cleared, then
+    // the queued casters drawn into the cascades they reach. Recorded by
+    // RecordMeshQueue before the depth prepass; leaves the HDR target, depth
+    // and the view's viewport bound again. Nothing when the view has no shadows.
+    void RecordShadowPass();
 
     // d3d12_renderer_tonemap.cpp
     bool CreateTonemapPipeline();

@@ -83,12 +83,14 @@ struct GPUMesh {
 static constexpr uint32_t MAX_TEXTURES = 256;
 
 // Fixed slots in the shader-visible texture heap after the texture pool:
-// one outline-mask SRV per view, one HDR scene-colour SRV per view, then the
-// debug font atlas
+// one outline-mask SRV per view, one HDR scene-colour SRV per view, the debug
+// font atlas, then the shadow map array (Shadows step 3: a null SRV while
+// there is no shadow map, so the slot is always valid to bind)
 static constexpr uint32_t OUTLINE_MASK_SLOT_BASE = MAX_TEXTURES;
 static constexpr uint32_t HDR_SRV_SLOT_BASE      = OUTLINE_MASK_SLOT_BASE + MAX_VIEWS;
 static constexpr uint32_t DEBUG_TEXT_ATLAS_SLOT  = HDR_SRV_SLOT_BASE + MAX_VIEWS;
-static constexpr uint32_t TEXTURE_HEAP_SIZE      = DEBUG_TEXT_ATLAS_SLOT + 1;
+static constexpr uint32_t SHADOW_MAP_SLOT        = DEBUG_TEXT_ATLAS_SLOT + 1;
+static constexpr uint32_t TEXTURE_HEAP_SIZE      = SHADOW_MAP_SLOT + 1;
 
 struct GPUTexture {
     ComPtr<ID3D12Resource>      resource;

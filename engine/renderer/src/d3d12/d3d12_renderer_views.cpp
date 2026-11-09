@@ -128,8 +128,10 @@ void D3D12Renderer::BeginView(const ViewHandle view) {
     m_currentPass    = nox::render::kPassMarkEnd;
     MarkPass(RenderPass::Shading); // the clears, and the whole scene phase without the prepass
 
-    // Each view writes its own FrameConstants (its camera follows in SetCamera)
+    // Each view writes its own FrameConstants and builds its own shadow
+    // cascades (its camera follows in SetCamera)
     m_frameConstantsAddress = 0;
+    m_shadowCascadesDirty   = true;
 }
 
 void D3D12Renderer::EndView() {

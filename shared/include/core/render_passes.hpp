@@ -23,15 +23,19 @@ enum class RenderPass : uint32_t {
     EditorUI   = 6, ///< Command lists handed to SubmitCommandList (the editor's ImGui); 0 in nox_game.exe.
     /// The depth-only pass before Shading (IRenderer::SetDepthPrepass); 0 with the prepass off.
     DepthPrepass = 7,
+    /// The directional light's shadow maps, every cascade (IRenderer::SetShadowSettings);
+    /// 0 with shadows off or no directional light casting them.
+    Shadows = 8,
 };
 
 /// The number of RenderPass values.
-inline constexpr uint32_t kRenderPassCount = 8;
+inline constexpr uint32_t kRenderPassCount = 9;
 
 /// The passes in the order a frame runs them, for display (the Performance panel).
 inline constexpr RenderPass kRenderPassFrameOrder[kRenderPassCount] = {
-    RenderPass::DepthPrepass, RenderPass::Shading,    RenderPass::Tonemap,   RenderPass::Outline,
-    RenderPass::DebugLines,   RenderPass::DebugText,  RenderPass::Billboards, RenderPass::EditorUI,
+    RenderPass::Shadows,    RenderPass::DepthPrepass, RenderPass::Shading,    RenderPass::Tonemap,
+    RenderPass::Outline,    RenderPass::DebugLines,   RenderPass::DebugText,  RenderPass::Billboards,
+    RenderPass::EditorUI,
 };
 
 /// The name shown in the Performance panel.
@@ -47,6 +51,7 @@ constexpr const char* RenderPassLabel(const RenderPass pass) {
         case RenderPass::Billboards:   return "Billboards";
         case RenderPass::EditorUI:     return "Editor UI";
         case RenderPass::DepthPrepass: return "Depth prepass";
+        case RenderPass::Shadows:      return "Shadows";
     }
     return "Unknown";
 }

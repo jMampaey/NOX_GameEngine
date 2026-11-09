@@ -136,19 +136,22 @@ TEST_SUITE("Rendering settings sync") {
 
 TEST_SUITE("Render passes") {
 
-    TEST_CASE("Shading kept Scene's value, and the depth prepass went at the end") {
+    TEST_CASE("Shading kept Scene's value, the depth prepass and the shadows went at the end") {
         CHECK(static_cast<uint32_t>(RenderPass::Shading) == 0);
         CHECK(RenderPass::Scene == RenderPass::Shading);
         CHECK(static_cast<uint32_t>(RenderPass::EditorUI) == 6);
         CHECK(static_cast<uint32_t>(RenderPass::DepthPrepass) == 7);
-        CHECK(kRenderPassCount == 8);
+        CHECK(static_cast<uint32_t>(RenderPass::Shadows) == 8); // Shadows, step 3
+        CHECK(kRenderPassCount == 9);
         CHECK(std::string(RenderPassLabel(RenderPass::Shading)) == "Shading");
         CHECK(std::string(RenderPassLabel(RenderPass::DepthPrepass)) == "Depth prepass");
+        CHECK(std::string(RenderPassLabel(RenderPass::Shadows)) == "Shadows");
     }
 
-    TEST_CASE("The frame order lists every pass once, depth prepass first") {
-        CHECK(kRenderPassFrameOrder[0] == RenderPass::DepthPrepass);
-        CHECK(kRenderPassFrameOrder[1] == RenderPass::Shading);
+    TEST_CASE("The frame order lists every pass once: shadows, depth prepass, shading") {
+        CHECK(kRenderPassFrameOrder[0] == RenderPass::Shadows);
+        CHECK(kRenderPassFrameOrder[1] == RenderPass::DepthPrepass);
+        CHECK(kRenderPassFrameOrder[2] == RenderPass::Shading);
         bool seen[kRenderPassCount] = {};
         for (const RenderPass pass : kRenderPassFrameOrder) {
             const auto i = static_cast<uint32_t>(pass);

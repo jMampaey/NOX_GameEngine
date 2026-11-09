@@ -41,6 +41,16 @@ namespace nox::render::d3d12 {
     inline constexpr UINT kMeshSlotEmissive   = 7; // descriptor table t4: emissive
     inline constexpr UINT kMeshRootParams     = 8;
 
+    // Shadow pass rasterizer bias (Shadows step 3). D3D12 adds
+    // SlopeScaledDepthBias * the triangle's depth slope to every depth the
+    // shadow pass writes, so surfaces at a grazing angle to the light move
+    // further away than ones facing it: that is where acne appears. The
+    // constant part of the bias is on the light (DirectionalLightDesc::
+    // depthBias, in texels) and applied by the receiver (step 4), so it stays
+    // the same size in every cascade. Tuned in step 6 (shadow_validation).
+    inline constexpr float kShadowSlopeScaledBias = 2.0f;
+    inline constexpr float kShadowDepthBiasClamp  = 0.0f; // 0: unclamped
+
     // The background of every view, as linear scene colour: sRGB (0.1, 0.1,
     // 0.15), the old display clear colour, decoded. It goes through the
     // tonemap like everything else, so on screen it is a little darker.

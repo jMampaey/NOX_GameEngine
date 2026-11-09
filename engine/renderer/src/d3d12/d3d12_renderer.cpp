@@ -84,6 +84,12 @@ bool D3D12Renderer::Init(void* windowHandle, const uint32_t width, const uint32_
     // Non-fatal — editor billboards just won't be drawn (Scene view icons)
     if (!CreateBillboardPipeline()) printf("Renderer: billboard pipeline unavailable\n");
 
+    // Non-fatal — without them there are no shadows. The map after the
+    // texture heap: its SRV has a fixed slot there (a null SRV without one)
+    if (!CreateShadowPipelines()) printf("Renderer: shadow pipelines unavailable - no shadows\n");
+    UpdateShadowMap();
+    WriteShadowMapSrv();
+
     // DEFAULT_VIEW — the legacy *Offscreen calls use it. After the texture
     // heap: each view puts its outline-mask SRV in it
     if (CreateView(width, height) != DEFAULT_VIEW) {
@@ -101,6 +107,10 @@ bool D3D12Renderer::Init(void* windowHandle, const uint32_t width, const uint32_
 }
 
 void D3D12Renderer::BeginFrame() {
+    // Shadow settings changed since the last frame: recreate (or free) the
+    // shadow map now, before any list of this frame can reference it
+    UpdateShadowMap();
+
     m_frameInFlight = true;
     // ── Read back GPU timestamps from the previous frame ───────────────────
     // By the time we reach BeginFrame the fence for m_frameIndex has already
@@ -403,6 +413,16 @@ void D3D12Renderer::Shutdown() {
     m_debugTextAtlas.Reset();
     m_debugFont = {};
     m_srvHeap.Reset();
+
+    // Shadow map and its pipelines (d3d12_renderer_shadows.cpp)
+    m_shadowMap.Reset();
+    m_shadowDsvHeap.Reset();
+    m_shadowMapResolution = 0;
+    m_shadowMapSlices     = 0;
+    m_shadowOpaquePSO.Reset();
+    m_shadowMaskedPSO.Reset();
+    m_shadowCascades      = {};
+    m_shadowCascadesDirty = true;
 
     // Pipelines
     m_debugTextPSODepth.Reset();
