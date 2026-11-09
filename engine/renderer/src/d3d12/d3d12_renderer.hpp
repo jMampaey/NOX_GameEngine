@@ -4,6 +4,7 @@
 #include "linear_allocator.hpp"
 #include "billboard_layout.hpp"
 #include "cascade_math.hpp"
+#include "shadow_constants.hpp"
 #include "debug_text.hpp"
 #include "gpu_constants.hpp"
 #include "gpu_timing.hpp"
@@ -481,6 +482,16 @@ private:
     // RecordMeshQueue before the depth prepass; leaves the HDR target, depth
     // and the view's viewport bound again. Nothing when the view has no shadows.
     void RecordShadowPass();
+
+    // Binds what the shading pass reads to receive shadows (step 4): the
+    // view's ShadowConstants (b2, from the cascades the shadow pass just
+    // rendered, or "no shadows") and the shadow map table (t6). Once per view,
+    // after RecordShadowPass. False when the constant ring is full (logged):
+    // the view then draws no meshes this frame.
+    bool BindShadowReceiving();
+
+    // The shadow map's SRV in the shader-visible heap (a null SRV without one)
+    [[nodiscard]] D3D12_GPU_DESCRIPTOR_HANDLE ShadowMapSrvGpu() const;
 
     // d3d12_renderer_tonemap.cpp
     bool CreateTonemapPipeline();

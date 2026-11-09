@@ -8,10 +8,9 @@
 // ── d3d12_renderer_shadows.cpp ─────────────────────────────────────────────
 // The directional light's cascaded shadow maps (roadmap: Shadows, step 3):
 // the shadow map array and its DSVs / SRV, the two shadow PSOs, the open
-// view's cascades (cascade_math.hpp) and the shadow pass. Receiving the
-// shadows in the mesh shader is step 4: until then the maps are rendered
-// (visible in PIX / RenderDoc and as "Shadows" in the GPU timings) but read
-// by nothing.
+// view's cascades (cascade_math.hpp), the shadow pass, and binding what the
+// mesh shader reads to receive the shadows (step 4: shadow_constants.hpp, b2
+// and t6; the lookup itself is ShadowFactor in mesh_shader.hlsl).
 
 using namespace nox::render::d3d12;
 
@@ -327,4 +326,32 @@ void D3D12Renderer::RecordShadowPass() {
     const D3D12_CPU_DESCRIPTOR_HANDLE viewDsv = v.dsvHeap->GetCPUDescriptorHandleForHeapStart();
     list->OMSetRenderTargets(1, &hdrRtv, FALSE, &viewDsv);
     MarkPass(RenderPass::Shading); // the prepass, if on, marks itself next
+}
+
+// ── Receiving (step 4) ─────────────────────────────────────────────────────
+
+D3D12_GPU_DESCRIPTOR_HANDLE D3D12Renderer::ShadowMapSrvGpu() const {
+    D3D12_GPU_DESCRIPTOR_HANDLE handle = m_srvHeap->GetGPUDescriptorHandleForHeapStart();
+    handle.ptr += static_cast<UINT64>(SHADOW_MAP_SLOT) * m_srvDescriptorSize;
+    return handle;
+}
+
+bool D3D12Renderer::BindShadowReceiving() {
+    // The cascades the shadow pass just rendered (EnsureShadowCascades
+    // doesn't rebuild them in between: nothing marked them stale), or none
+    const nox::render::ShadowConstants constants =
+        ShadowsActiveForView()
+            ? nox::render::MakeShadowConstants(m_shadowCascades, m_shadowSettings.filter, m_lighting.shadowDepthBias,
+                                               m_lighting.shadowNormalBias, m_shadowMapResolution)
+            : nox::render::NoShadowConstants();
+
+    const nox::render::RingAllocation alloc = m_constantRings[m_frameIndex].Push(constants);
+    if (!alloc.IsValid()) {
+        ReportConstantOverflow();
+        return false;
+    }
+    m_currentList->SetGraphicsRootConstantBufferView(kMeshSlotShadow, alloc.gpu);
+    // Always a valid descriptor: the map, or a null SRV (WriteShadowMapSrv)
+    m_currentList->SetGraphicsRootDescriptorTable(kMeshSlotShadowMap, ShadowMapSrvGpu());
+    return true;
 }

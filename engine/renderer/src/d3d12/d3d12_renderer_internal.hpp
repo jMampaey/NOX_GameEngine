@@ -39,7 +39,9 @@ namespace nox::render::d3d12 {
     inline constexpr UINT kMeshSlotNormal     = 5; // descriptor table t2: normal map
     inline constexpr UINT kMeshSlotOcclusion  = 6; // descriptor table t3: occlusion
     inline constexpr UINT kMeshSlotEmissive   = 7; // descriptor table t4: emissive
-    inline constexpr UINT kMeshRootParams     = 8;
+    inline constexpr UINT kMeshSlotShadow     = 8; // root CBV b2: ShadowConstants (Shadows step 4)
+    inline constexpr UINT kMeshSlotShadowMap  = 9; // descriptor table t6: the shadow map array
+    inline constexpr UINT kMeshRootParams     = 10;
 
     // Shadow pass rasterizer bias (Shadows step 3). D3D12 adds
     // SlopeScaledDepthBias * the triangle's depth slope to every depth the

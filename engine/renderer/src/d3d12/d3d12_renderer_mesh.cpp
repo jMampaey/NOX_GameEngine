@@ -118,9 +118,11 @@ bool D3D12Renderer::CreateMeshPipeline() {
     // Slot 3: root SRV t5 — the view's point lights (StructuredBuffer), pixel-only
     // Slots 4-7: descriptor tables — t1 metallic-roughness, t2 normal, t3
     //            occlusion, t4 emissive, pixel-only
+    // Slot 8: root CBV b2 — ShadowConstants, pixel-only (Shadows step 4)
+    // Slot 9: descriptor table — t6, the shadow map array, pixel-only
     // Each texture table points at that texture's own SRV in the texture
     // heap: no per-draw descriptor copies. Total DWORD cost: 2 + 1 + 2 + 2 +
-    // 4 = 11 (limit: 64). Root CBVs point straight into the upload ring, so no
+    // 4 + 2 + 1 = 14 (limit: 64). Root CBVs point straight into the upload ring, so no
     // descriptors are needed for constants. The slot numbers predate PBR
     // step 3 (0-3), so the new tables go after them.
     D3D12_ROOT_PARAMETER root_params[kMeshRootParams] = {};
@@ -162,9 +164,33 @@ bool D3D12Renderer::CreateMeshPipeline() {
     root_params[kMeshSlotLights].Descriptor.RegisterSpace  = 0;
     root_params[kMeshSlotLights].ShaderVisibility          = D3D12_SHADER_VISIBILITY_PIXEL;
 
-    // Static sampler — anisotropic wrap at s0: sharp textures at grazing
-    // angles now that every texture has mips (PBR step 1)
-    D3D12_STATIC_SAMPLER_DESC sampler = {};
+    // Shadows step 4: the receivers' constants (b2) and the shadow map (t6).
+    // Bound once per view for the shading pass (BindShadowReceiving); the
+    // depth, shadow and outline pipelines don't read them
+    root_params[kMeshSlotShadow].ParameterType             = D3D12_ROOT_PARAMETER_TYPE_CBV;
+    root_params[kMeshSlotShadow].Descriptor.ShaderRegister = 2; // b2
+    root_params[kMeshSlotShadow].Descriptor.RegisterSpace  = 0;
+    root_params[kMeshSlotShadow].ShaderVisibility          = D3D12_SHADER_VISIBILITY_PIXEL;
+
+    D3D12_DESCRIPTOR_RANGE shadow_range            = {};
+    shadow_range.RangeType                         = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+    shadow_range.NumDescriptors                    = 1;
+    shadow_range.BaseShaderRegister                = 6; // t6
+    shadow_range.RegisterSpace                     = 0;
+    shadow_range.OffsetInDescriptorsFromTableStart = 0;
+    root_params[kMeshSlotShadowMap].ParameterType                       = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+    root_params[kMeshSlotShadowMap].DescriptorTable.NumDescriptorRanges = 1;
+    root_params[kMeshSlotShadowMap].DescriptorTable.pDescriptorRanges   = &shadow_range;
+    root_params[kMeshSlotShadowMap].ShaderVisibility                    = D3D12_SHADER_VISIBILITY_PIXEL;
+
+    // Static samplers. s0: anisotropic wrap, sharp textures at grazing
+    // angles now that every texture has mips (PBR step 1). s1: the shadow
+    // map's comparison sampler (Shadows step 4): bilinear PCF (each lookup
+    // compares four texels and blends the results), LESS_EQUAL (lit when the
+    // pixel is no further from the light than the stored depth), and outside
+    // the map the white border reads as lit
+    D3D12_STATIC_SAMPLER_DESC  samplers[2] = {};
+    D3D12_STATIC_SAMPLER_DESC& sampler     = samplers[0];
     sampler.Filter           = D3D12_FILTER_ANISOTROPIC;
     sampler.AddressU         = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
     sampler.AddressV         = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
@@ -178,11 +204,26 @@ bool D3D12Renderer::CreateMeshPipeline() {
     sampler.RegisterSpace    = 0;
     sampler.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
 
+    D3D12_STATIC_SAMPLER_DESC& shadowSampler = samplers[1];
+    shadowSampler.Filter           = D3D12_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT;
+    shadowSampler.AddressU         = D3D12_TEXTURE_ADDRESS_MODE_BORDER;
+    shadowSampler.AddressV         = D3D12_TEXTURE_ADDRESS_MODE_BORDER;
+    shadowSampler.AddressW         = D3D12_TEXTURE_ADDRESS_MODE_CLAMP; // the slice index
+    shadowSampler.MipLODBias       = 0.f;
+    shadowSampler.MaxAnisotropy    = 1;
+    shadowSampler.ComparisonFunc   = D3D12_COMPARISON_FUNC_LESS_EQUAL;
+    shadowSampler.BorderColor      = D3D12_STATIC_BORDER_COLOR_OPAQUE_WHITE;
+    shadowSampler.MinLOD           = 0.f;
+    shadowSampler.MaxLOD           = 0.f;
+    shadowSampler.ShaderRegister   = 1; // s1
+    shadowSampler.RegisterSpace    = 0;
+    shadowSampler.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+
     D3D12_ROOT_SIGNATURE_DESC rs_desc = {};
     rs_desc.NumParameters     = _countof(root_params);
     rs_desc.pParameters       = root_params;
-    rs_desc.NumStaticSamplers = 1;
-    rs_desc.pStaticSamplers   = &sampler;
+    rs_desc.NumStaticSamplers = _countof(samplers);
+    rs_desc.pStaticSamplers   = samplers;
     rs_desc.Flags             = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
 
     ComPtr<ID3DBlob> rs_blob, rs_error;
@@ -474,6 +515,14 @@ void D3D12Renderer::RecordMeshQueue() {
     // before the depth prepass. Leaves the HDR target, depth and viewport
     // bound as BeginView left them; does nothing without shadows
     RecordShadowPass();
+
+    // What the shading pass reads to receive them (b2, t6). The depth prepass
+    // doesn't read them, so binding once here covers both passes. Ring full:
+    // this view draws no meshes this frame (logged once)
+    if (!BindShadowReceiving()) {
+        m_meshQueue.Clear();
+        return;
+    }
 
     // With the prepass: depth first (every visible pixel's depth is known),
     // then shading with EQUAL, so each pixel runs the light loop once

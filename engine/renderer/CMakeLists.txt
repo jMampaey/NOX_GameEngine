@@ -36,6 +36,7 @@ target_sources(engine.renderer PRIVATE
         src/light_culling.cpp       # point lights per view: frustum + nearest 64 (tested in engine.tests)
         src/cascade_math.hpp
         src/cascade_math.cpp        # shadow cascades: splits, stable fit, caster volumes, selection (tested in engine.tests)
+        src/shadow_constants.hpp    # C++ side of mesh_shader.hlsl's Shadow cbuffer (b2) (tested in engine.tests)
 )
 
 # stb_truetype.h comes with vcpkg's stb, next to stb_image.h (the cooker finds the same folder)

@@ -1,16 +1,21 @@
 // -- Bindings ---------------------------------------------------------------
 // b0 (slot 0): root CBV - FrameConstants, once per view (gpu_constants.hpp)
 // b1 (slot 2): root CBV - DrawConstants, once per draw (gpu_constants.hpp)
+// b2 (slot 8): root CBV - ShadowConstants, once per view (shadow_constants.hpp)
 // t0 (slot 1): base colour texture        - white 1x1 when the material has none
 // t1 (slot 4): metallic-roughness texture - white
 // t2 (slot 5): normal map                 - flat (0.5, 0.5, 1)
 // t3 (slot 6): occlusion texture          - white
 // t4 (slot 7): emissive texture           - white
 // t5 (slot 3): root SRV - the view's point lights (GpuPointLight[])
+// t6 (slot 9): the directional light's shadow map array (one slice per cascade)
 // s0          : anisotropic wrap sampler (static)
+// s1          : comparison sampler for t6 (static: linear, LESS_EQUAL, border = lit)
 //
 // The constant buffers and the light list live in the renderer's per-frame
-// upload ring. Their layout must match gpu_constants.hpp field for field.
+// upload ring. Their layout must match gpu_constants.hpp and
+// shadow_constants.hpp field for field. b2 and t6 are read by PSMain only:
+// the depth, shadow and outline pipelines never touch them.
 //
 // PBR step 4: metallic-roughness GGX shading (lighting_common.hlsl),
 // tangent-space normal maps, occlusion on the ambient term, emission.
@@ -27,9 +32,17 @@
 // it, every material shades with PSMain WITHOUT the clip and depth EQUAL: a
 // cut-out pixel wrote no depth, so it fails EQUAL by itself. VSMain must give
 // bit-identical positions in every pipeline that uses it, hence `precise`.
+// The shadow pass uses VSMain and PSDepthMask too (with a cascade's matrix as
+// gViewProj), so alpha-masked casters cast cut-out shadows.
 //
 // PBR step 5: ambient specular - the hemisphere seen along the reflection,
 // times the environment BRDF - so metals are lit by the ambient too.
+//
+// Shadows step 4: the directional light is multiplied by ShadowFactor -
+// cascaded shadow maps with PCF, a blend band between cascades and a fade at
+// the shadow distance. Ambient and point lights are never shadowed. The
+// cascade choice, blend and fade mirror cascade_math.cpp (SelectCascade,
+// CascadeBlendWeight, ShadowFadeOut), the lookup position shadow_constants.hpp.
 //
 // Output is LINEAR scene colour into the view's HDR target; the tonemap pass
 // (tonemap.hlsl) turns it into display colour. Every colour input is authored
@@ -96,6 +109,19 @@ cbuffer Draw : register(b1) {
     uint3              gDrawPad;
 };
 
+// Shadows step 4 (shadow_constants.hpp). gCascades[i]: x = split far (view
+// depth), y = where its blend band starts, z = world units per texel
+cbuffer Shadow : register(b2) {
+    row_major float4x4 gCascadeViewProj[4];
+    float4             gCascades[4];
+    uint               gCascadeCount;      // 0: no shadows in this view
+    uint               gShadowFilterRadius; // PCF taps per side = 2 * radius + 1
+    float              gShadowDepthBias;   // texels towards the light
+    float              gShadowNormalBias;  // texels along the normal
+    float              gShadowMapTexel;    // 1 / resolution
+    float3             gShadowPad;
+};
+
 struct PointLight {
     float3 position;
     float  range;
@@ -109,7 +135,9 @@ Texture2D                    gNormalTex            : register(t2);
 Texture2D                    gOcclusionTex         : register(t3);
 Texture2D                    gEmissiveTex          : register(t4);
 StructuredBuffer<PointLight> gPointLights          : register(t5);
+Texture2DArray<float>        gShadowMap            : register(t6);
 SamplerState                 gSampler              : register(s0);
+SamplerComparisonState       gShadowSampler        : register(s1);
 
 struct VSIn {
     float3 pos     : POSITION;
@@ -137,6 +165,71 @@ float4 UnpackRgba8(uint packed) {
 // below the cutoff. Opaque materials ignore alpha
 void AlphaMaskClip(float alpha) {
     if (gAlphaMode == 1) clip(alpha - gAlphaCutoff);
+}
+
+// -- Shadows (step 4) --------------------------------------------------------
+
+// The position a pixel looks up in cascade c: moved towards the light and
+// along the geometric normal, each in that cascade's texels
+// (shadow_constants.hpp: ShadowLookupPosition)
+float3 ShadowLookupPosition(float3 worldPos, float3 nGeom, uint c) {
+    const float texel = gCascades[c].z;
+    return worldPos + gLightDir * (gShadowDepthBias * texel) + nGeom * (gShadowNormalBias * texel);
+}
+
+// 1 = lit, 0 = in shadow, for cascade c. Each tap is a hardware 2x2
+// comparison (bilinear PCF); the kernel adds (2r + 1)^2 of them
+float SampleCascade(uint c, float3 worldPos, float3 nGeom) {
+    const float4 clipPos = mul(float4(ShadowLookupPosition(worldPos, nGeom, c), 1.0), gCascadeViewProj[c]);
+    const float2 uv      = clipPos.xy * float2(0.5, -0.5) + 0.5;
+    // Orthographic: w is 1. Past the far side (can't happen for a receiver
+    // inside the cascade) compares as "at the far side"
+    const float  depth   = saturate(clipPos.z);
+
+    const int r   = (int) min(gShadowFilterRadius, 2u);
+    float     sum = 0.0;
+    [loop] for (int y = -r; y <= r; ++y) {
+        [loop] for (int x = -r; x <= r; ++x) {
+            const float2 offset = float2(x, y) * gShadowMapTexel;
+            sum += gShadowMap.SampleCmpLevelZero(gShadowSampler, float3(uv + offset, c), depth);
+        }
+    }
+    const float taps = (float) ((2 * r + 1) * (2 * r + 1));
+    return sum / taps;
+}
+
+// How much of the directional light reaches this pixel: 1 = all of it
+float ShadowFactor(float3 worldPos, float3 nGeom) {
+    if (gCascadeCount == 0) return 1.0;
+
+    // View depth (view space +Z forward), as the cascades' splits
+    const float viewDepth = mul(float4(worldPos, 1.0), gView).z;
+
+    // The first cascade that reaches this depth (SelectCascade)
+    uint c = gCascadeCount;
+    [loop] for (uint i = 0; i < gCascadeCount; ++i) {
+        if (viewDepth <= gCascades[i].x) {
+            c = i;
+            break;
+        }
+    }
+    if (c >= gCascadeCount) return 1.0; // past the shadow distance
+
+    float lit = SampleCascade(c, worldPos, nGeom);
+
+    // The far end of a cascade blends into the next one (CascadeBlendWeight)
+    if (c + 1 < gCascadeCount) {
+        const float bandStart = gCascades[c].y;
+        const float bandSize  = max(gCascades[c].x - bandStart, 1e-6);
+        const float w         = saturate((viewDepth - bandStart) / bandSize);
+        if (w > 0.0) lit = lerp(lit, SampleCascade(c + 1, worldPos, nGeom), w);
+    }
+
+    // The last cascade fades shadows out instead of ending in a line (ShadowFadeOut)
+    const uint  last     = gCascadeCount - 1;
+    const float fadeSize = max(gCascades[last].x - gCascades[last].y, 1e-6);
+    const float fade     = 1.0 - saturate((viewDepth - gCascades[last].y) / fadeSize);
+    return lerp(1.0, lit, fade);
 }
 
 VSOut VSMain(VSIn v) {
@@ -206,8 +299,10 @@ float4 PSMain(VSOut v) : SV_TARGET {
     // Ambient: hemisphere diffuse + specular, darkened by occlusion
     float3 lit = AmbientLighting(n, view, surface, occlusion, gAmbientSky, gAmbientGround);
 
-    // Directional light (colour 0 when the scene has none)
-    lit += Brdf(n, view, gLightDir, surface) * gLightColor;
+    // Directional light (colour 0 when the scene has none), shadowed. No
+    // shadow lookup for a light that adds nothing (unlit side or no light)
+    const float3 sun = Brdf(n, view, gLightDir, surface) * gLightColor;
+    if (any(sun > 0.0)) lit += sun * ShadowFactor(v.worldPos, nGeom);
 
     // Point lights, culled and capped on the CPU
     [loop] for (uint i = 0; i < gPointLightCount; ++i) {
@@ -245,6 +340,7 @@ float4 PSMask(VSOut v) : SV_TARGET {
 // depth. The alpha is computed exactly as in PSMain (texture * vertex colour
 // * tint alpha; the tint's alpha is not sRGB-decoded there either), so the
 // prepass and the single-pass Masked pipeline cut out the same pixels.
+// Also the shadow pass's masked casters (D3D12Renderer::RecordShadowPass).
 void PSDepthMask(VSOut v) {
     const float alpha = gBaseColorTex.Sample(gSampler, v.uv).a * v.col.a * UnpackRgba8(gTintPacked).a;
     AlphaMaskClip(alpha);
