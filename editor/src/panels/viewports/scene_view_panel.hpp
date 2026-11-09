@@ -18,6 +18,7 @@
 #include "billboard_icons.hpp"
 #include "billboards.hpp"
 #include "light_gizmos.hpp"
+#include "shadow_cascade_gizmo.hpp"
 #include <cstdint>
 #include <functional>
 #include <vector>
@@ -37,7 +38,8 @@
 // Resume, Step, Stop. While playing or paused the image gets a coloured border
 // and the toolbar says so, so edits made during Play — which Stop throws away —
 // are never mistaken for real ones. On its right: the view mode dropdown and
-// the gizmo controls, with the Show dropdown (icons, light ranges) between them.
+// the gizmo controls, with the Show dropdown (icons, light ranges, shadow
+// cascades) between them.
 
 class SceneViewPanel : public EditorPanel {
 public:
@@ -121,6 +123,11 @@ public:
     // (EditorSessionState::sceneViewMode) by EditorUI.
     ViewMode viewMode = ViewMode::Lit;
 
+    // Shadows step 5: the Game camera's shadow cascades as boxes (Show >
+    // Shadows), in the Shadow Cascades view mode's colours. A debugging aid,
+    // so not saved: off at every start.
+    bool showShadowCascades = false;
+
     // Billboards and gizmos (roadmap: Editor billboards, step 6): icon size,
     // hidden alpha, the categories shown and "always show light ranges" live in
     // the user settings (EditorBillboardSettings). The view reads them through
@@ -132,7 +139,8 @@ public:
     }
 
     // The Game view's aspect ratio (GameViewPanel::AspectRatio), so a
-    // camera's frustum gizmo shows what the game sees. 0: not known, 16:9.
+    // camera's frustum gizmo (and the shadow cascades) show what the game
+    // sees. 0: not known, 16:9.
     void SetGameViewAspect(const float aspect) { m_gameViewAspect = aspect; }
 
     // Returns the content region size measured last frame.
@@ -155,8 +163,8 @@ public:
     void ApplyCamera() const;
 
     // Editor-only rendering into the Scene view: the selection outline (every
-    // selected entity and its children), the light and camera gizmos, then
-    // the billboards. Call between
+    // selected entity and its children), the light and camera gizmos (and
+    // the shadow cascades, when shown), then the billboards. Call between
     // BeginView(DEFAULT_VIEW) and EndView, after the scene and before debug lines.
     void DrawSceneOverlays() const;
 
@@ -192,7 +200,7 @@ private:
     // step 5). A whole drag is one undo step (RecordComponentEdits on release).
     void DrawGroupGizmo(const std::vector<EntityID>& group, const ImVec2& imageMin, const ImVec2& imageSize);
 
-    // The toolbar's Show dropdown: icon categories and light ranges
+    // The toolbar's Show dropdown: icon categories, light ranges, shadow cascades
     void DrawShowMenu();
     [[nodiscard]] static float ShowMenuWidth();
 
@@ -205,6 +213,9 @@ private:
 
     // Light ranges, light directions and camera frustums (DrawSceneOverlays)
     void DrawGizmoShapes() const;
+
+    // The Game camera's shadow cascades, when showShadowCascades (DrawGizmoShapes)
+    void DrawShadowCascades() const;
 
     // Every selected entity: getSelection's, else getSelected's one
     [[nodiscard]] const std::vector<EntityID>& SelectedEntities() const;
@@ -258,6 +269,9 @@ private:
     mutable std::vector<vec3>                    m_gizmoSelectedLines;
     mutable std::vector<vec3>                    m_gizmoOtherLines;
     mutable std::vector<EntityID>                m_gizmoEntities;
+
+    // Shadow cascade boxes, one line list per cascade, reused between frames
+    mutable std::vector<vec3> m_cascadeLines[ShadowCascadeBounds::kMaxCascades];
 
     mutable std::vector<EntityID> m_singleSelection; // SelectedEntities without getSelection
 };

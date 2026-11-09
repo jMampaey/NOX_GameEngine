@@ -104,6 +104,14 @@ void SceneViewPanel::DrawShowMenu() {
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("Every light's range and direction, not only the selected one's");
 
+        // Shadows step 5: not a user setting, a debugging aid (off at every start)
+        ImGui::SeparatorText("Shadows");
+        ImGui::Checkbox("Cascades (Game Camera)", &showShadowCascades);
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("The boxes the Game camera's shadow cascades cover: red, green, blue, yellow,\n"
+                              "as in the Shadow Cascades view mode. Needs a primary camera and a\n"
+                              "directional light with Cast Shadows. Not saved.");
+
         ImGui::Separator();
         ImGui::TextDisabled("Icon size and opacity: Edit > Preferences > Editor > Billboards");
         ImGui::EndPopup();
@@ -449,6 +457,7 @@ void SceneViewPanel::DrawSceneOverlays() const {
     // Then the shapes, and the icons last: an icon stays readable on top of a
     // selected mesh or a light's range lines
     DrawGizmoShapes();
+    DrawShadowCascades();
     DrawBillboards();
 }
 
@@ -489,6 +498,20 @@ void SceneViewPanel::DrawGizmoShapes() const {
     if (!m_gizmoSelectedLines.empty())
         m_renderer->DrawDebugLines(m_gizmoSelectedLines.data(),
                                    static_cast<uint32_t>(m_gizmoSelectedLines.size()), kSelected, false);
+}
+
+void SceneViewPanel::DrawShadowCascades() const {
+    if (!showShadowCascades) return;
+
+    // The Game camera's cascades at the Game view's aspect, one colour each;
+    // through walls, like the light ranges: they are about what they cover
+    const uint32_t count = nox::editor::Gizmos::BuildShadowCascadeLines(m_scene, m_renderer, m_gameViewAspect,
+                                                                        m_cascadeLines);
+    for (uint32_t c = 0; c < count; ++c) {
+        if (m_cascadeLines[c].empty()) continue;
+        m_renderer->DrawDebugLines(m_cascadeLines[c].data(), static_cast<uint32_t>(m_cascadeLines[c].size()),
+                                   nox::editor::Gizmos::kShadowCascadeColors[c], false);
+    }
 }
 
 void SceneViewPanel::DrawBillboards() const {

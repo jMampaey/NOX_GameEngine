@@ -62,7 +62,9 @@
 // 1 Base Colour (albedo), 2 Lighting only (albedo = white), 3 Normals (the
 // shading normal, normal map included, n * 0.5 + 0.5), 4 Roughness,
 // 5 Metallic, 6 Ambient Occlusion (each as grey: the value 0-1 is the shade
-// on screen). Every mode but Lit and Lighting only skips the tonemap's
+// on screen), 7 Shadow Cascades (the cascade's colour - red, green, blue,
+// yellow; grey without one - darkened where the pixel is in shadow; Shadows
+// step 5). Every mode but Lit and Lighting only skips the tonemap's
 // exposure and ACES, so they are written here in linear form of the exact
 // colour the pass will sRGB-encode back.
 
@@ -198,21 +200,26 @@ float SampleCascade(uint c, float3 worldPos, float3 nGeom) {
     return sum / taps;
 }
 
+// View depth (view space +Z forward), as the cascades' splits
+float ShadowViewDepth(float3 worldPos) {
+    return mul(float4(worldPos, 1.0), gView).z;
+}
+
+// The first cascade that reaches this depth (cascade_math.cpp: SelectCascade);
+// gCascadeCount when none does (past the shadow distance, or no shadows)
+uint SelectShadowCascade(float viewDepth) {
+    [loop] for (uint i = 0; i < gCascadeCount; ++i) {
+        if (viewDepth <= gCascades[i].x) return i;
+    }
+    return gCascadeCount;
+}
+
 // How much of the directional light reaches this pixel: 1 = all of it
 float ShadowFactor(float3 worldPos, float3 nGeom) {
     if (gCascadeCount == 0) return 1.0;
 
-    // View depth (view space +Z forward), as the cascades' splits
-    const float viewDepth = mul(float4(worldPos, 1.0), gView).z;
-
-    // The first cascade that reaches this depth (SelectCascade)
-    uint c = gCascadeCount;
-    [loop] for (uint i = 0; i < gCascadeCount; ++i) {
-        if (viewDepth <= gCascades[i].x) {
-            c = i;
-            break;
-        }
-    }
+    const float viewDepth = ShadowViewDepth(worldPos);
+    const uint  c         = SelectShadowCascade(viewDepth);
     if (c >= gCascadeCount) return 1.0; // past the shadow distance
 
     float lit = SampleCascade(c, worldPos, nGeom);
@@ -230,6 +237,24 @@ float ShadowFactor(float3 worldPos, float3 nGeom) {
     const float fadeSize = max(gCascades[last].x - gCascades[last].y, 1e-6);
     const float fade     = 1.0 - saturate((viewDepth - gCascades[last].y) / fadeSize);
     return lerp(1.0, lit, fade);
+}
+
+// View mode 7 (Shadow Cascades): the cascade's colour, at a quarter
+// brightness where the pixel is fully in shadow. Grey without a cascade, so
+// "no shadows here" (past the distance, shadows off, no light) is obvious.
+// Returned in linear form: the mode skips the tonemap, which only encodes sRGB
+float4 ShadowCascadeDebugColor(float3 worldPos, float3 nGeom) {
+    static const float3 kCascadeColors[4] = {
+        float3(1.0, 0.25, 0.25), // 0: red
+        float3(0.3, 1.0, 0.3),   // 1: green
+        float3(0.3, 0.5, 1.0),   // 2: blue
+        float3(1.0, 0.9, 0.25),  // 3: yellow
+    };
+    const uint c = gCascadeCount > 0 ? SelectShadowCascade(ShadowViewDepth(worldPos)) : 0;
+    if (gCascadeCount == 0 || c >= gCascadeCount) return float4(SrgbToLinear(float3(0.5, 0.5, 0.5)), 1.0);
+
+    const float lit = ShadowFactor(worldPos, nGeom);
+    return float4(SrgbToLinear(kCascadeColors[c] * lerp(0.25, 1.0, lit)), 1.0);
 }
 
 VSOut VSMain(VSIn v) {
@@ -290,6 +315,7 @@ float4 PSMain(VSOut v) : SV_TARGET {
     if (gViewMode == 4) return float4(SrgbToLinear(surface.roughness.xxx), 1.0);       // Roughness
     if (gViewMode == 5) return float4(SrgbToLinear(surface.metallic.xxx), 1.0);        // Metallic
     if (gViewMode == 6) return float4(SrgbToLinear(occlusion.xxx), 1.0);               // Ambient occlusion
+    if (gViewMode == 7) return ShadowCascadeDebugColor(v.worldPos, nGeom);             // Shadow cascades
     if (gViewMode == 2) albedo.rgb = float3(1.0, 1.0, 1.0);                            // Lighting only
     surface.albedo = albedo.rgb;
 

@@ -70,6 +70,36 @@ struct ShadowSettings {
     }
 };
 
+/// The world-space boxes a camera's shadow cascades cover, for drawing them
+/// (IRenderer::GetShadowCascadeBounds; the Scene view's Show menu).
+///
+/// Each box is the cascade's receiving region: a cube around the bounding
+/// sphere of its slice of the camera's view, aligned with the light. The
+/// corners are numbered by bits: bit 0 the light's right axis (+), bit 1 its
+/// up axis, bit 2 the way the light travels.
+struct ShadowCascadeBounds {
+    static constexpr uint32_t kMaxCascades = 4; ///< As ShadowSettings::cascadeCount.
+
+    uint32_t count = 0;                  ///< Cascades filled in; 0: no shadows for this camera.
+    vec3     corners[kMaxCascades][8];   ///< World-space corners of each cascade's box.
+    float    splitNear[kMaxCascades] = {}; ///< View depth where each cascade starts.
+    float    splitFar[kMaxCascades]  = {}; ///< View depth where each cascade ends.
+
+    /// The twelve edges of one cascade's box as line-list points (pairs),
+    /// ready for IRenderer::DrawDebugLines.
+    /// @param cascade Index below #count; out of range writes nothing.
+    /// @param[out] out 24 points.
+    /// @return The number of points written: 24, or 0.
+    uint32_t BoxEdges(const uint32_t cascade, vec3 out[24]) const {
+        if (cascade >= count || cascade >= kMaxCascades || !out) return 0;
+        static constexpr uint8_t kEdges[24] = {0, 1, 2, 3, 4, 5, 6, 7,  // along the light's right axis
+                                               0, 2, 1, 3, 4, 6, 5, 7,  // along its up axis
+                                               0, 4, 1, 5, 2, 6, 3, 7}; // along the light
+        for (uint32_t i = 0; i < 24; ++i) out[i] = corners[cascade][kEdges[i]];
+        return 24;
+    }
+};
+
 /// The Direct3D 12 renderer.
 ///
 /// Implemented by engine.renderer. D3D12 types never cross this interface;
@@ -229,6 +259,25 @@ struct IRenderer : IModule {
     /// The shadow quality in use (after ShadowSettings::Clamped()).
     /// @return The settings; the defaults for a renderer without shadows.
     [[nodiscard]] virtual ShadowSettings GetShadowSettings() const { return {}; }
+
+    /// The cascades the renderer would use for a camera, as boxes to draw
+    /// (debugging: where each cascade starts and ends, how far it reaches).
+    /// Computed with the current shadow settings, exactly as a view with this
+    /// camera and light gets them; nothing is rendered or kept.
+    /// @param view           The camera's view matrix.
+    /// @param proj           Its perspective projection.
+    /// @param lightDirection The way the directional light travels (SceneLighting::directionalDirection).
+    /// @param[out] out       Receives the boxes; count 0 when there are none.
+    /// @return False (count 0) with shadows off, an orthographic or unusable
+    ///         camera, an unusable direction, or a renderer without shadows.
+    virtual bool GetShadowCascadeBounds(const mat4& view, const mat4& proj, const vec3& lightDirection,
+                                        ShadowCascadeBounds* out) const {
+        (void) view;
+        (void) proj;
+        (void) lightDirection;
+        if (out) *out = {};
+        return false;
+    }
 
     /// @}
 

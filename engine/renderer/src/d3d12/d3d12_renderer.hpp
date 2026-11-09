@@ -5,6 +5,7 @@
 #include "billboard_layout.hpp"
 #include "cascade_math.hpp"
 #include "shadow_constants.hpp"
+#include "shadow_debug.hpp"
 #include "debug_text.hpp"
 #include "gpu_constants.hpp"
 #include "gpu_timing.hpp"
@@ -74,6 +75,8 @@ public:
         m_shadowMapWarned     = false; // a failed shadow map is tried again with these
     }
     [[nodiscard]] ShadowSettings GetShadowSettings() const override { return m_shadowSettings; }
+    bool GetShadowCascadeBounds(const mat4& view, const mat4& proj, const vec3& lightDirection,
+                                ShadowCascadeBounds* out) const override;
 
     void SetCamera(const mat4& view, const mat4& proj) override;
     void SetLighting(const SceneLighting& lighting) override;

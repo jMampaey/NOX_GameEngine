@@ -19,10 +19,14 @@ enum class ViewMode : uint32_t {
     Roughness        = 4, ///< Perceptual roughness (factor * texture) as grey, exact.
     Metallic         = 5, ///< Metallic (factor * texture) as grey, exact.
     AmbientOcclusion = 6, ///< Ambient occlusion (texture, by strength) as grey, exact.
+    /// Which shadow cascade covers each pixel (red, green, blue, yellow; grey
+    /// past the shadow distance or without shadows), darkened where it is in
+    /// shadow. Exact colours, no tonemap (Shadows step 5).
+    ShadowCascades   = 7,
 };
 
 /// The number of ViewMode values, for loops and menus.
-inline constexpr uint32_t kViewModeCount = 7;
+inline constexpr uint32_t kViewModeCount = 8;
 
 /// The name shown in menus ("Lighting Only").
 /// @param mode The view mode.
@@ -36,6 +40,7 @@ constexpr const char* ViewModeLabel(const ViewMode mode) {
         case ViewMode::Roughness:        return "Roughness";
         case ViewMode::Metallic:         return "Metallic";
         case ViewMode::AmbientOcclusion: return "Ambient Occlusion";
+        case ViewMode::ShadowCascades:   return "Shadow Cascades";
     }
     return "Unknown";
 }
@@ -52,6 +57,7 @@ constexpr const char* ViewModeName(const ViewMode mode) {
         case ViewMode::Roughness:        return "roughness";
         case ViewMode::Metallic:         return "metallic";
         case ViewMode::AmbientOcclusion: return "ao";
+        case ViewMode::ShadowCascades:   return "shadow-cascades";
     }
     return nullptr;
 }
@@ -110,7 +116,8 @@ constexpr bool ViewModeSkipsTonemap(const ViewMode mode) {
         case ViewMode::Normals:
         case ViewMode::Roughness:
         case ViewMode::Metallic:
-        case ViewMode::AmbientOcclusion: return true;
+        case ViewMode::AmbientOcclusion:
+        case ViewMode::ShadowCascades:   return true;
         case ViewMode::Lit:
         case ViewMode::LightingOnly:     return false;
     }

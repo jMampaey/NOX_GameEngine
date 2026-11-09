@@ -578,7 +578,7 @@ TEST_SUITE("Lighting math") {
     }
 }
 
-// ── Debug view modes (Lighting, step 7; PBR step 7) ───────────────────────
+// ── Debug view modes (Lighting, step 7; PBR step 7; Shadows step 5) ────────
 
 TEST_SUITE("View modes") {
 
@@ -608,6 +608,8 @@ TEST_SUITE("View modes") {
         CHECK(mode == ViewMode::Metallic);
         CHECK(ViewModeFromName("ao", &mode));
         CHECK(mode == ViewMode::AmbientOcclusion);
+        CHECK(ViewModeFromName("shadow-cascades", &mode));
+        CHECK(mode == ViewMode::ShadowCascades);
     }
 
     TEST_CASE("The old name unlit still reads as Base Colour") {
@@ -621,6 +623,7 @@ TEST_SUITE("View modes") {
         CHECK_FALSE(ViewModeFromName("lighting", &mode));
         CHECK_FALSE(ViewModeFromName("normalsx", &mode));
         CHECK_FALSE(ViewModeFromName("base", &mode));
+        CHECK_FALSE(ViewModeFromName("shadow", &mode));
         CHECK_FALSE(ViewModeFromName("", &mode));
         CHECK_FALSE(ViewModeFromName(nullptr, &mode));
         CHECK_FALSE(ViewModeFromName("lit", nullptr));
@@ -632,6 +635,7 @@ TEST_SUITE("View modes") {
         CHECK(ViewModeFromIndex(1) == ViewMode::BaseColor); // a saved Unlit
         CHECK(ViewModeFromIndex(3) == ViewMode::Normals);
         CHECK(ViewModeFromIndex(6) == ViewMode::AmbientOcclusion);
+        CHECK(ViewModeFromIndex(7) == ViewMode::ShadowCascades);
         CHECK(ViewModeFromIndex(kViewModeCount) == ViewMode::Lit);
         CHECK(ViewModeFromIndex(0xFFFFFFFFu) == ViewMode::Lit);
     }
@@ -644,6 +648,7 @@ TEST_SUITE("View modes") {
         CHECK(ViewModeSkipsTonemap(ViewMode::Roughness));
         CHECK(ViewModeSkipsTonemap(ViewMode::Metallic));
         CHECK(ViewModeSkipsTonemap(ViewMode::AmbientOcclusion));
+        CHECK(ViewModeSkipsTonemap(ViewMode::ShadowCascades));
     }
 
     TEST_CASE("The shader's values are fixed") {
@@ -656,7 +661,8 @@ TEST_SUITE("View modes") {
         CHECK(static_cast<uint32_t>(ViewMode::Roughness) == 4);
         CHECK(static_cast<uint32_t>(ViewMode::Metallic) == 5);
         CHECK(static_cast<uint32_t>(ViewMode::AmbientOcclusion) == 6);
-        CHECK(kViewModeCount == 7);
+        CHECK(static_cast<uint32_t>(ViewMode::ShadowCascades) == 7); // Shadows step 5
+        CHECK(kViewModeCount == 8);
     }
 }
 

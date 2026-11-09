@@ -24,10 +24,12 @@
 //   --frames <n>              exit after n frames, exit code 0 (CI smoke test)
 //   --debug-draw              load engine.debugdraw.dll and show its output
 //   --view-mode <name>        debug view mode: lit (default), base-color,
-//                             lighting-only, normals, roughness, metallic, ao
-//                             ("unlit" still means base-color)
+//                             lighting-only, normals, roughness, metallic, ao,
+//                             shadow-cascades ("unlit" still means base-color)
 //   --depth-prepass <on|off>  overrides Project Settings > Rendering, for
 //                             measuring and CI
+//   --shadows <on|off>        overrides Project Settings > Rendering > Shadows
+//                             (the other shadow settings stay the project's)
 //
 // Exit codes: 0 success, 1 startup failure (the reason is logged).
 
@@ -54,21 +56,34 @@ namespace {
 
 // ── Command line ───────────────────────────────────────────────────────────
 
-// --depth-prepass: not given (the project decides), on or off
-enum class PrepassOption { Project, On, Off };
+// --depth-prepass and --shadows: not given (the project decides), on or off
+enum class SwitchOption { Project, On, Off };
 
 struct Options {
-    std::string   projectFile;     // empty: <exe folder>/project.noxproject
-    std::string   scene;           // empty: the project's startup scene
-    long long     frames    = -1;  // < 0: run until the window closes
-    bool          debugDraw = false;
-    ViewMode      viewMode  = ViewMode::Lit;
-    PrepassOption depthPrepass = PrepassOption::Project;
+    std::string  projectFile;     // empty: <exe folder>/project.noxproject
+    std::string  scene;           // empty: the project's startup scene
+    long long    frames    = -1;  // < 0: run until the window closes
+    bool         debugDraw = false;
+    ViewMode     viewMode  = ViewMode::Lit;
+    SwitchOption depthPrepass = SwitchOption::Project;
+    SwitchOption shadows      = SwitchOption::Project;
 };
 
 constexpr const char* kUsage =
     "Usage: nox_game [--project <file>] [--scene <path>] [--frames <n>] [--debug-draw] "
-    "[--view-mode lit|base-color|lighting-only|normals|roughness|metallic|ao] [--depth-prepass on|off]";
+    "[--view-mode lit|base-color|lighting-only|normals|roughness|metallic|ao|shadow-cascades] "
+    "[--depth-prepass on|off] [--shadows on|off]";
+
+// "on" or "off" after a switch argument; false (logged) for anything else
+bool ParseSwitch(const char* argument, const char* value, SwitchOption& out) {
+    if (std::strcmp(value, "on") == 0) out = SwitchOption::On;
+    else if (std::strcmp(value, "off") == 0) out = SwitchOption::Off;
+    else {
+        Log::Error("{}: '{}' is not on or off", argument, value);
+        return false;
+    }
+    return true;
+}
 
 bool ParseOptions(const int argc, char** argv, Options& out) {
     for (int i = 1; i < argc; ++i) {
@@ -90,18 +105,14 @@ bool ParseOptions(const int argc, char** argv, Options& out) {
             const char* name = argv[++i];
             if (!ViewModeFromName(name, &out.viewMode)) {
                 Log::Error("--view-mode: unknown mode '{}' (lit, base-color, lighting-only, normals, roughness, "
-                           "metallic or ao)",
+                           "metallic, ao or shadow-cascades)",
                            name);
                 return false;
             }
         } else if (std::strcmp(arg, "--depth-prepass") == 0 && !last) {
-            const char* value = argv[++i];
-            if (std::strcmp(value, "on") == 0) out.depthPrepass = PrepassOption::On;
-            else if (std::strcmp(value, "off") == 0) out.depthPrepass = PrepassOption::Off;
-            else {
-                Log::Error("--depth-prepass: '{}' is not on or off", value);
-                return false;
-            }
+            if (!ParseSwitch(arg, argv[++i], out.depthPrepass)) return false;
+        } else if (std::strcmp(arg, "--shadows") == 0 && !last) {
+            if (!ParseSwitch(arg, argv[++i], out.shadows)) return false;
         } else {
             Log::Error("Unknown or incomplete argument '{}'", arg);
             Log::Info("{}", kUsage);
@@ -205,14 +216,26 @@ struct Runtime {
         for (const std::string& warning : warnings) Log::Warning("Input: {}", warning);
         Log::Info("Input: {} action(s)", actions);
 
-        // The project's rendering settings, then --depth-prepass if given
-        ProjectSettings::ApplyRendering(settings.Get<ProjectRenderingSettings>(), host.Renderer());
-        if (options.depthPrepass != PrepassOption::Project)
-            host.Renderer()->SetDepthPrepass(options.depthPrepass == PrepassOption::On);
-        Log::Info("Depth prepass: {}", host.Renderer()->IsDepthPrepassEnabled() ? "on" : "off");
+        // The project's rendering settings, then --depth-prepass and --shadows if given
+        IRenderer* renderer = host.Renderer();
+        ProjectSettings::ApplyRendering(settings.Get<ProjectRenderingSettings>(), renderer);
+        if (options.depthPrepass != SwitchOption::Project)
+            renderer->SetDepthPrepass(options.depthPrepass == SwitchOption::On);
+        if (options.shadows != SwitchOption::Project) {
+            ShadowSettings shadows = renderer->GetShadowSettings();
+            shadows.enabled        = options.shadows == SwitchOption::On;
+            renderer->SetShadowSettings(shadows);
+        }
+        Log::Info("Depth prepass: {}", renderer->IsDepthPrepassEnabled() ? "on" : "off");
+        const ShadowSettings shadows = renderer->GetShadowSettings();
+        if (shadows.enabled)
+            Log::Info("Shadows: {} cascade(s) of {}, up to {:.0f} m", shadows.cascadeCount, shadows.resolution,
+                      shadows.maxDistance);
+        else
+            Log::Info("Shadows: off");
 
         // The view the scene is drawn into; shown in the window by PresentView
-        view = host.Renderer()->CreateView(host.Width(), host.Height());
+        view = renderer->CreateView(host.Width(), host.Height());
         if (view == INVALID_VIEW) {
             Log::Error("Could not create the game view");
             return false;

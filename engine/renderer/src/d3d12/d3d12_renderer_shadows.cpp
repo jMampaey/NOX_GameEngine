@@ -355,3 +355,23 @@ bool D3D12Renderer::BindShadowReceiving() {
     m_currentList->SetGraphicsRootDescriptorTable(kMeshSlotShadowMap, ShadowMapSrvGpu());
     return true;
 }
+
+// ── Debugging (step 5) ─────────────────────────────────────────────────────
+
+bool D3D12Renderer::GetShadowCascadeBounds(const mat4& view, const mat4& proj, const vec3& lightDirection,
+                                           ShadowCascadeBounds* out) const {
+    if (out) *out = {};
+    if (!out || !m_shadowSettings.enabled) return false;
+
+    // As EnsureShadowCascades builds them for a view, with the settings (the
+    // map follows them at the next BeginFrame): what a view with this camera
+    // and light renders from the next frame on
+    nox::render::CascadeSettings settings;
+    settings.cascadeCount = m_shadowSettings.cascadeCount;
+    settings.resolution   = m_shadowSettings.resolution;
+    settings.maxDistance  = m_shadowSettings.maxDistance;
+    settings.splitLambda  = m_shadowSettings.splitLambda;
+
+    nox::render::MakeShadowCascadeBounds(nox::render::BuildShadowCascades(view, proj, lightDirection, settings), out);
+    return out->count > 0;
+}

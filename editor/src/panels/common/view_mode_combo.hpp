@@ -6,9 +6,9 @@
 
 // ── view_mode_combo.hpp ────────────────────────────────────────────────────
 // The view mode dropdown (Lit, Base Colour, Lighting Only, Normals,
-// Roughness, Metallic, Ambient Occlusion) in the Scene and Game view
-// toolbars. Each view has its own mode: the panel keeps it and hands it to
-// the renderer after BeginView (IRenderer::SetViewMode).
+// Roughness, Metallic, Ambient Occlusion, Shadow Cascades) in the Scene and
+// Game view toolbars. Each view has its own mode: the panel keeps it and
+// hands it to the renderer after BeginView (IRenderer::SetViewMode).
 //
 // Meant for PlayToolbar's `trailing` controls: Width() is what to reserve.
 
@@ -35,8 +35,8 @@ namespace ViewModeCombo {
             for (uint32_t i = 0; i < kViewModeCount; ++i) {
                 const ViewMode option   = static_cast<ViewMode>(i);
                 const bool     selected = option == *mode;
-                // The material channels after a separator
-                if (option == ViewMode::Roughness) ImGui::Separator();
+                // The material channels, then the renderer debug modes, after a separator
+                if (option == ViewMode::Roughness || option == ViewMode::ShadowCascades) ImGui::Separator();
                 if (ImGui::Selectable(ViewModeLabel(option), selected) && !selected) {
                     *mode   = option;
                     changed = true;
@@ -52,7 +52,9 @@ namespace ViewModeCombo {
                               "Lighting Only: the lights on a white surface\n"
                               "Normals: world-space normals, normal maps included\n"
                               "Roughness / Metallic / Ambient Occlusion: the material value as grey\n"
-                              "(black 0, white 1)");
+                              "(black 0, white 1)\n"
+                              "Shadow Cascades: which cascade covers each pixel (red, green, blue,\n"
+                              "yellow; grey: no shadows), darker where it is in shadow");
         return changed;
     }
 
