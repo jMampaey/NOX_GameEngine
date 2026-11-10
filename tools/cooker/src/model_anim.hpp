@@ -2,6 +2,7 @@
 
 #include "imported_scene.hpp"
 #include "model_meta.hpp"
+#include "nox_anim.hpp"
 
 #include <string>
 #include <vector>
@@ -26,7 +27,9 @@
 // The import scale (ModelImportSettings::scale) is baked into skeletons and
 // clips exactly as into the meshes, so a skinned mesh and its skeleton agree.
 //
-// Notifies (D7) are not read yet: clips are written without any.
+// Notifies (D7, step 5) come from the model .meta's "clips" (ClipSettings,
+// by the clip's key) and are written into the .noxanim sorted by time, each
+// time clamped to the clip's duration.
 
 // One key per imported skeleton, in skin order (skins that are skipped have none)
 std::vector<std::string> ModelSkeletonKeys(const ImportedScene& scene, std::vector<std::string>* warnings = nullptr);
@@ -38,6 +41,13 @@ std::vector<std::string> ModelClipKeys(const ImportedScene& scene, std::vector<s
 // `existing` keeps the UUIDs of known keys (SyncSubAssets)
 std::vector<SubAssetEntry> ImportModelAnimation(const ImportedScene& scene, const std::vector<SubAssetEntry>& existing,
                                                 std::vector<std::string>* warnings);
+
+// The .noxanim notifies of `clip`: `settings`' notifies (may be null: none)
+// sorted by time (stable), times clamped to [0, duration], names hashed with
+// NoxNotifyHash. A notify the .meta shouldn't have held (IsValidClipNotify)
+// is skipped, with a warning.
+std::vector<NoxAnimNotify> BuildClipNotifies(const ClipSettings* settings, float duration,
+                                             std::vector<std::string>* warnings = nullptr);
 
 // Cook one Skeleton / AnimationClip sub-asset from a parsed model to `dst`.
 // False (logged) when the key is no longer in the file, the data can't be

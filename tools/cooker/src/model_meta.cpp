@@ -1,6 +1,7 @@
 ﻿#include "model_meta.hpp"
 #include "file_utils.hpp"
 #include "log.hpp"
+#include "nox_anim.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -92,6 +93,62 @@ namespace {
                 if (entries[i].key == entries[j].key || entries[i].id == entries[j].id) return true;
         return false;
     }
+
+    // "clips": { "<key>": { "notifies": [ { "time", "name" } ] } }
+    bool ClipsFromJson(const nlohmann::json& clips, std::vector<ClipSettings>* out, std::string* error) {
+        auto fail = [error](const std::string& reason) {
+            if (error) *error = reason;
+            return false;
+        };
+        if (!clips.is_object()) return fail("\"clips\" must be an object");
+        for (const auto& entry : clips.items()) {
+            const std::string&    key   = entry.key();
+            const nlohmann::json& value = entry.value();
+            if (key.empty()) return fail("a \"clips\" entry has an empty key");
+            if (!value.is_object()) return fail("\"clips\" entry '" + key + "' is not an object");
+            ClipSettings clip;
+            clip.key = key;
+            if (const auto list = value.find("notifies"); list != value.end()) {
+                if (!list->is_array()) return fail("\"notifies\" of '" + key + "' must be an array");
+                for (const nlohmann::json& item : *list) {
+                    if (!item.is_object()) return fail("a notify of '" + key + "' is not an object");
+                    const auto time = item.find("time");
+                    const auto name = item.find("name");
+                    if (time == item.end() || !time->is_number())
+                        return fail("a notify of '" + key + "' has a missing or non-number \"time\"");
+                    if (name == item.end() || !name->is_string())
+                        return fail("a notify of '" + key + "' has a missing or non-text \"name\"");
+                    ClipNotify notify;
+                    notify.time = static_cast<float>(time->get<double>());
+                    notify.name = name->get<std::string>();
+                    std::string why;
+                    if (!IsValidClipNotify(notify, &why)) return fail("a notify of '" + key + "': " + why);
+                    clip.notifies.push_back(std::move(notify));
+                }
+            }
+            out->push_back(std::move(clip));
+        }
+        return true;
+    }
+
+    // Stable: notifies at the same time keep their order
+    std::vector<ClipNotify> SortedByTime(std::vector<ClipNotify> notifies) {
+        std::stable_sort(notifies.begin(), notifies.end(),
+                         [](const ClipNotify& a, const ClipNotify& b) { return a.time < b.time; });
+        return notifies;
+    }
+}
+
+bool IsValidClipNotify(const ClipNotify& notify, std::string* error) {
+    auto fail = [error](const char* reason) {
+        if (error) *error = reason;
+        return false;
+    };
+    if (!std::isfinite(notify.time) || notify.time < 0.f) return fail("\"time\" must be a number >= 0");
+    if (notify.name.empty()) return fail("\"name\" must not be empty");
+    if (notify.name.size() >= NOX_NOTIFY_NAME_SIZE) return fail("\"name\" is too long");
+    if (notify.name.find('\0') != std::string::npos) return fail("\"name\" must not contain NUL");
+    return true;
 }
 
 SubAssetReadResult ReadModelMeta(const char* metaPath, ModelMetaData* out, std::string* error) {
@@ -166,6 +223,16 @@ SubAssetReadResult ReadModelMeta(const char* metaPath, ModelMetaData* out, std::
                     return Fail(error, "two \"materialRemap\" entries share a \"key\"");
     }
 
+    // ── clips ──────────────────────────────────────────────────────────────
+    // (JSON object keys are unique, so no duplicate check is needed)
+    if (const auto clips = json.find("clips"); clips != json.end()) {
+        std::string reason;
+        if (!ClipsFromJson(*clips, &data.clips, &reason)) {
+            if (error) *error = reason;
+            return SubAssetReadResult::Malformed;
+        }
+    }
+
     *out = std::move(data);
     return out->hasSubAssets ? SubAssetReadResult::Ok : SubAssetReadResult::Absent;
 }
@@ -211,6 +278,36 @@ bool WriteModelMeta(const char* metaPath, const ModelMetaData& data) {
             list.push_back(std::move(item));
         }
         json["materialRemap"] = std::move(list);
+    }
+
+    // Clips with notifies, by key (the order a read gives back), each list
+    // sorted by time: the same data always gives the same bytes
+    std::vector<const ClipSettings*> clips;
+    for (const ClipSettings& clip : data.clips) {
+        if (clip.key.empty()) return false;
+        for (const ClipSettings* other : clips)
+            if (other->key == clip.key) return false;
+        for (const ClipNotify& notify : clip.notifies)
+            if (!IsValidClipNotify(notify)) return false;
+        if (!clip.notifies.empty()) clips.push_back(&clip);
+    }
+    if (!clips.empty()) {
+        std::sort(clips.begin(), clips.end(),
+                  [](const ClipSettings* a, const ClipSettings* b) { return a->key < b->key; });
+        nlohmann::ordered_json object = nlohmann::ordered_json::object();
+        for (const ClipSettings* clip : clips) {
+            nlohmann::ordered_json list = nlohmann::ordered_json::array();
+            for (const ClipNotify& notify : SortedByTime(clip->notifies)) {
+                nlohmann::ordered_json item;
+                item["time"] = notify.time;
+                item["name"] = notify.name;
+                list.push_back(std::move(item));
+            }
+            nlohmann::ordered_json entry;
+            entry["notifies"]  = std::move(list);
+            object[clip->key] = std::move(entry);
+        }
+        json["clips"] = std::move(object);
     }
     json["metaVersion"] = ASSET_META_VERSION;
 
@@ -284,6 +381,17 @@ bool WriteModelMetaWithTextureSettings(const char* metaPath, const AssetMeta& me
 
 bool WriteModelMetaWithRemap(const char* metaPath, const AssetMeta& meta, const std::vector<MaterialRef>& remap) {
     return Update(metaPath, meta, [&](ModelMetaData& data) { data.materialRemap = remap; });
+}
+
+bool WriteModelMetaWithClipNotifies(const char* metaPath, const AssetMeta& meta, const std::string& key,
+                                    const std::vector<ClipNotify>& notifies) {
+    if (key.empty()) return false;
+    for (const ClipNotify& notify : notifies)
+        if (!IsValidClipNotify(notify)) return false;
+    return Update(metaPath, meta, [&](ModelMetaData& data) {
+        std::erase_if(data.clips, [&](const ClipSettings& clip) { return clip.key == key; });
+        if (!notifies.empty()) data.clips.push_back({key, notifies});
+    });
 }
 
 bool WriteModelMetaKeepingSubAssets(const char* metaPath, const AssetMeta& meta) {

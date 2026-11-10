@@ -34,6 +34,9 @@
 //     "materialRemap": [
 //       { "key": "material:Wood", "uuid": "<an extracted .noxmat asset>" }
 //     ],
+//     "clips": {
+//       "anim:Attack": { "notifies": [ { "time": 0.35, "name": "Hit" } ] }
+//     },
 //     "metaVersion": 1
 //   }
 //
@@ -53,6 +56,14 @@
 // .noxmat is a normal asset the user edits; a re-import never touches it.
 // The "materials" list written by the first step-5 version is ignored, and
 // dropped the next time the file is written.
+//
+// "clips" (Skeletal animation, step 5): per clip sub-asset key, the notifies
+// cooked into its .noxanim (D7). A notify's time is seconds from the clip's
+// start (finite, >= 0; the cook clamps it to the clip's duration) and its
+// name is 1 .. NOX_NOTIFY_NAME_SIZE - 1 bytes. Clips without notifies are not
+// written; the object is written only when some clip has one. Keys are kept
+// even when the clip is gone from the file (a re-export that renames a clip
+// shouldn't silently lose its notifies), and they don't need to be sub-assets.
 //
 // Writes keep what they aren't about: every helper below reads the whole
 // file, changes its part and writes everything back. None of them overwrites
@@ -92,6 +103,26 @@ struct MaterialRef {
     bool operator==(const MaterialRef& other) const { return key == other.key && id == other.id; }
 };
 
+// One notify of a clip (D7)
+struct ClipNotify {
+    float       time = 0.f; // seconds from the clip's start
+    std::string name;       // what game code compares (by NoxNotifyHash)
+
+    bool operator==(const ClipNotify& other) const { return time == other.time && name == other.name; }
+};
+
+// What the .meta says about one clip sub-asset
+struct ClipSettings {
+    std::string             key;      // the clip sub-asset's key ("anim:<name>" / "anim#<index>")
+    std::vector<ClipNotify> notifies; // any order in memory; written sorted by time
+
+    bool operator==(const ClipSettings& other) const { return key == other.key && notifies == other.notifies; }
+};
+
+// True for a notify the .meta may hold (finite time >= 0, a name of 1 ..
+// NOX_NOTIFY_NAME_SIZE - 1 bytes). `error` says what's wrong.
+bool IsValidClipNotify(const ClipNotify& notify, std::string* error = nullptr);
+
 // Where a model's tangents come from (D7)
 enum class ModelTangents : uint8_t {
     Auto,     // "auto": the file's, when every primitive of the mesh has them; else MikkTSpace
@@ -116,6 +147,14 @@ struct ModelMetaData {
     uint32_t                   importVersion = 0;    // "importVersion": what import wrote the list (kModelImportVersion)
     std::vector<SubAssetEntry> subAssets;
     std::vector<MaterialRef>   materialRemap;
+    std::vector<ClipSettings>  clips;                // "clips": notifies per clip key
+
+    // The settings of the clip with `key`, or nullptr
+    [[nodiscard]] const ClipSettings* FindClip(const std::string& key) const {
+        for (const ClipSettings& clip : clips)
+            if (clip.key == key) return &clip;
+        return nullptr;
+    }
 
     // The sub-asset with `key`, or nullptr
     [[nodiscard]] const SubAssetEntry* Find(const std::string& key) const {
@@ -131,8 +170,8 @@ enum class SubAssetReadResult : uint8_t {
     NotFound,  // no .meta file
     Malformed, // not JSON, a bad setting, or a bad entry: not an array of
                // { key, uuid[, type] }, an empty key, an invalid UUID, an
-               // unknown or non-sub-asset type, or a key or UUID that
-               // appears twice in a list
+               // unknown or non-sub-asset type, a key or UUID that
+               // appears twice in a list, or a bad "clips" entry
 };
 
 // Reads a whole model .meta. `out` is written on Ok and Absent (then
@@ -168,6 +207,12 @@ bool WriteModelMetaWithTextureSettings(const char* metaPath, const AssetMeta& me
 
 // Replaces the material remap (Extract Materials), keeping everything else.
 bool WriteModelMetaWithRemap(const char* metaPath, const AssetMeta& meta, const std::vector<MaterialRef>& remap);
+
+// Replaces one clip's notifies, keeping everything else (Import Settings).
+// An empty list removes the clip's entry. False for an invalid notify or an
+// empty key, without writing.
+bool WriteModelMetaWithClipNotifies(const char* metaPath, const AssetMeta& meta, const std::string& key,
+                                    const std::vector<ClipNotify>& notifies);
 
 // What WriteMeta does for a model: writes `meta`'s uuid and type and keeps
 // the rest. A file without a sub-asset list stays without one — never an

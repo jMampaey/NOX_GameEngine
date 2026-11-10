@@ -345,3 +345,130 @@ TEST_SUITE("Model animation - cook") {
         CHECK(hip.scale[0] == doctest::Approx(0.5f));
     }
 }
+
+// ── Notifies in the model .meta (Skeletal animation, step 5) ───────────────
+
+namespace {
+    ModelMetaData ImportedRig(const Scratch& scratch, std::string* source) {
+        *source = scratch.Model();
+        AssetMeta container;
+        container.id   = AssetID::Generate();
+        container.type = AssetType::Model;
+        ModelMetaData data;
+        if (CookModel(source->c_str(), container, scratch.Cooked().c_str()))
+            ReadModelMeta((*source + ".meta").c_str(), &data);
+        return data;
+    }
+
+    std::vector<NoxAnimNotify> ReadNotifies(const std::string& path) {
+        std::vector<NoxAnimNotify> notifies;
+        FILE*                      f = nullptr;
+        if (fopen_s(&f, path.c_str(), "rb") != 0 || !f) return notifies;
+        NoxAnimHeader header{};
+        if (fread(&header, sizeof(header), 1, f) == 1) {
+            notifies.resize(header.notifyCount);
+            if (header.notifyCount > 0 && fread(notifies.data(), sizeof(NoxAnimNotify), notifies.size(), f) != notifies.size())
+                notifies.clear();
+        }
+        fclose(f);
+        return notifies;
+    }
+}
+
+TEST_SUITE("Model animation - notifies") {
+
+    TEST_CASE("Clip notifies round-trip through the model .meta and keep the other fields") {
+        Scratch       scratch("notify_meta");
+        std::string   source;
+        ModelMetaData before = ImportedRig(scratch, &source);
+        REQUIRE(before.hasSubAssets);
+        const std::string meta = source + ".meta";
+
+        REQUIRE(WriteModelMetaWithClipNotifies(meta.c_str(), before.container, "anim:Walk",
+                                               {{0.75f, "Step"}, {0.25f, "Hit"}}));
+        ModelMetaData after;
+        REQUIRE(ReadModelMeta(meta.c_str(), &after) == SubAssetReadResult::Ok);
+        CHECK(after.subAssets == before.subAssets); // UUIDs kept
+        CHECK(after.settings == before.settings);
+        const ClipSettings* walk = after.FindClip("anim:Walk");
+        REQUIRE(walk);
+        REQUIRE(walk->notifies.size() == 2);
+        CHECK(walk->notifies[0].name == "Hit"); // written sorted by time
+        CHECK(walk->notifies[0].time == doctest::Approx(0.25f));
+        CHECK(walk->notifies[1].name == "Step");
+
+        // Writing the same data again gives the same bytes
+        REQUIRE(WriteModelMeta(meta.c_str(), after));
+        ModelMetaData again;
+        REQUIRE(ReadModelMeta(meta.c_str(), &again) == SubAssetReadResult::Ok);
+        CHECK(again.clips == after.clips);
+
+        // An empty list removes the entry
+        REQUIRE(WriteModelMetaWithClipNotifies(meta.c_str(), before.container, "anim:Walk", {}));
+        REQUIRE(ReadModelMeta(meta.c_str(), &after) == SubAssetReadResult::Ok);
+        CHECK(after.clips.empty());
+    }
+
+    TEST_CASE("Bad notifies are refused when written and when read") {
+        Scratch       scratch("notify_bad");
+        std::string   source;
+        ModelMetaData data = ImportedRig(scratch, &source);
+        REQUIRE(data.hasSubAssets);
+        const std::string meta = source + ".meta";
+
+        CHECK_FALSE(WriteModelMetaWithClipNotifies(meta.c_str(), data.container, "anim:Walk", {{-1.f, "Hit"}}));
+        CHECK_FALSE(WriteModelMetaWithClipNotifies(meta.c_str(), data.container, "anim:Walk", {{0.f, ""}}));
+        CHECK_FALSE(WriteModelMetaWithClipNotifies(meta.c_str(), data.container, "anim:Walk",
+                                                   {{0.f, std::string(NOX_NOTIFY_NAME_SIZE, 'x')}}));
+        CHECK_FALSE(WriteModelMetaWithClipNotifies(meta.c_str(), data.container, "", {{0.f, "Hit"}}));
+        CHECK(IsValidClipNotify({0.f, std::string(NOX_NOTIFY_NAME_SIZE - 1, 'x')}));
+
+        FILE* f = nullptr;
+        REQUIRE(fopen_s(&f, meta.c_str(), "wb") == 0);
+        const char* text = "{ \"uuid\": \"3f2a9c1e-7b4d-4e21-9a0f-5c8d2e6b1a47\", \"type\": \"model\", \"subAssets\": [],"
+                           " \"clips\": { \"anim:Walk\": { \"notifies\": [ { \"time\": \"soon\", \"name\": \"Hit\" } ] } } }";
+        fwrite(text, 1, std::strlen(text), f);
+        fclose(f);
+        ModelMetaData read;
+        std::string   error;
+        CHECK(ReadModelMeta(meta.c_str(), &read, &error) == SubAssetReadResult::Malformed);
+        CHECK_FALSE(error.empty());
+    }
+
+    TEST_CASE("BuildClipNotifies sorts, clamps and hashes") {
+        ClipSettings settings;
+        settings.key      = "anim:Walk";
+        settings.notifies = {{5.f, "Late"}, {0.5f, "Hit"}, {0.5f, "Swing"}};
+        const std::vector<NoxAnimNotify> notifies = BuildClipNotifies(&settings, 1.f);
+        REQUIRE(notifies.size() == 3);
+        CHECK(std::string(notifies[0].name) == "Hit");
+        CHECK(std::string(notifies[1].name) == "Swing"); // equal times keep their order
+        CHECK(notifies[2].time == doctest::Approx(1.f));  // clamped to the duration
+        CHECK(notifies[0].nameHash == NoxNotifyHash("Hit"));
+        CHECK(BuildClipNotifies(nullptr, 1.f).empty());
+    }
+
+    TEST_CASE("A cooked clip carries the notifies of its .meta") {
+        Scratch       scratch("notify_cook");
+        std::string   source;
+        ModelMetaData data = ImportedRig(scratch, &source);
+        const SubAssetEntry* clip = FindOfType(data, AssetType::AnimationClip);
+        REQUIRE(clip);
+        REQUIRE(WriteModelMetaWithClipNotifies((source + ".meta").c_str(), data.container, clip->key,
+                                               {{0.6f, "Step"}, {0.35f, "Hit"}}));
+
+        const std::string dst = CookedPath(scratch.Cooked(), *clip);
+        REQUIRE(CookModelSubAsset(source.c_str(), clip->key, clip->id, dst.c_str()));
+        const std::vector<NoxAnimNotify> notifies = ReadNotifies(dst);
+        REQUIRE(notifies.size() == 2);
+        CHECK(std::string(notifies[0].name) == "Hit");
+        CHECK(notifies[0].time == doctest::Approx(0.35f));
+        CHECK(notifies[0].nameHash == NoxNotifyHash("Hit"));
+        CHECK(std::string(notifies[1].name) == "Step");
+
+        // The re-cook kept every UUID
+        ModelMetaData after;
+        REQUIRE(ReadModelMeta((source + ".meta").c_str(), &after) == SubAssetReadResult::Ok);
+        CHECK(after.subAssets == data.subAssets);
+    }
+}

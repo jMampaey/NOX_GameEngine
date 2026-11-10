@@ -2,6 +2,9 @@
 #include "anim_cook.hpp"
 #include "log.hpp"
 
+#include <algorithm>
+#include <cstring>
+
 namespace {
 
     bool IsImportedSkin(const ImportedSkin& skin) {
@@ -70,6 +73,28 @@ std::vector<SubAssetEntry> ImportModelAnimation(const ImportedScene& scene, cons
     return entries;
 }
 
+std::vector<NoxAnimNotify> BuildClipNotifies(const ClipSettings* settings, const float duration,
+                                             std::vector<std::string>* warnings) {
+    std::vector<NoxAnimNotify> notifies;
+    if (!settings) return notifies;
+    const float end = duration > 0.f ? duration : 0.f;
+    for (const ClipNotify& notify : settings->notifies) {
+        std::string why;
+        if (!IsValidClipNotify(notify, &why)) {
+            if (warnings) warnings->push_back("notify '" + notify.name + "' of '" + settings->key + "' skipped: " + why);
+            continue;
+        }
+        NoxAnimNotify out{};
+        out.time     = std::clamp(notify.time, 0.f, end);
+        out.nameHash = NoxNotifyHash(notify.name.c_str());
+        std::memcpy(out.name, notify.name.data(), notify.name.size()); // < NOX_NOTIFY_NAME_SIZE: NUL stays
+        notifies.push_back(out);
+    }
+    std::stable_sort(notifies.begin(), notifies.end(),
+                     [](const NoxAnimNotify& a, const NoxAnimNotify& b) { return a.time < b.time; });
+    return notifies;
+}
+
 bool CookModelSkeleton(const ImportedScene& scene, const ModelMetaData& data, const SubAssetEntry& entry,
                        const char* label, const char* dst) {
     const ImportedSkin* skin = FindSkin(scene, entry.key);
@@ -121,11 +146,15 @@ bool CookModelClip(const ImportedScene& scene, const ModelMetaData& data, const 
         if (mesh.skin == skinIndex) meshes.push_back(&mesh);
     ComputeClipBounds(skeleton, meshes, data.settings.scale, &clip);
 
-    if (!WriteNoxAnim(dst, entry.id, skeletonEntry->id, clip)) {
+    std::vector<std::string>         warnings;
+    const std::vector<NoxAnimNotify> notifies = BuildClipNotifies(data.FindClip(entry.key), clip.duration, &warnings);
+    for (const std::string& warning : warnings) Log::Warning("[cooker] '{}': {}", label, warning);
+
+    if (!WriteNoxAnim(dst, entry.id, skeletonEntry->id, clip, notifies)) {
         Log::Error("[cooker] failed to write '{}'", dst);
         return false;
     }
-    Log::Info("[cooker] {} -> {} ({} frames, {:.2f} s, {} joints)", label, dst, clip.frameCount, clip.duration,
-              clip.jointCount);
+    Log::Info("[cooker] {} -> {} ({} frames, {:.2f} s, {} joints, {} notifies)", label, dst, clip.frameCount,
+              clip.duration, clip.jointCount, notifies.size());
     return true;
 }
