@@ -30,6 +30,10 @@ namespace nox::render {
         uint64_t   frameConstants = 0; // b0
         uint64_t   pointLights    = 0; // t5
         uint64_t   drawConstants  = 0; // b1
+        // Skeletal animation step 4: the draw's joint matrices in the upload
+        // ring (t7), or 0 for a static draw. Non-zero picks the skinned
+        // pipelines and binds the mesh's skin stream as vertex buffer 1
+        uint64_t   joints         = 0;
         // The material as DrawMesh received it: its texture handles (resolved
         // to an SRV, or the slot's default, when the item is recorded) and its
         // alpha mode (picks the pipeline). The factors are in drawConstants.
@@ -56,6 +60,53 @@ namespace nox::render {
     inline DrawQueueing ClassifyDraw(const bool visible, const uint32_t casterMask) {
         if (visible) return DrawQueueing::Visible;
         return casterMask != 0 ? DrawQueueing::ShadowOnly : DrawQueueing::Skip;
+    }
+
+    /// Object-space bounds of a skinned mesh in a pose (Skeletal animation D11).
+    ///
+    /// Every skinned vertex is a weighted average of the vertex moved by each
+    /// of its joints, and the vertex lies in the bind-pose box, so it lies in
+    /// the box around the bind box's eight corners moved by every joint:
+    /// conservative, never too small, whatever the weights. Used for frustum
+    /// culling and shadow casting instead of the bind-pose bounds.
+    /// @param bindMin    Bind-pose bounds of the mesh (object space).
+    /// @param bindMax    See @p bindMin.
+    /// @param joints     Skinning matrices (row-major, row vectors: p' = p * M).
+    /// @param jointCount Number of @p joints; 0 (or null) gives the bind bounds.
+    /// @param[out] outMin Receives the minimum corner.
+    /// @param[out] outMax Receives the maximum corner.
+    inline void SkinnedBounds(const vec3& bindMin, const vec3& bindMax, const mat4* joints, const uint32_t jointCount,
+                              vec3* outMin, vec3* outMax) {
+        if (!outMin || !outMax) return;
+        if (!joints || jointCount == 0) {
+            *outMin = bindMin;
+            *outMax = bindMax;
+            return;
+        }
+        bool first = true;
+        for (uint32_t j = 0; j < jointCount; ++j) {
+            const mat4& m = joints[j];
+            for (uint32_t corner = 0; corner < 8; ++corner) {
+                const float x = (corner & 1) ? bindMax.x : bindMin.x;
+                const float y = (corner & 2) ? bindMax.y : bindMin.y;
+                const float z = (corner & 4) ? bindMax.z : bindMin.z;
+                const vec3  p = {x * m.m[0][0] + y * m.m[1][0] + z * m.m[2][0] + m.m[3][0],
+                                 x * m.m[0][1] + y * m.m[1][1] + z * m.m[2][1] + m.m[3][1],
+                                 x * m.m[0][2] + y * m.m[1][2] + z * m.m[2][2] + m.m[3][2]};
+                if (first) {
+                    *outMin = p;
+                    *outMax = p;
+                    first   = false;
+                    continue;
+                }
+                if (p.x < outMin->x) outMin->x = p.x;
+                if (p.y < outMin->y) outMin->y = p.y;
+                if (p.z < outMin->z) outMin->z = p.z;
+                if (p.x > outMax->x) outMax->x = p.x;
+                if (p.y > outMax->y) outMax->y = p.y;
+                if (p.z > outMax->z) outMax->z = p.z;
+            }
+        }
     }
 
     class MeshDrawQueue {

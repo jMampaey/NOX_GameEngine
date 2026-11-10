@@ -11,9 +11,9 @@
 
 // ── d3d12_renderer_internal.hpp ────────────────────────────────────────────
 // What the D3D12Renderer source files share that isn't part of the class:
-// the shader compile switch, the mesh root signature layout, the view clear
-// colour and the shader file helpers (d3d12_shader_compile.cpp). Only the
-// renderer's .cpp files include this.
+// the shader compile switch, the mesh root signature layout and input
+// layouts, the view clear colour and the shader file helpers
+// (d3d12_shader_compile.cpp). Only the renderer's .cpp files include this.
 
 namespace nox::render::d3d12 {
 
@@ -31,17 +31,41 @@ namespace nox::render::d3d12 {
 
     // Mesh root signature slots (CreateMeshPipeline). The outline mask PSOs
     // share this root signature.
-    inline constexpr UINT kMeshSlotFrame      = 0; // root CBV b0: FrameConstants
-    inline constexpr UINT kMeshSlotTexture    = 1; // descriptor table t0: base colour
-    inline constexpr UINT kMeshSlotDraw       = 2; // root CBV b1: DrawConstants
-    inline constexpr UINT kMeshSlotLights     = 3; // root SRV t5: the view's point lights
-    inline constexpr UINT kMeshSlotMetalRough = 4; // descriptor table t1: metallic-roughness
-    inline constexpr UINT kMeshSlotNormal     = 5; // descriptor table t2: normal map
-    inline constexpr UINT kMeshSlotOcclusion  = 6; // descriptor table t3: occlusion
-    inline constexpr UINT kMeshSlotEmissive   = 7; // descriptor table t4: emissive
-    inline constexpr UINT kMeshSlotShadow     = 8; // root CBV b2: ShadowConstants (Shadows step 4)
-    inline constexpr UINT kMeshSlotShadowMap  = 9; // descriptor table t6: the shadow map array
-    inline constexpr UINT kMeshRootParams     = 10;
+    inline constexpr UINT kMeshSlotFrame      = 0;  // root CBV b0: FrameConstants
+    inline constexpr UINT kMeshSlotTexture    = 1;  // descriptor table t0: base colour
+    inline constexpr UINT kMeshSlotDraw       = 2;  // root CBV b1: DrawConstants
+    inline constexpr UINT kMeshSlotLights     = 3;  // root SRV t5: the view's point lights
+    inline constexpr UINT kMeshSlotMetalRough = 4;  // descriptor table t1: metallic-roughness
+    inline constexpr UINT kMeshSlotNormal     = 5;  // descriptor table t2: normal map
+    inline constexpr UINT kMeshSlotOcclusion  = 6;  // descriptor table t3: occlusion
+    inline constexpr UINT kMeshSlotEmissive   = 7;  // descriptor table t4: emissive
+    inline constexpr UINT kMeshSlotShadow     = 8;  // root CBV b2: ShadowConstants (Shadows step 4)
+    inline constexpr UINT kMeshSlotShadowMap  = 9;  // descriptor table t6: the shadow map array
+    inline constexpr UINT kMeshSlotJoints     = 10; // root SRV t7: a skinned draw's joint matrices (Skeletal animation step 4)
+    inline constexpr UINT kMeshRootParams     = 11;
+
+    // The mesh pipelines' input layout: one Vertex (52 bytes) in slot 0.
+    // An element the vertex shader doesn't read is allowed.
+    inline constexpr D3D12_INPUT_ELEMENT_DESC kMeshInputLayout[] = {
+        {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+        {"NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 12, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+        {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 24, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+        {"COLOR", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 0, 32, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+        {"TANGENT", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 36, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+    };
+
+    // The skinned pipelines' input layout (Skeletal animation step 4): the
+    // same Vertex in slot 0, plus the skin stream (NoxSkinVertex, 8 bytes) in
+    // slot 1: four joint indices (uint8) and four weights (unorm8)
+    inline constexpr D3D12_INPUT_ELEMENT_DESC kSkinnedMeshInputLayout[] = {
+        {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+        {"NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 12, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+        {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 24, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+        {"COLOR", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 0, 32, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+        {"TANGENT", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 36, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+        {"BLENDINDICES", 0, DXGI_FORMAT_R8G8B8A8_UINT, 1, 0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+        {"BLENDWEIGHT", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 1, 4, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
+    };
 
     // Shadow pass rasterizer bias (Shadows step 3). D3D12 adds
     // SlopeScaledDepthBias * the triangle's depth slope to every depth the
@@ -81,7 +105,8 @@ namespace nox::render::d3d12 {
     // one easily. Errors name the full path, like D3DCompileFromFile did.
     // A missing file returns ERROR_FILE_NOT_FOUND with no error blob.
     // defines: optional, null-terminated D3D_SHADER_MACRO list (the Masked
-    // mesh pipeline builds PSMain with NOX_ALPHA_MASK=1)
+    // mesh pipeline builds PSMain with NOX_ALPHA_MASK=1, the skinned
+    // pipelines VSMain with NOX_SKINNED=1)
     HRESULT CompileShaderFile(const wchar_t* fileName, const char* entryPoint, const char* target,
                               ID3DBlob** outCode, ID3DBlob** outErrors,
                               const D3D_SHADER_MACRO* defines = nullptr);

@@ -120,9 +120,11 @@ bool D3D12Renderer::CreateMeshPipeline() {
     //            occlusion, t4 emissive, pixel-only
     // Slot 8: root CBV b2 — ShadowConstants, pixel-only (Shadows step 4)
     // Slot 9: descriptor table — t6, the shadow map array, pixel-only
+    // Slot 10: root SRV t7 — a skinned draw's joint matrices, vertex-only
+    //          (Skeletal animation step 4)
     // Each texture table points at that texture's own SRV in the texture
     // heap: no per-draw descriptor copies. Total DWORD cost: 2 + 1 + 2 + 2 +
-    // 4 + 2 + 1 = 14 (limit: 64). Root CBVs point straight into the upload ring, so no
+    // 4 + 2 + 1 + 2 = 16 (limit: 64). Root CBVs point straight into the upload ring, so no
     // descriptors are needed for constants. The slot numbers predate PBR
     // step 3 (0-3), so the new tables go after them.
     D3D12_ROOT_PARAMETER root_params[kMeshRootParams] = {};
@@ -182,6 +184,14 @@ bool D3D12Renderer::CreateMeshPipeline() {
     root_params[kMeshSlotShadowMap].DescriptorTable.NumDescriptorRanges = 1;
     root_params[kMeshSlotShadowMap].DescriptorTable.pDescriptorRanges   = &shadow_range;
     root_params[kMeshSlotShadowMap].ShaderVisibility                    = D3D12_SHADER_VISIBILITY_PIXEL;
+
+    // Skeletal animation step 4: the joint matrices, a root SRV into the
+    // upload ring like the point lights. Only the NOX_SKINNED vertex shader
+    // reads it
+    root_params[kMeshSlotJoints].ParameterType             = D3D12_ROOT_PARAMETER_TYPE_SRV;
+    root_params[kMeshSlotJoints].Descriptor.ShaderRegister = 7; // t7
+    root_params[kMeshSlotJoints].Descriptor.RegisterSpace  = 0;
+    root_params[kMeshSlotJoints].ShaderVisibility          = D3D12_SHADER_VISIBILITY_VERTEX;
 
     // Static samplers. s0: anisotropic wrap, sharp textures at grazing
     // angles now that every texture has mips (PBR step 1). s1: the shadow
@@ -256,25 +266,32 @@ bool D3D12Renderer::CreateMeshPipeline() {
         return false;
     }
 
+    // ── Skinned vertex shader (Skeletal animation step 4) ──────────────────
+    // VSMain with NOX_SKINNED: the skin stream in slot 1, joints in t7. Not
+    // fatal: without it every mesh draws in its bind pose
+    {
+        const D3D_SHADER_MACRO skinDefines[] = {{"NOX_SKINNED", "1"}, {nullptr, nullptr}};
+        ComPtr<ID3DBlob>       skin_err;
+        if (FAILED(CompileShaderFile(L"mesh_shader.hlsl", "VSMain", "vs_5_0", &m_meshSkinnedVS, &skin_err,
+                                     skinDefines))) {
+            printf("Renderer: skinned VS compile error: %s - skinned meshes draw in bind pose\n",
+                   skin_err ? static_cast<char*>(skin_err->GetBufferPointer()) : "file not found");
+            m_meshSkinnedVS.Reset();
+        }
+    }
+
     // ── Input layout matching Vertex struct ────────────────────────────────
-    // position(12) + normal(12) + uv(8) + colour(4) + tangent(16) = 52 bytes.
-    // An element the vertex shader doesn't read is allowed: TANGENT is used
-    // from PBR step 4 (normal mapping) on
-    static_assert(sizeof(Vertex) == 52, "the input layouts below must match Vertex");
-    D3D12_INPUT_ELEMENT_DESC input_layout[] = {
-        {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0,  0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
-        {"NORMAL",   0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 12, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
-        {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT,    0, 24, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
-        {"COLOR",    0, DXGI_FORMAT_R8G8B8A8_UNORM,  0, 32, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
-        {"TANGENT",  0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 36, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
-    };
+    // position(12) + normal(12) + uv(8) + colour(4) + tangent(16) = 52 bytes
+    // (kMeshInputLayout); the skinned twin adds the skin stream in slot 1
+    static_assert(sizeof(Vertex) == 52, "kMeshInputLayout must match Vertex");
+    static_assert(sizeof(NoxSkinVertex) == 8, "kSkinnedMeshInputLayout must match NoxSkinVertex");
 
     // ── Pipeline state object ──────────────────────────────────────────────
     D3D12_GRAPHICS_PIPELINE_STATE_DESC pso_desc = {};
     pso_desc.pRootSignature = m_rootSignature.Get();
     pso_desc.VS = {vs_blob->GetBufferPointer(), vs_blob->GetBufferSize()};
     pso_desc.PS = {ps_blob->GetBufferPointer(), ps_blob->GetBufferSize()};
-    pso_desc.InputLayout = {input_layout, _countof(input_layout)};
+    pso_desc.InputLayout = {kMeshInputLayout, _countof(kMeshInputLayout)};
     m_meshVS = vs_blob; // the outline mask PSOs reuse it
     pso_desc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
     pso_desc.NumRenderTargets = 1;
@@ -301,6 +318,7 @@ bool D3D12Renderer::CreateMeshPipeline() {
         printf("Renderer: CreateGraphicsPipelineState failed\n");
         return false;
     }
+    m_meshSkinnedPSO = CreateSkinnedVariant(pso_desc, "mesh");
 
     // ── Masked pipeline (PBR step 7): the same state, PSMain with the alpha
     // test. Only Mask materials use it, so opaque draws keep early depth
@@ -315,6 +333,8 @@ bool D3D12Renderer::CreateMeshPipeline() {
             pso_desc.PS = {masked_ps->GetBufferPointer(), masked_ps->GetBufferSize()};
             if (FAILED(m_device->CreateGraphicsPipelineState(&pso_desc, IID_PPV_ARGS(&m_meshMaskedPSO))))
                 printf("Renderer: masked mesh pipeline failed - Mask materials draw as opaque\n");
+            else
+                m_meshMaskedSkinnedPSO = CreateSkinnedVariant(pso_desc, "masked mesh");
         }
     }
 
@@ -327,18 +347,10 @@ bool D3D12Renderer::CreateDepthPrepassPipelines() {
 
     // The mesh pipeline's state, VS bytecode and input layout: bit-identical
     // depth in both passes is what makes EQUAL exact
-    D3D12_INPUT_ELEMENT_DESC input_layout[] = {
-        {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0,  0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
-        {"NORMAL",   0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 12, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
-        {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT,    0, 24, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
-        {"COLOR",    0, DXGI_FORMAT_R8G8B8A8_UNORM,  0, 32, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
-        {"TANGENT",  0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 36, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
-    };
-
     D3D12_GRAPHICS_PIPELINE_STATE_DESC pso = {};
     pso.pRootSignature        = m_rootSignature.Get();
     pso.VS                    = {m_meshVS->GetBufferPointer(), m_meshVS->GetBufferSize()};
-    pso.InputLayout           = {input_layout, _countof(input_layout)};
+    pso.InputLayout           = {kMeshInputLayout, _countof(kMeshInputLayout)};
     pso.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
     pso.DSVFormat             = DXGI_FORMAT_D32_FLOAT;
     pso.SampleMask            = UINT_MAX;
@@ -358,6 +370,7 @@ bool D3D12Renderer::CreateDepthPrepassPipelines() {
         printf("Renderer: depth prepass opaque PSO failed\n");
         return false;
     }
+    m_depthOpaqueSkinnedPSO = CreateSkinnedVariant(pso, "depth prepass opaque");
 
     // ── Depth masked: PSDepthMask clips the cut-out pixels ─────────────────
     ComPtr<ID3DBlob> mask_ps, err;
@@ -373,6 +386,7 @@ bool D3D12Renderer::CreateDepthPrepassPipelines() {
         m_depthOpaquePSO.Reset();
         return false;
     }
+    m_depthMaskedSkinnedPSO = CreateSkinnedVariant(pso, "depth prepass masked");
 
     // ── Shading after the prepass: PSMain without the clip, EQUAL, no write ─
     // A Mask material's cut-out pixels wrote no depth, so they fail EQUAL:
@@ -397,9 +411,45 @@ bool D3D12Renderer::CreateDepthPrepassPipelines() {
         m_depthMaskedPSO.Reset();
         return false;
     }
+    m_meshEqualSkinnedPSO = CreateSkinnedVariant(pso, "prepass shading");
 
     printf("Renderer: depth prepass ready\n");
     return true;
+}
+
+// ── Skinned pipelines (Skeletal animation step 4) ──────────────────────────
+
+ComPtr<ID3D12PipelineState> D3D12Renderer::CreateSkinnedVariant(D3D12_GRAPHICS_PIPELINE_STATE_DESC desc,
+                                                                const char* name) {
+    if (!m_meshSkinnedVS) return nullptr; // logged when it failed to compile
+    desc.VS          = {m_meshSkinnedVS->GetBufferPointer(), m_meshSkinnedVS->GetBufferSize()};
+    desc.InputLayout = {kSkinnedMeshInputLayout, _countof(kSkinnedMeshInputLayout)};
+
+    ComPtr<ID3D12PipelineState> pso;
+    if (FAILED(m_device->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&pso)))) {
+        printf("Renderer: skinned %s PSO failed - skinned meshes draw in bind pose there\n", name);
+        return nullptr;
+    }
+    return pso;
+}
+
+bool D3D12Renderer::DrawsSkinned(const nox::render::MeshDrawItem& item) const {
+    return item.joints != 0 && m_meshSkinnedVS && item.mesh < MAX_MESHES && m_meshes[item.mesh].Skinned();
+}
+
+void D3D12Renderer::BindMeshForItem(ID3D12GraphicsCommandList* list, const nox::render::MeshDrawItem& item,
+                                    const bool skinned) const {
+    const GPUMesh& gm = m_meshes[item.mesh];
+    if (skinned) {
+        const D3D12_VERTEX_BUFFER_VIEW streams[2] = {gm.vbv, gm.skinVbv};
+        list->IASetVertexBuffers(0, 2, streams);
+    } else {
+        list->IASetVertexBuffers(0, 1, &gm.vbv);
+    }
+    list->IASetIndexBuffer(&gm.ibv);
+    // Every root parameter must hold a valid address at draw time; a static
+    // draw's VS never reads t7, so its own draw constants stand in
+    list->SetGraphicsRootShaderResourceView(kMeshSlotJoints, item.joints != 0 ? item.joints : item.drawConstants);
 }
 
 // ── View state: camera, lighting, view mode ────────────────────────────────
@@ -445,11 +495,6 @@ void D3D12Renderer::SetViewMode(const ViewMode mode) {
 void D3D12Renderer::DrawMesh(MeshHandle mesh, const mat4& worldMatrix, const Material& material,
                              const MeshRange range, const bool castShadows, const mat4* joints,
                              const uint32_t jointCount) {
-    // Skinning (Skeletal animation step 4b) uses joints / jointCount; until
-    // then a skinned mesh draws in its bind pose
-    (void) joints;
-    (void) jointCount;
-
     if (mesh == INVALID_MESH || mesh >= MAX_MESHES || !m_meshes[mesh].alive || m_meshes[mesh].pendingDestroy) return;
     if (!m_rootSignature || !m_meshPSO || !m_currentList) return; // outside BeginView/EndView
 
@@ -477,9 +522,17 @@ void D3D12Renderer::DrawMesh(MeshHandle mesh, const mat4& worldMatrix, const Mat
     // into what the camera sees (Shadows step 3): it is tested against each
     // cascade's caster volume (the cascade's box stretched towards the light)
     // and queued for the shadow pass only. Neither: nothing written or queued.
-    const bool     visible    = m_culler.ShouldDraw(gm.boundsMin, gm.boundsMax, worldMatrix);
+    //
+    // Skeletal animation step 4: a skinned draw (joints, and a mesh with a
+    // skin stream) is culled with the bounds of its pose (SkinnedBounds),
+    // since an arm swung out leaves the bind-pose box
+    const bool skinned = joints && jointCount > 0 && jointCount <= MAX_SKIN_JOINTS && gm.Skinned();
+    vec3       boundsMin = gm.boundsMin, boundsMax = gm.boundsMax;
+    if (skinned) nox::render::SkinnedBounds(gm.boundsMin, gm.boundsMax, joints, jointCount, &boundsMin, &boundsMax);
+
+    const bool     visible    = m_culler.ShouldDraw(boundsMin, boundsMax, worldMatrix);
     const uint32_t casterMask = castShadows && ShadowsActiveForView()
-                                    ? nox::render::CascadeCasterMask(m_shadowCascades, gm.boundsMin, gm.boundsMax,
+                                    ? nox::render::CascadeCasterMask(m_shadowCascades, boundsMin, boundsMax,
                                                                      worldMatrix)
                                     : 0u;
     if (nox::render::ClassifyDraw(visible, casterMask) == nox::render::DrawQueueing::Skip) return;
@@ -488,6 +541,20 @@ void D3D12Renderer::DrawMesh(MeshHandle mesh, const mat4& worldMatrix, const Mat
 
     const D3D12_GPU_VIRTUAL_ADDRESS drawConstants = PushDrawConstants(worldMatrix, material);
     if (drawConstants == 0) return; // ring full (logged)
+
+    // The joint matrices, copied into the ring: one StructuredBuffer per
+    // draw (t7), read by every pass that draws it this frame
+    D3D12_GPU_VIRTUAL_ADDRESS jointsAddress = 0;
+    if (skinned) {
+        const uint64_t                    bytes = sizeof(mat4) * jointCount;
+        const nox::render::RingAllocation a     = m_constantRings[m_frameIndex].Allocate(bytes);
+        if (!a.IsValid()) {
+            ReportConstantOverflow();
+            return;
+        }
+        std::memcpy(a.cpu, joints, bytes);
+        jointsAddress = a.gpu;
+    }
 
     // Recorded when the scene phase ends (RecordMeshQueue), with the frame
     // constants this draw saw: a later SetCamera / SetViewMode doesn't change it
@@ -498,6 +565,7 @@ void D3D12Renderer::DrawMesh(MeshHandle mesh, const mat4& worldMatrix, const Mat
     item.frameConstants = m_frameConstantsAddress;
     item.pointLights    = m_pointLightsAddress;
     item.drawConstants  = drawConstants;
+    item.joints         = jointsAddress;
     item.material       = material;
     item.visible        = visible;
     item.shadowCascades = casterMask;
@@ -558,7 +626,6 @@ void D3D12Renderer::RecordMeshPass(const bool depthOnly, const bool prepass) {
     ID3D12PipelineState*      boundPso    = nullptr;
     D3D12_GPU_VIRTUAL_ADDRESS boundFrame  = 0;
     D3D12_GPU_VIRTUAL_ADDRESS boundLights = 0;
-    MeshHandle                boundMesh   = INVALID_MESH;
 
     const nox::render::MeshDrawItem* items = m_meshQueue.Items();
     for (uint32_t i = 0; i < m_meshQueue.Count(); ++i) {
@@ -567,18 +634,29 @@ void D3D12Renderer::RecordMeshPass(const bool depthOnly, const bool prepass) {
         // Still alive: a mesh destroyed mid-frame stays alive until EndFrame
         // (pendingDestroy), so a draw queued before that still draws, as before
         if (item.mesh >= MAX_MESHES || !m_meshes[item.mesh].alive) continue;
-        const GPUMesh& gm = m_meshes[item.mesh];
 
+        // The skinned twin when the draw is skinned and the twin exists. Only
+        // then is the skin stream bound: the skinned PSOs need it in slot 1,
+        // the static ones have no slot 1
+        const bool skinned    = DrawsSkinned(item);
+        bool       psoSkinned = false;
+        auto pick = [&](const ComPtr<ID3D12PipelineState>& staticPso, const ComPtr<ID3D12PipelineState>& skinnedPso) {
+            psoSkinned = skinned && skinnedPso;
+            return PickPso(staticPso, skinnedPso, skinned);
+        };
         ID3D12PipelineState* pso = nullptr;
         if (depthOnly) {
             pso = nox::render::DepthPipelineFor(item.material.alphaMode) == nox::render::DepthPipeline::Masked
-                      ? m_depthMaskedPSO.Get()
-                      : m_depthOpaquePSO.Get();
+                      ? pick(m_depthMaskedPSO, m_depthMaskedSkinnedPSO)
+                      : pick(m_depthOpaquePSO, m_depthOpaqueSkinnedPSO);
         } else {
             switch (nox::render::ShadingPipelineFor(item.material.alphaMode, prepass)) {
-                case nox::render::ShadingPipeline::Equal:  pso = m_meshEqualPSO.Get(); break;
-                case nox::render::ShadingPipeline::Masked: pso = m_meshMaskedPSO ? m_meshMaskedPSO.Get() : m_meshPSO.Get(); break;
-                default:                                   pso = m_meshPSO.Get(); break;
+                case nox::render::ShadingPipeline::Equal: pso = pick(m_meshEqualPSO, m_meshEqualSkinnedPSO); break;
+                case nox::render::ShadingPipeline::Masked:
+                    pso = m_meshMaskedPSO ? pick(m_meshMaskedPSO, m_meshMaskedSkinnedPSO)
+                                          : pick(m_meshPSO, m_meshSkinnedPSO);
+                    break;
+                default: pso = pick(m_meshPSO, m_meshSkinnedPSO); break;
             }
         }
         if (pso != boundPso) {
@@ -598,11 +676,8 @@ void D3D12Renderer::RecordMeshPass(const bool depthOnly, const bool prepass) {
         // every table is bound either way: a table left unset is invalid
         BindMaterialTextures(list, &item.material);
 
-        if (item.mesh != boundMesh) {
-            list->IASetVertexBuffers(0, 1, &gm.vbv);
-            list->IASetIndexBuffer(&gm.ibv);
-            boundMesh = item.mesh;
-        }
+        // Per draw: two draws of one mesh may have different joints
+        BindMeshForItem(list, item, psoSkinned);
         list->DrawIndexedInstanced(item.indexCount, 1, item.firstIndex, 0, 0);
     }
 }

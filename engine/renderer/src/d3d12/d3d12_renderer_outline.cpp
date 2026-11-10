@@ -8,6 +8,8 @@
 // ── d3d12_renderer_outline.cpp ─────────────────────────────────────────────
 // Selection outline: the mask PSOs (mesh root signature and VS, flat output
 // into the view's R8G8 mask) and the full-screen edge pass, plus DrawOutline.
+// The outline is drawn with the static VS: an animated mesh is outlined in
+// its bind pose (DrawOutline takes no joints).
 
 using namespace nox::render::d3d12;
 
@@ -24,19 +26,11 @@ bool D3D12Renderer::CreateOutlinePipeline() {
     }
 
     // Same input layout as the mesh pipeline: the mask PSOs reuse its VS
-    D3D12_INPUT_ELEMENT_DESC input_layout[] = {
-        {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0,  0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
-        {"NORMAL",   0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 12, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
-        {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT,    0, 24, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
-        {"COLOR",    0, DXGI_FORMAT_R8G8B8A8_UNORM,  0, 32, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
-        {"TANGENT",  0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 36, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
-    };
-
     D3D12_GRAPHICS_PIPELINE_STATE_DESC mask = {};
     mask.pRootSignature        = m_rootSignature.Get();
     mask.VS                    = {m_meshVS->GetBufferPointer(), m_meshVS->GetBufferSize()};
     mask.PS                    = {mask_ps->GetBufferPointer(), mask_ps->GetBufferSize()};
-    mask.InputLayout           = {input_layout, _countof(input_layout)};
+    mask.InputLayout           = {kMeshInputLayout, _countof(kMeshInputLayout)};
     mask.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
     mask.NumRenderTargets      = 1;
     mask.RTVFormats[0]         = DXGI_FORMAT_R8G8_UNORM;
@@ -217,6 +211,9 @@ void D3D12Renderer::DrawOutline(const MeshHandle* meshes, const mat4* worldMatri
     list->SetGraphicsRootSignature(m_rootSignature.Get());
     list->SetGraphicsRootConstantBufferView(kMeshSlotFrame, m_frameConstantsAddress);
     list->SetGraphicsRootShaderResourceView(kMeshSlotLights, m_pointLightsAddress); // unread, never unset
+    // t7 (Skeletal animation step 4): the static VS never reads it, but a root
+    // parameter is never left unset
+    list->SetGraphicsRootShaderResourceView(kMeshSlotJoints, m_frameConstantsAddress);
     // Defaults first, so no table is ever unset; per mesh below when materials are given
     BindMaterialTextures(list, nullptr);
     list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);

@@ -197,6 +197,21 @@ private:
     ComPtr<ID3D12PipelineState> m_meshMaskedPSO; // PSMain with NOX_ALPHA_MASK: Mask materials (PBR step 7)
     ComPtr<ID3DBlob>            m_meshVS; // kept for the outline mask PSOs: identical clip positions, no z-fighting
 
+    // ── Skinned pipelines (Skeletal animation step 4) ──────────────────────
+    // VSMain built with NOX_SKINNED (a second vertex stream, joints in t7),
+    // with every other state as its static twin. A draw with joints on a mesh
+    // with a skin stream uses them; any that failed to build falls back to
+    // the static pipeline (the mesh then draws in its bind pose, logged once
+    // at Init). The selection outline stays static: DrawOutline has no joints.
+    ComPtr<ID3DBlob>            m_meshSkinnedVS;
+    ComPtr<ID3D12PipelineState> m_meshSkinnedPSO;
+    ComPtr<ID3D12PipelineState> m_meshMaskedSkinnedPSO;
+    ComPtr<ID3D12PipelineState> m_depthOpaqueSkinnedPSO;
+    ComPtr<ID3D12PipelineState> m_depthMaskedSkinnedPSO;
+    ComPtr<ID3D12PipelineState> m_meshEqualSkinnedPSO;
+    ComPtr<ID3D12PipelineState> m_shadowOpaqueSkinnedPSO;
+    ComPtr<ID3D12PipelineState> m_shadowMaskedSkinnedPSO;
+
     // ── Depth prepass (roadmap: Depth prepass, step 2) ─────────────────────
     // Depth-only PSOs (the mesh VS, no colour target): Opaque without a pixel
     // shader, Masked with PSDepthMask (the alpha clip). Shading PSO: PSMain
@@ -446,6 +461,27 @@ private:
 
     // Logs a full constant ring once per frame
     void ReportConstantOverflow();
+
+    // Builds the skinned twin of a mesh PSO: the same state with the
+    // NOX_SKINNED vertex shader and the two-stream input layout. Null (and
+    // logged) when there is no skinned VS or creation fails
+    ComPtr<ID3D12PipelineState> CreateSkinnedVariant(D3D12_GRAPHICS_PIPELINE_STATE_DESC desc, const char* name);
+
+    // Skeletal animation step 4: the skinned pipeline for a skinned draw when
+    // it exists, else the static one
+    static ID3D12PipelineState* PickPso(const ComPtr<ID3D12PipelineState>& staticPso,
+                                        const ComPtr<ID3D12PipelineState>& skinnedPso, bool skinned) {
+        return skinned && skinnedPso ? skinnedPso.Get() : staticPso.Get();
+    }
+
+    // Whether a queued item draws skinned: it has joints, its mesh a skin
+    // stream, and the skinned VS exists (the pipelines fall back one by one)
+    [[nodiscard]] bool DrawsSkinned(const nox::render::MeshDrawItem& item) const;
+
+    // Binds a mesh's vertex buffers (with the skin stream in slot 1 when
+    // skinned) and index buffer, and the item's joints (t7; any valid address
+    // for a static draw, which never reads it)
+    void BindMeshForItem(ID3D12GraphicsCommandList* list, const nox::render::MeshDrawItem& item, bool skinned) const;
 
     // Records the open view's queued mesh draws into its list, then empties
     // the queue: with the prepass a depth pass and a shading pass, without it

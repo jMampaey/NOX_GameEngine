@@ -7,10 +7,11 @@
 
 // ── d3d12_renderer_shadows.cpp ─────────────────────────────────────────────
 // The directional light's cascaded shadow maps (roadmap: Shadows, step 3):
-// the shadow map array and its DSVs / SRV, the two shadow PSOs, the open
-// view's cascades (cascade_math.hpp), the shadow pass, and binding what the
-// mesh shader reads to receive the shadows (step 4: shadow_constants.hpp, b2
-// and t6; the lookup itself is ShadowFactor in mesh_shader.hlsl).
+// the shadow map array and its DSVs / SRV, the two shadow PSOs (and their
+// skinned twins, Skeletal animation step 4), the open view's cascades
+// (cascade_math.hpp), the shadow pass, and binding what the mesh shader reads
+// to receive the shadows (step 4: shadow_constants.hpp, b2 and t6; the
+// lookup itself is ShadowFactor in mesh_shader.hlsl).
 
 using namespace nox::render::d3d12;
 
@@ -21,18 +22,10 @@ bool D3D12Renderer::CreateShadowPipelines() {
 
     // The mesh pipeline's VS and input layout, like the depth prepass: casters
     // are placed exactly as the camera passes place them
-    D3D12_INPUT_ELEMENT_DESC input_layout[] = {
-        {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0,  0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
-        {"NORMAL",   0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 12, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
-        {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT,    0, 24, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
-        {"COLOR",    0, DXGI_FORMAT_R8G8B8A8_UNORM,  0, 32, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
-        {"TANGENT",  0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 36, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
-    };
-
     D3D12_GRAPHICS_PIPELINE_STATE_DESC pso = {};
     pso.pRootSignature        = m_rootSignature.Get();
     pso.VS                    = {m_meshVS->GetBufferPointer(), m_meshVS->GetBufferSize()};
-    pso.InputLayout           = {input_layout, _countof(input_layout)};
+    pso.InputLayout           = {kMeshInputLayout, _countof(kMeshInputLayout)};
     pso.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
     pso.NumRenderTargets      = 0;
     pso.RTVFormats[0]         = DXGI_FORMAT_UNKNOWN;
@@ -64,6 +57,8 @@ bool D3D12Renderer::CreateShadowPipelines() {
         printf("Renderer: shadow opaque PSO failed\n");
         return false;
     }
+    // Animated casters cast their animated shadow (Skeletal animation step 4)
+    m_shadowOpaqueSkinnedPSO = CreateSkinnedVariant(pso, "shadow opaque");
 
     // ── Masked: PSDepthMask clips the cut-out pixels, both faces drawn too ─
     ComPtr<ID3DBlob> mask_ps, err;
@@ -71,14 +66,17 @@ bool D3D12Renderer::CreateShadowPipelines() {
         printf("Renderer: shadow PSDepthMask compile error: %s\n",
                err ? static_cast<char*>(err->GetBufferPointer()) : "file not found");
         m_shadowOpaquePSO.Reset();
+        m_shadowOpaqueSkinnedPSO.Reset();
         return false;
     }
     pso.PS = {mask_ps->GetBufferPointer(), mask_ps->GetBufferSize()};
     if (FAILED(m_device->CreateGraphicsPipelineState(&pso, IID_PPV_ARGS(&m_shadowMaskedPSO)))) {
         printf("Renderer: shadow masked PSO failed\n");
         m_shadowOpaquePSO.Reset();
+        m_shadowOpaqueSkinnedPSO.Reset();
         return false;
     }
+    m_shadowMaskedSkinnedPSO = CreateSkinnedVariant(pso, "shadow masked");
 
     m_dsvDescriptorSize = m_device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
     printf("Renderer: shadow pipelines ready\n");
@@ -283,18 +281,20 @@ void D3D12Renderer::RecordShadowPass() {
         // Same "set only what changed" as RecordMeshPass, per cascade
         ID3D12PipelineState*      boundPso    = nullptr;
         D3D12_GPU_VIRTUAL_ADDRESS boundLights = 0;
-        MeshHandle                boundMesh   = INVALID_MESH;
 
         for (uint32_t i = 0; i < m_meshQueue.Count(); ++i) {
             const nox::render::MeshDrawItem& item = items[i];
             if ((item.shadowCascades & bit) == 0) continue;
             if (item.mesh >= MAX_MESHES || !m_meshes[item.mesh].alive) continue;
-            const GPUMesh& gm = m_meshes[item.mesh];
 
-            ID3D12PipelineState* pso =
-                nox::render::DepthPipelineFor(item.material.alphaMode) == nox::render::DepthPipeline::Masked
-                    ? m_shadowMaskedPSO.Get()
-                    : m_shadowOpaquePSO.Get();
+            // Animated casters with the skinned twin (falls back to the bind
+            // pose if the twin didn't build)
+            const bool skinned = DrawsSkinned(item);
+            const bool masked =
+                nox::render::DepthPipelineFor(item.material.alphaMode) == nox::render::DepthPipeline::Masked;
+            const ComPtr<ID3D12PipelineState>& skinnedPso = masked ? m_shadowMaskedSkinnedPSO : m_shadowOpaqueSkinnedPSO;
+            const bool                         psoSkinned = skinned && skinnedPso;
+            ID3D12PipelineState* pso = PickPso(masked ? m_shadowMaskedPSO : m_shadowOpaquePSO, skinnedPso, skinned);
             if (pso != boundPso) {
                 list->SetPipelineState(pso);
                 boundPso = pso;
@@ -307,11 +307,7 @@ void D3D12Renderer::RecordShadowPass() {
             list->SetGraphicsRootConstantBufferView(kMeshSlotDraw, item.drawConstants);
             BindMaterialTextures(list, &item.material); // PSDepthMask reads the base colour alpha
 
-            if (item.mesh != boundMesh) {
-                list->IASetVertexBuffers(0, 1, &gm.vbv);
-                list->IASetIndexBuffer(&gm.ibv);
-                boundMesh = item.mesh;
-            }
+            BindMeshForItem(list, item, psoSkinned);
             list->DrawIndexedInstanced(item.indexCount, 1, item.firstIndex, 0, 0);
         }
     }

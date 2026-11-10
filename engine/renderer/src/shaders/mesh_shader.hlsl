@@ -9,13 +9,21 @@
 // t4 (slot 7): emissive texture           - white
 // t5 (slot 3): root SRV - the view's point lights (GpuPointLight[])
 // t6 (slot 9): the directional light's shadow map array (one slice per cascade)
+// t7 (slot 10): root SRV - a skinned draw's joint matrices (NOX_SKINNED only)
 // s0          : anisotropic wrap sampler (static)
 // s1          : comparison sampler for t6 (static: linear, LESS_EQUAL, border = lit)
 //
-// The constant buffers and the light list live in the renderer's per-frame
-// upload ring. Their layout must match gpu_constants.hpp and
-// shadow_constants.hpp field for field. b2 and t6 are read by PSMain only:
-// the depth, shadow and outline pipelines never touch them.
+// The constant buffers, the light list and the joint matrices live in the
+// renderer's per-frame upload ring. Their layout must match gpu_constants.hpp
+// and shadow_constants.hpp field for field. b2 and t6 are read by PSMain
+// only: the depth, shadow and outline pipelines never touch them.
+//
+// Skeletal animation step 4: VSMain built with NOX_SKINNED reads a second
+// vertex stream (4 joint indices + 4 unorm8 weights, NoxSkinVertex) and
+// moves position, normal and tangent by the weighted joint matrices (t7,
+// `inverseBind * model`, row-major) before the world matrix. Every skinned
+// pipeline uses that one build, so the prepass, shading and shadow passes
+// see bit-identical positions, as the static ones do.
 //
 // PBR step 4: metallic-roughness GGX shading (lighting_common.hlsl),
 // tangent-space normal maps, occlusion on the ambient term, emission.
@@ -141,12 +149,25 @@ Texture2DArray<float>        gShadowMap            : register(t6);
 SamplerState                 gSampler              : register(s0);
 SamplerComparisonState       gShadowSampler        : register(s1);
 
+#if NOX_SKINNED
+// One skinning matrix (inverseBind * model), row-major like every matrix the
+// CPU writes; the struct carries the layout qualifier into the buffer
+struct Joint {
+    row_major float4x4 m;
+};
+StructuredBuffer<Joint> gJoints : register(t7);
+#endif
+
 struct VSIn {
     float3 pos     : POSITION;
     float3 normal  : NORMAL;
     float2 uv      : TEXCOORD0;
     float4 colour  : COLOR;      // R8G8B8A8_UNORM unpacked to float4 by D3D
     float4 tangent : TANGENT;    // xyz along +U, w handedness (bitangent sign)
+#if NOX_SKINNED
+    uint4  joints  : BLENDINDICES; // vertex buffer 1, R8G8B8A8_UINT
+    float4 weights : BLENDWEIGHT;  // vertex buffer 1, R8G8B8A8_UNORM; sum to 1
+#endif
 };
 
 struct VSOut {
@@ -258,16 +279,30 @@ float4 ShadowCascadeDebugColor(float3 worldPos, float3 nGeom) {
 }
 
 VSOut VSMain(VSIn v) {
+#if NOX_SKINNED
+    // Linear blend skinning: the weighted sum of the vertex's joint matrices.
+    // Unused slots have weight 0, so they add nothing
+    const float4x4 skin = gJoints[v.joints.x].m * v.weights.x + gJoints[v.joints.y].m * v.weights.y +
+                          gJoints[v.joints.z].m * v.weights.z + gJoints[v.joints.w].m * v.weights.w;
+    precise float4 local      = mul(float4(v.pos, 1.0f), skin);
+    const float3   objNormal  = mul(v.normal, (float3x3)skin);
+    const float3   objTangent = mul(v.tangent.xyz, (float3x3)skin);
+#else
+    precise float4 local      = float4(v.pos, 1.0f);
+    const float3   objNormal  = v.normal;
+    const float3   objTangent = v.tangent.xyz;
+#endif
+
     // precise: the compiler may not reorder or fuse this maths differently
     // per pipeline, so the depth prepass, the shading pass (depth EQUAL) and
     // the outline mask see exactly the same depth
-    precise float4 world = mul(float4(v.pos, 1.0f), gWorld);
+    precise float4 world = mul(local, gWorld);
 
     VSOut o;
     precise float4 clipPos = mul(world, gViewProj);
     o.pos      = clipPos;
     o.worldPos = world.xyz;
-    o.normal   = mul(v.normal, (float3x3)gNormalMat);
+    o.normal   = mul(objNormal, (float3x3)gNormalMat);
     o.uv       = v.uv;
     o.col      = float4(SrgbToLinear(v.colour.rgb), v.colour.a);
 
@@ -275,7 +310,7 @@ VSOut VSMain(VSIn v) {
     // inverse-transpose). A mirroring transform flips the bitangent.
     const float3x3 world3 = (float3x3)gWorld;
     const float    mirror = determinant(world3) < 0.0 ? -1.0 : 1.0;
-    o.tangent             = float4(mul(v.tangent.xyz, world3), (v.tangent.w < 0.0 ? -1.0 : 1.0) * mirror);
+    o.tangent             = float4(mul(objTangent, world3), (v.tangent.w < 0.0 ? -1.0 : 1.0) * mirror);
     return o;
 }
 
