@@ -86,6 +86,9 @@ struct EditorUI {
     // updates it each frame, before IDebugDraw::Render)
     DebugShowcase   debugShowcase;
 
+    bool showSkeletons = true;
+
+
     // ── Lifecycle ─────────────────────────────────────────────────────────
     // Also starts the asset pipeline: AssetDatabase::Scan over assetSourceDir
     // (creates missing .meta files), then the AssetWatcher, whose first poll

@@ -50,6 +50,16 @@ public:
     /// @param deltaTime Seconds; the component's speed is applied on top.
     void Update(IScene* scene, float deltaTime);
 
+    /// Builds every nox.Animator's pose for Edit mode (D6): its #AnimatorDesc::clip
+    /// at time 0, or the rest pose without one.
+    ///
+    /// Nothing advances, no notify fires and the component isn't written, so
+    /// the scene stays exactly as authored. The editor calls it every frame
+    /// while no PlaySession is active, so the skeleton overlay follows the
+    /// clip picked in the Inspector.
+    /// @param scene The scene being edited.
+    void Preview(IScene* scene);
+
     /// Drops every pose and forgets which assets were requested. PlaySession
     /// calls it on Begin and End.
     void Clear();
@@ -58,7 +68,8 @@ public:
     [[nodiscard]] const AnimationPoses& Poses() const { return m_poses; }
 
 private:
-    bool UpdateEntity(IScene* scene, EntityID entity, AnimatorComponent& animator, float deltaTime);
+    void Run(IScene* scene, float deltaTime, bool preview);
+    bool UpdateEntity(IScene* scene, EntityID entity, AnimatorComponent& animator, float deltaTime, bool preview);
     const SkeletonAsset*      Skeleton(const AssetID& id);
     const AnimationClipAsset* Clip(const AssetID& id);
     bool                      FirstRequest(const AssetID& id);

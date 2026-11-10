@@ -76,6 +76,9 @@ public:
     /// @param animation Usually EngineHost::animation, or null.
     void SetAnimation(AnimationSystem* animation) { m_session.SetAnimation(animation); }
 
+    /// @return True while a PlaySession runs (Play or Paused); false in Edit mode.
+    [[nodiscard]] bool IsSimulating() const { return m_session.IsActive(); }
+
 private:
     IScene*           m_scene     = nullptr;
     IPhysics*         m_physics   = nullptr;

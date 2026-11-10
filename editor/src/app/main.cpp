@@ -23,6 +23,7 @@
 #include "rendering_settings_sync.hpp"
 #include "scene_document.hpp"
 #include "math.hpp"
+#include "skeleton_debug.hpp"
 #include "log.hpp"
 
 using Microsoft::WRL::ComPtr;
@@ -276,6 +277,7 @@ struct EditorApp {
         // follow cameras read Look from engine.input (Phase 29) — disabled
         // without Game view focus, so they then only follow.
         playController.Init(scene, host.Physics(), &host.materials, &host.meshes, &host.textures, input);
+        playController.SetAnimation(&host.animation);
         ui.SetPlayController(&playController);
         ui.SetSceneDocument(&sceneDocument, NOX_SCENE_DIR);
         // An old (v1 / v2) default scene: turn its materials table into assets
@@ -427,6 +429,10 @@ struct EditorApp {
             // the scene. (No renderer calls in here: game.dll only queues debug shapes.)
             playController.Update(dt, scripting->GetGame());
 
+            // Edit mode: Animators show their clip's first frame (D6). While
+            // playing, PlaySession runs the animation update itself
+            if (!playController.IsSimulating()) host.animation.Preview(scene);
+
             // Debug-draw demo, only in a scene with a Debug Showcase entity
             // (Edit and Play mode). Queues shapes for the views below; runs
             // whether or not a view draws them, so timed shapes age the same
@@ -446,6 +452,10 @@ struct EditorApp {
                 // Editor overlays (selection outline, ...): after the scene, so
                 // hidden parts can be dimmed; before debug lines, so they stay on top
                 ui.sceneView.DrawSceneOverlays();
+
+                // Skeleton overlay: queued before Draw so this view shows it this frame
+                if (ui.showSkeletons)
+                    SkeletonDebug::Draw(scene, host.animation.Poses(), &host.skeletons, debugDraw);
 
                 // Physics overlay + any shapes queued this frame (e.g. by game.dll).
                 // Settings are driven by the editor's Debug menu. Draw only — the

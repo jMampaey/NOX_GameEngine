@@ -10,6 +10,7 @@
 #include "model_cook.hpp"
 #include "play_session.hpp"
 #include "scene_manager.hpp"
+#include "skeleton_debug.hpp"
 
 #include <cmath>
 #include <cstring>
@@ -154,6 +155,15 @@ namespace {
         void Warm() {
             for (int i = 0; i < 2; ++i) {
                 animation.Update(&scene, 0.f);
+                skeletons.FlushPending();
+                clips.FlushPending();
+            }
+        }
+
+        // Edit mode: Preview requests the skeleton, then the clip
+        void WarmPreview() {
+            for (int i = 0; i < 2; ++i) {
+                animation.Preview(&scene);
                 skeletons.FlushPending();
                 clips.FlushPending();
             }
@@ -344,5 +354,70 @@ TEST_SUITE("AnimationSystem - PlaySession") {
         session.Tick(0.1f, nullptr);
         CHECK(rig.Animator()->time == 0.f);
         CHECK_FALSE(rig.Animator()->started);
+    }
+}
+
+TEST_SUITE("AnimationSystem - Edit mode") {
+
+    TEST_CASE("Preview builds the pose at time 0 and leaves the component untouched") {
+        Rig rig("preview");
+        if (!rig.ready) return;
+        NotifyLog log;
+        rig.bus.Subscribe(EVENT_ANIMATION_NOTIFY, NotifyLog::On, &log);
+        rig.WarmPreview();
+
+        for (int i = 0; i < 10; ++i) rig.animation.Preview(&rig.scene);
+        const EntityPose* pose = rig.animation.Poses().Find(rig.entity);
+        REQUIRE(pose != nullptr);
+        CHECK(pose->local[1].rotation[3] == doctest::Approx(1.f)); // the clip's first frame: no turn yet
+
+        const AnimatorComponent* animator = rig.Animator();
+        CHECK_FALSE(animator->playing.IsValid());
+        CHECK(animator->time == 0.f);
+        CHECK_FALSE(animator->started);
+        CHECK(log.events.empty());
+    }
+
+    TEST_CASE("Preview drops the pose of an entity that lost its Animator") {
+        Rig rig("preview_remove");
+        if (!rig.ready) return;
+        rig.WarmPreview();
+        REQUIRE(rig.animation.Poses().Count() == 1);
+        rig.scene.Remove<AnimatorComponent>(rig.entity);
+        rig.animation.Preview(&rig.scene);
+        CHECK(rig.animation.Poses().Count() == 0);
+    }
+}
+
+TEST_SUITE("SkeletonDebug") {
+
+    TEST_CASE("One bone per joint with a parent, in world space") {
+        Rig rig("overlay");
+        if (!rig.ready) return;
+        rig.WarmPreview();
+        rig.scene.SetLocalPosition(rig.entity, {2.f, 0.f, 0.f});
+
+        std::vector<SkeletonDebug::Bone> bones;
+        std::vector<vec3>                joints;
+        CHECK(SkeletonDebug::Collect(&rig.scene, rig.animation.Poses(), &rig.skeletons, &bones, &joints) == 1);
+        REQUIRE(joints.size() == 2);
+        REQUIRE(bones.size() == 2); // Hip -> Spine, and the Spine's stub (it is a leaf)
+        CHECK(bones[0].from.x == doctest::Approx(2.f));
+        CHECK(bones[0].from.y == doctest::Approx(1.f));   // Hip
+        CHECK(bones[0].to.y == doctest::Approx(1.5f));    // Spine
+        CHECK(bones[1].from.y == doctest::Approx(1.5f));  // stub: from the Spine ...
+        CHECK(bones[1].to.y == doctest::Approx(2.f));     // ... on by the Hip -> Spine length
+    }
+
+    TEST_CASE("Nothing is collected without poses or a loaded skeleton") {
+        Rig rig("overlay_empty");
+        if (!rig.ready) return;
+        std::vector<SkeletonDebug::Bone> bones(3);
+        CHECK(SkeletonDebug::Collect(&rig.scene, rig.animation.Poses(), &rig.skeletons, &bones, nullptr) == 0);
+        CHECK(bones.empty());
+
+        rig.WarmPreview();
+        rig.skeletons.Unload(rig.skelId);
+        CHECK(SkeletonDebug::Collect(&rig.scene, rig.animation.Poses(), &rig.skeletons, &bones, nullptr) == 0);
     }
 }

@@ -39,7 +39,11 @@ const AnimationClipAsset* AnimationSystem::Clip(const AssetID& id) {
     return clip;
 }
 
-void AnimationSystem::Update(IScene* scene, const float deltaTime) {
+void AnimationSystem::Update(IScene* scene, const float deltaTime) { Run(scene, deltaTime, false); }
+
+void AnimationSystem::Preview(IScene* scene) { Run(scene, 0.f, true); }
+
+void AnimationSystem::Run(IScene* scene, const float deltaTime, const bool preview) {
     m_animated.clear();
     if (scene && m_skeletons && m_clips) {
         const ComponentTypeID type  = ComponentID<AnimatorComponent>();
@@ -52,7 +56,7 @@ void AnimationSystem::Update(IScene* scene, const float deltaTime) {
             // Fetched again for every entity: a notify handler may have
             // changed the scene since the previous one
             AnimatorComponent* animator = scene->Get<AnimatorComponent>(entity);
-            if (animator && UpdateEntity(scene, entity, *animator, deltaTime)) m_animated.push_back(entity);
+            if (animator && UpdateEntity(scene, entity, *animator, deltaTime, preview)) m_animated.push_back(entity);
         }
     }
 
@@ -66,7 +70,7 @@ void AnimationSystem::Update(IScene* scene, const float deltaTime) {
 }
 
 bool AnimationSystem::UpdateEntity(IScene* scene, const EntityID entity, AnimatorComponent& animator,
-                                   const float deltaTime) {
+                                   const float deltaTime, const bool preview) {
     // The skeleton of the entity's own skinned mesh
     AssetID mesh;
     if (!m_meshes || !scene->GetMesh(entity, &mesh)) return false;
@@ -74,6 +78,16 @@ bool AnimationSystem::UpdateEntity(IScene* scene, const EntityID entity, Animato
     if (!skeleton) return false;
 
     AnimationPlayback::State state;
+    if (preview) {
+        // Edit mode: the authored clip at time 0; the component stays untouched
+        state.clip = animator.clip;
+        state.loop = animator.loop;
+        const AnimationClipAsset* clip = Clip(state.clip);
+        if (clip && !AnimationPose::Fits(*clip, *skeleton)) clip = nullptr;
+        AnimationPlayback::BuildPose(state, clip, nullptr, *skeleton, m_poses.Acquire(entity, *skeleton), m_scratch);
+        return true;
+    }
+
     state.clip          = animator.playing;
     state.time          = animator.time;
     state.loop          = animator.loop;

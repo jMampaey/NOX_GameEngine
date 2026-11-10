@@ -1,0 +1,31 @@
+{
+  "uuid": "ae2ce70b-4370-4a7f-8981-7393eed1a94e",
+  "type": "model",
+  "scale": 1.0,
+  "tangents": "auto",
+  "importMaterials": true,
+  "subAssets": [
+    {
+      "key": "mesh:Body",
+      "uuid": "b2f59796-a81d-4d38-877b-908a668b89ef",
+      "type": "mesh"
+    },
+    {
+      "key": "skeleton:Rig",
+      "uuid": "88140f3d-d48d-423a-bd6b-30f062edc11c",
+      "type": "skeleton"
+    },
+    {
+      "key": "anim:Wave",
+      "uuid": "abee0389-1dd6-4bce-b8c8-244f6a82a824",
+      "type": "animation"
+    },
+    {
+      "key": "anim:Twist",
+      "uuid": "c2c3de4c-7fb8-4db0-a62b-a0c80accef23",
+      "type": "animation"
+    }
+  ],
+  "importVersion": 2,
+  "metaVersion": 1
+}

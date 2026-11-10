@@ -808,6 +808,8 @@ void EditorUI::DrawDebugMenu() {
 
     ImGui::MenuItem("Labels", nullptr, &debugSettings->labels);
 
+    ImGui::MenuItem("Skeletons", nullptr, &showSkeletons);
+
     ImGui::EndDisabled(); // Show Debug Drawing
 
     ImGui::Separator();
