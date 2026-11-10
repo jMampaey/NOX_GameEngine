@@ -2,10 +2,11 @@
 #include "cooker.hpp"
 #include "gltf_parser.hpp"
 #include "mesh_tangents.hpp"
-#include "model_import.hpp"
 #include "model_anim.hpp"
+#include "model_import.hpp"
 #include "log.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -79,27 +80,65 @@ namespace {
         return nullptr;
     }
 
-    bool CookOne(const ImportedMesh& mesh, const ModelImportSettings& settings, const std::vector<AssetID>& materials,
-                 const char* source, const AssetID id, const char* dst) {
-        ModelMeshData data;
-        std::string   error;
-        if (!BuildModelMesh(mesh, settings, &data, &error, &materials)) {
+    // The skeleton sub-asset a skinned mesh is cooked for, or INVALID_ASSET
+    // (a static mesh, or a skin that isn't imported: cooked in its bind pose)
+    AssetID MeshSkeletonId(const ImportedScene& scene, const ModelMetaData& data, const ImportedMesh& mesh) {
+        if (mesh.skin < 0 || static_cast<size_t>(mesh.skin) >= scene.skins.size()) return INVALID_ASSET;
+        const SubAssetEntry* entry = data.Find(scene.skins[static_cast<size_t>(mesh.skin)].key);
+        return entry && entry->type == AssetType::Skeleton ? entry->id : INVALID_ASSET;
+    }
+
+    bool CookOne(const ImportedScene& scene, const ModelMetaData& data, const ImportedMesh& mesh, const char* source,
+                 const AssetID id, const char* dst) {
+        ModelMeshData                 built;
+        std::string                   error;
+        const std::vector<AssetID>    materials = ModelMaterialIds(scene, data);
+        if (!BuildModelMesh(mesh, data.settings, &built, &error, &materials)) {
             Log::Error("[cooker] '{}' {}: {}", source, mesh.key, error);
             return false;
         }
-        if (!WriteNoxMesh(dst, id, data.vertices, data.indices, data.submeshes)) {
+        const AssetID skeleton = MeshSkeletonId(scene, data, mesh);
+        if (!skeleton.IsValid() && !built.skin.empty()) {
+            Log::Warning("[cooker] '{}' {}: its skeleton isn't imported - cooked static, in its bind pose", source,
+                         mesh.key);
+            built.skin.clear();
+        }
+        if (!WriteNoxMesh(dst, id, built.vertices, built.indices, built.submeshes, built.skin, skeleton)) {
             Log::Error("[cooker] failed to write '{}'", dst);
             return false;
         }
-        Log::Info("[cooker] {} {} -> {} ({} verts, {} indices, {} submeshes, {} tangents)", source, mesh.key, dst,
-                  data.vertices.size(), data.indices.size(), data.submeshes.size(),
-                  data.tangentsFromFile ? "file" : "MikkTSpace");
+        Log::Info("[cooker] {} {} -> {} ({} verts, {} indices, {} submeshes, {} tangents{})", source, mesh.key, dst,
+                  built.vertices.size(), built.indices.size(), built.submeshes.size(),
+                  built.tangentsFromFile ? "file" : "MikkTSpace", skeleton.IsValid() ? ", skinned" : "");
         return true;
     }
 
     void LogWarnings(const char* source, const ImportedScene& scene) {
         for (const std::string& warning : scene.warnings) Log::Warning("[cooker] '{}': {}", source, warning);
     }
+}
+
+NoxSkinVertex QuantizeSkinWeights(const ImportedSkinWeights& weights) {
+    NoxSkinVertex out{};
+    int           sum     = 0;
+    int           largest = 0;
+    for (int k = 0; k < 4; ++k) {
+        const float w = std::isfinite(weights.weights[k]) ? std::clamp(weights.weights[k], 0.f, 1.f) : 0.f;
+        out.weights[k] = static_cast<uint8_t>(std::lround(w * 255.f));
+        out.joints[k]  = static_cast<uint8_t>(std::min<uint16_t>(weights.joints[k], 255));
+        sum += out.weights[k];
+        if (weights.weights[k] > weights.weights[largest]) largest = k;
+    }
+    if (sum == 0) { // no weight at all: the first joint, fully
+        out.weights[0] = 255;
+        return out;
+    }
+    // The rounding error (a few units at most) goes to the largest weight
+    const int fixed = std::clamp(static_cast<int>(out.weights[largest]) + (255 - sum), 0, 255);
+    out.weights[largest] = static_cast<uint8_t>(fixed);
+    for (int k = 0; k < 4; ++k)
+        if (out.weights[k] == 0) out.joints[k] = 0;
+    return out;
 }
 
 bool BuildModelMesh(const ImportedMesh& mesh, const ModelImportSettings& settings, ModelMeshData* out,
@@ -123,13 +162,20 @@ bool BuildModelMesh(const ImportedMesh& mesh, const ModelImportSettings& setting
     const Basis normalMatrix = NormalMatrix(basis, det);
     const bool  mirrored     = det < 0.f;
 
+    // A skinned mesh: every primitive has weights (the parser fills missing ones)
+    const bool skinned = mesh.skin >= 0 && std::all_of(mesh.primitives.begin(), mesh.primitives.end(), [](const auto& p) {
+                             return p.skin.size() == p.vertices.size();
+                         });
+
     // ── 1. One buffer, one submesh per primitive ───────────────────────────
-    ModelMeshData data;
-    bool          allTangents = true;
+    ModelMeshData                    data;
+    std::vector<ImportedSkinWeights> weights;
+    bool                             allTangents = true;
     for (const ImportedPrimitive& primitive : mesh.primitives) {
         const auto base  = static_cast<uint32_t>(data.vertices.size());
         const auto first = static_cast<uint32_t>(data.indices.size());
         data.vertices.insert(data.vertices.end(), primitive.vertices.begin(), primitive.vertices.end());
+        if (skinned) weights.insert(weights.end(), primitive.skin.begin(), primitive.skin.end());
         for (const uint32_t index : primitive.indices) data.indices.push_back(base + index);
         const bool    hasMaterial = materialIds && primitive.material >= 0 &&
                                  primitive.material < static_cast<int32_t>(materialIds->size());
@@ -157,17 +203,25 @@ bool BuildModelMesh(const ImportedMesh& mesh, const ModelImportSettings& setting
 
     // ── 3. Tangents ────────────────────────────────────────────────────────
     data.tangentsFromFile = allTangents && settings.tangents == ModelTangents::Auto;
+    std::vector<uint32_t> source; // skinned: the input vertex of every output vertex
     if (!data.tangentsFromFile) {
         std::vector<Vertex>   vertices;
         std::vector<uint32_t> indices;
         if (!MeshTangents::Generate(data.vertices.data(), static_cast<uint32_t>(data.vertices.size()),
                                     data.indices.data(), static_cast<uint32_t>(data.indices.size()), vertices,
-                                    indices)) {
+                                    indices, skinned ? &source : nullptr)) {
             SetError(error, "tangent generation failed");
             return false;
         }
         data.vertices = std::move(vertices);
         data.indices  = std::move(indices); // same triangles in the same order: the ranges still hold
+    }
+
+    // ── 4. Skin weights, following their vertices ──────────────────────────
+    if (skinned) {
+        data.skin.resize(data.vertices.size());
+        for (size_t v = 0; v < data.vertices.size(); ++v)
+            data.skin[v] = QuantizeSkinWeights(weights[source.empty() ? v : source[v]]);
     }
 
     if (!IsValidSubmeshTable(data.submeshes.data(), static_cast<uint32_t>(data.submeshes.size()),
@@ -182,12 +236,17 @@ bool BuildModelMesh(const ImportedMesh& mesh, const ModelImportSettings& setting
 }
 
 bool WriteNoxMesh(const char* dst, const AssetID id, const std::vector<Vertex>& vertices,
-                  const std::vector<uint32_t>& indices, const std::vector<NoxSubmesh>& submeshes) {
+                  const std::vector<uint32_t>& indices, const std::vector<NoxSubmesh>& submeshes,
+                  const std::vector<NoxSkinVertex>& skin, const AssetID skeleton) {
     if (!dst || vertices.empty() || indices.empty()) return false;
     const auto vertexCount  = static_cast<uint32_t>(vertices.size());
     const auto indexCount   = static_cast<uint32_t>(indices.size());
     const auto submeshCount = static_cast<uint32_t>(submeshes.size());
     if (!IsValidSubmeshTable(submeshes.data(), submeshCount, indexCount)) return false;
+
+    const bool skinned = skeleton.IsValid();
+    if (skinned != !skin.empty()) return false;
+    if (skinned && (skin.size() != vertices.size() || !IsValidSkinStream(skin.data(), vertexCount))) return false;
 
     NoxMeshHeader header{};
     header.magic        = NOX_MESH_MAGIC;
@@ -196,6 +255,8 @@ bool WriteNoxMesh(const char* dst, const AssetID id, const std::vector<Vertex>& 
     header.indexCount   = indexCount;
     header.id           = id;
     header.submeshCount = submeshCount;
+    header.flags        = skinned ? NOX_MESH_FLAG_SKINNED : 0u;
+    header.skeleton     = skinned ? skeleton : INVALID_ASSET;
 
     FILE* f = nullptr;
     if (fopen_s(&f, dst, "wb") != 0 || !f) return false;
@@ -203,6 +264,7 @@ bool WriteNoxMesh(const char* dst, const AssetID id, const std::vector<Vertex>& 
     ok = ok && (submeshCount == 0 || fwrite(submeshes.data(), sizeof(NoxSubmesh), submeshCount, f) == submeshCount);
     ok = ok && fwrite(vertices.data(), sizeof(Vertex), vertexCount, f) == vertexCount;
     ok = ok && fwrite(indices.data(), sizeof(uint32_t), indexCount, f) == indexCount;
+    ok = ok && (!skinned || fwrite(skin.data(), sizeof(NoxSkinVertex), skin.size(), f) == skin.size());
     return fclose(f) == 0 && ok;
 }
 
@@ -216,7 +278,7 @@ namespace {
             case AssetType::Mesh: {
                 const ImportedMesh* mesh = FindMesh(scene, entry.key);
                 if (!mesh) break;
-                return CookOne(*mesh, data.settings, ModelMaterialIds(scene, data), source, entry.id, dst);
+                return CookOne(scene, data, *mesh, source, entry.id, dst);
             }
             case AssetType::Texture: {
                 const ImportedImage* image = FindModelImage(scene, entry.key);
@@ -286,7 +348,7 @@ bool CookModelMesh(const char* source, const std::string& key, const AssetID id,
         Log::Error("[cooker] '{}' has no mesh '{}' any more", source, key);
         return false;
     }
-    return CookOne(*mesh, data.settings, ModelMaterialIds(scene, data), source, id, dst);
+    return CookOne(scene, data, *mesh, source, id, dst);
 }
 
 bool CookModel(const char* source, const AssetMeta& meta, const char* cookedDir, CookModelResult* result) {

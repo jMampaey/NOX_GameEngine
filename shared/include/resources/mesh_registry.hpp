@@ -9,7 +9,7 @@
 #include <vector>
 
 /// @file
-/// MeshRegistry: AssetID to GPU mesh handle, plus each mesh's submesh table.
+/// MeshRegistry: AssetID to GPU mesh handle, plus each mesh's submesh table and skeleton.
 
 class MaterialRegistry;
 class MeshRegistry;
@@ -21,7 +21,7 @@ constexpr uint32_t MESH_REGISTRY_CAPACITY = 64;
 /// registry whose submesh tables they keep in step with the handles.
 struct MeshLoadContext {
     IRenderer*    renderer = nullptr; ///< Uploads and destroys meshes.
-    MeshRegistry* owner    = nullptr; ///< Receives each loaded mesh's submesh table.
+    MeshRegistry* owner    = nullptr; ///< Receives each loaded mesh's submesh table and skeleton.
 };
 
 /// ResourceRegistry traits for meshes.
@@ -34,7 +34,7 @@ struct MeshTraits {
     static constexpr const char* kName     = "MeshRegistry";         ///< Log prefix.
 
     /// Builds the cooked path and loads it through MeshLoader, which checks
-    /// the header's AssetID, and hands the submesh table to the registry.
+    /// the header's AssetID, and hands the submesh table and skeleton to the registry.
     ///
     /// Defined in mesh_registry.cpp to keep the loader out of this shared header.
     /// @param id         The mesh asset.
@@ -43,13 +43,13 @@ struct MeshTraits {
     /// @return The mesh, or INVALID_MESH on failure.
     static Handle Load(const AssetID& id, const char* cookedRoot, MeshLoadContext* ctx);
 
-    /// Destroys a mesh through the renderer and forgets its submesh table.
+    /// Destroys a mesh through the renderer and forgets its submesh table and skeleton.
     /// @param handle Mesh to destroy.
     /// @param ctx    Renderer and registry.
     static void Destroy(Handle handle, MeshLoadContext* ctx);
 };
 
-/// Maps AssetIDs to GPU mesh handles, and keeps each loaded mesh's submeshes.
+/// Maps AssetIDs to GPU mesh handles, and keeps each loaded mesh's submeshes and skeleton.
 ///
 /// The cooked file for an ID is `<cookedRoot>/<uuid>.noxmesh` (MakeCookedPath)
 /// and must carry the same ID in its header, or the load is rejected. Loading,
@@ -59,6 +59,10 @@ struct MeshTraits {
 /// **Submeshes** (glTF import step 3): GetSubmeshes() returns the table the
 /// mesh was cooked with: index ranges and the material each is drawn with by
 /// default. A hot reload replaces the table together with the handle.
+///
+/// **Skeleton** (Skeletal animation): GetSkeleton() returns the skeleton a
+/// skinned mesh was cooked for, so whatever animates it knows which
+/// skeleton's pose to build. Replaced together with the handle, like the table.
 ///
 /// @code
 /// registry.Init("assets");                           // cooked folder, once
@@ -145,10 +149,16 @@ public:
     /// @return The table, or nullptr when the mesh isn't loaded.
     [[nodiscard]] const NoxSubmesh* GetSubmeshes(const AssetID& id, uint32_t* outCount) const;
 
+    /// Returns the skeleton a loaded skinned mesh was cooked for.
+    /// @param id The mesh asset.
+    /// @return The skeleton asset, or INVALID_ASSET for a static mesh or one that isn't loaded.
+    [[nodiscard]] AssetID GetSkeleton(const AssetID& id) const;
+
 private:
     friend struct MeshTraits;
 
     ResourceRegistry<AssetID, MeshTraits>                     m_registry;
     std::unordered_map<MeshHandle, std::vector<NoxSubmesh>> m_submeshes;  // by handle: a reload swaps both
+    std::unordered_map<MeshHandle, AssetID>                   m_skeletons;  // skinned meshes only
     std::vector<MeshHandle>                                   m_justLoaded; // since the last FlushPending
 };

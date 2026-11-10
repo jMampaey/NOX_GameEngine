@@ -126,11 +126,12 @@ TEST_SUITE("Cooked asset headers") {
         NoxMeshHeader header;
         REQUIRE(ReadHeader(dir / "tri.noxmesh", &header));
         CHECK(header.magic == NOX_MESH_MAGIC);
-        CHECK(header.version == 5);
+        CHECK(header.version == NOX_MESH_VERSION);
         CHECK(header.id == id);
         CHECK(header.vertexCount == 3);
         CHECK(header.submeshCount == 1);
-        CHECK(header.reserved == 0);
+        CHECK(header.flags == 0);
+        CHECK_FALSE(header.skeleton.IsValid());
 
         // Header, one submesh, then the vertices and indices, tightly packed
         CHECK(fs::file_size(dir / "tri.noxmesh") ==

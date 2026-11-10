@@ -7,14 +7,15 @@
 /// The .noxmesh cooked mesh format.
 ///
 /// **File layout** (no padding between sections):
-/// | Section         | Size                                    |
-/// |-----------------|-----------------------------------------|
-/// | NoxMeshHeader   | 40 bytes, always at byte 0              |
-/// | NoxSubmesh[]    | `submeshCount * sizeof(NoxSubmesh)`     |
-/// | Vertex[]        | `vertexCount * sizeof(Vertex)` bytes    |
-/// | uint32_t[]      | `indexCount * sizeof(uint32_t)` bytes   |
+/// | Section         | Size                                              |
+/// |-----------------|---------------------------------------------------|
+/// | NoxMeshHeader   | 56 bytes, always at byte 0                        |
+/// | NoxSubmesh[]    | `submeshCount * sizeof(NoxSubmesh)`               |
+/// | Vertex[]        | `vertexCount * sizeof(Vertex)` bytes              |
+/// | uint32_t[]      | `indexCount * sizeof(uint32_t)` bytes             |
+/// | NoxSkinVertex[] | `vertexCount * 8` bytes, only with NOX_MESH_FLAG_SKINNED |
 ///
-/// Loading is three freads after the header: no parsing, no dynamic offsets.
+/// Loading is a few freads after the header: no parsing, no dynamic offsets.
 /// The cooker (engine.cooker.exe) is the only tool that writes this format;
 /// the runtime engine never reads source assets directly.
 ///
@@ -32,20 +33,35 @@
 /// (INVALID_ASSET: the white fallback). A submeshCount of 0 means one submesh
 /// covering every index with no default material — what an OBJ always is.
 ///
+/// **Skinning** (v6, Skeletal animation D2): a skinned mesh sets
+/// NOX_MESH_FLAG_SKINNED, names its skeleton (a .noxskel asset) and ends with
+/// a second vertex stream: one NoxSkinVertex per vertex, in vertex order —
+/// four joint indices into the skeleton and four weights. The 52-byte Vertex
+/// is the same for static and skinned meshes. A static mesh has no stream and
+/// an invalid skeleton.
+///
 /// **Versioning:** bump NOX_MESH_VERSION on any incompatible layout change and
-/// re-run the cooker. MeshLoader rejects files with a mismatched version; the
-/// asset scanner re-cooks them automatically.
+/// re-run the cooker. The asset scanner re-cooks files of another version
+/// automatically. MeshLoader still reads v5 (NoxMeshHeaderV5): a static mesh
+/// whose header has no flags or skeleton.
 
 /// Magic number at the start of every .noxmesh file ('MNOX' in little-endian).
 constexpr uint32_t NOX_MESH_MAGIC = 0x584F4E4D;
 
 /// Current .noxmesh version. v2: Vertex gained uv[2]. v3: header gained
 /// AssetID. v4: Vertex gained tangent[4] (52 bytes). v5: header gained
-/// submeshCount (40 bytes), followed by the submesh table.
-constexpr uint32_t NOX_MESH_VERSION = 5;
+/// submeshCount (40 bytes), followed by the submesh table. v6: header gained
+/// flags and skeleton (56 bytes); skinned meshes end with a NoxSkinVertex stream.
+constexpr uint32_t NOX_MESH_VERSION = 6;
+
+/// The oldest .noxmesh version MeshLoader still reads.
+constexpr uint32_t NOX_MESH_OLDEST_READABLE_VERSION = 5;
 
 /// Most submeshes a .noxmesh may have; a larger count is a corrupt file.
 constexpr uint32_t NOX_MESH_MAX_SUBMESHES = 256;
+
+/// NoxMeshHeader::flags bit: the file ends with a NoxSkinVertex stream and names a skeleton.
+constexpr uint32_t NOX_MESH_FLAG_SKINNED = 1u << 0;
 
 /// Header at the start of every .noxmesh file.
 struct NoxMeshHeader {
@@ -55,9 +71,23 @@ struct NoxMeshHeader {
     uint32_t indexCount;   ///< Number of uint32_t indices that follow the vertices.
     AssetID  id;           ///< The asset this file was cooked from (INVALID_ASSET only in transitional cooks).
     uint32_t submeshCount; ///< Number of NoxSubmesh entries after the header; 0 = one, covering everything.
+    uint32_t flags;        ///< NOX_MESH_FLAG_* bits; 0 for a static mesh. Unknown bits are an error.
+    AssetID  skeleton;     ///< With NOX_MESH_FLAG_SKINNED: the skeleton its joint indices refer to; else INVALID_ASSET.
+};
+static_assert(sizeof(NoxMeshHeader) == 56, "NoxMeshHeader must be 56 bytes");
+
+/// The v5 header (40 bytes): NoxMeshHeader without the skeleton, and
+/// `reserved` (always 0) where `flags` is now. Read only by MeshLoader.
+struct NoxMeshHeaderV5 {
+    uint32_t magic;        ///< NOX_MESH_MAGIC.
+    uint32_t version;      ///< 5.
+    uint32_t vertexCount;  ///< See NoxMeshHeader::vertexCount.
+    uint32_t indexCount;   ///< See NoxMeshHeader::indexCount.
+    AssetID  id;           ///< See NoxMeshHeader::id.
+    uint32_t submeshCount; ///< See NoxMeshHeader::submeshCount.
     uint32_t reserved;     ///< Always 0.
 };
-static_assert(sizeof(NoxMeshHeader) == 40, "NoxMeshHeader must be 40 bytes");
+static_assert(sizeof(NoxMeshHeaderV5) == 40, "NoxMeshHeaderV5 must be 40 bytes");
 
 /// One submesh: a range of the index buffer drawn with one material.
 struct NoxSubmesh {
@@ -66,6 +96,17 @@ struct NoxSubmesh {
     AssetID  defaultMaterial; ///< Material when the entity has none; INVALID_ASSET = white fallback.
 };
 static_assert(sizeof(NoxSubmesh) == 24, "NoxSubmesh must be 24 bytes");
+
+/// One vertex's joint influences (v6, skinned meshes only; Skeletal animation D2).
+///
+/// Four joints of the mesh's skeleton and their weights as unorm8
+/// (weight / 255). The weights of every vertex add up to exactly 255
+/// (IsValidSkinStream); an unused slot has joint 0 and weight 0.
+struct NoxSkinVertex {
+    uint8_t joints[4];  ///< Joint indices into the skeleton (NOX_SKEL_MAX_JOINTS = 256 fits uint8).
+    uint8_t weights[4]; ///< Weights, unorm8; sum to 255.
+};
+static_assert(sizeof(NoxSkinVertex) == 8, "NoxSkinVertex must be 8 bytes");
 
 /// Checks a submesh table against the mesh it belongs to.
 ///
@@ -90,4 +131,25 @@ inline bool IsValidSubmeshTable(const NoxSubmesh* submeshes, const uint32_t coun
         next += s.indexCount;
     }
     return next == indexCount;
+}
+
+/// Checks a skin stream: every vertex's weights add up to exactly 255, and
+/// every joint with a weight is below @p jointLimit.
+/// @param skin        The stream; may be null when @p count is 0.
+/// @param count       Number of entries (the mesh's vertex count).
+/// @param jointLimit  Joint indices must be below this (the skeleton's joint
+///                    count when it is known, else 256).
+/// @return True if the stream is valid.
+inline bool IsValidSkinStream(const NoxSkinVertex* skin, const uint32_t count, const uint32_t jointLimit = 256) {
+    if (count == 0) return true;
+    if (!skin) return false;
+    for (uint32_t v = 0; v < count; ++v) {
+        uint32_t sum = 0;
+        for (int k = 0; k < 4; ++k) {
+            sum += skin[v].weights[k];
+            if (skin[v].weights[k] > 0 && skin[v].joints[k] >= jointLimit) return false;
+        }
+        if (sum != 255) return false;
+    }
+    return true;
 }

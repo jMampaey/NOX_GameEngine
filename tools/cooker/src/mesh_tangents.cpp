@@ -109,32 +109,44 @@ namespace MeshTangents {
             v.tangent[3] = 1.f;
         }
 
-        // Whole-vertex key for re-welding: exact bytes. Vertex has no padding
-        // (all 4-byte members), so equal bytes means an equal vertex
+        // Whole-vertex key for re-welding: exact bytes, plus the input vertex
+        // when the caller tracks sources (else 0 for every corner). Vertex has
+        // no padding (all 4-byte members), so equal bytes means an equal vertex
         static_assert(sizeof(Vertex) == 13 * 4, "Vertex must have no padding for byte-wise welding");
 
-        struct VertexHash {
-            size_t operator()(const Vertex& v) const {
+        struct WeldKey {
+            Vertex   vertex;
+            uint32_t source;
+        };
+
+        struct WeldHash {
+            size_t operator()(const WeldKey& key) const {
                 // FNV-1a over the bytes
-                const auto* bytes = reinterpret_cast<const unsigned char*>(&v);
+                const auto* bytes = reinterpret_cast<const unsigned char*>(&key.vertex);
                 uint64_t    hash  = 1469598103934665603ull;
                 for (size_t i = 0; i < sizeof(Vertex); ++i) {
                     hash ^= bytes[i];
                     hash *= 1099511628211ull;
                 }
+                hash ^= key.source;
+                hash *= 1099511628211ull;
                 return static_cast<size_t>(hash);
             }
         };
 
-        struct VertexEqual {
-            bool operator()(const Vertex& a, const Vertex& b) const { return memcmp(&a, &b, sizeof(Vertex)) == 0; }
+        struct WeldEqual {
+            bool operator()(const WeldKey& a, const WeldKey& b) const {
+                return a.source == b.source && memcmp(&a.vertex, &b.vertex, sizeof(Vertex)) == 0;
+            }
         };
     } // namespace
 
     bool Generate(const Vertex* vertices, const uint32_t vertexCount, const uint32_t* indices,
-                  const uint32_t indexCount, std::vector<Vertex>& outVertices, std::vector<uint32_t>& outIndices) {
+                  const uint32_t indexCount, std::vector<Vertex>& outVertices, std::vector<uint32_t>& outIndices,
+                  std::vector<uint32_t>* outSource) {
         outVertices.clear();
         outIndices.clear();
+        if (outSource) outSource->clear();
         if (!vertices || !indices || vertexCount == 0 || indexCount == 0 || indexCount % 3 != 0) return false;
         for (uint32_t i = 0; i < indexCount; ++i)
             if (indices[i] >= vertexCount) return false;
@@ -166,15 +178,21 @@ namespace MeshTangents {
 
         for (Vertex& v : corners.vertices) Finish(v);
 
-        // ── Re-weld on the whole vertex ────────────────────────────────────
-        std::unordered_map<Vertex, uint32_t, VertexHash, VertexEqual> welded;
+        // ── Re-weld on the whole vertex (and its input, when tracked) ──────
+        std::unordered_map<WeldKey, uint32_t, WeldHash, WeldEqual> welded;
         welded.reserve(indexCount);
         outVertices.reserve(vertexCount);
         outIndices.reserve(indexCount);
+        if (outSource) outSource->reserve(vertexCount);
 
-        for (const Vertex& v : corners.vertices) {
-            const auto [it, inserted] = welded.try_emplace(v, static_cast<uint32_t>(outVertices.size()));
-            if (inserted) outVertices.push_back(v);
+        for (uint32_t i = 0; i < indexCount; ++i) {
+            const uint32_t source = outSource ? indices[i] : 0;
+            const auto [it, inserted] =
+                welded.try_emplace(WeldKey{corners.vertices[i], source}, static_cast<uint32_t>(outVertices.size()));
+            if (inserted) {
+                outVertices.push_back(corners.vertices[i]);
+                if (outSource) outSource->push_back(source);
+            }
             outIndices.push_back(it->second);
         }
         return true;

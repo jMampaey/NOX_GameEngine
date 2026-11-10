@@ -13,6 +13,7 @@ target_sources(engine.core.objects PRIVATE
         src/ecs/registry.cpp
         src/ecs/component_registry.cpp
         src/events/event_bus.cpp
+        src/resources/animation_loader.cpp # Skeletal animation, step 1: .noxskel / .noxanim
         src/resources/material_registry.cpp
         src/resources/mesh_loader.cpp
         src/resources/mesh_registry.cpp

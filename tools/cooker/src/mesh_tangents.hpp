@@ -25,6 +25,12 @@
 /// unwelded first and re-welded afterwards on the whole vertex, tangent
 /// included. The vertex count can only grow, and only where it must.
 ///
+/// **Per-vertex data the Vertex doesn't hold** (skin weights, Skeletal
+/// animation): pass `outSource`. Every output vertex then comes from exactly
+/// one input vertex — corners are only re-welded with corners of the same
+/// input vertex — and `outSource[i]` names it, so the caller can carry its
+/// own data across: `out[i] = mine[outSource[i]]`.
+///
 /// **Fallbacks:** for corners without a usable UV frame (no UVs, a
 /// degenerate UV triangle) MikkTSpace itself picks some tangent perpendicular
 /// to the normal: such a corner has no texture direction to follow. A corner
@@ -42,9 +48,13 @@ namespace MeshTangents {
     /// @param[out] outVertices Receives the vertices, tangents filled in.
     /// @param[out] outIndices  Receives the triangle list for @p outVertices,
     ///                         same triangles in the same order.
+    /// @param[out] outSource   Optional: receives, per output vertex, the input
+    ///                         vertex it came from (and keeps vertices of
+    ///                         different inputs apart; see the file comment).
     /// @return False for empty input, an index count that isn't a multiple of
     ///         3, or an index out of range (outputs then left empty).
     bool Generate(const Vertex* vertices, uint32_t vertexCount, const uint32_t* indices, uint32_t indexCount,
-                  std::vector<Vertex>& outVertices, std::vector<uint32_t>& outIndices);
+                  std::vector<Vertex>& outVertices, std::vector<uint32_t>& outIndices,
+                  std::vector<uint32_t>* outSource = nullptr);
 
 } // namespace MeshTangents
