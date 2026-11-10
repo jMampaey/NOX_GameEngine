@@ -93,7 +93,7 @@ Pick these up between larger items, or fold them into the item noted.
 2. ✅ **Animation runtime (CPU)** (done 2026-11-10): **2a** sampling and pose matrices (`AnimationPose`), **2b** playback (`AnimationPlayback`: crossfade, notifies across loops, `AnimationPoses`).
 3. ✅ **Components and Play** (done 2026-11-10): `nox.Animator`, `AnimationSystem` (run by `PlaySession` after the game update, `Preview` in Edit mode), `EVENT_ANIMATION_NOTIFY`, `nox.JointAttachment`, skeleton and clip hot reload (`AssetReloader`), animation state in `Transient` fields (kept across a `game.dll` reload).
 4. ✅ **Renderer** (done 2026-11-10): **4a** skin stream upload, `DrawMesh` joints, `RenderSystem` passing the poses; **4b** `NOX_SKINNED` vertex shader, `t7` joints in the upload ring, skinned twins of the shading, prepass and shadow pipelines, skinned bounds.
-5. **Editor:** ✅ skeleton overlay (*Debug > Skeletons*), ✅ Animator in the Inspector; notifies in *Import Settings…* (written to the `.meta`, cooked into the `.noxanim`).
+5. ✅ **Editor** (done 2026-11-10): skeleton overlay (*Debug > Skeletons*), Animator in the Inspector, notifies in *Import Settings…* (written to the `.meta`, cooked into the `.noxanim`).
 6. **Game:** the Quaternius character: idle / run crossfade from its speed, an attack with a `Hit` notify, a sword in a hand socket.
 7. **Validation and docs:** an animation validation scene in the editor and a packaged `nox_game.exe`; merge the decisions into `engine_design.md`.
 
@@ -117,6 +117,7 @@ What step 1 built, beyond the decisions above:
 - **`EVENT_ANIMATION_NOTIFY`** is `EVENT_ID(1)`, the first engine-core event; payload `AnimationNotifyEvent` (entity, name hash, clip, time).
 - **`nox.JointAttachment`:** after the poses (`Update` and `Preview`), a child's local transform = `offset * jointModel`, decomposed with `Math::DecomposeTRS`. No pose or no such joint: the child is left alone.
 - **Skeleton overlay (`SkeletonDebug`):** a line from each joint to its parent, a marker per joint, and a stub for each leaf joint (its offset from its parent through its own matrix, so it turns with the joint). Queued on `IDebugDraw`, so it shows only with debug drawing and Custom Shapes on.
+- **Notifies in the `.meta`:** `"clips": { "<clip key>": { "notifies": [ { "time", "name" } ] } }`, written only when a clip has notifies, sorted by key and time (stable bytes). Names are 1..55 bytes (`NOX_NOTIFY_NAME_SIZE - 1`); times are >= 0 and clamped to the clip's duration by the cook (`BuildClipNotifies`). Keys survive a clip disappearing from the file. The editor goes through `AssetWatcher::RequestModelSettings(model, settings, clips)`: only changed clips are sent, an empty list removes a clip's notifies, a bad notify refuses the whole request.
 - **GPU skinning:** `IRenderer::UploadMesh` takes an optional skin stream (vertex buffer 1); `DrawMesh` copies up to `MAX_SKIN_JOINTS` (256) matrices into the upload ring per draw (`t7`, root slot 10, vertex-only). Every mesh pipeline but the outline masks has a skinned twin built from the same state with the `NOX_SKINNED` `VSMain` (one build, so the prepass and EQUAL shading still match exactly); a twin that fails to build falls back to the static pipeline (bind pose), logged at Init. A draw goes skinned only when it has joints, its mesh has a skin stream and the twin exists.
 
 ### Tests
@@ -124,6 +125,7 @@ What step 1 built, beyond the decisions above:
 - Import: skeleton hierarchy and inverse bind matrices, skin stream (weights normalised, indices in range), clip resampling (step / linear / cubic), sub-asset keys and UUIDs stable on re-import, `.noxmesh` v5 still loads. ✅
 - Runtime: sampling at frame boundaries and between, nlerp shortest path, crossfade weights, loop wrap, notifies exactly once per pass (loop, large `dt`, speed 0, negative speed refused), skinning matrices = identity in bind pose, clip bounds contain every frame. ✅
 - Play: update order, events delivered, sockets follow joints, hot reload of skeletons and clips. ✅ Animation state across a `game.dll` reload is covered by the existing `Transient` snapshot tests.
+- Editor: clip notifies round-trip through the `.meta` and the watcher, bad ones refused, cooked into the `.noxanim` sorted and clamped. ✅
 - Renderer: `DrawMesh` with joints records them (`RecordingRenderer`), the skin stream reaches the upload, skinned bounds. ✅
 
 **Done when (v0.1.0):** the [character](engine_design.md#character-controller-noxcharactercontroller) is a skinned glTF model that crossfades between idle and run, plays an attack clip whose hit frame fires an event in `game.dll`, a sword entity follows the hand joint, and the character casts its animated shadow.
