@@ -94,6 +94,8 @@ namespace {
             case BrowserItemKind::Scene:    return "Scene";
             case BrowserItemKind::Material: return "Material";
             case BrowserItemKind::Model:    return "Model";
+            case BrowserItemKind::Skeleton:  return "Skeleton";
+            case BrowserItemKind::Animation: return "Animation";
         }
         return "";
     }
@@ -573,6 +575,9 @@ void ContentBrowserPanel::BeginTileDrag(const uint32_t index) {
                                 : AssetDragDrop::AddModel(m_dragPayload, item->id, item->name.c_str(), ids, names);
                     break;
                 }
+                case BrowserItemKind::Skeleton:
+                case BrowserItemKind::Animation:
+                    break; // nothing takes them yet (the Animator's clip field comes in step 3)
             }
             if (!added) break;
             if (canMove) m_dragPaths.push_back(item->path);
@@ -995,6 +1000,9 @@ void ContentBrowserPanel::Activate(const BrowserItem& item) {
         case BrowserItemKind::Model:
             m_toggleModel = item.path; // after the item loops (it changes the tile list)
             break;
+        case BrowserItemKind::Skeleton:
+        case BrowserItemKind::Animation:
+            break; // no editor for them yet
     }
 }
 

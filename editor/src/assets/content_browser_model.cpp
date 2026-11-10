@@ -80,13 +80,15 @@ namespace {
         return a.path < b.path;
     }
 
-    // A model's sub-assets: meshes, then materials, then textures; then by name
+    // A model's sub-assets: meshes, skeletons, clips, materials, textures; then by name
     int SubAssetRank(const BrowserItemKind kind) {
         switch (kind) {
-            case BrowserItemKind::Mesh:     return 0;
-            case BrowserItemKind::Material: return 1;
-            case BrowserItemKind::Texture:  return 2;
-            default:                        return 3;
+            case BrowserItemKind::Mesh:      return 0;
+            case BrowserItemKind::Skeleton:  return 1;
+            case BrowserItemKind::Animation: return 2;
+            case BrowserItemKind::Material:  return 3;
+            case BrowserItemKind::Texture:   return 4;
+            default:                         return 5;
         }
     }
 
@@ -103,6 +105,8 @@ namespace {
             case AssetType::Texture:  return BrowserItemKind::Texture;
             case AssetType::Material: return BrowserItemKind::Material;
             case AssetType::Model:    return BrowserItemKind::Model;
+            case AssetType::Skeleton:      return BrowserItemKind::Skeleton;
+            case AssetType::AnimationClip: return BrowserItemKind::Animation;
         }
         return BrowserItemKind::Mesh;
     }

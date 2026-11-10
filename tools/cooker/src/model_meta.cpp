@@ -18,7 +18,8 @@ namespace {
 
     bool IsSubAssetType(const AssetType type) {
         // A model inside a model makes no sense; the rest may be sub-assets
-        return type == AssetType::Mesh || type == AssetType::Texture || type == AssetType::Material;
+        return type == AssetType::Mesh || type == AssetType::Texture || type == AssetType::Material ||
+               type == AssetType::Skeleton || type == AssetType::AnimationClip;
     }
 
     std::string IdText(const AssetID id) {

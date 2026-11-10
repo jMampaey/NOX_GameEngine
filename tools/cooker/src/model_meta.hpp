@@ -22,13 +22,15 @@
 //     "importMaterials": true,
 //     "subAssets": [
 //       { "key": "mesh:Crate",       "uuid": "<mesh>",     "type": "mesh" },
+//       { "key": "skeleton:Armature","uuid": "<skeleton>", "type": "skeleton" },
+//       { "key": "anim:Run",         "uuid": "<clip>",     "type": "animation" },
 //       { "key": "texture:Wood_N",   "uuid": "<texture>",  "type": "texture",
 //         "usage": "normal", "flipGreen": false },
 //       { "key": "texture#3",        "uuid": "<texture>",  "type": "texture",
 //         "usage": "color", "flipGreen": false, "label": "Wood · base colour" },
 //       { "key": "material:Wood",    "uuid": "<material>", "type": "material" }
 //     ],
-//     "importVersion": 1,
+//     "importVersion": 2,
 //     "materialRemap": [
 //       { "key": "material:Wood", "uuid": "<an extracted .noxmat asset>" }
 //     ],
@@ -65,7 +67,8 @@
 //      to have a model re-imported on the next scan — a setting changed
 //      that changes the sub-asset list (importMaterials)
 //   1  textures and materials as sub-assets, labels (5b, 6a)
-constexpr uint32_t kModelImportVersion = 1;
+//   2  skeletons and animation clips as sub-assets (Skeletal animation, step 1)
+constexpr uint32_t kModelImportVersion = 2;
 
 struct SubAssetEntry {
     std::string  key;                          // "mesh:<name>", "texture#<index>", ... (unique in the model)

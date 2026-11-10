@@ -2,6 +2,7 @@
 #include "cooker.hpp"
 #include "file_utils.hpp"
 #include "gltf_parser.hpp"
+#include "model_anim.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -305,6 +306,10 @@ void ImportModel(const std::string& sourceRoot, const std::string& sourcePath, c
     for (const ImportedMesh& mesh : scene.meshes)
         if (!mesh.primitives.empty()) meshKeys.push_back(mesh.key);
     std::vector<SubAssetEntry> subAssets = SyncSubAssets(data->subAssets, meshKeys, AssetType::Mesh);
+
+    // ── Skeletons and clips (model_anim.hpp): with or without materials ────
+    const std::vector<SubAssetEntry> animation = ImportModelAnimation(scene, data->subAssets, warnings);
+    subAssets.insert(subAssets.end(), animation.begin(), animation.end());
 
     if (!data->settings.importMaterials) {
         // No new textures or materials, and the meshes use none of them

@@ -14,6 +14,8 @@
 // later reads back. Nothing is written next to the model except .meta files:
 //
 //   - Meshes: one sub-asset per glTF mesh with primitives ("mesh:<name>").
+//   - Skeletons and animation clips (model_anim.hpp), whatever
+//     importMaterials says.
 //   - Embedded images (a .glb's buffer views, data: URIs) that a material
 //     uses are texture sub-assets ("texture:<name>", or "texture#<index>"
 //     when the name is empty or not unique), cooked from the model's bytes.

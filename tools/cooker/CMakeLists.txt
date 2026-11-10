@@ -27,6 +27,8 @@ add_library(engine.cooker.objects OBJECT
         src/model_import.hpp
         src/model_meta.cpp   # glTF import, step 2: a model's sub-asset list in its .meta
         src/model_meta.hpp
+        src/model_anim.cpp   # Skeletal animation, step 1: skeletons and clips as model sub-assets
+        src/model_anim.hpp
         src/mesh_tangents.cpp # PBR step 2: MikkTSpace tangents for .noxmesh v4
         src/mesh_tangents.hpp
         src/obj_parser.cpp

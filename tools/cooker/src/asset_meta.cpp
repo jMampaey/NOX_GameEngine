@@ -26,20 +26,24 @@ namespace {
 
 const char* AssetTypeName(const AssetType type) {
     switch (type) {
-        case AssetType::Mesh:     return "mesh";
-        case AssetType::Texture:  return "texture";
-        case AssetType::Material: return "material";
-        case AssetType::Model:    return "model";
+        case AssetType::Mesh:          return "mesh";
+        case AssetType::Texture:       return "texture";
+        case AssetType::Material:      return "material";
+        case AssetType::Model:         return "model";
+        case AssetType::Skeleton:      return "skeleton";
+        case AssetType::AnimationClip: return "animation";
     }
     return nullptr;
 }
 
 bool AssetTypeFromName(const char* name, AssetType* out) {
     if (!name || !out) return false;
-    if (strcmp(name, "mesh") == 0)     { *out = AssetType::Mesh;     return true; }
-    if (strcmp(name, "texture") == 0)  { *out = AssetType::Texture;  return true; }
-    if (strcmp(name, "material") == 0) { *out = AssetType::Material; return true; }
-    if (strcmp(name, "model") == 0)    { *out = AssetType::Model;    return true; }
+    if (strcmp(name, "mesh") == 0)      { *out = AssetType::Mesh;          return true; }
+    if (strcmp(name, "texture") == 0)   { *out = AssetType::Texture;       return true; }
+    if (strcmp(name, "material") == 0)  { *out = AssetType::Material;      return true; }
+    if (strcmp(name, "model") == 0)     { *out = AssetType::Model;         return true; }
+    if (strcmp(name, "skeleton") == 0)  { *out = AssetType::Skeleton;      return true; }
+    if (strcmp(name, "animation") == 0) { *out = AssetType::AnimationClip; return true; }
     return false;
 }
 
@@ -124,6 +128,9 @@ MetaReadResult ReadMeta(const char* metaPath, AssetMeta* out) {
     if (type == json.end() || !type->is_string()) return malformed("missing or non-string \"type\"");
     if (!AssetTypeFromName(type->get_ref<const std::string&>().c_str(), &meta.type))
         return malformed("unknown \"type\" (expected \"mesh\", \"texture\", \"material\" or \"model\")");
+    // Skeletons and clips only exist inside a model's .meta: a file of its own is never one
+    if (meta.type == AssetType::Skeleton || meta.type == AssetType::AnimationClip)
+        return malformed("\"skeleton\" and \"animation\" are sub-assets of a model, not files of their own");
 
     // ── Import settings (optional) ─────────────────────────────────────────
     // Missing: the default. Present with the wrong JSON type or an unknown
@@ -172,6 +179,8 @@ bool WriteMeta(const char* metaPath, const AssetMeta& meta) {
 
     const char* typeName = AssetTypeName(meta.type);
     if (!typeName) return false;
+    // Skeletons and clips live in their model's .meta, never in a file of their own
+    if (meta.type == AssetType::Skeleton || meta.type == AssetType::AnimationClip) return false;
 
     // A model keeps the sub-assets its .meta already lists: only the
     // container's fields change here. WriteModelMeta replaces the list

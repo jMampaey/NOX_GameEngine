@@ -46,6 +46,8 @@ namespace {
             case AssetType::Texture:  return "Texture";
             case AssetType::Material: return "Material";
             case AssetType::Model:    return "Model";
+            case AssetType::Skeleton:      return "Skeleton";
+            case AssetType::AnimationClip: return "Animation";
         }
         return "?";
     }

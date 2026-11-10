@@ -33,6 +33,8 @@ namespace AssetDragDrop {
             case AssetType::Texture:  wanted = DraggedKind::Texture;  break;
             case AssetType::Material: wanted = DraggedKind::Material; break;
             case AssetType::Model:    return false; // no field holds a model
+            case AssetType::Skeleton:
+            case AssetType::AnimationClip: return false; // not draggable yet (step 3)
         }
         if (item.kind != wanted || !item.id.IsValid()) return false;
         if (outId) *outId = item.id;

@@ -46,5 +46,10 @@ void AssetReloader::MarkStale(const AssetID& id, const AssetType type) const {
         case AssetType::Model:
             // Nothing is loaded for the model itself; its meshes have their own events
             break;
+        case AssetType::Skeleton:
+        case AssetType::AnimationClip:
+            // Nothing loads them yet: their registries come with the animation
+            // runtime (Skeletal animation, step 3), and reload with them
+            break;
     }
 }

@@ -39,7 +39,7 @@ namespace nox::editor::EditorIcons {
 
             // Asset kinds
             {"folder", ICON_LC_FOLDER}, {"image", ICON_LC_IMAGE}, {"map", ICON_LC_MAP}, {"palette", ICON_LC_PALETTE},
-            {"boxes", ICON_LC_BOXES},
+            {"boxes", ICON_LC_BOXES}, {"bone", ICON_LC_BONE}, {"film", ICON_LC_FILM},
 
             // Panels (window tabs)
             {"list-tree", ICON_LC_LIST_TREE}, {"info", ICON_LC_INFO}, {"clapperboard", ICON_LC_CLAPPERBOARD},
@@ -62,6 +62,8 @@ namespace nox::editor::EditorIcons {
             case BrowserItemKind::Scene: return ICON_LC_MAP;
             case BrowserItemKind::Material: return ICON_LC_PALETTE;
             case BrowserItemKind::Model: return ICON_LC_BOXES; // a file of meshes, materials and textures
+            case BrowserItemKind::Skeleton: return ICON_LC_BONE;
+            case BrowserItemKind::Animation: return ICON_LC_FILM;
         }
         return nullptr; // not a BrowserItemKind value
     }

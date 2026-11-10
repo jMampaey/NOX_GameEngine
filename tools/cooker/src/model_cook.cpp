@@ -3,6 +3,7 @@
 #include "gltf_parser.hpp"
 #include "mesh_tangents.hpp"
 #include "model_import.hpp"
+#include "model_anim.hpp"
 #include "log.hpp"
 
 #include <cmath>
@@ -230,6 +231,8 @@ namespace {
                 Log::Info("[cooker] {} -> {}", label, dst);
                 return true;
             }
+            case AssetType::Skeleton:      return CookModelSkeleton(scene, data, entry, label.c_str(), dst);
+            case AssetType::AnimationClip: return CookModelClip(scene, data, entry, label.c_str(), dst);
             case AssetType::Model: break;
         }
         Log::Error("[cooker] '{}' has no {} '{}' any more", source, AssetTypeName(entry.type), entry.key);

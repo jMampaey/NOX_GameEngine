@@ -44,6 +44,10 @@ enum class BrowserItemKind : uint8_t {
     Scene,
     Material, // Phase 19 (appended: DraggedKind mirrors this order)
     Model,    // glTF import, step 6 (appended)
+    // Skeletal animation (appended). Not draggable yet, so DraggedKind has no
+    // counterpart: the drag preview's cast never sees these
+    Skeleton,
+    Animation,
 };
 
 struct BrowserItem {

@@ -86,14 +86,21 @@ enum class AssetType : uint32_t {
     Texture,  ///< Cooked to .noxtex.
     Material, ///< .noxmat source, cooked to .noxmtl.
     /// A model file (.gltf / .glb) as a whole: a container for the assets
-    /// inside it (its meshes; later skeletons and clips), which are listed in
-    /// its .meta as sub-assets with their own IDs. Has no cooked file of its
-    /// own and is never loaded at runtime.
+    /// inside it (meshes, skeletons, clips, materials, textures), which are
+    /// listed in its .meta as sub-assets with their own IDs. Has no cooked
+    /// file of its own and is never loaded at runtime.
     Model,
+    /// A model's skin: its joint hierarchy, rest pose and inverse bind
+    /// matrices. Always a sub-asset of a Model; cooked to .noxskel (nox_skel.hpp).
+    Skeleton,
+    /// One of a model's animations, resampled for one skeleton. Always a
+    /// sub-asset of a Model; cooked to .noxanim (nox_anim.hpp).
+    AnimationClip,
 };
 
-/// Builds the cooked file path for an asset: `<cookedRoot>/<uuid>.noxmesh`, `.noxtex` or `.noxmtl`.
+/// Builds the cooked file path for an asset: `<cookedRoot>/<uuid>.<ext>`.
 ///
+/// Extensions: `.noxmesh`, `.noxtex`, `.noxmtl`, `.noxskel`, `.noxanim`.
 /// No separator is added if @p cookedRoot already ends in '/' or '\\'.
 /// Never writes a truncated path.
 /// @param[out] out  Receives the path.
