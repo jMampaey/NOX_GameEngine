@@ -1,0 +1,484 @@
+{
+  "format": "noxscene",
+  "version": 4,
+  "entities": [
+    {
+      "name": "Sun",
+      "uuid": "30e30ab6-461c-509c-94ba-0b047d7426f2",
+      "parent": -1,
+      "order": 0,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            -50.0,
+            35.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "nox.DirectionalLight": {}
+      }
+    },
+    {
+      "name": "Environment",
+      "uuid": "ba45e527-b8ff-5ef2-bc2e-5406734e6e00",
+      "parent": -1,
+      "order": 1,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "nox.Environment": {}
+      }
+    },
+    {
+      "name": "Ground",
+      "uuid": "bca7d2c6-fcb6-5e69-8c48-9353b03713fb",
+      "parent": -1,
+      "order": 2,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "58af5f21-2874-5fdf-aa3b-e2d54a764b93",
+          "castShadows": true
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [
+            20.0,
+            0.25,
+            20.0
+          ],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Player",
+      "uuid": "23a7f8ee-5499-5446-9a8e-15663c5eaaf9",
+      "parent": -1,
+      "order": 3,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            0.0,
+            0.0,
+            4.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "nox.CharacterController": {}
+      }
+    },
+    {
+      "name": "Body",
+      "uuid": "bf64ac65-2032-518c-b762-eb7ffe1d0eba",
+      "parent": 3,
+      "order": 0,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            180.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "085ea059-fea2-53a9-a0b9-33550d327740",
+          "castShadows": true
+        },
+        "nox.Animator": {
+          "clip": "8a103288-96a4-5a8e-8b5e-128c3cab816e",
+          "speed": 1.0,
+          "loop": true,
+          "crossfade": 0.2
+        },
+        "game.PlayerAnimation": {
+          "idle": "8a103288-96a4-5a8e-8b5e-128c3cab816e",
+          "run": "5c9173da-acbb-5a15-ac6a-911738165df5",
+          "attack": "ab23b2cc-0711-5390-98de-25f047f16acc",
+          "runThreshold": 0.5,
+          "attackMoveScale": 0.3
+        }
+      }
+    },
+    {
+      "name": "Sword",
+      "uuid": "a43417ca-eebd-5959-9607-ec922eb58709",
+      "parent": 4,
+      "order": 0,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            0.0,
+            -0.06,
+            0.02
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "85f4754b-e46d-5626-9fc2-3666fd501165",
+          "castShadows": true
+        },
+        "nox.JointAttachment": {
+          "joint": "Hand_R",
+          "position": [
+            0.0,
+            -0.06,
+            0.02
+          ],
+          "rotation": [
+            -90.0,
+            0.0,
+            0.0
+          ]
+        }
+      }
+    },
+    {
+      "name": "Camera",
+      "uuid": "7d1e0ad8-d528-5195-8368-f0c73d220dda",
+      "parent": -1,
+      "order": 4,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            0.0,
+            2.5,
+            9.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "nox.Camera": {
+          "primary": true
+        },
+        "nox.ThirdPersonCamera": {
+          "target": "23a7f8ee-5499-5446-9a8e-15663c5eaaf9"
+        }
+      }
+    },
+    {
+      "name": "Bind pose",
+      "uuid": "6e1f9ceb-9836-5939-9603-04ff167ad199",
+      "parent": -1,
+      "order": 5,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            -6.25,
+            0.0,
+            -2.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "085ea059-fea2-53a9-a0b9-33550d327740",
+          "castShadows": true
+        }
+      }
+    },
+    {
+      "name": "Idle",
+      "uuid": "fee3c874-4c40-5dfe-bfe2-b0fbb70f0b22",
+      "parent": -1,
+      "order": 6,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            -3.75,
+            0.0,
+            -2.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "085ea059-fea2-53a9-a0b9-33550d327740",
+          "castShadows": true
+        },
+        "nox.Animator": {
+          "clip": "8a103288-96a4-5a8e-8b5e-128c3cab816e",
+          "speed": 1.0,
+          "loop": true,
+          "crossfade": 0.2
+        }
+      }
+    },
+    {
+      "name": "Run",
+      "uuid": "83c6dc5b-6568-5542-b12b-973ee3600be1",
+      "parent": -1,
+      "order": 7,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            -1.25,
+            0.0,
+            -2.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "085ea059-fea2-53a9-a0b9-33550d327740",
+          "castShadows": true
+        },
+        "nox.Animator": {
+          "clip": "5c9173da-acbb-5a15-ac6a-911738165df5",
+          "speed": 1.0,
+          "loop": true,
+          "crossfade": 0.2
+        }
+      }
+    },
+    {
+      "name": "Attack",
+      "uuid": "0c34d499-a147-5384-941e-af91194dffa8",
+      "parent": -1,
+      "order": 8,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            1.25,
+            0.0,
+            -2.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "085ea059-fea2-53a9-a0b9-33550d327740",
+          "castShadows": true
+        },
+        "nox.Animator": {
+          "clip": "ab23b2cc-0711-5390-98de-25f047f16acc",
+          "speed": 1.0,
+          "loop": true,
+          "crossfade": 0.2
+        }
+      }
+    },
+    {
+      "name": "Attack x0.25",
+      "uuid": "c134ed2f-94eb-50cd-b9af-f148ae1696b3",
+      "parent": -1,
+      "order": 9,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            3.75,
+            0.0,
+            -2.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "085ea059-fea2-53a9-a0b9-33550d327740",
+          "castShadows": true
+        },
+        "nox.Animator": {
+          "clip": "ab23b2cc-0711-5390-98de-25f047f16acc",
+          "speed": 0.25,
+          "loop": true,
+          "crossfade": 0.2
+        }
+      }
+    },
+    {
+      "name": "Run with sword",
+      "uuid": "6d32da8f-9847-5bbf-aa1a-7a1d08e65765",
+      "parent": -1,
+      "order": 10,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            6.25,
+            0.0,
+            -2.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "085ea059-fea2-53a9-a0b9-33550d327740",
+          "castShadows": true
+        },
+        "nox.Animator": {
+          "clip": "5c9173da-acbb-5a15-ac6a-911738165df5",
+          "speed": 1.0,
+          "loop": true,
+          "crossfade": 0.2
+        }
+      }
+    },
+    {
+      "name": "Sword",
+      "uuid": "2c21ae7d-ac0d-5ecf-aaad-d9fbcc7d0072",
+      "parent": 12,
+      "order": 0,
+      "components": {
+        "nox.Transform": {
+          "position": [
+            0.0,
+            -0.06,
+            0.02
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "nox.Mesh": {
+          "mesh": "85f4754b-e46d-5626-9fc2-3666fd501165",
+          "castShadows": true
+        },
+        "nox.JointAttachment": {
+          "joint": "Hand_R",
+          "position": [
+            0.0,
+            -0.06,
+            0.02
+          ],
+          "rotation": [
+            -90.0,
+            0.0,
+            0.0
+          ]
+        }
+      }
+    }
+  ]
+}

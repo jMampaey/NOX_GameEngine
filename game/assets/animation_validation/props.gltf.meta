@@ -1,0 +1,31 @@
+{
+  "uuid": "d995ba6c-99e8-5643-979a-dbb2131004ad",
+  "type": "model",
+  "scale": 1.0,
+  "tangents": "auto",
+  "importMaterials": true,
+  "subAssets": [
+    {
+      "key": "mesh:Ground",
+      "uuid": "58af5f21-2874-5fdf-aa3b-e2d54a764b93",
+      "type": "mesh"
+    },
+    {
+      "key": "mesh:Blade",
+      "uuid": "85f4754b-e46d-5626-9fc2-3666fd501165",
+      "type": "mesh"
+    },
+    {
+      "key": "material:Ground",
+      "uuid": "da78822a-a499-5983-a47a-be18488f9c89",
+      "type": "material"
+    },
+    {
+      "key": "material:Steel",
+      "uuid": "9f81f5b8-851b-5465-8e9c-7c6c77b62d2e",
+      "type": "material"
+    }
+  ],
+  "importVersion": 2,
+  "metaVersion": 1
+}

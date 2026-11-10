@@ -1,0 +1,51 @@
+{
+  "uuid": "e4c9c066-3807-5ea0-b36a-4a9ed0ab15c3",
+  "type": "model",
+  "scale": 1.0,
+  "tangents": "auto",
+  "importMaterials": true,
+  "subAssets": [
+    {
+      "key": "mesh:BlockyKnight",
+      "uuid": "085ea059-fea2-53a9-a0b9-33550d327740",
+      "type": "mesh"
+    },
+    {
+      "key": "material:Knight",
+      "uuid": "c1c28b2a-2f92-5f76-82a4-1e245259e3be",
+      "type": "material"
+    },
+    {
+      "key": "skeleton:Rig",
+      "uuid": "4c409866-67fe-52c1-a0c3-9b4c85f52d5a",
+      "type": "skeleton"
+    },
+    {
+      "key": "anim:Idle",
+      "uuid": "8a103288-96a4-5a8e-8b5e-128c3cab816e",
+      "type": "animation"
+    },
+    {
+      "key": "anim:Run",
+      "uuid": "5c9173da-acbb-5a15-ac6a-911738165df5",
+      "type": "animation"
+    },
+    {
+      "key": "anim:Attack",
+      "uuid": "ab23b2cc-0711-5390-98de-25f047f16acc",
+      "type": "animation"
+    }
+  ],
+  "importVersion": 2,
+  "clips": {
+    "anim:Attack": {
+      "notifies": [
+        {
+          "time": 0.45,
+          "name": "Hit"
+        }
+      ]
+    }
+  },
+  "metaVersion": 1
+}
