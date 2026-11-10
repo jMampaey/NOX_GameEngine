@@ -6,6 +6,7 @@
 add_library(engine.core.objects OBJECT)
 
 target_sources(engine.core.objects PRIVATE
+        src/animation/animation_playback.cpp # Skeletal animation, step 2: playback, crossfades, notifies, AnimationPoses
         src/animation/animation_pose.cpp   # Skeletal animation, step 2: sampling and pose matrices
         src/assets/asset_id.cpp
         src/io/file_utils.cpp
