@@ -85,7 +85,7 @@ Pick these up between larger items, or fold them into the item noted.
 | 10 | Renderer API | `DrawMesh` gains optional `const mat4* joints, uint32_t jointCount`; `RenderSystem` passes the pose from `AnimationPoses`. A separate `DrawSkinnedMesh` rejected. |
 | 11 | Bounds | Each clip stores the union of its skinned vertex bounds over all frames (computed at import); culling and shadow casting use bind bounds ∪ the current clip's. *(Step 4: the renderer culls a skinned draw with the bind box moved by every joint of the current pose, `SkinnedBounds`: exact for any weights and needs no clip data. The clip bounds stay in `.noxanim` for later use.)* |
 | 12 | Editor | `nox.Animator` in the Inspector (reflection), **Debug > Skeletons** overlay, notifies in *Import Settings…*. Scrub and Content Browser preview after the release. |
-| 13 | Test assets | A **Quaternius** character (CC0, idle / run / attack) for the game; Khronos `RiggedSimple` and `CesiumMan` for import tests. Mixamo rejected (redistribution). A generated `rigged_tentacle.gltf` (3 bones, *Wave* and *Twist*) for quick checks. |
+| 13 | Test assets | A **Quaternius** character (CC0, idle / run / attack) for the game; Khronos `RiggedSimple` and `CesiumMan` for import tests. Mixamo rejected (redistribution). A generated `rigged_tentacle.gltf` (3 bones, *Wave* and *Twist*) for quick checks. *(Step 6: a generated `blocky_knight.gltf`, 16 bones with Idle / Run / Attack and a `Hand_R` socket, stands in for the Quaternius character until one is downloaded; swapping it only changes the clips and joint picked in the scene.)* |
 
 ### Steps
 
@@ -94,7 +94,7 @@ Pick these up between larger items, or fold them into the item noted.
 3. ✅ **Components and Play** (done 2026-11-10): `nox.Animator`, `AnimationSystem` (run by `PlaySession` after the game update, `Preview` in Edit mode), `EVENT_ANIMATION_NOTIFY`, `nox.JointAttachment`, skeleton and clip hot reload (`AssetReloader`), animation state in `Transient` fields (kept across a `game.dll` reload).
 4. ✅ **Renderer** (done 2026-11-10): **4a** skin stream upload, `DrawMesh` joints, `RenderSystem` passing the poses; **4b** `NOX_SKINNED` vertex shader, `t7` joints in the upload ring, skinned twins of the shading, prepass and shadow pipelines, skinned bounds.
 5. ✅ **Editor** (done 2026-11-10): skeleton overlay (*Debug > Skeletons*), Animator in the Inspector, notifies in *Import Settings…* (written to the `.meta`, cooked into the `.noxanim`).
-6. **Game:** the Quaternius character: idle / run crossfade from its speed, an attack with a `Hit` notify, a sword in a hand socket.
+6. ✅ **Game** (done 2026-11-10): `game.PlayerAnimation` (idle / run from the controller's speed with a dead zone, an attack played once that slows movement, its end found when the clip's time stops moving), the `Hit` notify handled in `game.dll` (logged until hit detection exists), a sword on `Hand_R` through `nox.JointAttachment`. Tested with the generated `blocky_knight.gltf` (`tools/blocky_knight/make_blocky.py`) instead of a Quaternius character for now.
 7. **Validation and docs:** an animation validation scene in the editor and a packaged `nox_game.exe`; merge the decisions into `engine_design.md`.
 
 ### Step 1 notes (for `engine_design.md`)
