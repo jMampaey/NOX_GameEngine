@@ -18,6 +18,7 @@ uint32_t PlaySession::Begin(IScene* scene, IPhysics* physics) {
     m_physics = physics;
     if (m_hasGravity && m_physics) m_physics->SetGravity(m_gravity);
     m_accumulator = 0.f;
+    if (m_animation) m_animation->Clear(); // no pose left over from another scene
 
     const uint32_t bodies = m_physicsSync.Begin(scene, physics);
     m_active              = true;
@@ -34,7 +35,7 @@ void PlaySession::Tick(const float deltaTime, IGameModule* game) {
     if (m_stepRate == 0) { // variable: one step of the frame's length
         m_physicsSync.Step(deltaTime);
         if (game) game->Update(deltaTime);
-        UpdateCameras(deltaTime);
+        UpdateAfterGame(deltaTime);
         return;
     }
 
@@ -50,7 +51,7 @@ void PlaySession::Tick(const float deltaTime, IGameModule* game) {
     if (m_accumulator < 0.f) m_accumulator = 0.f;
 
     if (game) game->Update(deltaTime); // game code runs once per frame
-    UpdateCameras(deltaTime);
+    UpdateAfterGame(deltaTime);
 }
 
 void PlaySession::StepOnce(IGameModule* game) {
@@ -58,12 +59,15 @@ void PlaySession::StepOnce(IGameModule* game) {
     const float fixedStep = FixedStep();
     m_physicsSync.Step(fixedStep);
     if (game) game->Update(fixedStep);
-    UpdateCameras(fixedStep);
+    UpdateAfterGame(fixedStep);
 }
 
-// After the game update, every frame (not in the fixed step): the character
-// has moved already, and the camera stays smooth at any frame rate
-void PlaySession::UpdateCameras(const float deltaTime) {
+// After the game update, every frame (not in the fixed step). Animation
+// first (D6): a clip the game picked this frame is used this frame. Then
+// the cameras: the character has moved already, and the camera stays smooth
+// at any frame rate.
+void PlaySession::UpdateAfterGame(const float deltaTime) {
+    if (m_animation) m_animation->Update(m_scene, deltaTime);
     CameraRig::Update(m_scene, m_physics, m_input, deltaTime);
 }
 
@@ -73,6 +77,7 @@ void PlaySession::OnTransformEdited(const EntityID entity) {
 
 void PlaySession::End() {
     m_physicsSync.End();
+    if (m_active && m_animation) m_animation->Clear();
     m_scene       = nullptr;
     m_physics     = nullptr;
     m_active      = false;

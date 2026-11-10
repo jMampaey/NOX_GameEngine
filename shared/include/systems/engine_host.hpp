@@ -1,5 +1,7 @@
 ﻿#pragma once
 
+#include "animation_assets.hpp"
+#include "animation_system.hpp"
 #include "component_registry.hpp"
 #include "event_bus.hpp"
 #include "game_context.hpp"
@@ -72,7 +74,8 @@ public:
     ///         shut down again by Shutdown() or the destructor.
     bool Start(const EngineHostDesc& desc);
 
-    /// Points the mesh, texture and material registries at the cooked-asset folder.
+    /// Points the mesh, texture, material, skeleton and clip registries at the
+    /// cooked-asset folder, and connects #animation to them.
     /// @param cookedDir Absolute path to the cooked assets.
     void InitAssetRegistries(const char* cookedDir);
 
@@ -147,11 +150,15 @@ public:
 
     /// @name Engine-owned systems
     /// @{
-    EventBus          eventBus;   ///< Engine-wide events.
-    MeshRegistry      meshes;     ///< Loaded meshes.
-    TextureRegistry   textures;   ///< Loaded textures.
-    MaterialRegistry  materials;  ///< Material assets, keyed by AssetID.
-    ComponentRegistry components; ///< The engine's components, plus game.dll's while it is loaded.
+    EventBus              eventBus;   ///< Engine-wide events.
+    MeshRegistry          meshes;     ///< Loaded meshes.
+    TextureRegistry       textures;   ///< Loaded textures.
+    MaterialRegistry      materials;  ///< Material assets, keyed by AssetID.
+    SkeletonRegistry      skeletons;  ///< Loaded skeletons (.noxskel).
+    AnimationClipRegistry clips;      ///< Loaded animation clips (.noxanim).
+    /// The animation update and the poses. Give it to PlaySession::SetAnimation.
+    AnimationSystem       animation;
+    ComponentRegistry     components; ///< The engine's components, plus game.dll's while it is loaded.
     /// @}
 
 private:

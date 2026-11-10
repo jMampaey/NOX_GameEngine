@@ -114,6 +114,9 @@ void EngineHost::InitAssetRegistries(const char* cookedDir) {
     meshes.Init(cookedDir);
     textures.Init(cookedDir);
     materials.Init(cookedDir);
+    skeletons.Init(cookedDir);
+    clips.Init(cookedDir);
+    animation.Init(&meshes, &skeletons, &clips, &eventBus);
     m_assetsReady = true;
 }
 
@@ -148,6 +151,9 @@ void EngineHost::FlushAssets() {
     meshes.FlushPending(m_renderer, &materials);
     materials.FlushPending(&textures);
     textures.FlushPending(m_renderer);
+    // CPU only: requested by the animation update, used from the next frame
+    skeletons.FlushPending();
+    clips.FlushPending();
 }
 
 // ── Shutdown ───────────────────────────────────────────────────────────────
@@ -172,9 +178,12 @@ void EngineHost::ShutdownGame() {
 void EngineHost::ReleaseAssets() {
     // The scene's assets: released while the renderer is still alive
     if (m_assetsReady) {
+        animation.Clear(); // poses point at nothing, but drop them with the data
         meshes.Shutdown(m_renderer);
         textures.Shutdown(m_renderer);
         materials.Shutdown();
+        skeletons.Shutdown();
+        clips.Shutdown();
         m_assetsReady = false;
     }
 

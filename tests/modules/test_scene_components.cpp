@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 #include "scene_manager.hpp"
 #include "component_layout.hpp"
+#include "animator_component.hpp"
 
 #include <cstring>
 #include <initializer_list>
@@ -737,11 +738,66 @@ TEST_SUITE("Scene - native components") {
         CHECK_FALSE(scene.Has<CharacterControllerComponent>(e));
     }
 
+    TEST_CASE("nox.Animator: clip, speed, loop and crossfade saved, playback state transient") {
+        SceneManager scene;
+        scene.Init();
+        ComponentRegistry registry;
+        scene.RegisterComponents(registry);
+
+        const ComponentInfo* info = registry.Find("nox.Animator");
+        REQUIRE(info != nullptr);
+        CHECK(info->id == ComponentID<AnimatorComponent>()); // the name in animator_component.hpp
+        CHECK(info->size == sizeof(AnimatorDesc));
+        CHECK(registry.IsOwnedBy(info->id, ComponentOwner::Engine));
+        REQUIRE(info->fieldCount == 12);
+
+        const FieldInfo* clip = FindField(*info, "clip");
+        REQUIRE(clip != nullptr);
+        CHECK(clip->type == FieldType::AssetID);
+        CHECK(clip->hasAssetType);
+        CHECK(clip->assetType == AssetType::AnimationClip);
+        for (const char* name : {"clip", "speed", "loop", "crossfade"}) {
+            CAPTURE(name);
+            const FieldInfo* field = FindField(*info, name);
+            REQUIRE(field != nullptr);
+            CHECK((field->flags & (FieldFlags::Hidden | FieldFlags::Transient)) == 0);
+        }
+        CHECK(FindField(*info, "speed")->hasRange);
+        CHECK(FindField(*info, "crossfade")->hasRange);
+
+        for (const char* name : {"playing", "time", "started", "fadingOut", "fadingOutTime", "fadingOutLoop",
+                                 "fadeElapsed", "fadeDuration"}) {
+            CAPTURE(name);
+            const FieldInfo* field = FindField(*info, name);
+            REQUIRE(field != nullptr);
+            CHECK((field->flags & FieldFlags::Transient) != 0);
+            CHECK((field->flags & FieldFlags::Hidden) != 0);
+        }
+    }
+
+    TEST_CASE("A generic nox.Animator is reachable through Get<T>") {
+        SceneManager scene;
+        scene.Init();
+        const EntityID e = scene.CreateEntity("Hero");
+
+        AnimatorComponent* added = scene.Add<AnimatorComponent>(e);
+        REQUIRE(added != nullptr);
+        CHECK(added->speed == 1.f);
+        CHECK(added->loop);
+        CHECK_FALSE(added->clip.IsValid());
+        REQUIRE(scene.Get<AnimatorComponent>(e) == added);
+        CHECK(scene.HasComponent(e, HashComponentName("nox.Animator")));
+        CHECK(scene.GetEntitiesWith(ComponentID<AnimatorComponent>(), nullptr, 0) == 1);
+        CHECK(scene.Remove<AnimatorComponent>(e));
+        CHECK_FALSE(scene.Has<AnimatorComponent>(e));
+    }
+
     TEST_CASE("Every engine component is now registered, in table order") {
         SceneManager scene;
         scene.Init();
         ComponentRegistry registry;
-        CHECK(scene.RegisterComponents(registry) == 11); // + nox.CharacterController, nox.ThirdPersonCamera (Phase 29)
+        // + nox.CharacterController, nox.ThirdPersonCamera (Phase 29), nox.Animator (Skeletal animation)
+        CHECK(scene.RegisterComponents(registry) == 12);
 
         const EntityID e = scene.CreateEntity("Everything");
         const RigidBodyDesc body;
@@ -767,17 +823,18 @@ TEST_SUITE("Scene - native components") {
         // Each NOX_ENGINE_COMPONENT registers itself (components/*.hpp); the
         // order numbers, not file or link order, decide the sequence
         const std::span<const NativeComponent> natives = NativeComponents();
-        REQUIRE(natives.size() == 11);
+        REQUIRE(natives.size() == 12);
         for (size_t i = 1; i < natives.size(); ++i) CHECK(natives[i - 1].order < natives[i].order);
 
         CHECK(natives[0].id == HashComponentName("nox.Transform"));
         CHECK(natives[0].order == 10);
         CHECK(natives[4].id == HashComponentName("nox.CharacterController")); // order 45
-        CHECK(natives[6].id == HashComponentName("nox.ThirdPersonCamera")); // order 55
-        CHECK(natives[7].id == HashComponentName("nox.DebugShowcase"));      // order 60
-        CHECK(natives[8].id == HashComponentName("nox.DirectionalLight"));   // order 70
-        CHECK(natives[9].id == HashComponentName("nox.PointLight"));         // order 71
-        CHECK(natives[10].id == HashComponentName("nox.Environment"));       // order 72
+        CHECK(natives[5].id == HashComponentName("nox.Animator"));            // order 47
+        CHECK(natives[7].id == HashComponentName("nox.ThirdPersonCamera"));   // order 55
+        CHECK(natives[8].id == HashComponentName("nox.DebugShowcase"));       // order 60
+        CHECK(natives[9].id == HashComponentName("nox.DirectionalLight"));    // order 70
+        CHECK(natives[10].id == HashComponentName("nox.PointLight"));         // order 71
+        CHECK(natives[11].id == HashComponentName("nox.Environment"));        // order 72
 
         // Required = can't be removed; the others can
         SceneManager scene;

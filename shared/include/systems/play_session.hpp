@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "animation_system.hpp"
 #include "i_game_module.hpp"
 #include "i_input.hpp"
 #include "i_physics.hpp"
@@ -8,9 +9,9 @@
 #include "types.hpp"
 
 /// @file
-/// A scene being simulated: fixed physics steps, the game update and the follow cameras.
+/// A scene being simulated: fixed physics steps, the game update, animation and the follow cameras.
 
-/// A scene being simulated: physics bodies, fixed physics steps, the game update and the follow cameras.
+/// A scene being simulated: physics bodies, fixed physics steps, the game update, animation and the follow cameras.
 ///
 /// Everything "playing" means, without the editor's Edit / Play / Paused state
 /// machine or its snapshot. The editor's PlayController is built on top of
@@ -19,13 +20,14 @@
 /// | Call       | What it does |
 /// |------------|--------------|
 /// | Begin()    | Applies the project gravity (if set), creates the bodies and characters (PhysicsSync) and starts the session. |
-/// | Tick()     | Once per frame: as many fixed physics steps as the frame time needs (at most #kMaxStepsPerFrame), then `game->Update(dt)` once with the real frame time, then the follow cameras. |
-/// | StepOnce() | Exactly one fixed step and one game update (the editor's Step button while paused), then the follow cameras. |
-/// | End()      | Destroys the bodies and characters. The scene is left as it is; restoring it is the caller's business. |
+/// | Tick()     | Once per frame: as many fixed physics steps as the frame time needs (at most #kMaxStepsPerFrame), then `game->Update(dt)` once with the real frame time, then animation, then the follow cameras. |
+/// | StepOnce() | Exactly one fixed step and one game update (the editor's Step button while paused), then animation and the follow cameras. |
+/// | End()      | Destroys the bodies and characters and drops the poses. The scene is left as it is; restoring it is the caller's business. |
 ///
 /// Characters move inside the fixed steps, so what the game sets in Update of
-/// frame N is used by the steps of frame N+1. The follow cameras (CameraRig)
-/// update every frame, after the game update, so they see where the
+/// frame N is used by the steps of frame N+1. Animation (AnimationSystem, D6)
+/// runs after the game update, so a clip the game picks is used the same
+/// frame. The follow cameras (CameraRig) update last, so they see where the
 /// characters ended up.
 ///
 /// **Step rate.** With `stepRate > 0`, physics runs in steps of `1/stepRate`
@@ -66,6 +68,13 @@ public:
     /// @param input The input module, or null.
     void SetInput(const IInput* input) { m_input = input; }
 
+    /// Sets the animation update run after the game update.
+    ///
+    /// Optional: without it, nox.Animator components don't play. Usually
+    /// EngineHost::animation.
+    /// @param animation The animation system, or null.
+    void SetAnimation(AnimationSystem* animation) { m_animation = animation; }
+
     /// Starts the session, ending a previous one first.
     ///
     /// Works with a null @p physics: nothing simulates, the game still updates.
@@ -79,7 +88,7 @@ public:
     /// @param game      Game to update once, or null.
     void Tick(float deltaTime, IGameModule* game);
 
-    /// Runs one fixed step, one game update and the cameras. No-op when not active.
+    /// Runs one fixed step, one game update, animation and the cameras. No-op when not active.
     /// @param game Game to update, or null.
     void StepOnce(IGameModule* game);
 
@@ -87,7 +96,7 @@ public:
     /// @param entity The entity that was moved.
     void OnTransformEdited(EntityID entity);
 
-    /// Destroys the bodies and characters and stops the session.
+    /// Destroys the bodies and characters, drops the poses and stops the session.
     void End();
 
     /// @return True between Begin() and End().
@@ -102,13 +111,14 @@ public:
     [[nodiscard]] float    FixedStep() const;
 
 private:
-    void UpdateCameras(float deltaTime);
+    void UpdateAfterGame(float deltaTime);
 
-    IScene*       m_scene   = nullptr;
-    const IInput* m_input   = nullptr;
-    IPhysics*     m_physics = nullptr;
-    PhysicsSync   m_physicsSync;
-    bool          m_active = false;
+    IScene*          m_scene     = nullptr;
+    const IInput*    m_input     = nullptr;
+    IPhysics*        m_physics   = nullptr;
+    AnimationSystem* m_animation = nullptr;
+    PhysicsSync      m_physicsSync;
+    bool             m_active = false;
 
     bool     m_hasGravity  = false;
     vec3     m_gravity     = {};

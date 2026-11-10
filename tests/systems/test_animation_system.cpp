@@ -1,0 +1,348 @@
+﻿#include <doctest/doctest.h>
+#include "support/stub_renderer.hpp"
+#include "anim_cook.hpp"
+#include "anim_math.hpp"
+#include "animation_events.hpp"
+#include "animation_system.hpp"
+#include "animator_component.hpp"
+#include "mesh_registry.hpp"
+#include "mesh_tangents.hpp"
+#include "model_cook.hpp"
+#include "play_session.hpp"
+#include "scene_manager.hpp"
+
+#include <cmath>
+#include <cstring>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+// ── AnimationSystem and nox.Animator (Skeletal animation, step 3) ─────────
+// A cooked two-joint rig (skinned quad, skeleton, a 1 s clip with a "Hit"
+// notify at 0.5 s), played through AnimationSystem and through PlaySession.
+
+namespace fs = std::filesystem;
+
+namespace {
+
+    vec4 AxisAngle(const vec3& axis, const float degrees) {
+        const float half = degrees * Math::TO_RAD * 0.5f;
+        return {axis.x * sinf(half), axis.y * sinf(half), axis.z * sinf(half), cosf(half)};
+    }
+
+    ImportedSkin TwoJoints() {
+        ImportedSkin skin;
+        skin.key = "skeleton:Rig";
+        skin.joints.resize(2);
+        skin.joints[0].name        = "Hip";
+        skin.joints[0].node        = 1;
+        skin.joints[0].translation = {0.f, 1.f, 0.f};
+        skin.joints[1].name        = "Spine";
+        skin.joints[1].node        = 2;
+        skin.joints[1].parent      = 0;
+        skin.joints[1].translation = {0.f, 0.5f, 0.f};
+        skin.joints[0].inverseBind = Math::Translate({0.f, -1.f, 0.f});
+        skin.joints[1].inverseBind = Math::Translate({0.f, -1.5f, 0.f});
+        return skin;
+    }
+
+    ClipData SpineTurn() {
+        const vec4        end = AxisAngle({0.f, 1.f, 0.f}, 90.f);
+        ImportedAnimation a;
+        a.key = "anim:Turn";
+        ImportedChannel ch;
+        ch.node   = 2;
+        ch.path   = ImportedChannelPath::Rotation;
+        ch.times  = {0.f, 1.f};
+        ch.values = {0.f, 0.f, 0.f, 1.f, end.x, end.y, end.z, end.w};
+        a.channels.push_back(ch);
+        a.end = 1.f;
+        ClipData clip;
+        REQUIRE(ResampleClip(a, TwoJoints(), 1.f, &clip));
+        return clip;
+    }
+
+    ImportedMesh SkinnedQuad() {
+        ImportedMesh mesh;
+        mesh.key  = "mesh:Quad";
+        mesh.skin = 0;
+        ImportedPrimitive p;
+        const float positions[4][3] = {{0.f, 0.f, 0.f}, {1.f, 0.f, 0.f}, {1.f, 1.f, 0.f}, {0.f, 1.f, 0.f}};
+        p.vertices.assign(4, Vertex{});
+        p.skin.assign(4, ImportedSkinWeights{});
+        for (int v = 0; v < 4; ++v) {
+            for (int c = 0; c < 3; ++c) p.vertices[v].position[c] = positions[v][c];
+            p.vertices[v].normal[2] = 1.f;
+            p.skin[v].joints[0]     = v < 2 ? 0 : 1;
+            p.skin[v].weights[0]    = 1.f;
+        }
+        p.indices = {0, 1, 2, 0, 2, 3};
+        mesh.primitives.push_back(std::move(p));
+        return mesh;
+    }
+
+    // Cooked rig in a scratch folder, loaded registries and a scene with one
+    // animated entity
+    struct Rig {
+        fs::path              root;
+        AssetID               meshId  = AssetID::Generate();
+        AssetID               skelId  = AssetID::Generate();
+        AssetID               clipId  = AssetID::Generate();
+        RecordingRenderer     renderer;
+        MeshRegistry          meshes;
+        SkeletonRegistry      skeletons;
+        AnimationClipRegistry clips;
+        EventBus              bus;
+        AnimationSystem       animation;
+        SceneManager          scene;
+        EntityID              entity{};
+        bool                  ready = false;
+
+        explicit Rig(const char* name) {
+            root = fs::temp_directory_path() / "nox_animation_system_tests" / name;
+            std::error_code error;
+            fs::remove_all(root, error);
+            fs::create_directories(root, error);
+            const std::string dir = root.string();
+
+            ModelMeshData data;
+            SkeletonData  skeleton;
+            if (!BuildModelMesh(SkinnedQuad(), ModelImportSettings{}, &data)) return;
+            if (!BuildSkeleton(TwoJoints(), 1.f, &skeleton)) return;
+            NoxAnimNotify hit{};
+            hit.time     = 0.5f;
+            hit.nameHash = NoxNotifyHash("Hit");
+            std::memcpy(hit.name, "Hit", 4);
+            if (!WriteNoxMesh(Cooked(meshId, AssetType::Mesh).c_str(), meshId, data.vertices, data.indices,
+                              data.submeshes, data.skin, skelId))
+                return;
+            if (!WriteNoxSkel(Cooked(skelId, AssetType::Skeleton).c_str(), skelId, skeleton)) return;
+            if (!WriteNoxAnim(Cooked(clipId, AssetType::AnimationClip).c_str(), clipId, skelId, SpineTurn(), {hit}))
+                return;
+
+            meshes.Init(dir.c_str());
+            skeletons.Init(dir.c_str());
+            clips.Init(dir.c_str());
+            if (meshes.Load(meshId, &renderer) == INVALID_MESH) return;
+            animation.Init(&meshes, &skeletons, &clips, &bus);
+
+            scene.Init();
+            entity = scene.CreateEntity("Hero");
+            scene.SetMesh(entity, meshId);
+            AnimatorComponent* animator = scene.Add<AnimatorComponent>(entity);
+            if (!animator) return;
+            animator->clip = clipId;
+            ready          = true;
+        }
+        ~Rig() {
+            meshes.Shutdown(&renderer);
+            std::error_code error;
+            fs::remove_all(root, error);
+        }
+        Rig(const Rig&)            = delete;
+        Rig& operator=(const Rig&) = delete;
+
+        [[nodiscard]] std::string Cooked(const AssetID id, const AssetType type) const {
+            char path[1024];
+            return MakeCookedPath(path, sizeof(path), root.string().c_str(), id, type) ? std::string(path)
+                                                                                         : std::string();
+        }
+
+        // The first update requests the skeleton, the second (once the
+        // skeleton is there) the clip; FlushPending loads them. dt 0 doesn't
+        // start the clip.
+        void Warm() {
+            for (int i = 0; i < 2; ++i) {
+                animation.Update(&scene, 0.f);
+                skeletons.FlushPending();
+                clips.FlushPending();
+            }
+        }
+
+        [[nodiscard]] AnimatorComponent* Animator() { return scene.Get<AnimatorComponent>(entity); }
+    };
+
+    struct NotifyLog {
+        std::vector<AnimationNotifyEvent> events;
+        static void On(const void* data, void* user) {
+            static_cast<NotifyLog*>(user)->events.push_back(*static_cast<const AnimationNotifyEvent*>(data));
+        }
+    };
+
+    // Picks the clip in its Update, the way game code does
+    struct ClipPickingGame : IGameModule {
+        SceneManager* scene = nullptr;
+        EntityID      entity{};
+        AssetID       clip;
+
+        bool Init(const GameContext&) override { return true; }
+        void Shutdown() override {}
+        void Update(float) override {
+            if (AnimatorComponent* animator = scene->Get<AnimatorComponent>(entity)) animator->clip = clip;
+        }
+        void SaveState(StateBlob&) override {}
+        void LoadState(const StateBlob&) override {}
+    };
+
+} // namespace
+
+TEST_SUITE("AnimationSystem") {
+
+    TEST_CASE("nox.Animator is registered as an engine component") {
+        SceneManager scene;
+        scene.Init();
+        ComponentRegistry registry;
+        scene.RegisterComponents(registry);
+        const ComponentInfo* info = registry.Find("nox.Animator");
+        REQUIRE(info != nullptr);
+        CHECK(info->id == ComponentID<AnimatorComponent>());
+        CHECK(info->size == sizeof(AnimatorDesc));
+        CHECK(info->fieldCount == 12);
+    }
+
+    TEST_CASE("An Animator on a skinned mesh plays its clip and keeps its state in the component") {
+        Rig rig("plays");
+        if (!rig.ready) return;
+        rig.Warm();
+
+        rig.animation.Update(&rig.scene, 0.25f);
+        const EntityPose* pose = rig.animation.Poses().Find(rig.entity);
+        REQUIRE(pose != nullptr);
+        CHECK(pose->local.size() == 2);
+        CHECK(pose->model.size() == 2);
+
+        const AnimatorComponent* animator = rig.Animator();
+        REQUIRE(animator != nullptr);
+        CHECK(animator->playing == rig.clipId);
+        CHECK(animator->started);
+        CHECK(animator->time == doctest::Approx(0.25f));
+
+        // Halfway through the turn: the spine has rotated about 45 degrees
+        rig.animation.Update(&rig.scene, 0.25f);
+        pose = rig.animation.Poses().Find(rig.entity);
+        REQUIRE(pose != nullptr);
+        CHECK(pose->local[1].rotation[1] == doctest::Approx(AxisAngle({0.f, 1.f, 0.f}, 45.f).y).epsilon(0.02));
+    }
+
+    TEST_CASE("Speed scales the time and a loop wraps") {
+        Rig rig("speed");
+        if (!rig.ready) return;
+        rig.Warm();
+        rig.Animator()->speed = 2.f;
+
+        rig.animation.Update(&rig.scene, 0.25f);
+        CHECK(rig.Animator()->time == doctest::Approx(0.5f));
+        rig.animation.Update(&rig.scene, 0.375f);
+        CHECK(rig.Animator()->time == doctest::Approx(0.25f));
+    }
+
+    TEST_CASE("Passed notifies are published with the entity and the clip") {
+        Rig rig("notify");
+        if (!rig.ready) return;
+        NotifyLog log;
+        rig.bus.Subscribe(EVENT_ANIMATION_NOTIFY, NotifyLog::On, &log);
+        rig.Warm();
+
+        rig.animation.Update(&rig.scene, 0.3f);
+        CHECK(log.events.empty());
+        rig.animation.Update(&rig.scene, 0.3f);
+        REQUIRE(log.events.size() == 1);
+        CHECK(log.events[0].entity == rig.entity);
+        CHECK(log.events[0].clip == rig.clipId);
+        CHECK(log.events[0].nameHash == NoxNotifyHash("Hit"));
+        CHECK(log.events[0].time == doctest::Approx(0.5f));
+
+        rig.animation.Update(&rig.scene, 0.3f);
+        CHECK(log.events.size() == 1);
+    }
+
+    TEST_CASE("Changing the clip crossfades and no clip shows the rest pose") {
+        Rig rig("switch");
+        if (!rig.ready) return;
+        rig.Warm();
+        rig.animation.Update(&rig.scene, 0.5f);
+
+        rig.Animator()->clip = INVALID_ASSET;
+        rig.animation.Update(&rig.scene, 0.1f);
+        const AnimatorComponent* animator = rig.Animator();
+        CHECK_FALSE(animator->playing.IsValid());
+        CHECK_FALSE(animator->fadingOut.IsValid()); // nothing to fade into: a cut
+        const EntityPose* pose = rig.animation.Poses().Find(rig.entity);
+        REQUIRE(pose != nullptr);
+        CHECK(pose->local[1].rotation[3] == doctest::Approx(1.f)); // rest: no turn
+
+        rig.Animator()->clip = rig.clipId;
+        rig.animation.Update(&rig.scene, 0.1f);
+        CHECK(rig.Animator()->playing == rig.clipId);
+    }
+
+    TEST_CASE("The pose goes when the Animator or the skinned mesh goes") {
+        Rig rig("remove");
+        if (!rig.ready) return;
+        rig.Warm();
+        rig.animation.Update(&rig.scene, 0.1f);
+        REQUIRE(rig.animation.Poses().Count() == 1);
+
+        rig.scene.Remove<AnimatorComponent>(rig.entity);
+        rig.animation.Update(&rig.scene, 0.1f);
+        CHECK(rig.animation.Poses().Count() == 0);
+
+        rig.scene.Add<AnimatorComponent>(rig.entity)->clip = rig.clipId;
+        rig.animation.Update(&rig.scene, 0.1f);
+        CHECK(rig.animation.Poses().Count() == 1);
+        rig.scene.SetMesh(rig.entity, AssetID::Generate()); // not a loaded skinned mesh
+        rig.animation.Update(&rig.scene, 0.1f);
+        CHECK(rig.animation.Poses().Count() == 0);
+    }
+
+    TEST_CASE("A missing clip asset leaves time standing and is requested only once") {
+        Rig rig("missing");
+        if (!rig.ready) return;
+        rig.Animator()->clip = AssetID::Generate(); // never cooked
+        rig.Warm();
+        rig.animation.Update(&rig.scene, 0.5f);
+        CHECK(rig.Animator()->time == 0.f);
+        CHECK_FALSE(rig.clips.IsPending(rig.Animator()->clip)); // failed once, not asked again
+        CHECK(rig.animation.Poses().Count() == 1);              // rest pose
+    }
+}
+
+TEST_SUITE("AnimationSystem - PlaySession") {
+
+    TEST_CASE("Animation runs after the game update, so the game's clip plays the same frame") {
+        Rig rig("session");
+        if (!rig.ready) return;
+        rig.Animator()->clip = INVALID_ASSET;
+        rig.Warm();
+
+        ClipPickingGame game;
+        game.scene  = &rig.scene;
+        game.entity = rig.entity;
+        game.clip   = rig.clipId;
+
+        PlaySession session;
+        session.SetAnimation(&rig.animation);
+        session.Begin(&rig.scene, nullptr);
+        session.Tick(0.1f, &game); // requests the clip
+        rig.clips.FlushPending();
+        session.Tick(0.1f, &game);
+        CHECK(rig.Animator()->playing == rig.clipId);
+        CHECK(rig.Animator()->time == doctest::Approx(0.1f));
+        CHECK(rig.animation.Poses().Count() == 1);
+
+        session.End();
+        CHECK(rig.animation.Poses().Count() == 0);
+    }
+
+    TEST_CASE("Without SetAnimation nothing is animated") {
+        Rig rig("no_animation");
+        if (!rig.ready) return;
+        rig.Warm();
+
+        PlaySession session;
+        session.Begin(&rig.scene, nullptr);
+        session.Tick(0.1f, nullptr);
+        CHECK(rig.Animator()->time == 0.f);
+        CHECK_FALSE(rig.Animator()->started);
+    }
+}

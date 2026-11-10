@@ -8,6 +8,7 @@
 #include "mesh_registry.hpp"
 #include "play_session.hpp"
 #include "texture_registry.hpp"
+#include "animation_system.hpp"
 
 #include <functional>
 #include <string>
@@ -70,6 +71,10 @@ public:
     [[nodiscard]] Mode Current() const { return m_mode; }
     [[nodiscard]] bool IsEditing() const { return m_mode == Mode::Edit; }
     [[nodiscard]] uint32_t BodyCount() const { return m_session.BodyCount(); }
+
+    /// Sets the animation update PlaySession runs after the game update.
+    /// @param animation Usually EngineHost::animation, or null.
+    void SetAnimation(AnimationSystem* animation) { m_session.SetAnimation(animation); }
 
 private:
     IScene*           m_scene     = nullptr;
