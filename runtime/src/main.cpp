@@ -9,9 +9,9 @@
 //      components are registered when the scene is read (F7)
 //   4. The startup scene (or --scene), then a PlaySession: the game plays
 //      from the first frame
-//   5. Each frame: input, physics + game update + follow cameras, the scene
-//      drawn through its primary camera into a view, the view shown in the
-//      window (PresentView)
+//   5. Each frame: input, physics + game update + animation + follow cameras,
+//      the scene drawn through its primary camera into a view, the view shown
+//      in the window (PresentView)
 //
 // Every path is relative to the content root (the folder holding the project
 // file), never to the source tree or the working directory (F10):
@@ -369,13 +369,14 @@ struct Runtime {
             renderer->BeginFrame();
             renderer->Clear(0.f, 0.f, 0.f);
 
-            // Physics steps, game.dll's Update and the follow cameras
+            // Physics steps, game.dll's Update, animation and the follow cameras
             session.Tick(dt, game);
 
             renderer->BeginView(view);
             if (ApplyCamera(renderer, scene, width, height)) {
                 renderer->SetViewMode(options.viewMode); // per view: BeginView reset it to Lit
-                RenderSystem::Draw(scene, &host.meshes, &host.materials, &host.textures, renderer);
+                RenderSystem::Draw(scene, &host.meshes, &host.materials, &host.textures, renderer,
+                                   &host.animation.Poses());
                 if (IDebugDraw* debugDraw = host.DebugDraw()) debugDraw->Render(dt);
             }
             renderer->EndView();

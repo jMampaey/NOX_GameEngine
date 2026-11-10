@@ -443,7 +443,13 @@ void D3D12Renderer::SetViewMode(const ViewMode mode) {
 // ── DrawMesh and the mesh queue ────────────────────────────────────────────
 
 void D3D12Renderer::DrawMesh(MeshHandle mesh, const mat4& worldMatrix, const Material& material,
-                             const MeshRange range, const bool castShadows) {
+                             const MeshRange range, const bool castShadows, const mat4* joints,
+                             const uint32_t jointCount) {
+    // Skinning (Skeletal animation step 4b) uses joints / jointCount; until
+    // then a skinned mesh draws in its bind pose
+    (void) joints;
+    (void) jointCount;
+
     if (mesh == INVALID_MESH || mesh >= MAX_MESHES || !m_meshes[mesh].alive || m_meshes[mesh].pendingDestroy) return;
     if (!m_rootSignature || !m_meshPSO || !m_currentList) return; // outside BeginView/EndView
 

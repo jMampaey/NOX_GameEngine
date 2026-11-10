@@ -95,7 +95,7 @@ namespace RenderSystem {
     }
 
     void Draw(IScene* scene, const MeshRegistry* meshes, const MaterialRegistry* materials,
-              const TextureRegistry* textures, IRenderer* renderer) {
+              const TextureRegistry* textures, IRenderer* renderer, const AnimationPoses* poses) {
         if (!scene || !meshes || !renderer) return;
 
         // Lighting first: the renderer writes it into the view's frame
@@ -140,6 +140,18 @@ namespace RenderSystem {
             mat4 world;
             scene->GetWorldTransform(entity, &world);
 
+            // Skinning matrices, when this entity is animated with its mesh's
+            // skeleton (Skeletal animation step 4); otherwise the bind pose
+            const mat4* joints     = nullptr;
+            uint32_t    jointCount = 0;
+            if (poses) {
+                const EntityPose* pose = poses->Find(entity);
+                if (pose && !pose->skinning.empty() && pose->skeleton == meshes->GetSkeleton(meshId)) {
+                    joints     = pose->skinning.data();
+                    jointCount = static_cast<uint32_t>(pose->skinning.size());
+                }
+            }
+
             // One draw per submesh (glTF import, D3). The entity's own material
             // overrides every submesh; without one, each submesh is drawn with
             // its default material. The tint override applies either way
@@ -147,7 +159,8 @@ namespace RenderSystem {
             const NoxSubmesh* submeshes    = meshes->GetSubmeshes(meshId, &submeshCount);
             if (!submeshes || submeshCount == 0) {
                 // No table: the whole mesh
-                renderer->DrawMesh(mesh, world, resolve(materialId, tintOverride), MeshRange{}, castShadows);
+                renderer->DrawMesh(mesh, world, resolve(materialId, tintOverride), MeshRange{}, castShadows, joints,
+                                   jointCount);
                 continue;
             }
 
@@ -157,7 +170,7 @@ namespace RenderSystem {
                 const NoxSubmesh& submesh = submeshes[s];
                 const MeshRange   range{submesh.firstIndex, submesh.indexCount};
                 renderer->DrawMesh(mesh, world, overridden ? entityMaterial : resolve(submesh.defaultMaterial, tintOverride),
-                                   range, castShadows);
+                                   range, castShadows, joints, jointCount);
             }
         }
     }

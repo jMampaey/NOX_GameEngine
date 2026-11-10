@@ -120,10 +120,9 @@ namespace MeshLoader {
             return INVALID_MESH;
         }
 
-        // ── Upload to GPU ──────────────────────────────────────────────────────
-        // (the skin stream joins the upload in Skeletal animation step 4)
+        // ── Upload to GPU (the skin stream as a second vertex buffer) ──────────
         const MeshHandle handle = renderer->UploadMesh(vertices.data(), header.vertexCount, indices.data(),
-                                                       header.indexCount);
+                                                       header.indexCount, skinned ? skin.data() : nullptr);
         if (handle == INVALID_MESH) return INVALID_MESH;
         if (outSubmeshes) *outSubmeshes = std::move(submeshes);
         if (outSkin) {

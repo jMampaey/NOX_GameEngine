@@ -23,11 +23,12 @@
 
 struct RecordingRenderer : IRenderer {
     struct DrawCall {
-        MeshHandle mesh;
-        mat4       world;
-        Material   material;
-        MeshRange  range;              // {0, 0}: the whole mesh
-        bool       castShadows = true; // DrawMesh's last argument (roadmap: Shadows, step 2)
+        MeshHandle        mesh;
+        mat4              world;
+        Material          material;
+        MeshRange         range;              // {0, 0}: the whole mesh
+        bool              castShadows = true; // DrawMesh's castShadows (roadmap: Shadows, step 2)
+        std::vector<mat4> joints;             // DrawMesh's joints, copied; empty: none (Skeletal animation step 4)
     };
 
     // One DrawDebugText call. The text is copied, as the real renderer does
@@ -64,6 +65,11 @@ struct RecordingRenderer : IRenderer {
     Vertex   firstVertex     = {};
     uint32_t firstIndex      = UINT32_MAX;
 
+    // Skin streams (Skeletal animation step 4): how many uploads had one, and
+    // the most recent one
+    uint32_t                   skinnedUploads = 0;
+    std::vector<NoxSkinVertex> lastSkin;
+
     // Colour space of every accepted UploadTexture, in call order (Lighting
     // step 3: the loader passes the cooked file's sRGB flag)
     std::vector<bool> textureSrgb;
@@ -74,13 +80,17 @@ struct RecordingRenderer : IRenderer {
 
     // ── Resources ──────────────────────────────────────────────────────────
     MeshHandle UploadMesh(const Vertex* vertices, const uint32_t vertexCount, const uint32_t* indices,
-                          const uint32_t indexCount) override {
+                          const uint32_t indexCount, const NoxSkinVertex* skin = nullptr) override {
         if (!vertices || !indices || vertexCount == 0 || indexCount == 0) return INVALID_MESH;
         ++meshUploads;
         lastVertexCount = vertexCount;
         lastIndexCount  = indexCount;
         firstVertex     = vertices[0];
         firstIndex      = indices[0];
+        if (skin) {
+            ++skinnedUploads;
+            lastSkin.assign(skin, skin + vertexCount);
+        }
         return nextMesh++;
     }
 
@@ -99,9 +109,14 @@ struct RecordingRenderer : IRenderer {
     void DestroyTexture(const TextureHandle handle) override { if (handle != INVALID_TEXTURE) ++textureDestroys; }
 
     // ── Drawing ────────────────────────────────────────────────────────────
+    // Joints are copied, like the real renderer copies them; above
+    // MAX_SKIN_JOINTS they are ignored, as there
     void DrawMesh(const MeshHandle mesh, const mat4& world, const Material& material = {},
-                  const MeshRange range = {}, const bool castShadows = true) override {
-        draws.push_back({mesh, world, material, range, castShadows});
+                  const MeshRange range = {}, const bool castShadows = true, const mat4* joints = nullptr,
+                  const uint32_t jointCount = 0) override {
+        DrawCall call{mesh, world, material, range, castShadows, {}};
+        if (joints && jointCount <= MAX_SKIN_JOINTS) call.joints.assign(joints, joints + jointCount);
+        draws.push_back(std::move(call));
     }
     void DrawDebugLines(const vec3*, uint32_t, const vec3&, bool) override {}
     void DrawDebugText(const vec3& anchor, const char* text, const vec3& color, const bool depthTest) override {

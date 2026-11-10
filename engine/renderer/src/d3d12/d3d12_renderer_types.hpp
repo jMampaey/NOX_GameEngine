@@ -72,11 +72,17 @@ struct GPUMesh {
     ComPtr<ID3D12Resource> indexBuffer;
     D3D12_VERTEX_BUFFER_VIEW vbv = {};
     D3D12_INDEX_BUFFER_VIEW ibv = {};
+    // Skin stream (Skeletal animation step 4): one NoxSkinVertex per vertex,
+    // vertex buffer slot 1 of the skinned pipelines. Null for a static mesh
+    ComPtr<ID3D12Resource>   skinBuffer;
+    D3D12_VERTEX_BUFFER_VIEW skinVbv = {};
     uint32_t indexCount = 0;
     vec3 boundsMin = {};  // object-space AABB of the uploaded vertices
     vec3 boundsMax = {};
     bool alive = false;
     bool pendingDestroy = false; // destroyed mid-frame; freed at the end of EndFrame
+
+    [[nodiscard]] bool Skinned() const { return skinBuffer != nullptr; }
 };
 
 // ── GPU texture storage ───────────────────────────────────────────────────

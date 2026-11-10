@@ -4,6 +4,7 @@
 #include "billboard.hpp"
 #include "culling_stats.hpp"
 #include "lighting.hpp"
+#include "nox_mesh.hpp"
 #include "types.hpp"
 #include "render_passes.hpp"
 #include "view_mode.hpp"
@@ -19,6 +20,10 @@ struct MeshRange {
     uint32_t firstIndex = 0; ///< First index to draw.
     uint32_t indexCount = 0; ///< Number of indices; 0 = every index of the mesh.
 };
+
+/// Most joint matrices one IRenderer::DrawMesh() call takes; the same as
+/// NOX_SKEL_MAX_JOINTS, the most joints a skeleton has.
+constexpr uint32_t MAX_SKIN_JOINTS = 256;
 
 /// How soft shadow edges are: the shadow-map lookups per pixel.
 enum class ShadowFilter : uint32_t {
@@ -439,8 +444,13 @@ struct IRenderer : IModule {
     ///                    whole mesh. A range reaching past the mesh's last index
     ///                    draws nothing.
     /// @param castShadows False: the mesh casts no shadow (it still receives them).
+    /// @param joints      Skinning matrices (`inverseBind * model`, row-major), one per joint of
+    ///                    the mesh's skeleton, for a mesh uploaded with a skin stream; null draws
+    ///                    it in its bind pose. Copied: only needs to live for the call.
+    /// @param jointCount  Number of @p joints; above MAX_SKIN_JOINTS the joints are ignored.
     virtual void DrawMesh(MeshHandle mesh, const mat4& worldMatrix, const Material& material = {},
-                          MeshRange range = {}, bool castShadows = true) = 0;
+                          MeshRange range = {}, bool castShadows = true, const mat4* joints = nullptr,
+                          uint32_t jointCount = 0) = 0;
 
     /// Draws an outline around a group of meshes, e.g. the selected entity and its children.
     ///
@@ -553,9 +563,12 @@ struct IRenderer : IModule {
     /// @param vertexCount Number of vertices.
     /// @param indices     Array of @p indexCount indices; copied, only needs to live for the call.
     /// @param indexCount  Number of indices.
+    /// @param skin        Optional skin stream: @p vertexCount NoxSkinVertex (4 joint indices +
+    ///                    4 weights each), uploaded as a second vertex buffer and read when the
+    ///                    mesh is drawn with joints. Null for a static mesh. Copied.
     /// @return The new mesh, or INVALID_MESH on failure.
     virtual MeshHandle UploadMesh(const Vertex* vertices, uint32_t vertexCount, const uint32_t* indices,
-                                  uint32_t indexCount) = 0;
+                                  uint32_t indexCount, const NoxSkinVertex* skin = nullptr) = 0;
 
     /// Frees a mesh's GPU buffers. Safe with INVALID_MESH.
     ///

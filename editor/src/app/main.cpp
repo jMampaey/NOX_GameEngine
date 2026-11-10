@@ -277,7 +277,7 @@ struct EditorApp {
         // follow cameras read Look from engine.input (Phase 29) — disabled
         // without Game view focus, so they then only follow.
         playController.Init(scene, host.Physics(), &host.materials, &host.meshes, &host.textures, input);
-        playController.SetAnimation(&host.animation);
+        playController.SetAnimation(&host.animation); // nox.Animator plays in Play mode
         ui.SetPlayController(&playController);
         ui.SetSceneDocument(&sceneDocument, NOX_SCENE_DIR);
         // An old (v1 / v2) default scene: turn its materials table into assets
@@ -446,8 +446,10 @@ struct EditorApp {
                 renderer->BeginView(DEFAULT_VIEW);
                 ui.sceneView.ApplyCamera();
 
-                // The scene draws itself in every mode — with or without a game
-                RenderSystem::Draw(scene, &host.meshes, &host.materials, &host.textures, renderer);
+                // The scene draws itself in every mode — with or without a game.
+                // Animated entities are skinned with their current pose
+                RenderSystem::Draw(scene, &host.meshes, &host.materials, &host.textures, renderer,
+                                   &host.animation.Poses());
 
                 // Editor overlays (selection outline, ...): after the scene, so
                 // hidden parts can be dimmed; before debug lines, so they stay on top
@@ -471,7 +473,8 @@ struct EditorApp {
             if (ui.gameView.WantsRender()) {
                 renderer->BeginView(ui.gameView.GetView());
                 if (ui.gameView.ApplyCamera()) {
-                    RenderSystem::Draw(scene, &host.meshes, &host.materials, &host.textures, renderer);
+                    RenderSystem::Draw(scene, &host.meshes, &host.materials, &host.textures, renderer,
+                                       &host.animation.Poses());
 
                     // Optional debug rendering ("Debug" in the Game view's toolbar):
                     // the same queue as the Scene view, seen through the game camera

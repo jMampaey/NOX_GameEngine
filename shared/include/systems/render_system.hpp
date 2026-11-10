@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "animation_playback.hpp"
 #include "i_renderer.hpp"
 #include "i_scene.hpp"
 #include "lighting.hpp"
@@ -25,6 +26,8 @@
 /// - A mesh that isn't loaded (not requested yet, not cooked yet, or an asset
 ///   that no longer exists) is skipped silently, with no error per frame.
 /// - An entity without a material draws with the white fallback.
+/// - An animated entity (a pose in AnimationPoses for its mesh's skeleton) is
+///   drawn with the pose's skinning matrices (Skeletal animation step 4).
 ///
 /// The editor calls this every frame, in every mode, so the scene is visible
 /// while editing, not only while a game runs. It only draws; loading is
@@ -97,7 +100,10 @@ namespace RenderSystem {
     /// @param materials Material registry to resolve materials with.
     /// @param textures  Texture registry for the materials' textures.
     /// @param renderer  Renderer to draw with.
+    /// @param poses     Animated poses (AnimationSystem::Poses()), or null. An entity whose
+    ///                  pose is for its mesh's skeleton is drawn with the pose's skinning
+    ///                  matrices; every other mesh in its bind pose.
     void Draw(IScene* scene, const MeshRegistry* meshes, const MaterialRegistry* materials,
-              const TextureRegistry* textures, IRenderer* renderer);
+              const TextureRegistry* textures, IRenderer* renderer, const AnimationPoses* poses = nullptr);
 
 } // namespace RenderSystem

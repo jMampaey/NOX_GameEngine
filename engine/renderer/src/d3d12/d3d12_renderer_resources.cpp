@@ -71,7 +71,7 @@ ComPtr<ID3D12Resource> D3D12Renderer::UploadToGPU(const void* data, uint64_t byt
 // ── Meshes ─────────────────────────────────────────────────────────────────
 
 MeshHandle D3D12Renderer::UploadMesh(const Vertex* vertices, uint32_t vertexCount, const uint32_t* indices,
-                                     uint32_t indexCount) {
+                                     uint32_t indexCount, const NoxSkinVertex* skin) {
     if (!vertices || vertexCount == 0 || !indices || indexCount == 0) return INVALID_MESH;
 
     // Find a free slot
@@ -116,6 +116,21 @@ MeshHandle D3D12Renderer::UploadMesh(const Vertex* vertices, uint32_t vertexCoun
 
     mesh.indexCount = indexCount;
 
+    // ── Skin stream (Skeletal animation step 4): a second vertex buffer,
+    // read by the skinned pipelines. A static mesh has none
+    if (skin) {
+        const uint64_t skin_size = sizeof(NoxSkinVertex) * vertexCount;
+        mesh.skinBuffer = UploadToGPU(skin, skin_size, D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER);
+        if (!mesh.skinBuffer) {
+            printf("Renderer: skin stream upload failed\n");
+            mesh = {}; // releases the vertex and index buffers too
+            return INVALID_MESH;
+        }
+        mesh.skinVbv.BufferLocation = mesh.skinBuffer->GetGPUVirtualAddress();
+        mesh.skinVbv.SizeInBytes    = static_cast<UINT>(skin_size);
+        mesh.skinVbv.StrideInBytes  = sizeof(NoxSkinVertex);
+    }
+
     // Object-space bounds, for picking — computed here because this is the
     // one place every mesh's vertices pass through (loads and hot reloads)
     mesh.boundsMin = {vertices[0].position[0], vertices[0].position[1], vertices[0].position[2]};
@@ -132,7 +147,8 @@ MeshHandle D3D12Renderer::UploadMesh(const Vertex* vertices, uint32_t vertexCoun
 
     mesh.alive = true;
 
-    printf("Renderer: UploadMesh slot=%u verts=%u indices=%u\n", slot, vertexCount, indexCount);
+    printf("Renderer: UploadMesh slot=%u verts=%u indices=%u%s\n", slot, vertexCount, indexCount,
+           skin ? " skinned" : "");
     return slot;
 }
 

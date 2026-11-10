@@ -196,6 +196,7 @@ void PlayCycle(EngineHost& host, const ViewHandle view, bool* gameLoaded) {
     BuildScene(host.Scene());
     PlaySession session;
     session.SetPhysicsSettings({0.f, -9.8f, 0.f}, 60);
+    session.SetAnimation(&host.animation); // as nox_game.exe does
     CHECK(session.Begin(host.Scene(), host.Physics()) == 2);
 
     for (int frame = 0; frame < kFramesPerCycle; ++frame) {
@@ -209,7 +210,8 @@ void PlayCycle(EngineHost& host, const ViewHandle view, bool* gameLoaded) {
         renderer->BeginView(view);
         const mat4 identity = Math::Identity();
         renderer->SetCamera(identity, identity);
-        RenderSystem::Draw(host.Scene(), &host.meshes, &host.materials, &host.textures, renderer);
+        RenderSystem::Draw(host.Scene(), &host.meshes, &host.materials, &host.textures, renderer,
+                           &host.animation.Poses());
         renderer->EndView();
         renderer->PresentView(view);
         renderer->EndFrame();

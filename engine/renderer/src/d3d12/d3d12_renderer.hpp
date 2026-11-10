@@ -87,13 +87,13 @@ public:
     void CopyOffscreenSRVTo(void* outCpuHandle) const override;
 
     MeshHandle UploadMesh(const Vertex* vertices, uint32_t vertexCount, const uint32_t* indices,
-                          uint32_t indexCount) override;
+                          uint32_t indexCount, const NoxSkinVertex* skin = nullptr) override;
     void DestroyMesh(MeshHandle mesh) override;
     void DrawOutline(const MeshHandle* meshes, const mat4* worldMatrices, uint32_t count,
                      const OutlineStyle& style, const Material* materials = nullptr) override;
     bool GetMeshBounds(MeshHandle mesh, vec3* outMin, vec3* outMax) const override;
-    void DrawMesh(MeshHandle mesh, const mat4& worldMatrix, const Material& material = {},
-                  MeshRange range = {}, bool castShadows = true) override;
+    void DrawMesh(MeshHandle mesh, const mat4& worldMatrix, const Material& material = {}, MeshRange range = {},
+                  bool castShadows = true, const mat4* joints = nullptr, uint32_t jointCount = 0) override;
     void DrawDebugLines(const vec3* points, uint32_t pointCount, const vec3& color, bool depthTest) override;
     void DrawDebugText(const vec3& anchor, const char* text, const vec3& color, bool depthTest) override;
     void SetDebugTextScale(float scale) override;

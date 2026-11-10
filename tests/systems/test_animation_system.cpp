@@ -9,6 +9,7 @@
 #include "mesh_tangents.hpp"
 #include "model_cook.hpp"
 #include "play_session.hpp"
+#include "render_system.hpp"
 #include "scene_manager.hpp"
 #include "skeleton_debug.hpp"
 
@@ -18,9 +19,10 @@
 #include <string>
 #include <vector>
 
-// ── AnimationSystem and nox.Animator (Skeletal animation, step 3) ─────────
+// ── AnimationSystem and nox.Animator (Skeletal animation, steps 3 and 4) ───
 // A cooked two-joint rig (skinned quad, skeleton, a 1 s clip with a "Hit"
-// notify at 0.5 s), played through AnimationSystem and through PlaySession.
+// notify at 0.5 s), played through AnimationSystem and through PlaySession,
+// and drawn through RenderSystem.
 
 namespace fs = std::filesystem;
 
@@ -391,7 +393,7 @@ TEST_SUITE("AnimationSystem - Edit mode") {
 
 TEST_SUITE("SkeletonDebug") {
 
-    TEST_CASE("One bone per joint with a parent, in world space") {
+    TEST_CASE("One bone per joint with a parent, plus a stub for each leaf, in world space") {
         Rig rig("overlay");
         if (!rig.ready) return;
         rig.WarmPreview();
@@ -401,12 +403,13 @@ TEST_SUITE("SkeletonDebug") {
         std::vector<vec3>                joints;
         CHECK(SkeletonDebug::Collect(&rig.scene, rig.animation.Poses(), &rig.skeletons, &bones, &joints) == 1);
         REQUIRE(joints.size() == 2);
-        REQUIRE(bones.size() == 2); // Hip -> Spine, and the Spine's stub (it is a leaf)
+        REQUIRE(bones.size() == 2);                      // Hip -> Spine, and the Spine's stub (it is a leaf)
         CHECK(bones[0].from.x == doctest::Approx(2.f));
-        CHECK(bones[0].from.y == doctest::Approx(1.f));   // Hip
-        CHECK(bones[0].to.y == doctest::Approx(1.5f));    // Spine
-        CHECK(bones[1].from.y == doctest::Approx(1.5f));  // stub: from the Spine ...
-        CHECK(bones[1].to.y == doctest::Approx(2.f));     // ... on by the Hip -> Spine length
+        CHECK(bones[0].from.y == doctest::Approx(1.f));  // Hip
+        CHECK(bones[0].to.y == doctest::Approx(1.5f));   // Spine
+        CHECK(bones[1].from.y == doctest::Approx(1.5f)); // stub: from the Spine ...
+        CHECK(bones[1].to.y == doctest::Approx(2.f));    // ... on by its own offset from the Hip
+        CHECK(joints[1].x == doctest::Approx(2.f));
     }
 
     TEST_CASE("Nothing is collected without poses or a loaded skeleton") {
@@ -419,5 +422,56 @@ TEST_SUITE("SkeletonDebug") {
         rig.WarmPreview();
         rig.skeletons.Unload(rig.skelId);
         CHECK(SkeletonDebug::Collect(&rig.scene, rig.animation.Poses(), &rig.skeletons, &bones, nullptr) == 0);
+    }
+}
+
+TEST_SUITE("AnimationSystem - rendering") {
+
+    TEST_CASE("A skinned mesh uploads its skin stream") {
+        Rig rig("skin_upload");
+        if (!rig.ready) return;
+        CHECK(rig.renderer.skinnedUploads == 1);
+        REQUIRE(rig.renderer.lastSkin.size() == rig.renderer.lastVertexCount);
+        // The cook's weights add up to exactly 255 per vertex
+        for (const NoxSkinVertex& v : rig.renderer.lastSkin)
+            CHECK(v.weights[0] + v.weights[1] + v.weights[2] + v.weights[3] == 255);
+    }
+
+    TEST_CASE("RenderSystem draws an animated entity with its skinning matrices") {
+        Rig rig("skin_draw");
+        if (!rig.ready) return;
+        rig.Warm();
+        rig.animation.Update(&rig.scene, 0.5f);
+        const EntityPose* pose = rig.animation.Poses().Find(rig.entity);
+        REQUIRE(pose != nullptr);
+
+        RenderSystem::Draw(&rig.scene, &rig.meshes, nullptr, nullptr, &rig.renderer, &rig.animation.Poses());
+        REQUIRE_FALSE(rig.renderer.draws.empty());
+        for (const auto& draw : rig.renderer.draws) {
+            REQUIRE(draw.joints.size() == 2);
+            for (int r = 0; r < 4; ++r)
+                for (int c = 0; c < 4; ++c) CHECK(draw.joints[1].m[r][c] == pose->skinning[1].m[r][c]);
+        }
+    }
+
+    TEST_CASE("Without poses, or with a pose for another skeleton, the mesh draws in bind pose") {
+        Rig rig("skin_none");
+        if (!rig.ready) return;
+        rig.Warm();
+        rig.animation.Update(&rig.scene, 0.1f);
+
+        RenderSystem::Draw(&rig.scene, &rig.meshes, nullptr, nullptr, &rig.renderer);
+        REQUIRE_FALSE(rig.renderer.draws.empty());
+        CHECK(rig.renderer.draws[0].joints.empty());
+
+        AnimationPoses other; // a pose for a skeleton the mesh doesn't use
+        SkeletonAsset  stranger;
+        stranger.id = AssetID::Generate();
+        stranger.joints.resize(2);
+        other.Acquire(rig.entity, stranger);
+        rig.renderer.draws.clear();
+        RenderSystem::Draw(&rig.scene, &rig.meshes, nullptr, nullptr, &rig.renderer, &other);
+        REQUIRE_FALSE(rig.renderer.draws.empty());
+        CHECK(rig.renderer.draws[0].joints.empty());
     }
 }
