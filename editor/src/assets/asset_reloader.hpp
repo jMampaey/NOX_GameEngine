@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "animation_assets.hpp"
 #include "event_bus.hpp"
 #include "mesh_registry.hpp"
 #include "texture_registry.hpp"
@@ -20,6 +21,11 @@
 // Decision 7), so hot reload must work with no game loaded, or while game.dll
 // is being reloaded (Revision 2).
 //
+// Skeletons and animation clips (Skeletal animation, step 3) reload the same
+// way once SetAnimationRegistries gave their registries: re-importing a model
+// updates a playing animation without a restart. AnimationSystem looks the
+// data up every frame, so it picks the new version up by itself.
+//
 // Main thread only (events are delivered by AssetWatcher::FlushEvents).
 
 class AssetReloader {
@@ -35,6 +41,13 @@ public:
               MaterialRegistry* materials = nullptr);
     void Shutdown();
 
+    // Skeletal animation: the registries skeleton and clip events reload.
+    // Optional; either may be null
+    void SetAnimationRegistries(SkeletonRegistry* skeletons, AnimationClipRegistry* clips) {
+        m_skeletons = skeletons;
+        m_clips     = clips;
+    }
+
     // A material this returns true for is NOT reloaded when its file changes
     // (Phase 19, Step 5): it holds unsaved edits, and the reload would replace
     // them. The MaterialEditor warns about the outside change instead.
@@ -45,9 +58,11 @@ private:
     static void OnAdded(const void* data, void* user);
     void MarkStale(const AssetID& id, AssetType type) const;
 
-    EventBus*        m_bus      = nullptr;
-    MeshRegistry*    m_meshes   = nullptr;
-    TextureRegistry* m_textures = nullptr;
-    MaterialRegistry* m_materials = nullptr;
+    EventBus*              m_bus       = nullptr;
+    MeshRegistry*          m_meshes    = nullptr;
+    TextureRegistry*       m_textures  = nullptr;
+    MaterialRegistry*      m_materials = nullptr;
+    SkeletonRegistry*      m_skeletons = nullptr;
+    AnimationClipRegistry* m_clips     = nullptr;
     std::function<bool(const AssetID&)> m_materialHold;
 };

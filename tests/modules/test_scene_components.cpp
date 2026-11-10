@@ -2,6 +2,7 @@
 #include "scene_manager.hpp"
 #include "component_layout.hpp"
 #include "animator_component.hpp"
+#include "joint_attachment_component.hpp"
 
 #include <cstring>
 #include <initializer_list>
@@ -792,12 +793,31 @@ TEST_SUITE("Scene - native components") {
         CHECK_FALSE(scene.Has<AnimatorComponent>(e));
     }
 
+    TEST_CASE("nox.JointAttachment: a joint name and an offset, reachable through Get<T>") {
+        SceneManager scene;
+        scene.Init();
+        ComponentRegistry registry;
+        scene.RegisterComponents(registry);
+
+        const ComponentInfo* info = registry.Find("nox.JointAttachment");
+        REQUIRE(info != nullptr);
+        CHECK(info->id == ComponentID<JointAttachmentComponent>());
+        CHECK(info->size == sizeof(JointAttachmentDesc));
+        REQUIRE(info->fieldCount == 3);
+        CHECK(FindField(*info, "joint")->type == FieldType::FixedString);
+        CHECK((FindField(*info, "rotation")->flags & FieldFlags::Angle) != 0);
+
+        const EntityID e = scene.CreateEntity("Sword");
+        REQUIRE(scene.Add<JointAttachmentComponent>(e) != nullptr);
+        CHECK(scene.Get<JointAttachmentComponent>(e)->joint[0] == '\0');
+    }
+
     TEST_CASE("Every engine component is now registered, in table order") {
         SceneManager scene;
         scene.Init();
         ComponentRegistry registry;
-        // + nox.CharacterController, nox.ThirdPersonCamera (Phase 29), nox.Animator (Skeletal animation)
-        CHECK(scene.RegisterComponents(registry) == 12);
+        // + nox.CharacterController, nox.ThirdPersonCamera (Phase 29), nox.Animator, nox.JointAttachment (Skeletal animation)
+        CHECK(scene.RegisterComponents(registry) == 13);
 
         const EntityID e = scene.CreateEntity("Everything");
         const RigidBodyDesc body;
@@ -823,18 +843,19 @@ TEST_SUITE("Scene - native components") {
         // Each NOX_ENGINE_COMPONENT registers itself (components/*.hpp); the
         // order numbers, not file or link order, decide the sequence
         const std::span<const NativeComponent> natives = NativeComponents();
-        REQUIRE(natives.size() == 12);
+        REQUIRE(natives.size() == 13);
         for (size_t i = 1; i < natives.size(); ++i) CHECK(natives[i - 1].order < natives[i].order);
 
         CHECK(natives[0].id == HashComponentName("nox.Transform"));
         CHECK(natives[0].order == 10);
         CHECK(natives[4].id == HashComponentName("nox.CharacterController")); // order 45
         CHECK(natives[5].id == HashComponentName("nox.Animator"));            // order 47
-        CHECK(natives[7].id == HashComponentName("nox.ThirdPersonCamera"));   // order 55
-        CHECK(natives[8].id == HashComponentName("nox.DebugShowcase"));       // order 60
-        CHECK(natives[9].id == HashComponentName("nox.DirectionalLight"));    // order 70
-        CHECK(natives[10].id == HashComponentName("nox.PointLight"));         // order 71
-        CHECK(natives[11].id == HashComponentName("nox.Environment"));        // order 72
+        CHECK(natives[6].id == HashComponentName("nox.JointAttachment"));     // order 48
+        CHECK(natives[8].id == HashComponentName("nox.ThirdPersonCamera"));   // order 55
+        CHECK(natives[9].id == HashComponentName("nox.DebugShowcase"));       // order 60
+        CHECK(natives[10].id == HashComponentName("nox.DirectionalLight"));   // order 70
+        CHECK(natives[11].id == HashComponentName("nox.PointLight"));         // order 71
+        CHECK(natives[12].id == HashComponentName("nox.Environment"));        // order 72
 
         // Required = can't be removed; the others can
         SceneManager scene;

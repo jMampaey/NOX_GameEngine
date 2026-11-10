@@ -30,6 +30,10 @@
 /// - The playback state lives in the component's Transient fields, so
 ///   game.dll hot reload keeps it.
 ///
+/// After the poses, every nox.JointAttachment on a child of an animated
+/// entity gets its local transform from the joint it names (D8), in Update()
+/// and Preview() alike.
+///
 /// Poses live in Poses() (D4) until the entity loses its nox.Animator or
 /// skinned mesh, or Clear() is called.
 ///
@@ -69,6 +73,7 @@ public:
 
 private:
     void Run(IScene* scene, float deltaTime, bool preview);
+    void ApplyAttachments(IScene* scene);
     bool UpdateEntity(IScene* scene, EntityID entity, AnimatorComponent& animator, float deltaTime, bool preview);
     const SkeletonAsset*      Skeleton(const AssetID& id);
     const AnimationClipAsset* Clip(const AssetID& id);

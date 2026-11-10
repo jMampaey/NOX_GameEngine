@@ -5,6 +5,7 @@
 #include "animation_events.hpp"
 #include "animation_system.hpp"
 #include "animator_component.hpp"
+#include "joint_attachment_component.hpp"
 #include "mesh_registry.hpp"
 #include "mesh_tangents.hpp"
 #include "model_cook.hpp"
@@ -473,5 +474,63 @@ TEST_SUITE("AnimationSystem - rendering") {
         RenderSystem::Draw(&rig.scene, &rig.meshes, nullptr, nullptr, &rig.renderer, &other);
         REQUIRE_FALSE(rig.renderer.draws.empty());
         CHECK(rig.renderer.draws[0].joints.empty());
+    }
+}
+
+TEST_SUITE("AnimationSystem - joint attachments") {
+
+    // A child of the rig with a nox.JointAttachment on the named joint
+    EntityID AttachTo(Rig& rig, const char* joint, const vec3& offset = {}) {
+        const EntityID child = rig.scene.CreateEntity("Sword");
+        rig.scene.SetParent(child, rig.entity);
+        JointAttachmentComponent* attachment = rig.scene.Add<JointAttachmentComponent>(child);
+        REQUIRE(attachment != nullptr);
+        std::memcpy(attachment->joint, joint, std::strlen(joint) + 1); // short names only
+        attachment->position = offset;
+        return child;
+    }
+
+    TEST_CASE("An attached child sits on its joint, offset in the joint's space") {
+        Rig rig("attach");
+        if (!rig.ready) return;
+        const EntityID sword = AttachTo(rig, "Spine", {0.f, 0.25f, 0.f});
+        rig.WarmPreview();
+
+        vec3 position, rotation, scale;
+        rig.scene.GetLocalTransform(sword, &position, &rotation, &scale);
+        CHECK(position.x == doctest::Approx(0.f));
+        CHECK(position.y == doctest::Approx(1.75f)); // Spine at 1.5, plus the offset
+        CHECK(scale.y == doctest::Approx(1.f));
+    }
+
+    TEST_CASE("The attached child turns with its joint while playing") {
+        Rig rig("attach_play");
+        if (!rig.ready) return;
+        const EntityID sword = AttachTo(rig, "Spine");
+        rig.Warm();
+        rig.animation.Update(&rig.scene, 0.5f); // halfway: the spine has turned 45 degrees about Y
+
+        vec3 position, rotation, scale;
+        rig.scene.GetLocalTransform(sword, &position, &rotation, &scale);
+        CHECK(position.y == doctest::Approx(1.5f));
+        CHECK(rotation.y == doctest::Approx(45.f).epsilon(0.02));
+    }
+
+    TEST_CASE("An unknown joint, or a parent without a pose, leaves the child alone") {
+        Rig rig("attach_none");
+        if (!rig.ready) return;
+        const EntityID lost = AttachTo(rig, "Tail");
+        rig.scene.SetLocalPosition(lost, {7.f, 0.f, 0.f});
+
+        const EntityID orphan = rig.scene.CreateEntity("Orphan"); // a root: no parent pose
+        std::memcpy(rig.scene.Add<JointAttachmentComponent>(orphan)->joint, "Spine", 6);
+        rig.scene.SetLocalPosition(orphan, {3.f, 0.f, 0.f});
+
+        rig.WarmPreview();
+        vec3 position;
+        rig.scene.GetLocalTransform(lost, &position, nullptr, nullptr);
+        CHECK(position.x == 7.f);
+        rig.scene.GetLocalTransform(orphan, &position, nullptr, nullptr);
+        CHECK(position.x == 3.f);
     }
 }

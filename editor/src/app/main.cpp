@@ -253,6 +253,8 @@ struct EditorApp {
         assetReloader.Init(&host.eventBus, &host.meshes, &host.textures, &host.materials);
         // A material with unsaved edits is kept as it is when its file changes
         assetReloader.SetMaterialHold([this](const AssetID& id) { return ui.materialEditor.IsDirty(id); });
+        // Re-imported skeletons and clips update a playing animation (Skeletal animation)
+        assetReloader.SetAnimationRegistries(&host.skeletons, &host.clips);
 
         // The scene belongs to the editor (Phase 14, Decision 7): loaded from a
         // file, drawn by RenderSystem, independent of game.dll

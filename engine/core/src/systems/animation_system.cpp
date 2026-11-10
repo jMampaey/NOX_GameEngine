@@ -2,6 +2,10 @@
 #include "animation_events.hpp"
 #include "animation_pose.hpp"
 #include "animator_component.hpp"
+#include "joint_attachment_component.hpp"
+#include "math.hpp"
+
+#include <cstring>
 
 #include <algorithm>
 
@@ -67,6 +71,50 @@ void AnimationSystem::Run(IScene* scene, const float deltaTime, const bool previ
         if (!std::binary_search(m_animated.begin(), m_animated.end(), entity)) m_stale.push_back(entity);
     });
     for (const EntityID entity : m_stale) m_poses.Remove(entity);
+
+    if (scene) ApplyAttachments(scene);
+}
+
+void AnimationSystem::ApplyAttachments(IScene* scene) {
+    if (!m_skeletons || m_poses.Count() == 0) return;
+
+    const ComponentTypeID type  = ComponentID<JointAttachmentComponent>();
+    const uint32_t        count = scene->GetEntitiesWith(type, nullptr, 0);
+    if (count == 0) return;
+    m_entities.resize(count);
+    const uint32_t found = scene->GetEntitiesWith(type, m_entities.data(), count);
+
+    for (uint32_t i = 0; i < found; ++i) {
+        const EntityID                  entity     = m_entities[i];
+        const JointAttachmentComponent* attachment = scene->Get<JointAttachmentComponent>(entity);
+        if (!attachment || attachment->joint[0] == '\0') continue;
+
+        // The parent's pose and skeleton; none: the entity is left alone
+        const EntityPose* pose = m_poses.Find(scene->GetParent(entity));
+        if (!pose) continue;
+        const SkeletonAsset* skeleton = m_skeletons->Get(pose->skeleton);
+        if (!skeleton || skeleton->joints.size() != pose->model.size()) continue;
+
+        size_t joint = skeleton->joints.size();
+        for (size_t j = 0; j < skeleton->joints.size(); ++j) {
+            if (std::strncmp(skeleton->joints[j].name, attachment->joint, sizeof(attachment->joint)) == 0) {
+                joint = j;
+                break;
+            }
+        }
+        if (joint == skeleton->joints.size()) continue; // no such joint
+
+        // The joint's model space is the parent entity's local space, so it is
+        // the child's local transform; the offset goes first (row vectors)
+        const mat4 offset = Math::TRS(attachment->position, attachment->rotation, {1.f, 1.f, 1.f});
+        const mat4 local  = Math::MatMul(offset, pose->model[joint]);
+
+        vec3 position, rotation, scale;
+        Math::DecomposeTRS(local, &position, &rotation, &scale);
+        scene->SetLocalPosition(entity, position);
+        scene->SetLocalRotation(entity, rotation);
+        scene->SetLocalScale(entity, scale);
+    }
 }
 
 bool AnimationSystem::UpdateEntity(IScene* scene, const EntityID entity, AnimatorComponent& animator,

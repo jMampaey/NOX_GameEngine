@@ -47,9 +47,11 @@ void AssetReloader::MarkStale(const AssetID& id, const AssetType type) const {
             // Nothing is loaded for the model itself; its meshes have their own events
             break;
         case AssetType::Skeleton:
+            // A failed reload keeps the previous version (CpuAssetRegistry)
+            if (m_skeletons) m_skeletons->MarkStale(id);
+            break;
         case AssetType::AnimationClip:
-            // Nothing loads them yet: their registries come with the animation
-            // runtime (Skeletal animation, step 3), and reload with them
+            if (m_clips) m_clips->MarkStale(id);
             break;
     }
 }

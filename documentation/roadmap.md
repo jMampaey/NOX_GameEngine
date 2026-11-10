@@ -31,7 +31,7 @@ a character that animates, a sky, and one attack that hits. glTF import, the dep
 
 | | What | Needs first |
 |---|---|---|
-| 1 | [Skeletal animation](#skeletal-animation) (release scope only) — **in progress: step 1 of 7 done** | — |
+| 1 | [Skeletal animation](#skeletal-animation) (release scope only) — **in progress: steps 1–4 done, 5–7 to go** | — |
 | 2 | [HDR environment maps and sky](#hdr-environment-maps-and-sky) | — |
 | 3 | [Physics triggers and a first attack](#physics-triggers-and-a-first-attack) | Skeletal animation (notifies, sockets) |
 | 4 | [Stats overlay in nox_game.exe](#stats-overlay-in-nox_gameexe) | — |
@@ -58,6 +58,7 @@ Pick these up between larger items, or fold them into the item noted.
 - [ ] Ray-vs-triangle or GPU ID-buffer picking for overlapping / hollow meshes — useful once levels get dense; an ID buffer would also replace the billboards' screen-rect test ([Billboards and gizmos](engine_design.md#billboards-and-gizmos)) and let clicks go through an alpha-masked material's holes.
 - [ ] Per-object selection outlines: with several entities selected, outline each one where it overlaps another selected entity (an ID per object in the outline mask instead of one shared bit). Today the selection is outlined as one shape ([Selection outline](engine_design.md#selection-outline)).
 - [ ] Alpha-masked detail that thins out with distance (chain-link fences, foliage): alpha-to-coverage, or mips that preserve alpha coverage in the cooker.
+- [ ] Skinned selection outline: `DrawOutline` takes no joints, so an animated mesh is outlined in its bind pose. Joints per outlined mesh (or the scene pass's queued items) fix it.
 - *Known limit, no action:* gizmo on a child of a rotated, non-uniformly scaled parent loses shear. `PhysicsModule::Shutdown` global state (revisit only for a "restart simulation" feature).
 
 ---
@@ -76,23 +77,23 @@ Pick these up between larger items, or fold them into the item noted.
 | 2 | Skin data | `.noxmesh` v6: an optional **second vertex stream**, 4 joint indices (uint8) + 4 weights (unorm8), 8 bytes per vertex; the 52-byte `Vertex` and static meshes unchanged. 4 influences, 256 joints per skeleton. |
 | 3 | Clips | Resampled at import to **~30 Hz**: every joint's T / R / S per frame (step and cubic curves baked). Sampling: two frames, lerp / nlerp (shortest path), no key search. *(Refined in step 1: frames are evenly spaced over the clip's exact length, so a clip that isn't a whole number of frames gets slightly closer frames instead of a short last one.)* |
 | 4 | Poses | A host-owned, non-reflected `AnimationPoses` store (entity → final joint matrices). Components stay small plain data. |
-| 5 | Components | `nox.Animator`: `clip` (AssetID), `speed`, `loop`, `crossfade` (s); writing a new `clip` starts a crossfade; time and previous clip are `Transient`. Name in `types.hpp` (`AnimatorComponent`) for `game.dll`. No `nox.SkinnedMesh`: skinning comes from the mesh. |
+| 5 | Components | `nox.Animator`: `clip` (AssetID), `speed`, `loop`, `crossfade` (s); writing a new `clip` starts a crossfade; time and previous clip are `Transient`. *(Step 3: the struct is in `animator_component.hpp`, not `types.hpp`, as `AnimatorComponent`.)* No `nox.SkinnedMesh`: skinning comes from the mesh. |
 | 6 | Update order | `PlaySession::Tick`: physics steps → game `Update` → **animation update** → follow cameras → render. Edit mode shows the clip's time 0. |
 | 7 | Notifies | Authored per clip in the model's `.meta` (`clips: { "<name>": { notifies: [{ time, name }] } }`), edited in *Import Settings…*. Delivered as `EVENT_ANIMATION_NOTIFY` (entity, name hash, clip) during the animation update; never skipped or doubled across loops or a large `dt`. |
 | 8 | Sockets | `nox.JointAttachment` on a **child** of the skinned entity: `joint` (name) + offset; after the animation update it sets the child's local transform from the joint's model-space pose. |
-| 9 | GPU skinning | A `NOX_SKINNED` variant of `VSMain` reading per-draw joint matrices from a root SRV (`t7`, in the upload ring), in every mesh pass: shading, depth prepass, shadow pass, outline. Compute pre-skinning is the upgrade path. |
+| 9 | GPU skinning | A `NOX_SKINNED` variant of `VSMain` reading per-draw joint matrices from a root SRV (`t7`, in the upload ring), in every mesh pass: shading, depth prepass, shadow pass, outline. Compute pre-skinning is the upgrade path. *(Step 4: the outline stays static for now, see Small open items.)* |
 | 10 | Renderer API | `DrawMesh` gains optional `const mat4* joints, uint32_t jointCount`; `RenderSystem` passes the pose from `AnimationPoses`. A separate `DrawSkinnedMesh` rejected. |
-| 11 | Bounds | Each clip stores the union of its skinned vertex bounds over all frames (computed at import); culling and shadow casting use bind bounds ∪ the current clip's. |
-| 12 | Editor | `nox.Animator` in the Inspector (reflection), **Show > Skeleton** overlay, notifies in *Import Settings…*. Scrub and Content Browser preview after the release. |
-| 13 | Test assets | A **Quaternius** character (CC0, idle / run / attack) for the game; Khronos `RiggedSimple` and `CesiumMan` for import tests. Mixamo rejected (redistribution). |
+| 11 | Bounds | Each clip stores the union of its skinned vertex bounds over all frames (computed at import); culling and shadow casting use bind bounds ∪ the current clip's. *(Step 4: the renderer culls a skinned draw with the bind box moved by every joint of the current pose, `SkinnedBounds`: exact for any weights and needs no clip data. The clip bounds stay in `.noxanim` for later use.)* |
+| 12 | Editor | `nox.Animator` in the Inspector (reflection), **Debug > Skeletons** overlay, notifies in *Import Settings…*. Scrub and Content Browser preview after the release. |
+| 13 | Test assets | A **Quaternius** character (CC0, idle / run / attack) for the game; Khronos `RiggedSimple` and `CesiumMan` for import tests. Mixamo rejected (redistribution). A generated `rigged_tentacle.gltf` (3 bones, *Wave* and *Twist*) for quick checks. |
 
 ### Steps
 
 1. ✅ **Import and formats** (done 2026-11-10): glTF skins and animations → Skeleton and Clip sub-assets, `.noxmesh` v6 skin stream, `.noxskel` / `.noxanim`, registries, model `.meta` additions.
-2. **Animation runtime (CPU):** sampling, crossfade, local → model → skinning matrices, notifies across loops, clip bounds. Split as **2a** sampling and pose matrices, **2b** playback (crossfade, notifies, `AnimationPoses`).
-3. **Components and Play:** `nox.Animator`, `nox.JointAttachment`, `AnimationPoses`, the update order, `EVENT_ANIMATION_NOTIFY`, hot reload keeping animation state.
-4. **Renderer:** second vertex stream, `t7` joint buffer, `NOX_SKINNED` pipelines for every mesh pass, `DrawMesh` joints, skinned bounds.
-5. **Editor:** skeleton overlay, notifies in *Import Settings…*, Animator in the Inspector.
+2. ✅ **Animation runtime (CPU)** (done 2026-11-10): **2a** sampling and pose matrices (`AnimationPose`), **2b** playback (`AnimationPlayback`: crossfade, notifies across loops, `AnimationPoses`).
+3. ✅ **Components and Play** (done 2026-11-10): `nox.Animator`, `AnimationSystem` (run by `PlaySession` after the game update, `Preview` in Edit mode), `EVENT_ANIMATION_NOTIFY`, `nox.JointAttachment`, skeleton and clip hot reload (`AssetReloader`), animation state in `Transient` fields (kept across a `game.dll` reload).
+4. ✅ **Renderer** (done 2026-11-10): **4a** skin stream upload, `DrawMesh` joints, `RenderSystem` passing the poses; **4b** `NOX_SKINNED` vertex shader, `t7` joints in the upload ring, skinned twins of the shading, prepass and shadow pipelines, skinned bounds.
+5. **Editor:** ✅ skeleton overlay (*Debug > Skeletons*), ✅ Animator in the Inspector; notifies in *Import Settings…* (written to the `.meta`, cooked into the `.noxanim`).
 6. **Game:** the Quaternius character: idle / run crossfade from its speed, an attack with a `Hit` notify, a sword in a hand socket.
 7. **Validation and docs:** an animation validation scene in the editor and a packaged `nox_game.exe`; merge the decisions into `engine_design.md`.
 
@@ -107,14 +108,23 @@ What step 1 built, beyond the decisions above:
 - **Skin through MikkTSpace:** `MeshTangents::Generate` can report each output vertex's input vertex (and then never welds across inputs), so weights survive the tangent split.
 - **Asset types:** `AssetType::Skeleton` (`"skeleton"`) and `AssetType::AnimationClip` (`"animation"`), sub-assets only (never a `.meta` of their own). A clip is imported only if it animates an imported skeleton's joints; a skin with more than 256 joints is skipped and its meshes cook static. `kModelImportVersion` 2 re-imports every model once, keeping UUIDs.
 - **Runtime:** `MeshRegistry::GetSkeleton`, and `SkeletonRegistry` / `AnimationClipRegistry` (CPU data on top of `ResourceRegistry`: request, retry, hot reload).
-- **Not yet:** the skin stream isn't uploaded until step 4 (skinned meshes draw in bind pose until then); notifies aren't read from the `.meta` yet (clips are written without any) until step 5's *Import Settings…*.
+
+### Steps 2–4 notes (for `engine_design.md`)
+
+- **Conventions:** row vectors (`p' = p * M`): `model = local * parentModel`, `skinning = inverseBind * model`; quaternions are `vec4` (x, y, z, w).
+- **Playback (`AnimationPlayback`):** `Play` starts a crossfade (same clip: only `loop` changes); `Advance` moves time by `dt * speed` and collects notifies in half-open ranges `[previous, new)`: a time-0 notify fires on the first update that moves time, a non-looping clip fires its end inclusively, a looping clip's notify at exactly the duration fires as the next pass's time 0; at most 4 passes per update; only the clip fading in fires. `BuildPose` blends the fading-out clip under the fading-in one; a clip that isn't loaded or doesn't fit the skeleton counts as none (rest pose).
+- **`AnimationSystem`** (`engine.systems.objects`, owned by `EngineHost` with the two registries): every `nox.Animator` on an entity whose own `nox.Mesh` is skinned. Skeletons and clips are requested once each (a failed load isn't retried every frame; a hot reload retries it). The playback state lives in the component's `Transient` fields, written back before any notify is published (a handler may remove the component). Poses go when the Animator, the skinned mesh or the entity goes. `Preview` builds the authored clip at time 0 without touching the component or firing anything; the editor runs it while no session is active.
+- **`EVENT_ANIMATION_NOTIFY`** is `EVENT_ID(1)`, the first engine-core event; payload `AnimationNotifyEvent` (entity, name hash, clip, time).
+- **`nox.JointAttachment`:** after the poses (`Update` and `Preview`), a child's local transform = `offset * jointModel`, decomposed with `Math::DecomposeTRS`. No pose or no such joint: the child is left alone.
+- **Skeleton overlay (`SkeletonDebug`):** a line from each joint to its parent, a marker per joint, and a stub for each leaf joint (its offset from its parent through its own matrix, so it turns with the joint). Queued on `IDebugDraw`, so it shows only with debug drawing and Custom Shapes on.
+- **GPU skinning:** `IRenderer::UploadMesh` takes an optional skin stream (vertex buffer 1); `DrawMesh` copies up to `MAX_SKIN_JOINTS` (256) matrices into the upload ring per draw (`t7`, root slot 10, vertex-only). Every mesh pipeline but the outline masks has a skinned twin built from the same state with the `NOX_SKINNED` `VSMain` (one build, so the prepass and EQUAL shading still match exactly); a twin that fails to build falls back to the static pipeline (bind pose), logged at Init. A draw goes skinned only when it has joints, its mesh has a skin stream and the twin exists.
 
 ### Tests
 
 - Import: skeleton hierarchy and inverse bind matrices, skin stream (weights normalised, indices in range), clip resampling (step / linear / cubic), sub-asset keys and UUIDs stable on re-import, `.noxmesh` v5 still loads. ✅
-- Runtime: sampling at frame boundaries and between, nlerp shortest path, crossfade weights, loop wrap, notifies exactly once per pass (loop, large `dt`, speed 0, negative speed refused), skinning matrices = identity in bind pose, clip bounds contain every frame.
-- Play: update order, events delivered, sockets follow joints, hot reload keeps time and clip.
-- Renderer: `DrawMesh` with joints records them (`RecordingRenderer`), joint count limits, skinned items in the shadow queue.
+- Runtime: sampling at frame boundaries and between, nlerp shortest path, crossfade weights, loop wrap, notifies exactly once per pass (loop, large `dt`, speed 0, negative speed refused), skinning matrices = identity in bind pose, clip bounds contain every frame. ✅
+- Play: update order, events delivered, sockets follow joints, hot reload of skeletons and clips. ✅ Animation state across a `game.dll` reload is covered by the existing `Transient` snapshot tests.
+- Renderer: `DrawMesh` with joints records them (`RecordingRenderer`), the skin stream reaches the upload, skinned bounds. ✅
 
 **Done when (v0.1.0):** the [character](engine_design.md#character-controller-noxcharactercontroller) is a skinned glTF model that crossfades between idle and run, plays an attack clip whose hit frame fires an event in `game.dll`, a sword entity follows the hand joint, and the character casts its animated shadow.
 
@@ -253,3 +263,4 @@ Not scheduled yet; ideas that would help the engine and the hack-and-slash game.
 | Viewport box select, multi-entity Inspector editing, pivot toggle (centre / primary) | Rounds off [Selection](engine_design.md#selection) | Any time |
 | Extract embedded textures from a model | Edit a `.glb`'s textures in an image editor | When someone needs it |
 | More than 4 joint influences (`JOINTS_1` / `WEIGHTS_1`) | Keep the 4 largest of 8 instead of only the first set | If an imported character needs it |
+| Compute pre-skinning | Skin once per frame instead of in every pass (shadows × cascades, prepass, shading) | If many skinned characters show in the GPU timings |
