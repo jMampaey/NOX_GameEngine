@@ -3734,23 +3734,67 @@
       }
     },
     {
-      "name": "PlayerMesh",
-      "uuid": "1f1dd6bc-8a8c-427c-a318-9281c2b774d1",
+      "name": "body",
+      "uuid": "e80cf408-3ef5-464b-b1a5-19b34262d265",
       "parent": 157,
       "order": 0,
       "components": {
         "nox.Transform": {
-          "position": [0.0, 0.9, 0.0],
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.Mesh": {
+          "mesh": "0afad368-9210-43d7-8dd2-431c0c2c2e69",
+          "castShadows": true
+        },
+        "nox.Animator": {
+          "clip": "e12082ca-392b-472a-82e7-b2846454ceb0",
+          "speed": 1.0,
+          "loop": true,
+          "crossfade": 0.2
+        },
+        "game.PlayerAnimation": {
+          "idle": "e12082ca-392b-472a-82e7-b2846454ceb0",
+          "run": "a5ee205b-91b3-4ddd-b407-0611c22cf388",
+          "attack": "2c7b991e-01d8-47bb-b8bf-a8df06ee0d3f",
+          "runThreshold": 0.5,
+          "attackMoveScale": 0.3
+        }
+      }
+    },
+    {
+      "name": "sword",
+      "uuid": "87a675bc-0706-40dc-922f-33502ed82ae9",
+      "parent": 158,
+      "order": 0,
+      "components": {
+        "nox.Transform": {
+          "position": [-0.25844413, 0.9402232, 0.44203436],
+          "rotation": [-7.9999995, -0.0, -3.9999993],
+          "scale": [1.0, 1.0, 0.99999994]
+        },
+        "nox.JointAttachment": {
+          "joint": "Hand_R",
+          "position": [0.0, -0.08, 0.4],
+          "rotation": [0.0, 0.0, 0.0]
+        }
+      }
+    },
+    {
+      "name": "blade",
+      "uuid": "e6b30330-b925-41b0-91d7-fe886893f917",
+      "parent": 159,
+      "order": 0,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.0, 0.0],
           "rotation": [0.0, 0.0, 0.0],
-          "scale": [0.7, 1.8, 0.7]
+          "scale": [0.04, 0.04, 0.8]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
           "castShadows": true
-        },
-        "nox.Material": {
-          "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
-          "tintOverride": "FFFFFFFF"
         }
       }
     },

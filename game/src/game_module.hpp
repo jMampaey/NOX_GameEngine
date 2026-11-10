@@ -3,6 +3,8 @@
 #include "i_game_module.hpp"
 #include "movement_lab.hpp"
 
+#include <cstdint>
+
 // Gameplay state that survives a game.dll hot reload (SaveState / LoadState).
 // Only real game state lives here. The scene — entities, transforms, meshes,
 // materials, rigidbodies, character controllers — belongs to the editor since
@@ -24,7 +26,11 @@ struct GameState {
 // GameModule only says what the player wants — moveVelocity from Move (walk,
 // or run while Run is held) and jumpSpeed from Jump; the engine moves the
 // capsule in the fixed step, with gravity, collisions, steps and slopes.
-// Movement is along the world axes until the follow camera (Step 5).
+//
+// Skeletal animation, step 6: the first entity with a game.PlayerAnimation
+// (and a nox.Animator) is the player's body. It plays idle / run from the
+// controller's speed and the attack clip on Attack (player_animation.hpp).
+// The attack's "Hit" notify arrives as EVENT_ANIMATION_NOTIFY (OnNotify).
 class GameModule : public IGameModule {
 public:
     bool Init(const GameContext& context) override;
@@ -37,10 +43,19 @@ private:
     void UpdatePlayer();
     [[nodiscard]] float CameraYaw() const; // first nox.ThirdPersonCamera (Phase 29, Step 5)
 
+    // The player's animation for this frame; returns the movement scale
+    float AnimatePlayer(float horizontalSpeed, bool attackPressed);
+
+    // EVENT_ANIMATION_NOTIFY. Subscribed in Init, unsubscribed in Shutdown:
+    // the callback lives in game.dll, which a hot reload unloads.
+    static void OnNotify(const void* data, void* user);
+
     GameState   m_state;
     GameContext m_ctx;
     bool        m_warnedNoPlayer     = false;
     bool        m_warnedNoController = false;
+    bool        m_warnedNoAnimator   = false;
+    uint32_t    m_hits               = 0; // "Hit" notifies this session (log only)
 
     // Live movement measurements drawn with debug draw (character test level).
     // Not part of GameState: a hot reload simply starts measuring again.

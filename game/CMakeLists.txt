@@ -5,6 +5,7 @@ add_library(game SHARED)
 target_sources(game PRIVATE
         src/game_module.cpp
         src/movement_lab.cpp     # character test level: live movement measurements (debug draw)
+        src/player_animator.cpp  # idle / run / attack choice for game.PlayerAnimation (Skeletal animation, step 6)
 )
 
 # ── Components: one header each, nothing else to register ─────────────────
@@ -43,6 +44,7 @@ source_group("Generated" FILES "${NOX_GAME_COMPONENTS_CPP}")
 
 target_include_directories(game PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/src"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/components" # includes by file name
 )
 
 target_link_libraries(game

@@ -1,7 +1,10 @@
 ﻿#include "game_module.hpp"
+#include "animation_events.hpp"
 #include "math.hpp"
 #include "log.hpp"
 #include "component_registry.hpp"
+#include "nox_anim.hpp" // NoxNotifyHash
+#include "player_animator.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -20,6 +23,9 @@ constexpr ActionId kRun    = InputAction("Run");
 constexpr ActionId kJump   = InputAction("Jump");
 constexpr ActionId kAttack = InputAction("Attack");
 
+// Animation notifies (Skeletal animation, step 6)
+constexpr uint32_t kHit = NoxNotifyHash("Hit");
+
 } // namespace
 
 bool GameModule::Init(const GameContext& context) {
@@ -32,15 +38,19 @@ bool GameModule::Init(const GameContext& context) {
         Log::Info("Game: registered {} component(s){}", result.registered,
                   result.failed > 0 ? " - some failed, see errors above" : "");
     }
+    if (m_ctx.eventBus) m_ctx.eventBus->Subscribe(EVENT_ANIMATION_NOTIFY, &GameModule::OnNotify, this);
 
     m_warnedNoPlayer     = false;
     m_warnedNoController = false;
+    m_warnedNoAnimator   = false;
     printf("Game: Init (level %d, score %d)\n", m_state.levelIndex, m_state.score);
     return true;
 }
 
 void GameModule::Shutdown() {
-    // Nothing to tear down: the scene and its assets belong to the editor
+    // The scene and its assets belong to the editor; only the event callback
+    // points into this DLL, so it must go before the DLL is unloaded
+    if (m_ctx.eventBus) m_ctx.eventBus->Unsubscribe(EVENT_ANIMATION_NOTIFY, &GameModule::OnNotify);
     printf("Game: Shutdown\n");
 }
 
@@ -76,10 +86,15 @@ void GameModule::UpdatePlayer() {
     }
     m_warnedNoController = false;
 
+    // Animation first: an attack slows the movement requested below
+    const float horizontal =
+        sqrtf(controller->velocity.x * controller->velocity.x + controller->velocity.z * controller->velocity.z);
+    const float moveScale = AnimatePlayer(horizontal, m_ctx.input->Pressed(kAttack));
+
     // Move: +x right, +y forward — relative to the follow camera (Step 5), so
     // "forward" is always into the screen. Without one: world -Z, like Step 4.
     const vec2  move  = m_ctx.input->Axis2D(kMove);
-    const float speed = m_ctx.input->Held(kRun) ? kRunSpeed : kWalkSpeed;
+    const float speed = (m_ctx.input->Held(kRun) ? kRunSpeed : kWalkSpeed) * moveScale;
 
     const float yaw     = CameraYaw() * Math::TO_RAD;
     const vec3  forward = {-sinf(yaw), 0.f, -cosf(yaw)}; // flat: pitch doesn't slow you down
@@ -98,8 +113,42 @@ void GameModule::UpdatePlayer() {
 
     // Jump: the engine only takes off if the character is on the ground
     if (m_ctx.input->Pressed(kJump)) controller->jumpSpeed = kJumpSpeed;
+}
 
-    if (m_ctx.input->Pressed(kAttack)) Log::Info("Game: Attack");
+// ── Player animation (Skeletal animation, step 6) ──────────────────────────
+// The body is the first entity with a game.PlayerAnimation; it needs a
+// nox.Animator too. Without one the player still moves, unanimated.
+
+float GameModule::AnimatePlayer(const float horizontalSpeed, const bool attackPressed) {
+    EntityID body = INVALID_ENTITY;
+    if (m_ctx.scene->GetEntitiesWith(ComponentID<PlayerAnimation>(), &body, 1) == 0) {
+        if (attackPressed) Log::Info("Game: Attack (no game.PlayerAnimation in the scene to play it)");
+        return 1.f;
+    }
+    PlayerAnimation*   anim     = m_ctx.scene->Get<PlayerAnimation>(body);
+    AnimatorComponent* animator = m_ctx.scene->Get<AnimatorComponent>(body);
+    if (!anim || !animator) {
+        if (!m_warnedNoAnimator)
+            Log::Warning("Game: the entity with game.PlayerAnimation has no nox.Animator - add one to animate it");
+        m_warnedNoAnimator = true;
+        return 1.f;
+    }
+    m_warnedNoAnimator = false;
+
+    PlayerAnimationInput input;
+    input.horizontalSpeed = horizontalSpeed;
+    input.attackPressed   = attackPressed;
+    return UpdatePlayerAnimation(*anim, *animator, input);
+}
+
+void GameModule::OnNotify(const void* data, void* user) {
+    const auto& event = *static_cast<const AnimationNotifyEvent*>(data);
+    auto&       game  = *static_cast<GameModule*>(user);
+    if (event.nameHash == kHit) {
+        // Hit detection comes with "Physics triggers and a first attack"
+        ++game.m_hits;
+        Log::Info("Game: Hit #{} ({:.2f} s into the attack)", game.m_hits, event.time);
+    }
 }
 
 // Yaw of the first follow camera in the scene, in degrees; 0 (looking down
