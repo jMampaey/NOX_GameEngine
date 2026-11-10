@@ -10,6 +10,8 @@
 # exactly one TU per binary, and every binary that needs them gets them
 # through this library.
 add_library(engine.cooker.objects OBJECT
+        src/anim_cook.cpp    # Skeletal animation, step 1: skeletons and clips to .noxskel / .noxanim
+        src/anim_cook.hpp
         src/asset_meta.cpp
         src/asset_scanner.cpp
         src/asset_scanner.hpp
