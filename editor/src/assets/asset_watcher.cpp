@@ -328,10 +328,16 @@ void AssetWatcher::RequestUseEmbeddedMaterial(std::string modelRelative, std::st
 }
 
 void AssetWatcher::RequestModelSettings(std::string modelRelative, const ModelImportSettings settings) {
+    RequestModelSettings(std::move(modelRelative), settings, {});
+}
+
+void AssetWatcher::RequestModelSettings(std::string modelRelative, const ModelImportSettings settings,
+                                        std::vector<ClipSettings> clips) {
     std::lock_guard lock(m_requestsLock);
     FileRequest     request{AssetFileOp::ImportSettings, {}, std::move(modelRelative)};
     request.forModel      = true;
     request.modelSettings = settings;
+    request.clips         = std::move(clips);
     m_fileRequests.push_back(std::move(request));
 }
 
@@ -488,12 +494,23 @@ bool AssetWatcher::WriteImportSettings(const FileRequest& request, std::string* 
         if (sub || !IsModel(file)) return refuse("not a model file");
         if (!std::isfinite(request.modelSettings.scale) || request.modelSettings.scale <= 0.f)
             return refuse("the scale must be greater than 0");
+        for (const ClipSettings& clip : request.clips) {
+            if (clip.key.empty()) return refuse("a clip without a key");
+            for (const ClipNotify& notify : clip.notifies) {
+                std::string why;
+                if (!IsValidClipNotify(notify, &why)) return refuse("a notify of '" + clip.key + "': " + why);
+            }
+        }
         ModelMetaData data;
         if (ReadModelMeta(metaPath.c_str(), &data) != SubAssetReadResult::Ok) return refuse("its .meta can't be read");
         // A different importMaterials changes the sub-asset list: have the
         // next scan re-import it (kModelImportVersion, model_meta.hpp)
         if (data.settings.importMaterials != request.modelSettings.importMaterials) data.importVersion = 0;
         data.settings = request.modelSettings;
+        for (const ClipSettings& clip : request.clips) {
+            std::erase_if(data.clips, [&](const ClipSettings& known) { return known.key == clip.key; });
+            if (!clip.notifies.empty()) data.clips.push_back(clip);
+        }
         if (!WriteModelMeta(metaPath.c_str(), data)) return refuse("could not write its .meta");
         return true;
     }

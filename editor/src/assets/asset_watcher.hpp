@@ -5,7 +5,7 @@
 #include "cooker.hpp" // MaterialSource
 #include "event_bus.hpp"
 #include "event_payload.hpp"
-#include "model_meta.hpp" // ModelImportSettings
+#include "model_meta.hpp" // ModelImportSettings, ClipSettings
 
 #include <atomic>
 #include <condition_variable>
@@ -175,6 +175,13 @@ public:
     // EVENT_ASSET_FILE_OP (ImportSettings) with the model's path.
     void RequestModelSettings(std::string modelRelative, ModelImportSettings settings);
 
+    // The same, and the notifies of the clips in `clips` (Skeletal animation,
+    // step 5): each entry replaces that key's notifies; an entry without
+    // notifies removes them. Clips not listed keep theirs. Refused (nothing
+    // written) if a notify isn't valid (IsValidClipNotify) or a key is empty.
+    void RequestModelSettings(std::string modelRelative, ModelImportSettings settings,
+                              std::vector<ClipSettings> clips);
+
     // A texture's usage and flipGreen: a texture file's .meta, or — for
     // "<model>|<key>" — the embedded texture's entry in its model's .meta.
     // The texture (or the model's sub-assets) is re-cooked. One
@@ -268,11 +275,12 @@ private:
         MaterialSource           material; // CreateMaterial / WriteMaterial
         AssetID                  id;       // CreateMaterial
         std::string              folder;   // ExtractMaterials
-        // ImportSettings: a model's (modelSettings) or a texture's (usage, flipGreen)
-        bool                     forModel  = false;
-        ModelImportSettings      modelSettings;
-        TextureUsage             usage     = TextureUsage::Color;
-        bool                     flipGreen = false;
+        // ImportSettings: a model's (modelSettings, clips) or a texture's (usage, flipGreen)
+        bool                      forModel  = false;
+        ModelImportSettings       modelSettings;
+        std::vector<ClipSettings> clips; // notifies to replace, by clip key (may be empty)
+        TextureUsage              usage     = TextureUsage::Color;
+        bool                      flipGreen = false;
     };
     // ImportSettings requests (model or texture); false + *reason on failure
     bool WriteImportSettings(const FileRequest& request, std::string* reason);
