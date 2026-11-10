@@ -225,7 +225,7 @@ TEST_SUITE("Model animation - asset types") {
 
 TEST_SUITE("Model animation - import") {
 
-    TEST_CASE("Skeleton and clip keys come from the file; a clip without joints is left out") {
+    TEST_CASE("Skeleton and clip keys come from the file and a clip without joints is left out") {
         ImportedScene scene;
         std::string   error;
         const std::string json = SkinnedGltf();
@@ -333,12 +333,14 @@ TEST_SUITE("Model animation - cook") {
         const std::string dst = CookedPath(scratch.Cooked(), *skeleton);
         REQUIRE(CookModelSubAsset(source.c_str(), skeleton->key, skeleton->id, dst.c_str()));
 
-        FILE* f = nullptr;
-        REQUIRE(fopen_s(&f, dst.c_str(), "rb") == 0);
         NoxSkelHeader header{};
         NoxJoint      hip{};
-        const bool    ok = fread(&header, sizeof(header), 1, f) == 1 && fread(&hip, sizeof(hip), 1, f) == 1;
-        fclose(f);
+        bool          ok = false;
+        FILE*         f  = nullptr;
+        if (fopen_s(&f, dst.c_str(), "rb") == 0 && f) { // not REQUIRE: /analyze can't see that it stops
+            ok = fread(&header, sizeof(header), 1, f) == 1 && fread(&hip, sizeof(hip), 1, f) == 1;
+            fclose(f);
+        }
         REQUIRE(ok);
         CHECK(std::string(hip.name) == "Hip");
         CHECK(hip.translation[1] == doctest::Approx(0.5f)); // y = 1, scaled by 0.5
@@ -423,12 +425,15 @@ TEST_SUITE("Model animation - notifies") {
         CHECK_FALSE(WriteModelMetaWithClipNotifies(meta.c_str(), data.container, "", {{0.f, "Hit"}}));
         CHECK(IsValidClipNotify({0.f, std::string(NOX_NOTIFY_NAME_SIZE - 1, 'x')}));
 
-        FILE* f = nullptr;
-        REQUIRE(fopen_s(&f, meta.c_str(), "wb") == 0);
         const char* text = "{ \"uuid\": \"3f2a9c1e-7b4d-4e21-9a0f-5c8d2e6b1a47\", \"type\": \"model\", \"subAssets\": [],"
                            " \"clips\": { \"anim:Walk\": { \"notifies\": [ { \"time\": \"soon\", \"name\": \"Hit\" } ] } } }";
-        fwrite(text, 1, std::strlen(text), f);
-        fclose(f);
+        bool  written = false;
+        FILE* f       = nullptr;
+        if (fopen_s(&f, meta.c_str(), "wb") == 0 && f) {
+            written = fwrite(text, 1, std::strlen(text), f) == std::strlen(text);
+            fclose(f);
+        }
+        REQUIRE(written);
         ModelMetaData read;
         std::string   error;
         CHECK(ReadModelMeta(meta.c_str(), &read, &error) == SubAssetReadResult::Malformed);

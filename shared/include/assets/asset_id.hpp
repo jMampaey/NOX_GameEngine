@@ -98,10 +98,10 @@ enum class AssetType : uint32_t {
     AnimationClip,
 };
 
-/// Builds the cooked file path for an asset: `<cookedRoot>/<uuid>.<ext>`.
+/// Builds the cooked file path for an asset: the root, then `uuid.ext`.
 ///
 /// Extensions: `.noxmesh`, `.noxtex`, `.noxmtl`, `.noxskel`, `.noxanim`.
-/// No separator is added if @p cookedRoot already ends in '/' or '\\'.
+/// No separator is added if @p cookedRoot already ends in a slash or a backslash.
 /// Never writes a truncated path.
 /// @param[out] out  Receives the path.
 /// @param size      Size of @p out.

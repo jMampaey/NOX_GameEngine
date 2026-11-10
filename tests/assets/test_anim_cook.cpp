@@ -19,7 +19,6 @@
 //   Spine (node 2, translate 0,0.5,0)  joints[1]
 
 namespace {
-
     vec4 AxisAngle(const vec3& axis, const float degrees) {
         const float half = degrees * Math::TO_RAD * 0.5f;
         return {axis.x * sinf(half), axis.y * sinf(half), axis.z * sinf(half), cosf(half)};
@@ -29,45 +28,46 @@ namespace {
 
     ImportedSkin TwoJointSkin() {
         ImportedSkin skin;
-        skin.key           = "skeleton:Armature";
+        skin.key = "skeleton:Armature";
         skin.rootTransform = Math::Scale({2.f, 2.f, 2.f});
         skin.joints.resize(2);
-        skin.joints[0].name        = "Hip";
-        skin.joints[0].node        = 1;
+        skin.joints[0].name = "Hip";
+        skin.joints[0].node = 1;
         skin.joints[0].translation = {0.f, 1.f, 0.f};
-        skin.joints[1].name        = "Spine";
-        skin.joints[1].node        = 2;
-        skin.joints[1].parent      = 0;
+        skin.joints[1].name = "Spine";
+        skin.joints[1].node = 2;
+        skin.joints[1].parent = 0;
         skin.joints[1].translation = {0.f, 0.5f, 0.f};
 
         // Inverse bind matrices as an exporter writes them: inverse of each joint's world matrix
-        const mat4 hipWorld   = Math::MatMul(JointMatrix(skin.joints[0]), skin.rootTransform);
+        const mat4 hipWorld = Math::MatMul(JointMatrix(skin.joints[0]), skin.rootTransform);
         const mat4 spineWorld = Math::MatMul(JointMatrix(skin.joints[1]), hipWorld);
         skin.joints[0].inverseBind = Math::Inverse(hipWorld);
         skin.joints[1].inverseBind = Math::Inverse(spineWorld);
         return skin;
     }
 
-    ImportedChannel Channel(const uint32_t node, const ImportedChannelPath path, const ImportedInterpolation interpolation,
-                            std::vector<float> times, std::vector<float> values) {
+    ImportedChannel Channel(const uint32_t node, const ImportedChannelPath path,
+                            const ImportedInterpolation interpolation, std::vector<float> times,
+                            std::vector<float> values) {
         ImportedChannel ch;
-        ch.node          = node;
-        ch.path          = path;
+        ch.node = node;
+        ch.path = path;
         ch.interpolation = interpolation;
-        ch.times         = std::move(times);
-        ch.values        = std::move(values);
+        ch.times = std::move(times);
+        ch.values = std::move(values);
         return ch;
     }
 
     ImportedAnimation Clip(std::vector<ImportedChannel> channels) {
         ImportedAnimation a;
-        a.key      = "anim:Test";
+        a.key = "anim:Test";
         a.channels = std::move(channels);
-        a.start    = a.channels.front().times.front();
-        a.end      = a.channels.front().times.back();
-        for (const ImportedChannel& ch : a.channels) {
+        a.start = a.channels.front().times.front();
+        a.end = a.channels.front().times.back();
+        for (const ImportedChannel& ch: a.channels) {
             a.start = std::min(a.start, ch.times.front());
-            a.end   = std::max(a.end, ch.times.back());
+            a.end = std::max(a.end, ch.times.back());
         }
         return a;
     }
@@ -75,8 +75,10 @@ namespace {
     // Spine turning 90 degrees about Y over one second
     ImportedAnimation SpineTurn() {
         const vec4 end = AxisAngle({0.f, 1.f, 0.f}, 90.f);
-        return Clip({Channel(2, ImportedChannelPath::Rotation, ImportedInterpolation::Linear, {0.f, 1.f},
-                             {0.f, 0.f, 0.f, 1.f, end.x, end.y, end.z, end.w})});
+        return Clip({
+            Channel(2, ImportedChannelPath::Rotation, ImportedInterpolation::Linear, {0.f, 1.f},
+                    {0.f, 0.f, 0.f, 1.f, end.x, end.y, end.z, end.w})
+        });
     }
 
     const NoxJointPose& PoseAt(const ClipData& clip, const uint32_t frame, const uint32_t joint) {
@@ -86,15 +88,13 @@ namespace {
     bool IsIdentity(const mat4& m, const float epsilon = 1e-4f) {
         const mat4 identity = Math::Identity();
         for (int r = 0; r < 4; ++r)
-            for (int c = 0; c < 4; ++c)
-                if (std::fabs(m.m[r][c] - identity.m[r][c]) > epsilon) return false;
+            for (int c = 0; c < 4; ++c) if (std::fabs(m.m[r][c] - identity.m[r][c]) > epsilon) return false;
         return true;
     }
 
     mat4 InverseBind(const NoxJoint& j) {
         mat4 m{};
-        for (int r = 0; r < 4; ++r)
-            for (int c = 0; c < 4; ++c) m.m[r][c] = j.inverseBind[r * 4 + c];
+        for (int r = 0; r < 4; ++r) for (int c = 0; c < 4; ++c) m.m[r][c] = j.inverseBind[r * 4 + c];
         return m;
     }
 
@@ -106,11 +106,10 @@ namespace {
         p.vertices.assign(3, Vertex{});
         const float y = 3.f; // Spine's bind height: (1 + 0.5) * 2
         const float positions[3][3] = {{0.f, y, 1.f}, {0.2f, y, 1.f}, {0.f, y + 0.2f, 1.f}};
-        for (int v = 0; v < 3; ++v)
-            for (int c = 0; c < 3; ++c) p.vertices[v].position[c] = positions[v][c];
+        for (int v = 0; v < 3; ++v) for (int c = 0; c < 3; ++c) p.vertices[v].position[c] = positions[v][c];
         p.indices = {0, 1, 2};
         p.skin.assign(3, ImportedSkinWeights{});
-        for (ImportedSkinWeights& w : p.skin) w.joints[0] = 1;
+        for (ImportedSkinWeights& w: p.skin) w.joints[0] = 1;
         mesh.primitives.push_back(std::move(p));
         return mesh;
     }
@@ -127,7 +126,7 @@ namespace {
         FILE* f = nullptr;
         if (fopen_s(&f, path.string().c_str(), "rb") != 0 || !f) return bytes;
         uint8_t buffer[4096];
-        size_t  n = 0;
+        size_t n = 0;
         while ((n = fread(buffer, 1, sizeof(buffer), f)) > 0) bytes.insert(bytes.end(), buffer, buffer + n);
         fclose(f);
         return bytes;
@@ -135,7 +134,6 @@ namespace {
 }
 
 TEST_SUITE("Animation cook - skeletons") {
-
     TEST_CASE("The transform above the skeleton is baked into the root joint only") {
         SkeletonData skeleton;
         REQUIRE(BuildSkeleton(TwoJointSkin(), 1.f, &skeleton));
@@ -146,7 +144,7 @@ TEST_SUITE("Animation cook - skeletons") {
         CHECK(skeleton.joints[1].scale[0] == doctest::Approx(1.f));
     }
 
-    TEST_CASE("Names and parents are kept; a long name is truncated and terminated") {
+    TEST_CASE("Names and parents are kept and a long name is truncated and terminated") {
         ImportedSkin skin = TwoJointSkin();
         skin.joints[1].name = std::string(100, 'x');
         SkeletonData skeleton;
@@ -159,20 +157,21 @@ TEST_SUITE("Animation cook - skeletons") {
     }
 
     TEST_CASE("Skinning matrices are the identity in the rest pose, at any import scale") {
-        for (const float scale : {1.f, 0.01f, 3.f}) {
+        for (const float scale: {1.f, 0.01f, 3.f}) {
             CAPTURE(scale);
             SkeletonData skeleton;
             REQUIRE(BuildSkeleton(TwoJointSkin(), scale, &skeleton));
             const std::vector<NoxJointPose> rest = RestPose(skeleton);
             mat4 model[2];
             ComputeModelPose(skeleton, rest.data(), model);
-            for (size_t j = 0; j < 2; ++j) CHECK(IsIdentity(Math::MatMul(InverseBind(skeleton.joints[j]), model[j])));
+            for (size_t j = 0; j < 2; ++j)
+                CHECK(IsIdentity(Math::MatMul(InverseBind(skeleton.joints[j]), model[j])));
         }
     }
 
     TEST_CASE("Too many joints, a bad scale or a child before its parent are refused") {
         SkeletonData skeleton;
-        std::string  error;
+        std::string error;
 
         ImportedSkin big;
         big.joints.resize(NOX_SKEL_MAX_JOINTS + 1);
@@ -191,7 +190,6 @@ TEST_SUITE("Animation cook - skeletons") {
 }
 
 TEST_SUITE("Animation cook - clips") {
-
     TEST_CASE("A one-second clip has 31 evenly spaced frames, every joint in each") {
         ClipData clip;
         REQUIRE(ResampleClip(SpineTurn(), TwoJointSkin(), 1.f, &clip));
@@ -205,14 +203,15 @@ TEST_SUITE("Animation cook - clips") {
         auto frames = [](const float end) {
             ImportedAnimation a = SpineTurn();
             a.channels[0].times = {0.f, end};
-            a.end               = end;
+            a.end = end;
             ClipData clip;
             REQUIRE(ResampleClip(a, TwoJointSkin(), 1.f, &clip));
             return clip;
         };
         CHECK(frames(0.5f).frameCount == 16);
         CHECK(frames(1.01f).frameCount == 32);
-        CHECK(frames(1.01f).duration == doctest::Approx(1.01f)); // exact length kept: frames slightly closer than 1/30 s
+        CHECK(frames(1.01f).duration == doctest::Approx(1.01f));
+        // exact length kept: frames slightly closer than 1/30 s
         const ClipData still = frames(0.f);
         CHECK(still.frameCount == 1);
         CHECK(still.duration == 0.f);
@@ -231,7 +230,7 @@ TEST_SUITE("Animation cook - clips") {
     TEST_CASE("Joints the clip doesn't animate hold their rest pose, the root with the baked transform") {
         ClipData clip;
         REQUIRE(ResampleClip(SpineTurn(), TwoJointSkin(), 1.f, &clip));
-        for (const uint32_t f : {0u, 15u, 30u}) {
+        for (const uint32_t f: {0u, 15u, 30u}) {
             const NoxJointPose& hip = PoseAt(clip, f, 0);
             CHECK(hip.translation[1] == doctest::Approx(2.f));
             CHECK(hip.scale[0] == doctest::Approx(2.f));
@@ -242,8 +241,10 @@ TEST_SUITE("Animation cook - clips") {
 
     TEST_CASE("An animated root joint gets the transform above the skeleton too") {
         const vec4 end = AxisAngle({0.f, 0.f, 1.f}, 90.f);
-        const ImportedAnimation a = Clip({Channel(1, ImportedChannelPath::Rotation, ImportedInterpolation::Linear,
-                                                  {0.f, 1.f}, {0.f, 0.f, 0.f, 1.f, end.x, end.y, end.z, end.w})});
+        const ImportedAnimation a = Clip({
+            Channel(1, ImportedChannelPath::Rotation, ImportedInterpolation::Linear, {0.f, 1.f},
+                    {0.f, 0.f, 0.f, 1.f, end.x, end.y, end.z, end.w})
+        });
         ClipData clip;
         REQUIRE(ResampleClip(a, TwoJointSkin(), 0.5f, &clip)); // import scale 0.5 x armature scale 2 = 1
         const NoxJointPose& last = PoseAt(clip, 30, 0);
@@ -255,12 +256,12 @@ TEST_SUITE("Animation cook - clips") {
     TEST_CASE("The clip starts at its first key: a clip from 2 s to 3 s is one second long") {
         ImportedAnimation a = SpineTurn();
         a.channels[0].times = {2.f, 3.f};
-        a.start             = 2.f;
-        a.end               = 3.f;
+        a.start = 2.f;
+        a.end = 3.f;
         ClipData clip;
         REQUIRE(ResampleClip(a, TwoJointSkin(), 1.f, &clip));
         CHECK(clip.frameCount == 31);
-        CHECK(PoseAt(clip, 0, 1).rotation[3] == doctest::Approx(1.f));  // the key at 2 s
+        CHECK(PoseAt(clip, 0, 1).rotation[3] == doctest::Approx(1.f)); // the key at 2 s
         CHECK(PoseAt(clip, 15, 1).rotation[1] == doctest::Approx(AxisAngle({0.f, 1.f, 0.f}, 45.f).y));
     }
 
@@ -278,18 +279,22 @@ TEST_SUITE("Animation cook - clips") {
 
     TEST_CASE("Cubic splines follow glTF's Hermite curve") {
         // Scale 1 -> 3 over 1 s with zero tangents: a smoothstep
-        const ImportedAnimation a = Clip({Channel(2, ImportedChannelPath::Scale, ImportedInterpolation::CubicSpline, {0.f, 1.f},
-                                                  {0.f, 0.f, 0.f, 1.f, 1.f, 1.f, 0.f, 0.f, 0.f,
-                                                   0.f, 0.f, 0.f, 3.f, 3.f, 3.f, 0.f, 0.f, 0.f})});
+        const ImportedAnimation a = Clip({
+            Channel(2, ImportedChannelPath::Scale, ImportedInterpolation::CubicSpline, {0.f, 1.f}, {
+                        0.f, 0.f, 0.f, 1.f, 1.f, 1.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 3.f, 3.f, 3.f, 0.f, 0.f, 0.f
+                    })
+        });
         ClipData clip;
         REQUIRE(ResampleClip(a, TwoJointSkin(), 1.f, &clip));
-        CHECK(PoseAt(clip, 15, 1).scale[0] == doctest::Approx(2.f));    // u = 0.5
-        CHECK(PoseAt(clip, 6, 1).scale[0] == doctest::Approx(1.208f));  // u = 0.2: 1 + 2 * (3u^2 - 2u^3)
+        CHECK(PoseAt(clip, 15, 1).scale[0] == doctest::Approx(2.f)); // u = 0.5
+        CHECK(PoseAt(clip, 6, 1).scale[0] == doctest::Approx(1.208f)); // u = 0.2: 1 + 2 * (3u^2 - 2u^3)
 
         // With tangents: a straight line from 1 to 3 has slope 2 at both ends
-        const ImportedAnimation line = Clip({Channel(2, ImportedChannelPath::Scale, ImportedInterpolation::CubicSpline, {0.f, 1.f},
-                                                     {2.f, 2.f, 2.f, 1.f, 1.f, 1.f, 2.f, 2.f, 2.f,
-                                                      2.f, 2.f, 2.f, 3.f, 3.f, 3.f, 2.f, 2.f, 2.f})});
+        const ImportedAnimation line = Clip({
+            Channel(2, ImportedChannelPath::Scale, ImportedInterpolation::CubicSpline, {0.f, 1.f}, {
+                        2.f, 2.f, 2.f, 1.f, 1.f, 1.f, 2.f, 2.f, 2.f, 2.f, 2.f, 2.f, 3.f, 3.f, 3.f, 2.f, 2.f, 2.f
+                    })
+        });
         REQUIRE(ResampleClip(line, TwoJointSkin(), 1.f, &clip));
         CHECK(PoseAt(clip, 6, 1).scale[0] == doctest::Approx(1.4f));
     }
@@ -307,8 +312,8 @@ TEST_SUITE("Animation cook - clips") {
     TEST_CASE("A clip too long to store is refused") {
         ImportedAnimation a = SpineTurn();
         a.channels[0].times = {0.f, 3600.f};
-        a.end               = 3600.f;
-        ClipData    clip;
+        a.end = 3600.f;
+        ClipData clip;
         std::string error;
         CHECK_FALSE(ResampleClip(a, TwoJointSkin(), 1.f, &clip, &error));
         CHECK(error.find("frames") != std::string::npos);
@@ -316,23 +321,22 @@ TEST_SUITE("Animation cook - clips") {
 
     TEST_CASE("A clip belongs to the skin whose joints it animates most") {
         ImportedScene scene;
-        ImportedSkin  other;
+        ImportedSkin other;
         other.joints.resize(1);
         other.joints[0].node = 7;
         scene.skins = {other, TwoJointSkin()};
         CHECK(ClipSkin(scene, SpineTurn()) == 1);
 
         ImportedAnimation none = SpineTurn();
-        none.channels[0].node  = 42;
+        none.channels[0].node = 42;
         CHECK(ClipSkin(scene, none) == -1);
     }
 }
 
 TEST_SUITE("Animation cook - bounds and files") {
-
     TEST_CASE("A clip that doesn't move has the mesh's bind bounds, times the import scale") {
         const ImportedSkin skin = TwoJointSkin();
-        SkeletonData       skeleton;
+        SkeletonData skeleton;
         REQUIRE(BuildSkeleton(skin, 0.5f, &skeleton));
         ImportedAnimation still = SpineTurn();
         still.channels[0].values = {0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 1.f};
@@ -350,7 +354,7 @@ TEST_SUITE("Animation cook - bounds and files") {
 
     TEST_CASE("Clip bounds contain every frame's skinned vertices") {
         const ImportedSkin skin = TwoJointSkin();
-        SkeletonData       skeleton;
+        SkeletonData skeleton;
         REQUIRE(BuildSkeleton(skin, 1.f, &skeleton));
         ClipData clip;
         REQUIRE(ResampleClip(SpineTurn(), skin, 1.f, &clip));
@@ -365,7 +369,7 @@ TEST_SUITE("Animation cook - bounds and files") {
             mat4 model[2];
             ComputeModelPose(skeleton, &clip.poses[static_cast<size_t>(f) * 2], model);
             const mat4 skinning = Math::MatMul(InverseBind(skeleton.joints[1]), model[1]);
-            for (const Vertex& v : mesh.primitives[0].vertices) {
+            for (const Vertex& v: mesh.primitives[0].vertices) {
                 const vec3 p = Math::TransformPoint({v.position[0], v.position[1], v.position[2]}, skinning);
                 CHECK(p.x >= clip.boundsMin[0] - 1e-4f);
                 CHECK(p.x <= clip.boundsMax[0] + 1e-4f);
@@ -405,7 +409,7 @@ TEST_SUITE("Animation cook - bounds and files") {
         clip.boundsMin[1] = -1.f;
         clip.boundsMax[1] = 4.f;
         NoxAnimNotify hit{};
-        hit.time     = 0.5f;
+        hit.time = 0.5f;
         hit.nameHash = NoxNotifyHash("Hit");
         std::memcpy(hit.name, "Hit", 4);
 

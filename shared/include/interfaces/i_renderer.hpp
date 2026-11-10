@@ -37,7 +37,7 @@ enum class ShadowFilter : uint32_t {
 ///
 /// The directional light's shadows are cascaded shadow maps: the view is cut
 /// into #cascadeCount depth ranges up to #maxDistance, each with its own
-/// #resolution² shadow map, sharp near the camera and coarser further out.
+/// square shadow map of #resolution texels per side, sharp near the camera and coarser further out.
 /// Whether a given light casts shadows, and its biases, are on the light
 /// (DirectionalLightDesc).
 struct ShadowSettings {

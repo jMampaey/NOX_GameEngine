@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <string>
 #include <vector>
+#include <memory>
 
 #include "crash_handler.hpp"
 #include "engine_host.hpp"
@@ -560,15 +561,15 @@ int main() {
     LogCapture logCapture;
     if (!logCapture.Start()) printf("Warning: log capture unavailable — Console panel will stay empty\n");
 
-    EditorApp app;
-    app.logCapture = &logCapture;
+    auto app = std::make_unique<EditorApp>();
+    app->logCapture = &logCapture;
 
-    if (!app.Init()) return 1;
+    if (!app->Init()) return 1;
 
-    app.RunLoop();
-    app.Shutdown();
+    app->RunLoop();
+    app->Shutdown();
+    app.reset();
 
-    // Restore the plain console; anything printed after this is not captured
     logCapture.Stop();
 
     return 0;
