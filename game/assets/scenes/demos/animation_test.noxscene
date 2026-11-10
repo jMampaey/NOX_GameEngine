@@ -46,7 +46,7 @@
       "order": 2,
       "components": {
         "nox.Transform": {
-          "position": [0.0, 0.0, 0.0],
+          "position": [-3.0, 0.0, -3.0],
           "rotation": [0.0, 0.0, 0.0],
           "scale": [1.0, 1.0, 1.0]
         },
@@ -78,6 +78,29 @@
           "nearPlane": 0.1,
           "farPlane": 1000.0,
           "primary": true
+        }
+      }
+    },
+    {
+      "name": "blocky_knight",
+      "uuid": "53edbcc6-5893-43a6-bf26-9ebdf129d807",
+      "parent": -1,
+      "order": 4,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.Mesh": {
+          "mesh": "0afad368-9210-43d7-8dd2-431c0c2c2e69",
+          "castShadows": true
+        },
+        "nox.Animator": {
+          "clip": "a5ee205b-91b3-4ddd-b407-0611c22cf388",
+          "speed": 1.0,
+          "loop": true,
+          "crossfade": 0.2
         }
       }
     }
