@@ -11,11 +11,6 @@
       "type": "mesh"
     },
     {
-      "key": "material:Knight",
-      "uuid": "c1c28b2a-2f92-5f76-82a4-1e245259e3be",
-      "type": "material"
-    },
-    {
       "key": "skeleton:Rig",
       "uuid": "4c409866-67fe-52c1-a0c3-9b4c85f52d5a",
       "type": "skeleton"
@@ -34,6 +29,11 @@
       "key": "anim:Attack",
       "uuid": "ab23b2cc-0711-5390-98de-25f047f16acc",
       "type": "animation"
+    },
+    {
+      "key": "material:Knight",
+      "uuid": "c1c28b2a-2f92-5f76-82a4-1e245259e3be",
+      "type": "material"
     }
   ],
   "importVersion": 2,
@@ -41,7 +41,7 @@
     "anim:Attack": {
       "notifies": [
         {
-          "time": 0.45,
+          "time": 0.44999998807907104,
           "name": "Hit"
         }
       ]
