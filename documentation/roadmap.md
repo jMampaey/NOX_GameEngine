@@ -63,11 +63,76 @@ Pick these up between larger items, or fold them into the item noted.
 
 ## HDR environment maps and sky
 
-**Goal:** real image-based lighting and a visible sky from one HDR image, replacing the hemisphere ambient where a scene has one.
+**Status:** full design, waiting for approval.
 
-**Design questions to settle:** an Environment asset (`.hdr` source via stb_image, cooked to a cubemap: prefiltered specular mips + irradiance as SH9 or a small cube); a BRDF LUT (generated once, or keep `EnvBrdfApprox`); `nox.Environment` gains an environment-map field (none = the hemisphere, as now); the skybox pass drawn behind the scene; cook-time cost and cache. `AmbientLighting` (`lighting_common.hlsl`) is the one function that changes: the hemisphere lookups become cubemap samples.
+**Goal:** real image-based lighting (IBL) and a visible sky from one HDR image, replacing the hemisphere ambient where a scene has one. Scenes without one keep the hemisphere, unchanged.
+
+**Background (what changes and what doesn't):** today `AmbientLighting(n, v, surface, ao, sky, ground)` looks up a two-colour hemisphere for both diffuse (at the normal) and specular (along the bent reflection), weighted by `EnvBrdfApprox`. IBL keeps the exact same structure — the split-sum approximation (Karis, UE4) — and swaps the three ingredients:
+
+| Ingredient | Now (hemisphere) | With an environment map |
+|---|---|---|
+| Diffuse | `Hemisphere(n)` | Irradiance from SH9 at `n` |
+| Specular radiance | `Hemisphere(SpecularDominantDir)` | Prefiltered cubemap at that direction, mip chosen by roughness |
+| Specular BRDF | `EnvBrdfApprox(F0, roughness, NdotV)` | BRDF LUT (scale, bias) + multi-scatter compensation |
+
+Occlusion, `SpecularOcclusion` and the `(1 - env)` diffuse weighting stay as they are.
+
+### Decisions
+
+**D1 — Source format.**
+- **A (chosen): Radiance `.hdr` only**, equirectangular (2:1), loaded with `stbi_loadf` (stb_image is already a dependency). Poly Haven publishes every HDRI as CC0 `.hdr`, which also suits the release licence rules.
+- B: also `.exr` — needs tinyexr; no need yet. Backlog if someone asks.
+
+**D2 — Asset and cooked format.**
+- New `AssetType::Environment` for `.hdr` sources, with a `.meta` like textures. Cooked to **`.noxenv`**: header (version, face size, mip count, rotation baked: none), the **prefiltered specular cubemap** (all mips, all 6 faces) and the **SH9 irradiance** (9 × RGB floats).
+- **Pixel format: `R11G11B10_FLOAT`** (4 bytes/texel, range up to ~65 000, no sign). Half the memory of `RGBA16F`; precision (6-bit mantissa) is invisible in a blurry reflection and the sky is tonemapped anyway. `RGBA16F` rejected for size (a 512 cube with mips: ~17 MB vs ~8.4 MB). `R9G9B9E5` considered: same size, more precision, but awkward to write — keep it as a fallback if banding shows in the sky.
+- Meta settings (per asset, never hard-coded): `faceSize` (256 / **512** / 1024), `sampleCount` per texel for prefiltering (default 256), `clampRadiance` (default 0 = off; caps the sun's value to tame fireflies on very bright HDRIs).
+- Cache: like every cooked asset, keyed by source hash + meta + cooker version.
+
+**D3 — Where prefiltering happens.**
+- **A (chosen): in the cooker, on the CPU**, multithreaded over faces × mips. Offline, deterministic, unit-testable, and `nox_game.exe` just loads the result — no compute pipeline needed at runtime. Cook time for a 2k HDRI at face size 512: a few seconds, cached afterwards.
+- B: compute shaders at load time — faster cooks, but GPU code that is harder to test and adds a load-time cost to the runtime. Revisit only if environments start changing at runtime (time of day).
+- **Method:** equirect → cube (bilinear) for mip 0; mips 1..N-1 by GGX importance sampling with `roughness = mip / (N - 1)` and N = V = R (the usual split-sum assumption), using **filtered importance sampling** (each sample reads a lower mip of the source by its solid angle, Colbert & Křivánek) so bright spots don't turn into fireflies. Mip 0 is unfiltered and **doubles as the sky** — no separate sky texture.
+
+**D4 — Diffuse irradiance.**
+- **A (chosen): SH9 (L2 spherical harmonics)**, projected in the cooker, convolved with the cosine lobe (Ramamoorthi & Hanrahan). 27 floats in the per-frame constant buffer; evaluated analytically in the shader; the CPU copy goes into `lighting_math.hpp` and is tested like the rest. A light **Hanning window** on the bands, as a meta option (default on), against ringing from a strong sun.
+- B: small irradiance cubemap (32²) — one more texture and descriptor for no visible gain.
+
+**D5 — Specular BRDF term.**
+- **A (chosen): a BRDF LUT** (128 × 128, `RG16_FLOAT`, axes NdotV × roughness), the same GGX + height-correlated Smith as the direct BRDF. Generated **once at renderer `Init` on the CPU** by a function in `lighting_math.hpp` (a few ms multithreaded; the same function backs the tests), uploaded as a texture.
+- Plus **multi-scatter energy compensation** (Fdez-Agüera 2019): costs nothing extra beyond the LUT and is what actually fixes "rough metals are darker than in the glTF viewer".
+- B: keep `EnvBrdfApprox` — rejected: its energy loss on rough metals is the known limit this item is meant to remove.
+- **Scope:** the LUT is used only in the **IBL path**. The hemisphere path keeps `EnvBrdfApprox`, so scenes without an environment map are bit-identical to today (part of *Done when*). Switching the hemisphere to the LUT too is a one-line follow-up if we want it later.
+
+**D6 — Component fields (`nox.Environment`).**
+- New fields: `environmentMap` (`AssetID`, Environment type; none = hemisphere as now), `iblIntensity` (multiplier on IBL diffuse + specular, default 1), `skyIntensity` (multiplier on the visible sky only, default 1), `rotation` (degrees around world Y, to turn the sun where it suits the scene), `showSky` (default on).
+- The hemisphere colours stay and are used when there is no map; the Inspector greys them out while a map is set (Meta condition, if the reflection supports it; otherwise a tooltip).
+- Rotation is applied in the shader (rotate the lookup direction; SH rotated on the CPU once per change), not baked — so turning it is instant and needs no recook.
+- `.noxscene` stays at the current version: new fields default when missing (the existing reflection rule).
+
+**D7 — Sky pass.**
+- A full-screen triangle drawn **after the opaque scene, before tonemapping**, so exposure and the ACES tonemap apply to the sky like everything else. Depth test `EQUAL` against the far plane (the depth the prepass clears to) with depth writes off: only pixels nothing covered get shaded, so the cost is proportional to visible sky. The view direction per pixel comes from the inverse view-projection; samples mip 0 of the cube.
+- Drawn in both editor views (Scene and Game) and in `nox_game.exe`. Not drawn when there is no map or `showSky` is off — the clear colour shows as now.
+- Grid, gizmos and debug drawing still draw on top (they come later in the frame).
+
+**D8 — Renderer plumbing.**
+- `SceneLighting` gains `environment` (`AssetID`), `iblIntensity`, `skyIntensity`, `environmentRotation`, `showSky`. `RenderSystem::CollectLighting` fills them from the winning `nox.Environment`.
+- The renderer loads `.noxenv` through the existing resource path (like textures), keeps one GPU cubemap + SH per asset, and binds **one environment per frame**. Missing / not yet loaded: falls back to the hemisphere for that frame (a flag in the constant buffer), never a black scene.
+- New descriptors: environment cube SRV and BRDF LUT SRV in the shader-visible heap; one trilinear clamp sampler (cube seams: D3D12 cubemaps filter across faces, so no seam fix-up needed).
+- `RecordingRenderer` records the environment id and settings, so tests see what `RenderSystem` passed.
+
+### Steps
+
+1. **Asset + cooker.** `AssetType::Environment`, `.meta` settings, `.hdr` load, equirect → cube, prefiltered mips, SH9, `.noxenv` writer/reader. *Tests:* face orientation (a source with one bright pixel per known direction lands on the right face and texel); a uniform-white source gives white at every mip and an SH9 that evaluates to π·1 diffuse… i.e. irradiance equal to the constant for every normal; prefilter energy is conserved per mip within tolerance; `.noxenv` round-trips; cache hit on an unchanged source.
+2. **BRDF LUT + IBL maths on the CPU.** `GenerateBrdfLut`, `EvalSH9`, multi-scatter term, `AmbientLightingIbl` in `lighting_math.hpp`. *Tests:* LUT matches known reference values at a few (NdotV, roughness) points; a white furnace test (white dielectric and white metal in a uniform white environment reflect ≈1 at every roughness with multi-scatter on); the hemisphere path is unchanged (existing tests stay green untouched).
+3. **Renderer: IBL.** Load and bind the environment, BRDF LUT at `Init`, shader branch in `AmbientLighting`, rotation, `iblIntensity`. *Tests:* `RecordingRenderer` sees the environment from `CollectLighting`; the lowest-`EntityID` rule still holds. *Check:* `pbr_validation.noxscene` metal spheres reflect the image at every roughness; compare a screenshot with the glTF sample viewer using the same HDRI.
+4. **Sky pass.** Both views and `nox_game.exe`, `skyIntensity`, `showSky`, exposure applied. *Check:* RenderDoc shows the pass touching only uncovered pixels; `nox_game.exe --frames 120` green in CI with an environment in the smoke-test scene.
+5. **Editor and content.** Component fields + Meta (icons, tooltips, greying), drag-and-drop of an Environment asset onto the field from the Content Browser, an Environment type icon, import toasts for a bad `.hdr` (not 2:1, unreadable). Add one CC0 Poly Haven HDRI to `game/assets/` (listed in the third-party notices) for the validation scene and the demo.
+6. **Docs.** Merge D1–D8 into `engine_design.md` (Materials → Ambient row, Lighting, Assets), remove this item from the roadmap, `nox docs` at 0 warnings.
 
 **Done when:** a metal sphere in `pbr_validation.noxscene` reflects the sky image at every roughness, rough metals are no longer darker than the glTF sample viewer's, the sky shows behind the scene in both views and `nox_game.exe`, and scenes without an environment map look as they did.
+
+**Out of scope (noted, not built):** runtime-changing environments / time of day, local reflection probes, `.exr`, fog, a procedural sky.
 
 ---
 
@@ -193,3 +258,4 @@ Not scheduled yet; ideas that would help the engine and the hack-and-slash game.
 | Extract embedded textures from a model | Edit a `.glb`'s textures in an image editor | When someone needs it |
 | More than 4 joint influences (`JOINTS_1` / `WEIGHTS_1`) | Keep the 4 largest of 8 instead of only the first set | If an imported character needs it |
 | Compute pre-skinning | Skin once per frame instead of in every pass (shadows × cascades, prepass, shading) | If many skinned characters show in the GPU timings |
+| `.exr` environment sources, local reflection probes, procedural sky / time of day | More lighting options beyond one static HDRI | After v0.1.0 |
