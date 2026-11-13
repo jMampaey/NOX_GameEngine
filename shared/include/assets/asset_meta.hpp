@@ -28,6 +28,19 @@
 /// }
 /// @endcode
 ///
+/// So does an environment's (.hdr, AssetType::Environment):
+/// @code{.json}
+/// {
+///   "uuid": "...",
+///   "type": "environment",
+///   "faceSize": 512,
+///   "sampleCount": 256,
+///   "clampRadiance": 0,
+///   "softenIrradiance": true,
+///   "metaVersion": 1
+/// }
+/// @endcode
+///
 /// A model's meta (.gltf / .glb, AssetType::Model) also lists the assets
 /// inside the file, each with its own UUID:
 /// @code{.json}
@@ -42,7 +55,7 @@
 /// std::vector, which this header must not expose). ReadMeta ignores it;
 /// WriteMeta on a model keeps the list already in the file.
 ///
-/// **Import settings** (textures only, all optional when reading):
+/// **Texture import settings** (all optional when reading):
 /// - `"usage"` (`"color"` | `"data"` | `"normal"`, default `"color"`): what
 ///   the pixels are. **color** (albedo, emissive, UI art) is sRGB-encoded:
 ///   sampled through an sRGB view and its mips averaged in linear space.
@@ -54,6 +67,18 @@
 ///   DirectX-style (-Y) ones.
 /// - `"srgb"` (bool): the setting `"usage"` replaced. Still read when there is
 ///   no `"usage"`: true is color, false is data. Never written any more.
+///
+/// **Environment import settings** (all optional when reading; see nox_env.hpp):
+/// - `"faceSize"` (a power of two, 32 to 2048, default 512): the size of each
+///   cube face. Also the sharpness of the sky.
+/// - `"sampleCount"` (16 to 4096, default 256): GGX samples per texel when
+///   prefiltering; more is smoother and slower to cook.
+/// - `"clampRadiance"` (0 or more, default 0 = off): caps every pixel's
+///   brightest channel, keeping its hue. Tames a very bright sun that would
+///   otherwise sparkle in rough reflections.
+/// - `"softenIrradiance"` (bool, default true): window the irradiance's
+///   spherical harmonics so a strong sun doesn't darken the side facing away
+///   from it (ringing): bands 1 and 2 are scaled down slightly.
 ///
 /// Changing a setting makes the .meta newer than the cooked file, so the
 /// asset is re-cooked.
@@ -89,6 +114,14 @@ enum class TextureUsage : uint8_t {
     Normal, ///< Tangent-space normal map: linear, mips renormalised.
 };
 
+/// @name Environment import setting limits
+/// @{
+constexpr uint32_t ENV_META_MIN_FACE_SIZE    = 32;   ///< Smallest "faceSize".
+constexpr uint32_t ENV_META_MAX_FACE_SIZE    = 2048; ///< Largest "faceSize".
+constexpr uint32_t ENV_META_MIN_SAMPLE_COUNT = 16;   ///< Smallest "sampleCount".
+constexpr uint32_t ENV_META_MAX_SAMPLE_COUNT = 4096; ///< Largest "sampleCount".
+/// @}
+
 /// Contents of a .meta file.
 struct AssetMeta {
     AssetID   id   = INVALID_ASSET;   ///< The asset's permanent ID.
@@ -99,6 +132,15 @@ struct AssetMeta {
     /// Textures only: invert the green channel when cooking (DirectX-style
     /// normal maps). Ignored, and not written, for other types.
     bool flipGreen = false;
+
+    /// @name Environments only
+    /// Ignored, and not written, for other types.
+    /// @{
+    uint32_t envFaceSize         = 512;  ///< "faceSize": cube face size, a power of two.
+    uint32_t envSampleCount      = 256;  ///< "sampleCount": GGX samples per texel.
+    float    envClampRadiance    = 0.f;  ///< "clampRadiance": brightest-channel cap; 0 = off.
+    bool     envSoftenIrradiance = true; ///< "softenIrradiance": window the SH against ringing.
+    /// @}
 
     /// Whether the texture is sampled through an sRGB view.
     /// @return True for TextureUsage::Color.
@@ -135,6 +177,12 @@ const char* TextureUsageName(TextureUsage usage);
 /// @return False if no usage has that name.
 bool TextureUsageFromName(const char* name, TextureUsage* out);
 
+/// Whether an environment's import settings are in range (the limits above).
+/// @param meta The settings to check (only the env* fields are looked at).
+/// @param[out] badField Receives the name of the first bad setting; may be null.
+/// @return True if every setting is allowed.
+bool IsValidEnvironmentSettings(const AssetMeta& meta, const char** badField = nullptr);
+
 /// Builds the .meta path for a source file: `<sourcePath>.meta`.
 /// @param[out] out  Receives the path.
 /// @param size      Size of @p out.
@@ -153,6 +201,7 @@ MetaReadResult ReadMeta(const char* metaPath, AssetMeta* out);
 ///
 /// For a model, the "subAssets" list already in the file is kept.
 /// @param metaPath Path to the .meta file.
-/// @param meta     Contents to write; an invalid ID, unknown type or unknown usage is refused.
+/// @param meta     Contents to write; an invalid ID, unknown type, unknown
+///                 usage or out-of-range environment setting is refused.
 /// @return False on any failure; the previous file, if any, is then left as it was.
 bool WriteMeta(const char* metaPath, const AssetMeta& meta);

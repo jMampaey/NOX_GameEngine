@@ -48,6 +48,7 @@ enum class BrowserItemKind : uint8_t {
     // counterpart: the drag preview's cast never sees these
     Skeleton,
     Animation,
+    Environment, // HDR environment maps (appended). Not draggable yet (step 5), like Skeleton / Animation
 };
 
 struct BrowserItem {

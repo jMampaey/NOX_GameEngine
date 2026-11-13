@@ -107,6 +107,7 @@ namespace {
             case AssetType::Model:    return BrowserItemKind::Model;
             case AssetType::Skeleton:      return BrowserItemKind::Skeleton;
             case AssetType::AnimationClip: return BrowserItemKind::Animation;
+            case AssetType::Environment:   return BrowserItemKind::Environment;
         }
         return BrowserItemKind::Mesh;
     }

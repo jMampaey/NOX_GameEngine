@@ -96,6 +96,7 @@ namespace {
             case BrowserItemKind::Model:    return "Model";
             case BrowserItemKind::Skeleton:  return "Skeleton";
             case BrowserItemKind::Animation: return "Animation";
+            case BrowserItemKind::Environment: return "Environment";
         }
         return "";
     }
@@ -577,6 +578,7 @@ void ContentBrowserPanel::BeginTileDrag(const uint32_t index) {
                 }
                 case BrowserItemKind::Skeleton:
                 case BrowserItemKind::Animation:
+                case BrowserItemKind::Environment: // nox.Environment's field comes in HDR step 5
                     break; // nothing takes them yet (the Animator's clip field comes in step 3)
             }
             if (!added) break;

@@ -96,11 +96,14 @@ enum class AssetType : uint32_t {
     /// One of a model's animations, resampled for one skeleton. Always a
     /// sub-asset of a Model; cooked to .noxanim (nox_anim.hpp).
     AnimationClip,
+    /// An HDR environment (.hdr, equirectangular): image-based lighting and
+    /// the sky. Cooked to .noxenv (nox_env.hpp).
+    Environment,
 };
 
 /// Builds the cooked file path for an asset: the root, then `uuid.ext`.
 ///
-/// Extensions: `.noxmesh`, `.noxtex`, `.noxmtl`, `.noxskel`, `.noxanim`.
+/// Extensions: `.noxmesh`, `.noxtex`, `.noxmtl`, `.noxskel`, `.noxanim`, `.noxenv`.
 /// No separator is added if @p cookedRoot already ends in a slash or a backslash.
 /// Never writes a truncated path.
 /// @param[out] out  Receives the path.

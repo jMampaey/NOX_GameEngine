@@ -9,6 +9,7 @@
 #include "nox_mat.hpp"
 #include "nox_skel.hpp"
 #include "nox_anim.hpp"
+#include "nox_env.hpp"
 #include "log.hpp"
 
 #include <algorithm>
@@ -152,6 +153,7 @@ bool AssetScanner::NeedsCook(const std::string& relativeSource, const AssetID id
         case AssetType::Model:    return false; // handled above
         case AssetType::Skeleton:      return magic != NOX_SKEL_MAGIC || version != NOX_SKEL_VERSION;
         case AssetType::AnimationClip: return magic != NOX_ANIM_MAGIC || version != NOX_ANIM_VERSION;
+        case AssetType::Environment:   return magic != NOX_ENV_MAGIC  || version != NOX_ENV_VERSION;
     }
     return true; // unknown type: cook, and let the cook report it
 }
@@ -543,6 +545,7 @@ OrphanedFiles FindOrphanedFiles(const AssetScanner& scanner, const AssetTable& t
         else if (ext == ".noxmtl")  type = AssetType::Material;
         else if (ext == ".noxskel") type = AssetType::Skeleton;
         else if (ext == ".noxanim") type = AssetType::AnimationClip;
+        else if (ext == ".noxenv")  type = AssetType::Environment;
         else continue;
 
         AssetID id;

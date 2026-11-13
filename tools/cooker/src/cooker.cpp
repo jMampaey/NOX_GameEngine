@@ -8,6 +8,7 @@
 #include "nox_mat.hpp"
 #include "file_utils.hpp"
 #include "log.hpp"
+#include "environment_cook.hpp"
 
 #include <stb_image.h>
 #include <nlohmann/json.hpp>
@@ -399,6 +400,11 @@ bool CookByType(const AssetType type, const char* src, const AssetID id, const c
             // cooked on its own (CookModelSubAsset), or all at once (CookModel)
             Log::Error("[cooker] '{}': a model is cooked per sub-asset, not to one file", src ? src : "");
             return false;
+        case AssetType::Environment: return CookEnvironment(src, id, dst); // settings from <src>.meta
+        case AssetType::Skeleton:
+        case AssetType::AnimationClip:
+            // Sub-assets of a model: cooked by CookModelSubAsset, never on their own
+            break;
     }
     Log::Error("[cooker] '{}': unknown asset type {}", src ? src : "", static_cast<uint32_t>(type));
     return false;
@@ -439,6 +445,10 @@ bool AssetTypeFromSourcePath(const char* sourcePath, AssetType* out) {
         *out = AssetType::Model;
         return true;
     }
+    if (EndsWithI(sourcePath, ".hdr")) {
+        *out = AssetType::Environment;
+        return true;
+    }
     return false;
 }
 
@@ -447,7 +457,7 @@ bool ResolveSourceMeta(const char* src, AssetMeta* out) {
 
     AssetType sourceType;
     if (!AssetTypeFromSourcePath(src, &sourceType)) {
-        Log::Error("[cooker] '{}': unsupported source type (.obj .png .jpg .jpeg .tga .noxmat .gltf .glb)", src);
+        Log::Error("[cooker] '{}': unsupported source type (.obj .png .jpg .jpeg .tga .noxmat .gltf .glb .hdr)", src);
         return false;
     }
 

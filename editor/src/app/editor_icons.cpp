@@ -64,6 +64,7 @@ namespace nox::editor::EditorIcons {
             case BrowserItemKind::Model: return ICON_LC_BOXES; // a file of meshes, materials and textures
             case BrowserItemKind::Skeleton: return ICON_LC_BONE;
             case BrowserItemKind::Animation: return ICON_LC_FILM;
+            case BrowserItemKind::Environment: return ICON_LC_GLOBE; // same glyph as nox.Environment
         }
         return nullptr; // not a BrowserItemKind value
     }

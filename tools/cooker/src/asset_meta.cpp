@@ -5,6 +5,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -20,6 +22,8 @@ namespace {
         fclose(f);
         return true;
     }
+
+    bool IsPowerOfTwo(const uint32_t v) { return v != 0 && (v & (v - 1)) == 0; }
 }
 
 // ── Type names ─────────────────────────────────────────────────────────────
@@ -32,18 +36,20 @@ const char* AssetTypeName(const AssetType type) {
         case AssetType::Model:         return "model";
         case AssetType::Skeleton:      return "skeleton";
         case AssetType::AnimationClip: return "animation";
+        case AssetType::Environment:   return "environment";
     }
     return nullptr;
 }
 
 bool AssetTypeFromName(const char* name, AssetType* out) {
     if (!name || !out) return false;
-    if (strcmp(name, "mesh") == 0)      { *out = AssetType::Mesh;          return true; }
-    if (strcmp(name, "texture") == 0)   { *out = AssetType::Texture;       return true; }
-    if (strcmp(name, "material") == 0)  { *out = AssetType::Material;      return true; }
-    if (strcmp(name, "model") == 0)     { *out = AssetType::Model;         return true; }
-    if (strcmp(name, "skeleton") == 0)  { *out = AssetType::Skeleton;      return true; }
-    if (strcmp(name, "animation") == 0) { *out = AssetType::AnimationClip; return true; }
+    if (strcmp(name, "mesh") == 0)        { *out = AssetType::Mesh;          return true; }
+    if (strcmp(name, "texture") == 0)     { *out = AssetType::Texture;       return true; }
+    if (strcmp(name, "material") == 0)    { *out = AssetType::Material;      return true; }
+    if (strcmp(name, "model") == 0)       { *out = AssetType::Model;         return true; }
+    if (strcmp(name, "skeleton") == 0)    { *out = AssetType::Skeleton;      return true; }
+    if (strcmp(name, "animation") == 0)   { *out = AssetType::AnimationClip; return true; }
+    if (strcmp(name, "environment") == 0) { *out = AssetType::Environment;   return true; }
     return false;
 }
 
@@ -62,6 +68,19 @@ bool TextureUsageFromName(const char* name, TextureUsage* out) {
     if (strcmp(name, "data") == 0)   { *out = TextureUsage::Data;   return true; }
     if (strcmp(name, "normal") == 0) { *out = TextureUsage::Normal; return true; }
     return false;
+}
+
+bool IsValidEnvironmentSettings(const AssetMeta& meta, const char** badField) {
+    const char* bad = nullptr;
+    if (!IsPowerOfTwo(meta.envFaceSize) || meta.envFaceSize < ENV_META_MIN_FACE_SIZE ||
+        meta.envFaceSize > ENV_META_MAX_FACE_SIZE)
+        bad = "faceSize";
+    else if (meta.envSampleCount < ENV_META_MIN_SAMPLE_COUNT || meta.envSampleCount > ENV_META_MAX_SAMPLE_COUNT)
+        bad = "sampleCount";
+    else if (!std::isfinite(meta.envClampRadiance) || meta.envClampRadiance < 0.f)
+        bad = "clampRadiance";
+    if (badField) *badField = bad;
+    return bad == nullptr;
 }
 
 // ── Paths ──────────────────────────────────────────────────────────────────
@@ -127,12 +146,12 @@ MetaReadResult ReadMeta(const char* metaPath, AssetMeta* out) {
     const auto type = json.find("type");
     if (type == json.end() || !type->is_string()) return malformed("missing or non-string \"type\"");
     if (!AssetTypeFromName(type->get_ref<const std::string&>().c_str(), &meta.type))
-        return malformed("unknown \"type\" (expected \"mesh\", \"texture\", \"material\" or \"model\")");
+        return malformed("unknown \"type\" (expected \"mesh\", \"texture\", \"material\", \"model\" or \"environment\")");
     // Skeletons and clips only exist inside a model's .meta: a file of its own is never one
     if (meta.type == AssetType::Skeleton || meta.type == AssetType::AnimationClip)
         return malformed("\"skeleton\" and \"animation\" are sub-assets of a model, not files of their own");
 
-    // ── Import settings (optional) ─────────────────────────────────────────
+    // ── Texture import settings (optional) ─────────────────────────────────
     // Missing: the default. Present with the wrong JSON type or an unknown
     // value: malformed, so a hand-edit like "srgb": "false" or
     // "usage": "colour" can't silently mean the default. Checked for every
@@ -166,6 +185,38 @@ MetaReadResult ReadMeta(const char* metaPath, AssetMeta* out) {
         meta.flipGreen = flipGreen;
     }
 
+    // ── Environment import settings (optional) ─────────────────────────────
+    // Same rules: checked for every type, applied to environments only
+    AssetMeta env; // the defaults
+    if (const auto field = json.find("faceSize"); field != json.end()) {
+        if (!field->is_number_unsigned()) return malformed("\"faceSize\" must be a whole number");
+        env.envFaceSize = static_cast<uint32_t>(std::min<uint64_t>(field->get<uint64_t>(), UINT32_MAX));
+    }
+    if (const auto field = json.find("sampleCount"); field != json.end()) {
+        if (!field->is_number_unsigned()) return malformed("\"sampleCount\" must be a whole number");
+        env.envSampleCount = static_cast<uint32_t>(std::min<uint64_t>(field->get<uint64_t>(), UINT32_MAX));
+    }
+    if (const auto field = json.find("clampRadiance"); field != json.end()) {
+        if (!field->is_number()) return malformed("\"clampRadiance\" must be a number");
+        env.envClampRadiance = static_cast<float>(field->get<double>());
+    }
+    if (const auto field = json.find("softenIrradiance"); field != json.end()) {
+        if (!field->is_boolean()) return malformed("\"softenIrradiance\" must be true or false");
+        env.envSoftenIrradiance = field->get<bool>();
+    }
+    if (const char* bad = nullptr; !IsValidEnvironmentSettings(env, &bad)) {
+        const std::string reason = std::string("\"") + bad +
+                                   "\" is out of range (faceSize: a power of two from 32 to 2048, "
+                                   "sampleCount: 16 to 4096, clampRadiance: 0 or more)";
+        return malformed(reason.c_str());
+    }
+    if (meta.type == AssetType::Environment) {
+        meta.envFaceSize         = env.envFaceSize;
+        meta.envSampleCount      = env.envSampleCount;
+        meta.envClampRadiance    = env.envClampRadiance;
+        meta.envSoftenIrradiance = env.envSoftenIrradiance;
+    }
+
     // A model's "subAssets" list is read by ReadSubAssets (model_meta.hpp)
 
     *out = meta;
@@ -188,6 +239,7 @@ bool WriteMeta(const char* metaPath, const AssetMeta& meta) {
 
     const char* usageName = TextureUsageName(meta.usage);
     if (meta.type == AssetType::Texture && !usageName) return false;
+    if (meta.type == AssetType::Environment && !IsValidEnvironmentSettings(meta)) return false;
 
     char uuid[AssetID::kStringSize];
     meta.id.ToString(uuid, sizeof(uuid));
@@ -202,6 +254,12 @@ bool WriteMeta(const char* metaPath, const AssetMeta& meta) {
     if (meta.type == AssetType::Texture) {
         json["usage"]     = usageName;
         json["flipGreen"] = meta.flipGreen;
+    }
+    if (meta.type == AssetType::Environment) {
+        json["faceSize"]         = meta.envFaceSize;
+        json["sampleCount"]      = meta.envSampleCount;
+        json["clampRadiance"]    = meta.envClampRadiance;
+        json["softenIrradiance"] = meta.envSoftenIrradiance;
     }
     json["metaVersion"] = ASSET_META_VERSION;
     const std::string text = json.dump(2) + "\n";

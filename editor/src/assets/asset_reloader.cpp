@@ -53,5 +53,8 @@ void AssetReloader::MarkStale(const AssetID& id, const AssetType type) const {
         case AssetType::AnimationClip:
             if (m_clips) m_clips->MarkStale(id);
             break;
+        case AssetType::Environment:
+            // Nothing loads environments yet (HDR environment maps, step 3 adds the registry)
+            break;
     }
 }

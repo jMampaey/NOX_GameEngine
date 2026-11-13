@@ -13,6 +13,7 @@
 // Used by both engine.cooker.exe (CLI) and AssetWatcher (in-editor).
 // This is the single implementation of the OBJ → .noxmesh and
 // image → .noxtex pipelines — no duplication between the two sites.
+// (.hdr → .noxenv lives in environment_cook.hpp; CookByType reaches it.)
 //
 // All functions:
 //   - Return true on success, false on any failure (errors are logged)
@@ -85,7 +86,7 @@ std::string WriteMaterialSource(const MaterialSource& material);
 
 // Asset type from a source file's extension (case-insensitive):
 // .obj → Mesh; .png / .jpg / .jpeg / .tga → Texture; .noxmat → Material;
-// .gltf / .glb → Model. False for anything else.
+// .gltf / .glb → Model; .hdr → Environment. False for anything else.
 bool AssetTypeFromSourcePath(const char* sourcePath, AssetType* out);
 
 // Reads "<src>.meta", or creates it with a new UUID when there is none.
@@ -95,8 +96,9 @@ bool AssetTypeFromSourcePath(const char* sourcePath, AssetType* out);
 // silently change the asset's identity.
 bool ResolveSourceMeta(const char* src, AssetMeta* out);
 
-// Resolves the meta and cooks the source to "<cookedDir>/<uuid>.noxmesh|.noxtex|.noxmtl",
-// creating cookedDir if needed. outId (optional) receives the asset's ID.
+// Resolves the meta and cooks the source to
+// "<cookedDir>/<uuid>.noxmesh|.noxtex|.noxmtl|.noxenv", creating cookedDir if
+// needed. outId (optional) receives the asset's ID.
 // A model cooks every sub-asset (CookModel); outId is the model's.
 bool CookSourceFile(const char* src, const char* cookedDir, AssetID* outId = nullptr);
 

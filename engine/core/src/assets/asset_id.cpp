@@ -100,6 +100,7 @@ bool MakeCookedPath(char* out, const uint32_t size, const char* cookedRoot, cons
         case AssetType::Model:         break; // a container: its sub-assets have the cooked files
         case AssetType::Skeleton:      extension = ".noxskel"; break;
         case AssetType::AnimationClip: extension = ".noxanim"; break;
+        case AssetType::Environment:   extension = ".noxenv";  break;
     }
     if (!extension) return false; // a model, or an out-of-range enum value
 

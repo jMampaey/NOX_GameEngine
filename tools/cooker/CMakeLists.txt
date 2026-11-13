@@ -18,6 +18,8 @@ add_library(engine.cooker.objects OBJECT
         src/cgltf_impl.cpp   # glTF import, step 1: the cgltf implementation
         src/cooker.cpp
         src/cooker.hpp
+        src/environment_cook.cpp # HDR environment maps, step 1: .hdr -> .noxenv (prefiltered cube + SH9)
+        src/environment_cook.hpp
         src/gltf_parser.cpp  # glTF import, step 1: .gltf / .glb -> ImportedScene
         src/gltf_parser.hpp
         src/imported_scene.hpp # glTF import, step 1: the importer-neutral model
