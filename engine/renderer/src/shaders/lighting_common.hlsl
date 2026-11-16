@@ -1,6 +1,7 @@
 // -- Lighting math, shared by the renderer's shaders ------------------------
-// Included by mesh_shader.hlsl (not a shader of its own). The CPU copy is
-// lighting_math.hpp, tested in engine.tests: change both together.
+// Included by mesh_shader.hlsl (not a shader of its own). The CPU copies are
+// lighting_math.hpp and ibl_math.hpp, tested in engine.tests: change both
+// together.
 //
 // Units: light colour * intensity is the radiance a surface facing the light
 // head-on receives (no 1/pi on the diffuse term; specular is multiplied by
@@ -101,8 +102,9 @@ float3 HemisphereAmbient(float3 n, float3 sky, float3 ground) {
 }
 
 // -- Ambient light (PBR step 5) ----------------------------------------------
-// The hemisphere is the whole environment (no cubemap yet): ambient specular
-// is the hemisphere seen along the reflection, times the environment BRDF.
+// Without an environment map the hemisphere is the whole environment:
+// ambient specular is the hemisphere seen along the reflection, times the
+// environment BRDF.
 
 // Split-sum environment BRDF, Karis' analytic fit (mobile, 2014)
 float3 EnvBrdfApprox(float3 f0, float roughness, float ndotv) {
@@ -145,6 +147,61 @@ float3 AmbientLighting(float3 n, float3 v, BrdfSurface s, float ao, float3 sky, 
     const float so = SpecularOcclusion(ndotv, occlusion, roughness);
     const float kd = (1.0 - metallic) * occlusion;
     return diff * s.albedo * kd * (1.0 - env) + spec * env * so;
+}
+
+// -- Image-based lighting (HDR environment maps, step 3) ---------------------
+// The same split sum with an environment map (ibl_math.hpp is the CPU copy):
+// diffuse from the SH9 irradiance, specular from the prefiltered cube at the
+// roughness' mip, weighted by the BRDF LUT with multi-scatter compensation.
+
+// SH9 at a unit direction; coefficient i's RGB in sh[i].rgb (NoxEnvShBasis order)
+float3 EvalSh9(float4 sh[9], float3 d) {
+    float3 r = sh[0].rgb * 0.282095;
+    r += sh[1].rgb * (0.488603 * d.y);
+    r += sh[2].rgb * (0.488603 * d.z);
+    r += sh[3].rgb * (0.488603 * d.x);
+    r += sh[4].rgb * (1.092548 * d.x * d.y);
+    r += sh[5].rgb * (1.092548 * d.y * d.z);
+    r += sh[6].rgb * (0.315392 * (3.0 * d.z * d.z - 1.0));
+    r += sh[7].rgb * (1.092548 * d.x * d.z);
+    r += sh[8].rgb * (0.546274 * (d.x * d.x - d.y * d.y));
+    return r;
+}
+
+// A world direction in the map's own frame: the map is turned around +Y by
+// the angle (cos c, sin s), so the lookup turns back (EnvironmentLookupDir)
+float3 EnvironmentLookupDir(float3 d, float c, float s) {
+    return float3(d.x * c - d.z * s, d.y, d.x * s + d.z * c);
+}
+
+// F0 * A + B, scaled by 1 + F0 (1 / Ess - 1), Ess = A + B (EnvBrdfFromLut)
+float3 EnvBrdfFromLut(float3 f0, float2 ab) {
+    const float ess = ab.x + ab.y;
+    const float3 single = f0 * ab.x + ab.y;
+    return ess > 1e-4 ? single * (1.0 + f0 * (1.0 / ess - 1.0)) : single;
+}
+
+// The IBL counterpart of AmbientLighting (AmbientLightingIbl)
+float3 AmbientLightingIbl(float3 n, float3 v, BrdfSurface s, float ao, float4 sh[9], float rotCos, float rotSin,
+                          TextureCube cube, Texture2D<float2> lut, SamplerState linearClamp, float maxLod, float intensity) {
+    const float metallic  = saturate(s.metallic);
+    const float roughness = max(saturate(s.roughness), kMinRoughness);
+    const float ndotv     = max(dot(n, v), 1e-4);
+    const float occlusion = saturate(ao);
+
+    const float3 f0   = lerp(kDielectricF0.xxx, s.albedo, metallic);
+    const float2 ab   = lut.SampleLevel(linearClamp, float2(ndotv, roughness), 0.0).rg;
+    const float3 brdf = EnvBrdfFromLut(f0, ab);
+
+    const float3 diff = max(EvalSh9(sh, EnvironmentLookupDir(n, rotCos, rotSin)), 0.0);
+
+    const float3 r    = reflect(-v, n);
+    const float3 dir  = EnvironmentLookupDir(SpecularDominantDir(n, r, roughness), rotCos, rotSin);
+    const float3 spec = cube.SampleLevel(linearClamp, dir, roughness * maxLod).rgb;
+
+    const float so = SpecularOcclusion(ndotv, occlusion, roughness);
+    const float kd = (1.0 - metallic) * occlusion;
+    return (diff * s.albedo * kd * (1.0 - brdf) + spec * brdf * so) * intensity;
 }
 
 #endif

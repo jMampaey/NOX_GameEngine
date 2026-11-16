@@ -122,9 +122,11 @@ bool D3D12Renderer::CreateMeshPipeline() {
     // Slot 9: descriptor table — t6, the shadow map array, pixel-only
     // Slot 10: root SRV t7 — a skinned draw's joint matrices, vertex-only
     //          (Skeletal animation step 4)
+    // Slot 11: root CBV b3 — EnvironmentConstants, pixel-only (HDR environment maps, step 3b)
+    // Slots 12-13: descriptor tables — t8 the environment cube, t9 the BRDF LUT, pixel-only
     // Each texture table points at that texture's own SRV in the texture
     // heap: no per-draw descriptor copies. Total DWORD cost: 2 + 1 + 2 + 2 +
-    // 4 + 2 + 1 + 2 = 16 (limit: 64). Root CBVs point straight into the upload ring, so no
+    // 4 + 2 + 1 + 2 + 2 + 1 + 1 = 20 (limit: 64). Root CBVs point straight into the upload ring, so no
     // descriptors are needed for constants. The slot numbers predate PBR
     // step 3 (0-3), so the new tables go after them.
     D3D12_ROOT_PARAMETER root_params[kMeshRootParams] = {};
@@ -193,13 +195,39 @@ bool D3D12Renderer::CreateMeshPipeline() {
     root_params[kMeshSlotJoints].Descriptor.RegisterSpace  = 0;
     root_params[kMeshSlotJoints].ShaderVisibility          = D3D12_SHADER_VISIBILITY_VERTEX;
 
+
+    // HDR environment maps (step 3b): the Environment constants (b3), the
+    // cube (t8) and the BRDF LUT (t9). Bound once per view with the shadows
+    // (BindEnvironment); only PSMain reads them
+    root_params[kMeshSlotEnvironment].ParameterType             = D3D12_ROOT_PARAMETER_TYPE_CBV;
+    root_params[kMeshSlotEnvironment].Descriptor.ShaderRegister = 3; // b3
+    root_params[kMeshSlotEnvironment].Descriptor.RegisterSpace  = 0;
+    root_params[kMeshSlotEnvironment].ShaderVisibility          = D3D12_SHADER_VISIBILITY_PIXEL;
+
+    D3D12_DESCRIPTOR_RANGE env_ranges[2] = {};
+    for (UINT i = 0; i < 2; ++i) {
+        env_ranges[i].RangeType                         = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+        env_ranges[i].NumDescriptors                    = 1;
+        env_ranges[i].BaseShaderRegister                = 8 + i; // t8, t9
+        env_ranges[i].RegisterSpace                     = 0;
+        env_ranges[i].OffsetInDescriptorsFromTableStart = 0;
+    }
+    const UINT envSlots[2] = {kMeshSlotEnvCube, kMeshSlotBrdfLut};
+    for (UINT i = 0; i < 2; ++i) {
+        D3D12_ROOT_PARAMETER& param               = root_params[envSlots[i]];
+        param.ParameterType                       = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+        param.DescriptorTable.NumDescriptorRanges = 1;
+        param.DescriptorTable.pDescriptorRanges   = &env_ranges[i];
+        param.ShaderVisibility                    = D3D12_SHADER_VISIBILITY_PIXEL;
+    }
+
     // Static samplers. s0: anisotropic wrap, sharp textures at grazing
     // angles now that every texture has mips (PBR step 1). s1: the shadow
     // map's comparison sampler (Shadows step 4): bilinear PCF (each lookup
     // compares four texels and blends the results), LESS_EQUAL (lit when the
     // pixel is no further from the light than the stored depth), and outside
     // the map the white border reads as lit
-    D3D12_STATIC_SAMPLER_DESC  samplers[2] = {};
+    D3D12_STATIC_SAMPLER_DESC  samplers[3] = {};
     D3D12_STATIC_SAMPLER_DESC& sampler     = samplers[0];
     sampler.Filter           = D3D12_FILTER_ANISOTROPIC;
     sampler.AddressU         = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
@@ -228,6 +256,24 @@ bool D3D12Renderer::CreateMeshPipeline() {
     shadowSampler.ShaderRegister   = 1; // s1
     shadowSampler.RegisterSpace    = 0;
     shadowSampler.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+
+
+    // s2: trilinear clamp for the environment cube (the roughness picks a
+    // mip between two) and the BRDF LUT (texel-centre bilinear, edges clamped,
+    // as BrdfLut::Sample on the CPU)
+    D3D12_STATIC_SAMPLER_DESC& envSampler = samplers[2];
+    envSampler.Filter           = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
+    envSampler.AddressU         = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+    envSampler.AddressV         = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+    envSampler.AddressW         = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+    envSampler.MipLODBias       = 0.f;
+    envSampler.MaxAnisotropy    = 1;
+    envSampler.ComparisonFunc   = D3D12_COMPARISON_FUNC_ALWAYS;
+    envSampler.MinLOD           = 0.f;
+    envSampler.MaxLOD           = D3D12_FLOAT32_MAX;
+    envSampler.ShaderRegister   = 2; // s2
+    envSampler.RegisterSpace    = 0;
+    envSampler.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
 
     D3D12_ROOT_SIGNATURE_DESC rs_desc = {};
     rs_desc.NumParameters     = _countof(root_params);
@@ -593,7 +639,7 @@ void D3D12Renderer::RecordMeshQueue() {
     // What the shading pass reads to receive them (b2, t6). The depth prepass
     // doesn't read them, so binding once here covers both passes. Ring full:
     // this view draws no meshes this frame (logged once)
-    if (!BindShadowReceiving()) {
+    if (!BindShadowReceiving() || !BindEnvironment()) {
         m_meshQueue.Clear();
         return;
     }

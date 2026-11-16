@@ -42,7 +42,10 @@ namespace nox::render::d3d12 {
     inline constexpr UINT kMeshSlotShadow     = 8;  // root CBV b2: ShadowConstants (Shadows step 4)
     inline constexpr UINT kMeshSlotShadowMap  = 9;  // descriptor table t6: the shadow map array
     inline constexpr UINT kMeshSlotJoints     = 10; // root SRV t7: a skinned draw's joint matrices (Skeletal animation step 4)
-    inline constexpr UINT kMeshRootParams     = 11;
+    inline constexpr UINT kMeshSlotEnvironment = 11; // root CBV b3: EnvironmentConstants (HDR environment maps, step 3b)
+    inline constexpr UINT kMeshSlotEnvCube     = 12; // descriptor table t8: the environment cube (or a null cube)
+    inline constexpr UINT kMeshSlotBrdfLut     = 13; // descriptor table t9: the BRDF LUT
+    inline constexpr UINT kMeshRootParams      = 14;
 
     // The mesh pipelines' input layout: one Vertex (52 bytes) in slot 0.
     // An element the vertex shader doesn't read is allowed.

@@ -10,6 +10,10 @@
 // t5 (slot 3): root SRV - the view's point lights (GpuPointLight[])
 // t6 (slot 9): the directional light's shadow map array (one slice per cascade)
 // t7 (slot 10): root SRV - a skinned draw's joint matrices (NOX_SKINNED only)
+// b3 (slot 11): root CBV - EnvironmentConstants, once per view (environment_constants.hpp)
+// t8 (slot 12): the environment's prefiltered cube - a null cube without one
+// t9 (slot 13): the BRDF LUT (scale, bias), N.V across, roughness down
+// s2          : trilinear clamp sampler for t8 and t9 (static)
 // s0          : anisotropic wrap sampler (static)
 // s1          : comparison sampler for t6 (static: linear, LESS_EQUAL, border = lit)
 //
@@ -132,6 +136,21 @@ cbuffer Shadow : register(b2) {
     float3             gShadowPad;
 };
 
+
+// HDR environment maps, step 3b (environment_constants.hpp). gEnvSh[i].rgb:
+// SH9 irradiance coefficient i. gHasEnvironment 0: the hemisphere (gAmbientSky
+// / gAmbientGround), exactly as before
+cbuffer Environment : register(b3) {
+    float4 gEnvSh[9];
+    uint   gHasEnvironment;
+    float  gEnvMaxLod;      // the cube's last mip: roughness 1
+    float  gEnvIntensity;
+    float  gEnvPad0;
+    float  gEnvRotCos;      // the map's turn around +Y
+    float  gEnvRotSin;
+    float2 gEnvPad1;
+};
+
 struct PointLight {
     float3 position;
     float  range;
@@ -148,6 +167,9 @@ StructuredBuffer<PointLight> gPointLights          : register(t5);
 Texture2DArray<float>        gShadowMap            : register(t6);
 SamplerState                 gSampler              : register(s0);
 SamplerComparisonState       gShadowSampler        : register(s1);
+TextureCube                  gEnvironment          : register(t8);
+Texture2D<float2>            gBrdfLut              : register(t9);
+SamplerState                 gEnvSampler           : register(s2);
 
 #if NOX_SKINNED
 // One skinning matrix (inverseBind * model), row-major like every matrix the
@@ -357,8 +379,13 @@ float4 PSMain(VSOut v) : SV_TARGET {
     const float3 toEye = gCameraPos - v.worldPos;
     const float3 view  = toEye * rsqrt(max(dot(toEye, toEye), 1e-12));
 
-    // Ambient: hemisphere diffuse + specular, darkened by occlusion
-    float3 lit = AmbientLighting(n, view, surface, occlusion, gAmbientSky, gAmbientGround);
+    // Ambient: the environment map when the view has one (SH diffuse +
+    // prefiltered specular), else hemisphere diffuse + specular; darkened by
+    // occlusion either way
+    float3 lit = gHasEnvironment != 0
+                     ? AmbientLightingIbl(n, view, surface, occlusion, gEnvSh, gEnvRotCos, gEnvRotSin, gEnvironment,
+                                          gBrdfLut, gEnvSampler, gEnvMaxLod, gEnvIntensity)
+                     : AmbientLighting(n, view, surface, occlusion, gAmbientSky, gAmbientGround);
 
     // Directional light (colour 0 when the scene has none), shadowed. No
     // shadow lookup for a light that adds nothing (unlit side or no light)

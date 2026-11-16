@@ -102,6 +102,8 @@ public:
     TextureHandle UploadTexture(const uint8_t* rgba, uint32_t width, uint32_t height, bool srgb = true,
                                 uint32_t mipCount = 1) override;
     void DestroyTexture(TextureHandle texture) override;
+    EnvironmentHandle UploadEnvironment(const EnvironmentData& data) override;
+    void              DestroyEnvironment(EnvironmentHandle environment) override;
 
 private:
     // ── Core D3D12 objects ─────────────────────────────────────────────────
@@ -381,7 +383,12 @@ private:
     // slots stay alive (so no upload reuses them this frame) but are skipped
     // by later draws
     std::vector<MeshHandle>    m_deferredMeshDestroys;
-    std::vector<TextureHandle> m_deferredTextureDestroys;
+    std::vector<TextureHandle>     m_deferredTextureDestroys;
+    std::vector<EnvironmentHandle> m_deferredEnvironmentDestroys;
+
+    // HDR environment maps (step 3b, d3d12_renderer_environment.cpp)
+    GPUEnvironment         m_environments[MAX_ENVIRONMENTS];
+    ComPtr<ID3D12Resource> m_brdfLut; // R32G32_FLOAT, kBrdfLutSize^2, at BRDF_LUT_SLOT
 
     // ── Private helpers, by the file they live in ──────────────────────────
 
@@ -442,6 +449,17 @@ private:
 
     // The texture's GPU handle if it can be sampled now, else the fallback's
     [[nodiscard]] D3D12_GPU_DESCRIPTOR_HANDLE TextureOr(TextureHandle texture, TextureHandle fallback) const;
+
+    // d3d12_renderer_environment.cpp — environment cubes, BRDF LUT
+    [[nodiscard]] D3D12_CPU_DESCRIPTOR_HANDLE SrvCpu(uint32_t slot) const; // a slot in m_srvHeap
+    [[nodiscard]] D3D12_GPU_DESCRIPTOR_HANDLE SrvGpu(uint32_t slot) const;
+    // The null cube SRV and the LUT. Not fatal: without them every view uses the hemisphere
+    bool CreateEnvironmentResources();
+    // The environment SetLighting gave this view, or null
+    [[nodiscard]] const GPUEnvironment* ViewEnvironment() const;
+    // b3, t8 and t9 for the shading pass, once per view (RecordMeshQueue).
+    // False when the constant ring is full
+    bool BindEnvironment();
 
     // d3d12_renderer_mesh.cpp — constants, mesh pipelines, the mesh queue
     bool CreateConstantBuffers();

@@ -72,6 +72,10 @@ bool D3D12Renderer::Init(void* windowHandle, const uint32_t width, const uint32_
         printf("Renderer: CreateWhiteTexture failed\n");
         return false;
     }
+    // HDR environment maps (step 3b): the BRDF LUT and the null cube. Not
+    // fatal: without them every view keeps the hemisphere ambient
+    if (!CreateEnvironmentResources())
+        printf("Renderer: environment resources failed - image-based lighting off\n");
     if (!CreateOutlinePipeline()) {
         // Non-fatal — selection outlines just won't be drawn
         printf("Renderer: outline pipeline unavailable\n");
@@ -305,13 +309,16 @@ void D3D12Renderer::EndFrame() {
 }
 
 void D3D12Renderer::FlushDeferredDestroys() {
-    if (m_deferredMeshDestroys.empty() && m_deferredTextureDestroys.empty()) return;
+    if (m_deferredMeshDestroys.empty() && m_deferredTextureDestroys.empty() && m_deferredEnvironmentDestroys.empty())
+        return;
 
     WaitForGPU(); // the frame that may still reference them has to finish first
     for (const MeshHandle mesh : m_deferredMeshDestroys) m_meshes[mesh] = {};
     for (const TextureHandle texture : m_deferredTextureDestroys) m_textures[texture] = {};
+    for (const EnvironmentHandle environment : m_deferredEnvironmentDestroys) m_environments[environment] = {};
     m_deferredMeshDestroys.clear();
     m_deferredTextureDestroys.clear();
+    m_deferredEnvironmentDestroys.clear();
 }
 
 void D3D12Renderer::Resize(const uint32_t width, const uint32_t height) {
@@ -412,6 +419,8 @@ void D3D12Renderer::Shutdown() {
     m_flatNormalTexture = INVALID_TEXTURE;
     m_debugTextAtlas.Reset();
     m_debugFont = {};
+    for (auto& environment: m_environments) environment = {};
+    m_brdfLut.Reset();
     m_srvHeap.Reset();
 
     // Shadow map and its pipelines (d3d12_renderer_shadows.cpp)
