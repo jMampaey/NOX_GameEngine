@@ -376,7 +376,7 @@ struct Runtime {
             if (ApplyCamera(renderer, scene, width, height)) {
                 renderer->SetViewMode(options.viewMode); // per view: BeginView reset it to Lit
                 RenderSystem::Draw(scene, &host.meshes, &host.materials, &host.textures, renderer,
-                                   &host.animation.Poses());
+                                   &host.animation.Poses(), &host.environments);
                 if (IDebugDraw* debugDraw = host.DebugDraw()) debugDraw->Render(dt);
             }
             renderer->EndView();

@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "animation_playback.hpp"
+#include "environment_registry.hpp"
 #include "i_renderer.hpp"
 #include "i_scene.hpp"
 #include "lighting.hpp"
@@ -28,10 +29,13 @@
 /// - An entity without a material draws with the white fallback.
 /// - An animated entity (a pose in AnimationPoses for its mesh's skeleton) is
 ///   drawn with the pose's skinning matrices (Skeletal animation step 4).
+/// - The environment map (nox.Environment) is looked up by AssetID in the
+///   EnvironmentRegistry every frame; until it is loaded the frame is lit by
+///   the hemisphere.
 ///
 /// The editor calls this every frame, in every mode, so the scene is visible
 /// while editing, not only while a game runs. It only draws; loading is
-/// SceneAssets' job.
+/// SceneAssets' (and EngineHost::FlushAssets') job.
 ///
 /// Part of engine.systems.objects (editor, tests and game.exe).
 namespace RenderSystem {
@@ -50,7 +54,10 @@ namespace RenderSystem {
     /// - Directional light: the nox.DirectionalLight with the lowest EntityID;
     ///   its direction is the entity's world -Z axis.
     /// - Environment: the nox.Environment with the lowest EntityID, or
-    ///   EnvironmentDesc's defaults when there is none.
+    ///   EnvironmentDesc's defaults when there is none. Its environment map is
+    ///   given by AssetID (SceneLighting::environmentMap) with its rotation
+    ///   in radians; SceneLighting::environment stays INVALID_ENVIRONMENT
+    ///   (Draw looks the handle up).
     /// - Point lights: every nox.PointLight at its entity's world position, in
     ///   EntityID order. The renderer culls them per view.
     /// @param scene            Scene to read.
@@ -59,6 +66,12 @@ namespace RenderSystem {
     /// @param[out] out         Receives the lighting.
     /// @return How many of each light component the scene has.
     LightingCounts CollectLighting(IScene* scene, std::vector<PointLight>* pointLights, SceneLighting* out);
+
+    /// The scene's environment map: the environmentMap of the nox.Environment
+    /// with the lowest EntityID.
+    /// @param scene Scene to read.
+    /// @return The asset, or INVALID_ASSET when there is no environment or no map.
+    AssetID EnvironmentMapOf(IScene* scene);
 
     /// Lighting problems the editor warns about (bit flags).
     enum LightingWarning : uint32_t {
@@ -95,15 +108,18 @@ namespace RenderSystem {
     ///
     /// Call between IRenderer::BeginView and IRenderer::EndView (or
     /// BeginOffscreen / EndOffscreen), after SetCamera.
-    /// @param scene     Scene to draw.
-    /// @param meshes    Mesh registry to look handles up in.
-    /// @param materials Material registry to resolve materials with.
-    /// @param textures  Texture registry for the materials' textures.
-    /// @param renderer  Renderer to draw with.
-    /// @param poses     Animated poses (AnimationSystem::Poses()), or null. An entity whose
-    ///                  pose is for its mesh's skeleton is drawn with the pose's skinning
-    ///                  matrices; every other mesh in its bind pose.
+    /// @param scene        Scene to draw.
+    /// @param meshes       Mesh registry to look handles up in.
+    /// @param materials    Material registry to resolve materials with.
+    /// @param textures     Texture registry for the materials' textures.
+    /// @param renderer     Renderer to draw with.
+    /// @param poses        Animated poses (AnimationSystem::Poses()), or null. An entity whose
+    ///                     pose is for its mesh's skeleton is drawn with the pose's skinning
+    ///                     matrices; every other mesh in its bind pose.
+    /// @param environments Registry to look the environment map up in, or null: the frame is
+    ///                     then lit by the hemisphere whatever nox.Environment says.
     void Draw(IScene* scene, const MeshRegistry* meshes, const MaterialRegistry* materials,
-              const TextureRegistry* textures, IRenderer* renderer, const AnimationPoses* poses = nullptr);
+              const TextureRegistry* textures, IRenderer* renderer, const AnimationPoses* poses = nullptr,
+              const EnvironmentRegistry* environments = nullptr);
 
 } // namespace RenderSystem

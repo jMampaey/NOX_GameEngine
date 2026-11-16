@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "animation_assets.hpp"
+#include "environment_registry.hpp"
 #include "event_bus.hpp"
 #include "mesh_registry.hpp"
 #include "texture_registry.hpp"
@@ -48,6 +49,9 @@ public:
         m_clips     = clips;
     }
 
+    // HDR environment maps: re-cooked .hdr files reload. Optional
+    void SetEnvironmentRegistry(EnvironmentRegistry* environments) { m_environments = environments; }
+
     // A material this returns true for is NOT reloaded when its file changes
     // (Phase 19, Step 5): it holds unsaved edits, and the reload would replace
     // them. The MaterialEditor warns about the outside change instead.
@@ -64,5 +68,6 @@ private:
     MaterialRegistry*      m_materials = nullptr;
     SkeletonRegistry*      m_skeletons = nullptr;
     AnimationClipRegistry* m_clips     = nullptr;
+    EnvironmentRegistry*   m_environments = nullptr;
     std::function<bool(const AssetID&)> m_materialHold;
 };

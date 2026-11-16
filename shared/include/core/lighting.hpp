@@ -1,12 +1,14 @@
 ﻿#pragma once
 
 #include "types.hpp"
+#include "nox_env.hpp"
 
 #include <cstdint>
 
 /// @file
 /// Lights and the scene environment: the component data (nox.DirectionalLight,
-/// nox.PointLight, nox.Environment) and SceneLighting, what a frame is lit with.
+/// nox.PointLight, nox.Environment), environment maps as the renderer sees
+/// them, and SceneLighting, what a frame is lit with.
 
 /// @name Light components
 /// The structs and their component names live here, next to each other (like
@@ -54,15 +56,29 @@ struct PointLightDesc {
 
 /// Scene-wide lighting settings (nox.Environment), on one entity.
 ///
-/// Ambient light is a hemisphere: surfaces facing up get #skyColor, facing
-/// down #groundColor, blended in between, so sides a light doesn't reach
-/// aren't black. With several, the one with the lowest EntityID is used;
-/// with none, these defaults apply.
+/// **Ambient light** comes from one of two places:
+/// - an **environment map** (#environmentMap, an `.hdr` cooked to `.noxenv`):
+///   image-based lighting, diffuse from its irradiance and reflections from
+///   its prefiltered cube, scaled by #iblIntensity and turned by #rotation.
+///   Step 4 of HDR environment maps also draws it as the sky (#showSky,
+///   #skyIntensity).
+/// - otherwise a **hemisphere**: surfaces facing up get #skyColor, facing
+///   down #groundColor, blended in between, times #ambientIntensity. Also
+///   what the frame uses while the map is still loading.
+///
+/// With several, the one with the lowest EntityID is used; with none, these
+/// defaults apply (the hemisphere).
 struct EnvironmentDesc {
     uint32_t skyColor         = 0xFFCCA68C; ///< Packed RGBA8, sRGB: soft blue (140, 166, 204).
     uint32_t groundColor      = 0xFF333840; ///< Packed RGBA8, sRGB: dark warm grey (64, 56, 51).
     float    ambientIntensity = 0.3f;       ///< Multiplier on both ambient colours.
     float    exposure         = 0.f;        ///< Camera exposure in EV (stops): +1 doubles the brightness.
+
+    AssetID environmentMap;            ///< The environment (.hdr); none = the hemisphere.
+    float   iblIntensity = 1.f;        ///< Multiplier on the environment map's light (diffuse and reflections).
+    float   skyIntensity = 1.f;        ///< Multiplier on the visible sky only.
+    float   rotation     = 0.f;        ///< Degrees around world +Y; turns the map (and its sun) around the scene.
+    bool    showSky      = true;       ///< Draw the map behind the scene (HDR environment maps, step 4).
 };
 
 /// The component type name for DirectionalLightDesc.
@@ -77,6 +93,28 @@ using EnvironmentComponent = EnvironmentDesc;
 [[maybe_unused]] constexpr const char* NoxComponentName(const PointLightDesc*) { return "nox.PointLight"; }
 [[maybe_unused]] constexpr const char* NoxComponentName(const EnvironmentDesc*) { return "nox.Environment"; }
 /// @endcond
+
+/// @}
+
+/// @name Environment maps
+/// @{
+
+/// An environment map on the GPU, returned by IRenderer::UploadEnvironment.
+/// Like every renderer handle it changes on hot reload and is never saved.
+using EnvironmentHandle = uint32_t;
+/// The invalid / unloaded environment.
+constexpr auto INVALID_ENVIRONMENT = UINT32_MAX;
+
+/// A cooked environment as IRenderer::UploadEnvironment takes it: the
+/// `.noxenv` contents (nox_env.hpp), already checked by the loader.
+struct EnvironmentData {
+    uint32_t        faceSize = 0;       ///< Mip 0 of each face; a power of two.
+    uint32_t        mipCount = 0;       ///< NoxEnvMipCount(faceSize).
+    /// NoxEnvDataBytes(faceSize, mipCount) / 4 R11G11B10_FLOAT texels,
+    /// face-major (nox_env.hpp). Only needs to live for the call.
+    const uint32_t* texels = nullptr;
+    float           irradianceSh[NOX_ENV_SH_FLOATS] = {}; ///< SH9 irradiance, NoxEnvHeader layout.
+};
 
 /// @}
 
@@ -114,6 +152,17 @@ struct SceneLighting {
     uint32_t groundColor      = EnvironmentDesc{}.groundColor;      ///< Packed RGBA8, sRGB: ambient from below.
     float    ambientIntensity = EnvironmentDesc{}.ambientIntensity; ///< Multiplier on both ambient colours.
     float    exposure         = EnvironmentDesc{}.exposure; ///< EV.
+
+    /// The environment map asset (EnvironmentDesc::environmentMap), for
+    /// reference; the renderer uses #environment.
+    AssetID           environmentMap;
+    /// The map on the GPU. INVALID_ENVIRONMENT (none, or not loaded yet): the
+    /// hemisphere lights the frame.
+    EnvironmentHandle environment         = INVALID_ENVIRONMENT;
+    float             iblIntensity        = EnvironmentDesc{}.iblIntensity; ///< See EnvironmentDesc::iblIntensity.
+    float             skyIntensity        = EnvironmentDesc{}.skyIntensity; ///< See EnvironmentDesc::skyIntensity.
+    float             environmentRotation = 0.f;                            ///< Radians around +Y (EnvironmentDesc::rotation).
+    bool              showSky             = EnvironmentDesc{}.showSky;      ///< See EnvironmentDesc::showSky.
     /// @}
 
     /// Every point light in the scene, unculled; the renderer picks the ones

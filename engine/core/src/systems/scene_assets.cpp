@@ -7,7 +7,8 @@
 
 namespace SceneAssets {
 
-    void EnsureLoaded(IScene* scene, MaterialRegistry* materials, MeshRegistry* meshes, TextureRegistry* textures) {
+    void EnsureLoaded(IScene* scene, MaterialRegistry* materials, MeshRegistry* meshes, TextureRegistry* textures,
+                      EnvironmentRegistry* environments) {
         if (!scene) return;
         const ComponentRegistry* registry = scene->GetComponentRegistry();
         if (!registry) return;
@@ -38,9 +39,11 @@ namespace SceneAssets {
                     if (!id.IsValid()) continue;
 
                     switch (field.assetType) {
-                        case AssetType::Mesh:     if (meshes) meshes->Request(id);       break;
-                        case AssetType::Texture:  if (textures) textures->Request(id);   break;
-                        case AssetType::Material: if (materials) materials->Request(id); break;
+                        case AssetType::Mesh:        if (meshes) meshes->Request(id);             break;
+                        case AssetType::Texture:     if (textures) textures->Request(id);         break;
+                        case AssetType::Material:    if (materials) materials->Request(id);       break;
+                        case AssetType::Environment: if (environments) environments->Request(id); break;
+                        default: break; // skeletons and clips: AnimationSystem requests them
                     }
                 }
             }

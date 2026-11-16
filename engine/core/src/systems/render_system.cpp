@@ -3,6 +3,7 @@
 #include "mesh_component.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <vector>
 
 namespace RenderSystem {
@@ -17,6 +18,9 @@ namespace RenderSystem {
             out.resize(count);
             std::sort(out.begin(), out.end()); // "the lowest EntityID" must not depend on storage order
         }
+
+        // A multiplier as the lighting may use it: NaN and negative become 0
+        float SafeScale(const float value) { return value > 0.f ? value : 0.f; }
     }
 
     LightingCounts CollectLighting(IScene* scene, std::vector<PointLight>* pointLights, SceneLighting* out) {
@@ -66,6 +70,13 @@ namespace RenderSystem {
             out->groundColor      = environment->groundColor;
             out->ambientIntensity = environment->ambientIntensity;
             out->exposure         = environment->exposure;
+
+            // The map by AssetID; Draw looks its handle up (HDR environment maps, step 3)
+            out->environmentMap      = environment->environmentMap;
+            out->iblIntensity        = SafeScale(environment->iblIntensity);
+            out->skyIntensity        = SafeScale(environment->skyIntensity);
+            out->environmentRotation = std::isfinite(environment->rotation) ? environment->rotation * Math::TO_RAD : 0.f;
+            out->showSky             = environment->showSky;
             break;
         }
 
@@ -94,8 +105,19 @@ namespace RenderSystem {
         return counts;
     }
 
+    AssetID EnvironmentMapOf(IScene* scene) {
+        if (!scene) return INVALID_ASSET;
+        std::vector<EntityID> entities;
+        EntitiesWith<EnvironmentComponent>(scene, entities);
+        for (const EntityID entity : entities)
+            if (const EnvironmentComponent* environment = scene->Get<EnvironmentComponent>(entity))
+                return environment->environmentMap;
+        return INVALID_ASSET;
+    }
+
     void Draw(IScene* scene, const MeshRegistry* meshes, const MaterialRegistry* materials,
-              const TextureRegistry* textures, IRenderer* renderer, const AnimationPoses* poses) {
+              const TextureRegistry* textures, IRenderer* renderer, const AnimationPoses* poses,
+              const EnvironmentRegistry* environments) {
         if (!scene || !meshes || !renderer) return;
 
         // Lighting first: the renderer writes it into the view's frame
@@ -103,6 +125,11 @@ namespace RenderSystem {
         static std::vector<PointLight> pointLights; // reused between frames
         SceneLighting                  lighting;
         CollectLighting(scene, &pointLights, &lighting);
+        // The map's current handle, looked up every frame: a hot reload issues
+        // a new one. Not loaded (or no registry): the hemisphere lights the frame
+        lighting.environment = environments && lighting.environmentMap.IsValid()
+                                   ? environments->Get(lighting.environmentMap)
+                                   : INVALID_ENVIRONMENT;
         renderer->SetLighting(lighting);
 
         // Reused between frames — no allocation once the scene has stopped growing

@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "environment_registry.hpp"
 #include "i_scene.hpp"
 #include "material_registry.hpp"
 #include "mesh_registry.hpp"
@@ -28,10 +29,14 @@
 namespace SceneAssets {
 
     /// Requests every asset the scene refers to.
-    /// @param scene     Scene to scan.
-    /// @param materials Material registry, or null to skip materials.
-    /// @param meshes    Mesh registry, or null to skip meshes.
-    /// @param textures  Texture registry, or null to skip textures.
-    void EnsureLoaded(IScene* scene, MaterialRegistry* materials, MeshRegistry* meshes, TextureRegistry* textures);
+    /// @param scene        Scene to scan.
+    /// @param materials    Material registry, or null to skip materials.
+    /// @param meshes       Mesh registry, or null to skip meshes.
+    /// @param textures     Texture registry, or null to skip textures.
+    /// @param environments Environment registry, or null to skip environment maps. EngineHost
+    ///                     requests the scene's environment map every frame anyway (FlushAssets),
+    ///                     so hosts built on it may leave this out.
+    void EnsureLoaded(IScene* scene, MaterialRegistry* materials, MeshRegistry* meshes, TextureRegistry* textures,
+                      EnvironmentRegistry* environments = nullptr);
 
 } // namespace SceneAssets

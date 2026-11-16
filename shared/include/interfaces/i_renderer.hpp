@@ -619,5 +619,29 @@ struct IRenderer : IModule {
     /// @param texture Texture to destroy.
     virtual void DestroyTexture(TextureHandle texture) = 0;
 
+
+    /// @name Environment maps
+    /// HDR environment maps (roadmap). Not pure: a renderer without image-based
+    /// lighting keeps the defaults, which upload nothing (scenes are then lit
+    /// by the hemisphere).
+    /// @{
+
+    /// Uploads a cooked environment (prefiltered cube + SH9) for
+    /// SceneLighting::environment.
+    ///
+    /// Safe at any time, like UploadTexture(): the copy completes before the
+    /// call returns. EnvironmentLoader checks the data before it gets here.
+    /// @param data The environment; its texels only need to live for the call.
+    /// @return The new environment, or INVALID_ENVIRONMENT on failure.
+    virtual EnvironmentHandle UploadEnvironment(const EnvironmentData& data) {
+        (void) data;
+        return INVALID_ENVIRONMENT;
+    }
+
+    /// Frees an environment's GPU resources. Safe with INVALID_ENVIRONMENT.
+    /// Deferred to the end of EndFrame between BeginFrame and EndFrame, like DestroyTexture().
+    /// @param environment Environment to destroy.
+    virtual void DestroyEnvironment(EnvironmentHandle environment) { (void) environment; }
+
     /// @}
 };

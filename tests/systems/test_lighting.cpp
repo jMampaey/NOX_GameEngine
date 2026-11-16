@@ -69,7 +69,9 @@ TEST_SUITE("Light components") {
             // colour, intensity + castShadows, depthBias, normalBias (Shadows, step 2)
             {"nox.DirectionalLight", ComponentID<DirectionalLightComponent>(), sizeof(DirectionalLightDesc), 5},
             {"nox.PointLight", ComponentID<PointLightComponent>(), sizeof(PointLightDesc), 3},
-            {"nox.Environment", ComponentID<EnvironmentComponent>(), sizeof(EnvironmentDesc), 4},
+            // sky, ground, ambient, exposure + environmentMap, iblIntensity, skyIntensity,
+            // rotation, showSky (HDR environment maps, step 3)
+            {"nox.Environment", ComponentID<EnvironmentComponent>(), sizeof(EnvironmentDesc), 9},
         };
         for (const Expected& e : expected) {
             CAPTURE(e.name);

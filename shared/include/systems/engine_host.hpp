@@ -3,6 +3,7 @@
 #include "animation_assets.hpp"
 #include "animation_system.hpp"
 #include "component_registry.hpp"
+#include "environment_registry.hpp"
 #include "event_bus.hpp"
 #include "game_context.hpp"
 #include "i_audio.hpp"
@@ -154,6 +155,7 @@ public:
     MeshRegistry          meshes;     ///< Loaded meshes.
     TextureRegistry       textures;   ///< Loaded textures.
     MaterialRegistry      materials;  ///< Material assets, keyed by AssetID.
+    EnvironmentRegistry   environments; ///< Environment maps (.noxenv); the scene's is requested every frame.
     SkeletonRegistry      skeletons;  ///< Loaded skeletons (.noxskel).
     AnimationClipRegistry clips;      ///< Loaded animation clips (.noxanim).
     /// The animation update and the poses. Give it to PlaySession::SetAnimation.

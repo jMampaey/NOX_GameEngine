@@ -1,5 +1,6 @@
 ﻿#include "engine_host.hpp"
 #include "log.hpp"
+#include "render_system.hpp" // EnvironmentMapOf
 
 // ── Start ──────────────────────────────────────────────────────────────────
 
@@ -114,6 +115,7 @@ void EngineHost::InitAssetRegistries(const char* cookedDir) {
     meshes.Init(cookedDir);
     textures.Init(cookedDir);
     materials.Init(cookedDir);
+    environments.Init(cookedDir);
     skeletons.Init(cookedDir);
     clips.Init(cookedDir);
     animation.Init(&meshes, &skeletons, &clips, &eventBus);
@@ -151,6 +153,10 @@ void EngineHost::FlushAssets() {
     meshes.FlushPending(m_renderer, &materials);
     materials.FlushPending(&textures);
     textures.FlushPending(m_renderer);
+    // The scene's environment map, whoever set it (scene load, Inspector,
+    // Stop, game code): asking every frame is a no-op once it is loaded
+    if (const AssetID map = RenderSystem::EnvironmentMapOf(m_scene); map.IsValid()) environments.Request(map);
+    environments.FlushPending(m_renderer);
     // CPU only: requested by the animation update, used from the next frame
     skeletons.FlushPending();
     clips.FlushPending();
@@ -181,6 +187,7 @@ void EngineHost::ReleaseAssets() {
         animation.Clear(); // poses point at nothing, but drop them with the data
         meshes.Shutdown(m_renderer);
         textures.Shutdown(m_renderer);
+        environments.Shutdown(m_renderer);
         materials.Shutdown();
         skeletons.Shutdown();
         clips.Shutdown();

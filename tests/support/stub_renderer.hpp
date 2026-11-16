@@ -108,6 +108,26 @@ struct RecordingRenderer : IRenderer {
     void DestroyMesh(const MeshHandle handle) override { if (handle != INVALID_MESH) ++meshDestroys; }
     void DestroyTexture(const TextureHandle handle) override { if (handle != INVALID_TEXTURE) ++textureDestroys; }
 
+
+    // Environment maps (HDR environment maps, step 3): uploads are checked
+    // like the real renderer would, counted, and the last one is kept
+    EnvironmentHandle UploadEnvironment(const EnvironmentData& data) override {
+        if (!data.texels || data.faceSize == 0 || data.mipCount == 0) return INVALID_ENVIRONMENT;
+        ++environmentUploads;
+        lastEnvironment        = data;
+        lastEnvironment.texels = nullptr; // the caller's array only lives for the call
+        lastEnvironmentTexels.assign(data.texels, data.texels + NoxEnvDataBytes(data.faceSize, data.mipCount) / 4);
+        return nextEnvironment++;
+    }
+    void DestroyEnvironment(const EnvironmentHandle handle) override {
+        if (handle != INVALID_ENVIRONMENT) ++environmentDestroys;
+    }
+    uint32_t              environmentUploads   = 0;
+    uint32_t              environmentDestroys  = 0;
+    EnvironmentHandle     nextEnvironment      = 0;
+    EnvironmentData       lastEnvironment;
+    std::vector<uint32_t> lastEnvironmentTexels;
+
     // ── Drawing ────────────────────────────────────────────────────────────
     // Joints are copied, like the real renderer copies them; above
     // MAX_SKIN_JOINTS they are ignored, as there

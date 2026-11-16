@@ -54,7 +54,8 @@ void AssetReloader::MarkStale(const AssetID& id, const AssetType type) const {
             if (m_clips) m_clips->MarkStale(id);
             break;
         case AssetType::Environment:
-            // Nothing loads environments yet (HDR environment maps, step 3 adds the registry)
+            // A re-cooked .hdr: the new map replaces the old one (HDR environment maps, step 3)
+            if (m_environments) m_environments->MarkStale(id);
             break;
     }
 }

@@ -256,6 +256,8 @@ struct EditorApp {
         assetReloader.SetMaterialHold([this](const AssetID& id) { return ui.materialEditor.IsDirty(id); });
         // Re-imported skeletons and clips update a playing animation (Skeletal animation)
         assetReloader.SetAnimationRegistries(&host.skeletons, &host.clips);
+        // Re-cooked environment maps update the lighting (HDR environment maps)
+        assetReloader.SetEnvironmentRegistry(&host.environments);
 
         // The scene belongs to the editor (Phase 14, Decision 7): loaded from a
         // file, drawn by RenderSystem, independent of game.dll
@@ -452,7 +454,7 @@ struct EditorApp {
                 // The scene draws itself in every mode — with or without a game.
                 // Animated entities are skinned with their current pose
                 RenderSystem::Draw(scene, &host.meshes, &host.materials, &host.textures, renderer,
-                                   &host.animation.Poses());
+                                   &host.animation.Poses(), &host.environments);
 
                 // Editor overlays (selection outline, ...): after the scene, so
                 // hidden parts can be dimmed; before debug lines, so they stay on top
@@ -477,7 +479,7 @@ struct EditorApp {
                 renderer->BeginView(ui.gameView.GetView());
                 if (ui.gameView.ApplyCamera()) {
                     RenderSystem::Draw(scene, &host.meshes, &host.materials, &host.textures, renderer,
-                                       &host.animation.Poses());
+                                       &host.animation.Poses(), &host.environments);
 
                     // Optional debug rendering ("Debug" in the Game view's toolbar):
                     // the same queue as the Scene view, seen through the game camera
