@@ -200,15 +200,20 @@ void SceneTreePanel::DrawEntityNode(const EntityID entity) {
 
     // Selected when the click is released, not pressed (Phase 29): pressing
     // and dragging takes the entity to an Inspector field instead.
-    // Ctrl toggles, Shift selects the range (Multi-select).
+    // Ctrl toggles, Shift selects the range (Multi-select), a plain click
+    // replaces the selection.
     //
     // Tracked by hand, not with IsItemDeactivated: ImGui's TreeNode refuses
     // a click on its label while Ctrl, Shift or Alt is held (the item never
     // activates, so it never deactivates either). The row rect still knows
     // the mouse is over it.
+    //
+    // A plain click, on the other hand, DOES activate the TreeNode, and a
+    // plain IsWindowHovered() returns false while any item is active, so the
+    // hover test must allow an active item or plain clicks never select.
     {
         const ImGuiIO& io         = ImGui::GetIO();
-        const bool     rowHovered = ImGui::IsWindowHovered() &&
+        const bool     rowHovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) &&
                                 ImGui::IsMouseHoveringRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
         if (rowHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) m_pressedRow = entity;
         if (ImGui::IsItemToggledOpen()) m_pressedRow = INVALID_ENTITY; // the arrow opens, it doesn't select
