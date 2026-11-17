@@ -56,7 +56,7 @@ editor.exe / nox_game.exe          (host)
     │
     ├── engine.platform.dll        window, raw OS input (Win32)
     ├── engine.input.dll           actions, bindings, contexts, gamepad (XInput)
-    ├── engine.renderer.dll        Direct3D 12: views, meshes, textures, debug lines
+    ├── engine.renderer.dll        Direct3D 12: views, meshes, textures, environment maps, debug lines
     ├── engine.scene.dll           entities, hierarchy, components (EnTT)
     ├── engine.physics.dll         rigid bodies, queries, characters (Jolt)
     ├── engine.audio.dll           playback, 3D sound (miniaudio)
@@ -76,9 +76,9 @@ libraries, because a DLL boundary would add cost without benefit:
 
 | Library | Contents | Linked by |
 |---|---|---|
-| `engine.core.objects` | Allocators, ECS registry, event bus, asset IDs, file helpers, mesh / texture / material registries and loaders | Everything, including `game.dll` |
+| `engine.core.objects` | Allocators, ECS registry, event bus, asset IDs, file helpers, mesh / texture / material / environment registries and loaders | Everything, including `game.dll` |
 | `engine.systems.objects` | Scene serializer, reflected JSON, settings, render system, physics sync, play session, engine host, project settings, input bindings | Editor, tests, `nox_game.exe`; **never `game.dll`** |
-| `engine.cooker.objects` | Cooker, OBJ and glTF (cgltf) parsers, model import, asset scanner, `.meta` files, texture mips, mesh tangents (MikkTSpace), packaging | Cooker, editor, tests |
+| `engine.cooker.objects` | Cooker, OBJ and glTF (cgltf) parsers, model import, environment cook, asset scanner, `.meta` files, texture mips, mesh tangents (MikkTSpace), packaging | Cooker, editor, tests |
 | `engine.interfaces` | Header-only: everything in `shared/include` | Everything |
 
 `engine.systems.objects` is kept out of `game.dll` on purpose: an OBJECT library puts
@@ -114,8 +114,8 @@ IRenderer* renderer = module.Create();
 
 ### Engine host
 
-`EngineHost` owns the module DLLs and the engine-owned systems (event bus, the three
-asset registries, the component registry). Every host executable uses it, so startup
+`EngineHost` owns the module DLLs and the engine-owned systems (event bus, the asset
+registries, the component registry). Every host executable uses it, so startup
 and shutdown order exist in one place.
 
 - **Startup:** platform and window, input, renderer, scene (registers the engine
@@ -146,7 +146,7 @@ over, so a missing pointer fails at startup, not as a crash in game code.
 PollEvents                      platform: window messages, input events
 UpdateInput                     input: one snapshot per frame
 FlushAssets                     registries: pending loads and reloads (meshes → materials → textures,
-                                then skeletons and clips)
+                                then the scene's environment map, then skeletons and clips)
 BeginFrame
   PlaySession::Tick (playing)   fixed physics steps, then game Update once, then the animation
                                 update, then follow cameras (Edit mode: the animation preview)
@@ -224,6 +224,7 @@ binary files named by UUID, in the build's `bin/assets`:
 | Skeleton | A model's skin | `<uuid>.noxskel` (v1): 32-byte header + one 176-byte `NoxJoint` per joint, parents first ([Skeletal animation](#skeletal-animation)) |
 | Animation clip | A model's animation | `<uuid>.noxanim` (v1): 88-byte header (the skeleton's `AssetID`, frame rate, duration, bounds) + `NoxAnimNotify[]` + frame-major `NoxJointPose[]` |
 | Texture | `.png` / `.jpg` / `.tga` | `<uuid>.noxtex` (v4): 48-byte header (flags, mip count) + RGBA8 pixels, every mip level after the header |
+| Environment | `.hdr` (Radiance, equirectangular 2:1) | `<uuid>.noxenv` (v1): 160-byte header (face size, mip count, SH9 irradiance) + `R11G11B10_FLOAT` prefiltered cube, face-major ([Environment maps and sky](#environment-maps-and-sky)) |
 | Material | `.noxmat` (JSON, version 2) | `<uuid>.noxmtl` (v2): one fixed 144-byte record |
 | Scene | `.noxscene` (JSON) | Not cooked; copied as-is |
 
@@ -263,6 +264,11 @@ no `usage`, and never written. A setting of the wrong type or an unknown value m
 `.meta` malformed rather than silently meaning the default. Changing a setting recooks
 the texture (the `.meta` is newer than the cooked file). Settings are edited in the
 Content Browser's *Import Settings…* dialog ([Models (glTF)](#models-gltf)).
+
+**Environment import settings** (the `.hdr`'s `.meta`, `"type": "environment"`):
+`faceSize` (a power of two, default 512), `sampleCount` (prefilter samples per texel,
+default 256), `clampRadiance` (0 = off; caps very bright texels such as the sun, against
+fireflies) and `softenIrradiance` ([Environment maps and sky](#environment-maps-and-sky)).
 
 **Editor resources are not assets.** The editor's own files (the icon font and its
 licence) live in `editor/resources/` and are copied next to the editor exe
@@ -331,9 +337,10 @@ material). The watcher operations are `AssetFileOp::ExtractMaterials`,
 **Validation:** the Khronos samples BoxTextured, DamagedHelmet, NormalTangentMirrorTest,
 AlphaBlendModeTest, Lantern and AntiqueCamera were compared with the glTF Sample Viewer
 and in a packaged `nox_game.exe`. Expected differences: AlphaBlendModeTest's blended
-quads draw opaque, and rough metals are a little darker until IBL exists. **Licences:**
-Lantern and AntiqueCamera are CC0 (fine for the demo); DamagedHelmet and
-AlphaBlendModeTest are CC BY 4.0 and need attribution if they ship.
+quads draw opaque, and without an environment map rough metals are a little darker
+(the hemisphere path; [Environment maps and sky](#environment-maps-and-sky) fixes it
+where a scene has one). **Licences:** Lantern and AntiqueCamera are CC0 (fine for the
+demo); DamagedHelmet and AlphaBlendModeTest are CC BY 4.0 and need attribution if they ship.
 
 ### The watcher: one writer for the source tree
 
@@ -383,8 +390,8 @@ grow with the number of assets.
 
 ### Registries and hot reload
 
-`MeshRegistry`, `TextureRegistry` and `MaterialRegistry` share one template,
-`ResourceRegistry<Key, Traits>`, with one contract:
+`MeshRegistry`, `TextureRegistry`, `MaterialRegistry` and `EnvironmentRegistry` share
+one template, `ResourceRegistry<Key, Traits>`, with one contract:
 
 - `Request(id)` registers an asset and loads it at the next `FlushPending`. This is
   the safe way to ask for an asset from anywhere, including mid-frame UI code.
@@ -392,11 +399,13 @@ grow with the number of assets.
 - `MarkStale(id)` schedules a reload. A successful reload issues a **new handle** and
   destroys the old one only afterwards; a failed reload keeps the old version.
 - A failed load stays registered and is retried when the asset is marked stale (e.g.
-  after it's cooked).
+  after it's cooked), or when it is requested again — so a caller that asks every
+  frame must only ask when what it wants changes.
 - Main thread only.
 
 `FlushPending` runs once per frame before `BeginFrame`, in the order **meshes →
-materials → textures**, because a newly loaded material requests its textures.
+materials → textures**, because a newly loaded material requests its textures; the
+environment map follows them.
 
 Since handles change on reload, nothing stores a texture handle: a material stores
 its textures' `AssetID`s and `MaterialRegistry::Resolve` looks every handle up on
@@ -409,9 +418,15 @@ material's base colour (`Math::CombineTint`), never with the emissive colour.
 so a mesh's submesh default materials are requested when it loads. Every host must pass
 it; without it a packaged game draws every model with the default (white) material.
 
+`EnvironmentRegistry` (`environment_registry.hpp`, capacity 16) is owned by
+`EngineHost`, which requests the scene's environment map **when it changes**
+(`FlushAssets`), so a map whose load failed is not retried every frame; the editor's
+`AssetReloader` marks it stale when it is re-cooked
+([Environment maps and sky](#environment-maps-and-sky)).
+
 `SkeletonRegistry` and `AnimationClipRegistry` (`animation_assets.hpp`) use the same
 template for CPU-only data: no handle, the loaded asset itself. `EngineHost` owns them,
-flushes them after the other three, and the editor's `AssetReloader` marks them stale
+flushes them after the others, and the editor's `AssetReloader` marks them stale
 on `EVENT_ASSET_UPDATED`.
 
 **Known limits:** assets are never unloaded (no reference counting), and there's no
@@ -504,9 +519,10 @@ descriptions, so game components are unregistered before `game.dll` unloads.
 Engine components that other modules read every frame keep typed `IScene` calls.
 Engine components that game code needs (`CharacterControllerComponent`,
 `ThirdPersonCameraComponent` in `types.hpp`, `AnimatorComponent` in
-`animator_component.hpp`) declare their name in a shared header, so `game.dll` can
-`Get<T>` them without seeing `engine.scene`'s headers. Reflection is for the editor,
-serialization and hot reload, never per frame in gameplay.
+`animator_component.hpp`, the light and environment components in `lighting.hpp`)
+declare their name in a shared header, so `game.dll` can `Get<T>` them without seeing
+`engine.scene`'s headers. Reflection is for the editor, serialization and hot reload,
+never per frame in gameplay.
 
 **Unresolved components:** a component in a scene file whose type isn't registered
 (game.dll not loaded, or the component was removed) is kept as raw JSON and written
@@ -613,6 +629,11 @@ name ("Scene Tree"), used for saved state such as the open panels in `imgui.ini`
 `GetName()` is the ImGui window name, `"<icon>  Scene Tree###Scene Tree"`. The part
 after `###` is the window ID, so the icon never changes the docking layout. Without an
 icon provider (tests, before the theme loads) `GetName()` is the plain name.
+
+**Component extensions** (`component_extensions.hpp`): editor behaviour a component
+needs beyond its reflected fields (can't be removed, locked while playing, a status line
+under the section). `nox.Environment`'s says whether its environment map is loading,
+loaded or failed (`environment_status.hpp`, tested).
 
 ### Scene document
 
@@ -803,7 +824,8 @@ preferences. Size and opacity are in Preferences. The dropdown's *Shadows > Casc
 ### Content Browser
 
 - Shows folders, meshes, models (with their parts, [Models (glTF)](#models-gltf)),
-  textures, materials and scenes under `game/assets`; never `.meta` files or cooked output.
+  textures, materials, environment maps and scenes under `game/assets`; never `.meta`
+  files or cooked output.
 - **Every change goes through the watcher** as a request; the browser never touches
   the disk itself and refreshes from the resulting events.
 - **Rename and move keep the `.meta`**, so the UUID and every reference survive.
@@ -824,7 +846,7 @@ preferences. Size and opacity are in Preferences. The dropdown's *Shadows > Casc
 
 | Drop target | Accepts | Result |
 |---|---|---|
-| Inspector asset field | Exactly one asset of the field's type | Sets the field (an undo step) |
+| Inspector asset field | Exactly one asset of the field's type (mesh, texture, material, environment) | Sets the field (an undo step) |
 | Scene view, empty space | Meshes and models | One entity per mesh (a model with several meshes: a parent with one child per mesh), at the cursor's hit point, the ground plane, or in front of the camera; all of them selected, one undo step |
 | Scene view, entity under the cursor | One material | Assigns it |
 | Scene Tree entity | One mesh or one material | Assigns it |
@@ -832,7 +854,9 @@ preferences. Size and opacity are in Preferences. The dropdown's *Shadows > Casc
 | Browser folder, breadcrumb | Anything but a model's parts | Move there |
 
 A refused drop shows a red outline, never a toast. **Rule:** copy an ImGui payload out
-before `EndDragDropTarget`; its buffer is freed there.
+before `EndDragDropTarget`; its buffer is freed there. `DraggedKind` follows
+`BrowserItemKind`'s order up to `Model`; kinds added later (`Environment`) are appended
+after `ModelMesh`, so the drag preview maps them by name, not by number.
 
 ### Material editing
 
@@ -933,7 +957,8 @@ dependency, so it is unit-tested.
 
 - Named icons for fixed UI: `Play`, `Pause`, `Stop`, `Step`, `Move`, `Rotate`, `Scale`,
   `World`, `Local`, `Save`, `Undo`, `Entity` (default), ...
-- `ForAssetKind(kind)`: folder, box, boxes (model), image, map, palette.
+- `ForAssetKind(kind)`: folder, box, boxes (model), image, map, palette, globe
+  (environment, the same glyph as `nox.Environment`).
 - `ForPanel(label)`: the icon for a panel tab.
 - `ByName("lightbulb")`: icons by Lucide name, for component metadata; `nullptr` for a
   name that isn't in the table (it isn't in the atlas either).
@@ -1194,7 +1219,9 @@ native objects are passed as `void*`.
 `engine/renderer/src/` holds the code that never touches D3D12 (`upload_ring`,
 `frustum`, `light_culling`, `mesh_culling`, `mesh_draw_queue`, `debug_text`,
 `debug_line_budget`, `billboard_layout`, `gpu_constants`, `color_math`,
-`lighting_math`, `gpu_timing`, `cascade_math`, `shadow_constants`, `shadow_debug`); it is tested in `engine.tests` without a GPU.
+`lighting_math`, `ibl_math`, `environment_constants`, `sky_constants`, `gpu_timing`,
+`cascade_math`, `shadow_constants`, `shadow_debug`); it is tested in `engine.tests`
+without a GPU.
 `src/d3d12/` holds `D3D12Renderer`: one class, implemented across one file per
 feature, listed at the top of `d3d12_renderer.hpp`:
 
@@ -1204,6 +1231,8 @@ feature, listed at the top of `d3d12_renderer.hpp`:
 | `d3d12_renderer_views.cpp` | View targets, `BeginView` / `EndView`, `PresentView` |
 | `d3d12_renderer_resources.cpp` | Mesh and texture upload and destroy, material texture binding |
 | `d3d12_renderer_mesh.cpp` | Constant ring, mesh and depth prepass pipelines, `DrawMesh`, the mesh queue |
+| `d3d12_renderer_environment.cpp` | Environment cube upload and destroy, the BRDF LUT, binding `b3` / `t8` / `t9` |
+| `d3d12_renderer_sky.cpp` | The sky pipeline and pass |
 | `d3d12_renderer_tonemap.cpp` | Tonemap pipeline, the end of a view's scene phase |
 | `d3d12_renderer_outline.cpp` | Selection outline |
 | `d3d12_renderer_debug_draw.cpp` | Debug lines and debug text |
@@ -1232,7 +1261,7 @@ BeginFrame
     SetViewMode        optional: debug view modes
     DrawMesh ...       scene phase: queued (culled, constants written)
     -- scene --        at the first overlay, or at EndView: the queue is recorded,
-                       depth prepass then shading, into the view's HDR target
+                       depth prepass then shading, then the sky, into the view's HDR target
     -- tonemap --
     DrawOutline        overlays: straight into the display target, exact colours
     DrawDebugLines
@@ -1254,8 +1283,8 @@ dropped with one warning, because the scene has already been tonemapped.
 
 | Call | When |
 |---|---|
-| `UploadMesh` / `UploadTexture` | Any time. Each upload executes and is waited for before it returns. |
-| `DestroyMesh` / `DestroyTexture` | Any time. Mid-frame they're deferred to the end of `EndFrame`, because lists recorded this frame may still use them; later draws skip them. |
+| `UploadMesh` / `UploadTexture` / `UploadEnvironment` | Any time. Each upload executes and is waited for before it returns. |
+| `DestroyMesh` / `DestroyTexture` / `DestroyEnvironment` | Any time. Mid-frame they're deferred to the end of `EndFrame`, because lists recorded this frame may still use them; later draws skip them. |
 | `Resize`, `CreateView`, `ResizeView`, `DestroyView`, `SetDebugTextScale` | Outside `BeginFrame` / `EndFrame` only. |
 
 ### Meshes and materials
@@ -1272,8 +1301,12 @@ Meshes are drawn by `mesh_shader.hlsl` (`VSMain`, `PSMain`). Its root signature:
 | 8 | `b2` root CBV | `ShadowConstants` (352 bytes), once per view, after its shadow pass ([Shadows](#shadows)) |
 | 9 | `t6` table | The shadow map array; a null SRV without one |
 | 10 | `t7` root SRV | The draw's joint matrices (vertex shader only, [Skinning](#skinning)); a static draw binds a dummy |
+| 11 | `b3` root CBV | `EnvironmentConstants` (176 bytes), once per view ([Environment maps and sky](#environment-maps-and-sky)) |
+| 12 | `t8` table | The environment's prefiltered cube; a null cube SRV without one |
+| 13 | `t9` table | The BRDF LUT |
 
-Static samplers: `s0` anisotropic wrap (materials), `s1` the shadow map's comparison sampler.
+Static samplers: `s0` anisotropic wrap (materials), `s1` the shadow map's comparison
+sampler, `s2` trilinear clamp (the environment cube and the BRDF LUT).
 
 - **Submeshes:** a mesh with several submeshes is drawn one submesh at a time, each with
   its own material ([Models (glTF)](#models-gltf)).
@@ -1357,7 +1390,7 @@ need sorting and their own pass.
   in a model are cooked straight to this record, with no `.noxmat`.
 
 **Shading** (`mesh_shader.hlsl` with `lighting_common.hlsl`; CPU copy in
-`lighting_math.hpp`, tested in `engine.tests` — change both together):
+`lighting_math.hpp` and `ibl_math.hpp`, tested in `engine.tests` — change both together):
 
 | Decision | Choice | Why / rejected |
 |---|---|---|
@@ -1367,7 +1400,7 @@ need sorting and their own pass.
 | Normal mapping | Per-pixel TBN from the interpolated normal and the vertex tangent, re-orthogonalised (Gram-Schmidt); bitangent = `cross(N, T) × sign`, where the sign is the tangent's `w` times the sign of the world matrix's determinant (mirrored instances). A degenerate tangent falls back to the vertex normal. `PerturbNormal`. | Shader-derivative tangents rejected: baked normal maps assume MikkTSpace. |
 | Occlusion | `lerp(1, texture.r, strength)`, applied to ambient light only, never to direct light. | |
 | Emission | `texture × colour × intensity`, added after lighting; not occluded. | |
-| Ambient | The sky / ground hemisphere is the environment: diffuse ambient is the hemisphere at the normal; specular ambient is the hemisphere along the reflection, bent towards the normal as roughness rises (`SpecularDominantDir`, Frostbite), weighted by Karis' analytic split-sum `EnvBrdfApprox` (clamped to 0–1). Diffuse gets `(1 - env)`, so a white dielectric in a uniform environment reflects exactly that environment. Occlusion darkens diffuse fully and specular through `SpecularOcclusion` (Lagarde). | Full IBL from HDR environment maps is a roadmap item; only `AmbientLighting` changes. Known limit: the analytic fit loses energy on rough metals, so they come out darker than in the glTF viewer. |
+| Ambient | **With an environment map:** image-based lighting, the split sum with SH9 diffuse, the prefiltered cube and the BRDF LUT with multi-scatter compensation (`AmbientLightingIbl`, [Environment maps and sky](#environment-maps-and-sky)). **Without one:** the sky / ground hemisphere is the environment: diffuse ambient is the hemisphere at the normal; specular ambient is the hemisphere along the reflection, bent towards the normal as roughness rises (`SpecularDominantDir`, Frostbite), weighted by Karis' analytic split-sum `EnvBrdfApprox` (clamped to 0–1). Either way diffuse gets `(1 - env)`, so a white dielectric in a uniform environment reflects exactly that environment, and occlusion darkens diffuse fully and specular through `SpecularOcclusion` (Lagarde). | The hemisphere path keeps `EnvBrdfApprox` so scenes without a map look exactly as before; its known limit is that the analytic fit loses energy on rough metals (darker than in the glTF viewer). Moving it to the LUT is a backlog item. |
 | Alpha mask | In Mask mode, a pixel whose alpha (texture × vertex colour × tint) is below the cutoff is discarded, in every view mode, in the Masked pipeline only. | |
 
 **Validation scene:** `game/assets/scenes/pbr_validation.noxscene` — a 5 × 5 sphere grid
@@ -1460,20 +1493,22 @@ forward is the upgrade path; it would change how the light list is built, not th
 |---|---|---|
 | `nox.DirectionalLight` | colour, intensity, cast shadows, depth bias, normal bias | Travels along the entity's world -Z (rotate the entity to aim it). Only one is used: the lowest `EntityID`. The biases are in shadow-map texels ([Shadows](#shadows)). |
 | `nox.PointLight` | colour, intensity, range | At the entity's world position (children follow their parent). |
-| `nox.Environment` | sky colour, ground colour, ambient intensity, exposure (EV) | Scene-wide settings on one entity; the lowest `EntityID` wins, none means the defaults. IBL, sky and fog go here later. |
+| `nox.Environment` | sky colour, ground colour, ambient intensity, exposure (EV), environment map, IBL intensity, sky intensity, rotation (degrees around +Y), show sky | Scene-wide settings on one entity; the lowest `EntityID` wins, none means the defaults. The sky / ground colours light the scene when there is no environment map ([Environment maps and sky](#environment-maps-and-sky)). Fog goes here later. |
 
 Colours are packed RGBA8 sRGB, edited with the colour picker like material tints.
 
 **Collection:** `RenderSystem::CollectLighting` builds a world-space `SceneLighting`
 each frame (it also counts each component type) and `RenderSystem::Draw` hands it to
-`IRenderer::SetLighting`. The renderer copies the point lights and, per view, culls
+`IRenderer::SetLighting`, with the environment map's current handle looked up in the
+`EnvironmentRegistry`. The renderer copies the point lights and, per view, culls
 them against the frustum (sphere vs. planes, `Frustum::IntersectsSphere`) and keeps the
 **nearest 64** (`kMaxPointLightsPerView`, `light_culling.cpp`).
 
 **Shading** (`lighting_common.hlsl`, CPU copy `lighting_math.hpp`):
 - `Brdf(n, v, l, surface)`: the GGX BRDF of [Materials](#materials-pbr), times N·L.
 - `AmbientLighting(n, v, surface, ao, sky, ground)`: diffuse and specular hemisphere
-  ambient ([Materials](#materials-pbr)).
+  ambient ([Materials](#materials-pbr)). With an environment map, `AmbientLightingIbl`
+  instead ([Environment maps and sky](#environment-maps-and-sky)).
 - Point falloff: inverse square, windowed to exactly 0 at the range (UE4):
   `saturate(1 - (d/r)^4)^2 / (d^2 + 1)`. Exactly 0 at the range is what makes culling by
   range correct.
@@ -1510,11 +1545,79 @@ end.
 | Shadow Cascades | 7 | Which shadow cascade covers each pixel, darker in shadow ([Shadows](#shadows)) | No |
 
 The grey modes write the linear form of the value, so after the sRGB encode the shade
-on screen *is* the value (black 0, white 1). The Scene and Game view toolbars each have
-a dropdown (the material channels and Shadow Cascades after separators), kept in
+on screen *is* the value (black 0, white 1). The sky is drawn in Lit and Lighting Only
+only; the other modes keep the plain background. The Scene and Game view toolbars each
+have a dropdown (the material channels and Shadow Cascades after separators), kept in
 `.nox/editor_state.json`;
 `nox_game.exe --view-mode <lit|base-color|lighting-only|normals|roughness|metallic|ao|shadow-cascades>`.
 The old name `unlit` still parses as Base Colour.
+
+### Environment maps and sky
+
+One HDR image lights the scene (image-based lighting, IBL) and is drawn behind it, set
+on `nox.Environment`'s **Environment Map**. A scene without one keeps the hemisphere
+ambient and looks exactly as before.
+
+| Decision | Choice | Why / rejected |
+|---|---|---|
+| Source | Radiance `.hdr` only, equirectangular (exactly 2:1), read with `stbi_loadf`. Image centre is −Z, +X is at u = 0.75. `AssetType::Environment`, with a `.meta` like textures. | `.exr` needs tinyexr; backlog. Poly Haven publishes every HDRI as CC0 `.hdr`. |
+| Cooked format | `.noxenv` (`nox_env.hpp`): 160-byte header (magic, version, `AssetID`, face size, mip count, format, 27 SH floats), then the cube in `R11G11B10_FLOAT`, **face-major** (face × mipCount + mip: D3D12's subresource order, so the upload is one copy per subresource). Mips stop at 8×8. | `RGBA16F` rejected: twice the size (a 512 cube with mips: ~17 MB vs ~8.4 MB). `R9G9B9E5` is the fallback if the sky ever bands. |
+| Prefiltering | In the cooker, on the CPU, multithreaded (`environment_cook.cpp`): equirect → cube for mip 0; mip m is GGX-prefiltered for roughness m / (mipCount − 1). Mip 0 is unfiltered and **doubles as the sky**. About 3 s for a 2k image at face size 512, cached like every cook. | Compute shaders at load time rejected: harder to test, a load-time cost in `nox_game.exe`. Revisit for runtime-changing environments. |
+| Diffuse | **SH9** irradiance, projected and cosine-convolved (÷π) in the cooker, evaluated in the shader. Band weights (1, 0.86, 0.8) against ringing from a strong sun, so it never goes negative (`softenIrradiance`). | A Hanning window was tried and still went negative. An irradiance cube: one more texture for no visible gain. |
+| Specular BRDF | A **BRDF LUT** (`GenerateBrdfLut` in `ibl_math.hpp`; 128², `R32G32_FLOAT`, N·V across, roughness down), built once at renderer `Init`, plus **multi-scatter compensation** `1 + F0 (1/Ess − 1)` with Ess = A + B, so rough metals keep their energy. Used only in the IBL path. | `EnvBrdfApprox` rejected for IBL: its energy loss on rough metals is what this fixes. |
+| Rotation | `rotation` (degrees around +Y) turns the **lookup direction**, for the cube and the SH alike (`EnvironmentLookupDir`): instant, no recook, no SH rotation. | Rotating the SH on the CPU: more code for the same result. |
+| One per view | `SceneLighting` carries the map's handle and settings; the renderer binds one environment per view. Not loaded (yet): `hasEnvironment` is 0 and the hemisphere lights that view, never a black scene. | |
+
+**Settings** (`.meta`, per asset): `faceSize` (power of two, default 512), `sampleCount`
+(prefilter samples per texel, default 256), `clampRadiance` (0 = off; caps very bright
+texels such as the sun, against fireflies), `softenIrradiance`.
+
+**Component fields** (`nox.Environment`): `environmentMap` (none = hemisphere),
+`iblIntensity` (IBL diffuse + specular, default 1), `skyIntensity` (the visible sky only,
+default 1), `rotation` (degrees), `showSky` (default on). Exposure applies to both.
+Missing fields in older scenes take their defaults (the reflection rule), so
+`.noxscene` stays at version 4.
+
+**Loading:** `EnvironmentRegistry` ([Registries and hot reload](#registries-and-hot-reload));
+`EnvironmentLoader` checks the header against the asset before upload.
+
+**Renderer** (`d3d12_renderer_environment.cpp`):
+- `UploadEnvironment`: a 6-slice `Texture2D` array with every mip and a `TEXTURECUBE`
+  SRV at `ENVIRONMENT_SLOT_BASE + handle` (16 slots, `MAX_ENVIRONMENTS`); a null cube SRV
+  at `ENVIRONMENT_NULL_SLOT` for views without one. `DestroyEnvironment` mid-frame is
+  deferred like textures.
+- The LUT at `BRDF_LUT_SLOT` (a null SRV first, so `t9` is valid even if it fails; a
+  failed LUT turns IBL off, logged).
+- `BindEnvironment`, once per view right after the shadow bindings: `EnvironmentConstants`
+  (`environment_constants.hpp`, 176 bytes: SH as 9 `float4`, `hasEnvironment`, `maxLod`,
+  intensity, rotation cos / sin) at `b3`, the cube at `t8`, the LUT at `t9`, sampled with
+  `s2` (trilinear clamp; D3D12 cubes filter across faces, no seam fix-up).
+
+**Shading** (`AmbientLightingIbl` in `lighting_common.hlsl`; CPU copy `ibl_math.hpp`,
+tested — change both together): the split sum of the hemisphere path with three
+ingredients swapped — diffuse from the SH at the normal; specular from the cube along
+`SpecularDominantDir` at mip roughness × (mipCount − 1); the BRDF from the LUT with
+multi-scatter. Occlusion and `SpecularOcclusion` as before, × `iblIntensity`. `PSMain`
+takes it when `hasEnvironment` is set, else `AmbientLighting`.
+
+**Sky pass** (`d3d12_renderer_sky.cpp`, `sky.hlsl`, `sky_constants.hpp`):
+
+| Decision | Choice | Why / rejected |
+|---|---|---|
+| Where | Recorded in `TonemapCurrentView` after the mesh queue, before the tonemap, into the HDR target: exposure and ACES apply to it like everything else. Also in a view with no meshes. Timed as part of Shading. | |
+| Which pixels | One full-screen triangle at depth 1, depth `LESS_EQUAL` against the cleared depth, no depth write: only pixels no mesh covered pass. | `EQUAL` (the roadmap's plan) works too, but `LESS_EQUAL` at exactly 1.0 is the same and needs no special case. |
+| Direction | Per pixel from the inverse of **view without translation** × projection (`SkyDirection`, the shader's maths on the CPU, tested), so moving never moves the sky. Then the rotation, then mip 0 × `skyIntensity`. | |
+| When | `showSky` on, the map loaded, and the view mode Lit or Lighting Only (`ShouldDrawSky`). Otherwise the clear colour, as before. | |
+| Fallback | A sky pipeline that fails to build is logged once; IBL still lights the scene. | |
+
+**Editor:** the field takes a drag of one Environment asset from the Content Browser
+(globe icon) or the asset combo; the Inspector's line under `nox.Environment` says
+whether the map is loading, loaded, missing (the hemisphere is used) or failed to load
+(`environment_status.hpp`). The cook's errors (not 2:1, unreadable) are in the Console.
+
+**Test maps:** two generated 2048×1024 `.hdr`s: an outdoor sky with a sun and markers on
+the horizon at +X (red) and +Z (green), for checking direction and rotation, and a
+studio with softboxes. A CC0 Poly Haven HDRI for the demo is an open item.
 
 ### Shadows
 
@@ -1537,7 +1640,9 @@ the ambient are never shadowed. Only the lowest-`EntityID` directional light is 
 | Settings | `settings.Project.Rendering`: `shadows` (on), `shadowCascades`, `shadowResolution` (512–4096, a power of two), `shadowDistance`, `shadowSplitLambda`, `shadowFilter`; applied like the depth prepass (`ProjectSettings::ApplyRendering`, `RenderingSettingsSync`). `IRenderer::SetShadowSettings` clamps (`ShadowSettings::Clamped`). A new resolution or cascade count recreates the map at the next `BeginFrame` (after `WaitForGPU`: rare); shadows off frees it. | |
 
 Skinned meshes cast animated shadows ([Skinning](#skinning)). **Not covered yet:**
-point-light shadows are a backlog item.
+point-light shadows are a backlog item. An environment map's sun is not shadowed: a
+scene that wants a shadowed sun also has a directional light, and lowers `iblIntensity`
+or uses an HDRI with the sun clamped (`clampRadiance`).
 
 **Tools:**
 - View mode **Shadow Cascades** (7): each pixel in its cascade's colour (red, green,
@@ -1659,8 +1764,8 @@ before the device.
 the CPU never waits on the GPU.
 - Frame time (`GetLastGPUFrameTimeMs`): the first timestamp of the frame to the last.
 - Per pass (`GetPassTimings`, the Performance panel's "GPU passes" table, in frame
-  order `kRenderPassFrameOrder`): Shadows, Depth prepass, Shading, Tonemap, Outline, Debug lines,
-  Debug text, Billboards and Editor UI, summed over the
+  order `kRenderPassFrameOrder`): Shadows, Depth prepass, Shading (the sky included),
+  Tonemap, Outline, Debug lines, Debug text, Billboards and Editor UI, summed over the
   views and averaged over 30 frames. Each view writes a timestamp whenever its pass
   changes ("marks", `gpu_timing.hpp`); a pass's time is the sum of its intervals, and an
   end mark keeps the gaps between views out. Lists handed to `SubmitCommandList` are
@@ -1702,9 +1807,10 @@ builds a folder that runs on another PC:
 
 - Every scene is checked first (version 3 or newer, no legacy materials table); a
   failure stops before anything is written.
-- Every cooked asset (a model's sub-assets included), every scene at its relative path,
-  the project file, `nox_game.exe`, the engine DLLs and `game.dll`, the shaders, and the
-  debug-text font with its licence (`.ttf` and `LICENSE-*.txt` at the bin root).
+- Every cooked asset (a model's sub-assets and environment maps included), every scene
+  at its relative path, the project file, `nox_game.exe`, the engine DLLs and `game.dll`,
+  the shaders, and the debug-text font with its licence (`.ttf` and `LICENSE-*.txt` at
+  the bin root).
 - Never: `engine.scripting.dll`, other executables, `.pdb` / `.lib` / `.ilk`, sources,
   `.meta` files or editor resources. `engine.debugdraw.dll` only with `--debug-draw`.
 - The output folder must be missing, empty or a previous package (`.noxpackage`
@@ -1734,7 +1840,7 @@ every `.cpp` in `soak/` into `engine.soak`, so a new test file needs no CMake ed
 code under test that lives outside `tests/` (pure-logic editor files, CPU-only renderer
 files) stays a hand-written list in `tests/CMakeLists.txt`: most editor files need
 ImGui, ImGuizmo or D3D12, which the tests don't link. A new pure-logic file with tests
-gets one line there.
+gets one line there (a header-only one needs none).
 
 ### Rules
 
@@ -1745,10 +1851,12 @@ gets one line there.
   no GPU) returns silently.
 - **One shared renderer fake**, `RecordingRenderer` (`tests/support/stub_renderer.hpp`):
   an `IRenderer` change touches one test file. It records every `DrawMesh` with its
-  `Material`, and each `DrawOutline`'s count and materials.
-- **Shader maths has a CPU copy:** what the shaders compute (BRDF, ambient, normal
-  mapping, falloff, tonemap) also lives in a header (`lighting_math.hpp`,
-  `color_math.hpp`) that `engine.tests` pins down. Change both together.
+  `Material`, each `DrawOutline`'s count and materials, and every environment upload
+  and destroy.
+- **Shader maths has a CPU copy:** what the shaders compute (BRDF, ambient, IBL, normal
+  mapping, falloff, tonemap, the sky direction) also lives in a header
+  (`lighting_math.hpp`, `ibl_math.hpp`, `color_math.hpp`, `sky_constants.hpp`) that
+  `engine.tests` pins down. Change both together.
 - **Exact comparisons where it matters:** serializer round trips use `==` and check
   that save → load → save is byte-identical.
 - **Soak tests check resources:** process handle counts stay within a margin. The GPU
@@ -1764,6 +1872,9 @@ gets one line there.
 - doctest's `MESSAGE` with an inline expression mangles it: build the text first.
 - Run the local test harness with `_GLIBCXX_ASSERTIONS` (or MSVC's debug iterators):
   an out-of-range `operator[]` must fail loudly, not pass by accident.
+- **MSVC needs `<initializer_list>`** for a range-for over a braced list
+  (`for (float x : {1.f, 2.f})`); GCC pulls it in through other headers. Loop over a
+  named array instead.
 
 ### Static analysis
 
