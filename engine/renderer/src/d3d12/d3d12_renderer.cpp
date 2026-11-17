@@ -76,6 +76,8 @@ bool D3D12Renderer::Init(void* windowHandle, const uint32_t width, const uint32_
     // fatal: without them every view keeps the hemisphere ambient
     if (!CreateEnvironmentResources())
         printf("Renderer: environment resources failed - image-based lighting off\n");
+    if (!CreateSkyPipeline())
+        printf("Renderer: sky pipeline failed - environment maps light the scene but aren't drawn behind it\n");
     if (!CreateOutlinePipeline()) {
         // Non-fatal — selection outlines just won't be drawn
         printf("Renderer: outline pipeline unavailable\n");
@@ -437,6 +439,8 @@ void D3D12Renderer::Shutdown() {
     m_debugTextPSODepth.Reset();
     m_debugTextPSO.Reset();
     m_debugTextRootSig.Reset();
+    m_skyPSO.Reset();
+    m_skyRootSig.Reset();
     m_tonemapPSO.Reset();
     m_tonemapRootSig.Reset();
     m_outlineEdgePSO.Reset();

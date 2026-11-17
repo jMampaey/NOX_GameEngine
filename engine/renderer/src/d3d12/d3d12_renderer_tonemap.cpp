@@ -88,6 +88,9 @@ void D3D12Renderer::TonemapCurrentView() {
     // marks Depth prepass and Shading; without the prepass they stay in the
     // Shading pass BeginView marked)
     RecordMeshQueue();
+    // The sky behind the meshes (HDR environment maps, step 4): after them,
+    // so the depth test leaves it only the uncovered pixels. Timed with Shading
+    RecordSkyPass();
     MarkPass(RenderPass::Tonemap); // the overlay that called this marks its own pass next
 
     RenderView&                v    = m_views[m_currentView];

@@ -289,6 +289,10 @@ private:
     float                       m_exposureEV = 0.f;
     ViewMode                    m_viewMode   = ViewMode::Lit;
 
+    // Sky pass (HDR environment maps, step 4; d3d12_renderer_sky.cpp)
+    ComPtr<ID3D12RootSignature> m_skyRootSig;
+    ComPtr<ID3D12PipelineState> m_skyPSO;
+
     // ── Debug draw pipeline ────────────────────────────────────────────────
     // Solid-colour line-list pipeline used by DrawDebugLines. Two PSOs share
     // one root signature: depth off (always visible, e.g. colliders) and depth
@@ -389,6 +393,12 @@ private:
     // HDR environment maps (step 3b, d3d12_renderer_environment.cpp)
     GPUEnvironment         m_environments[MAX_ENVIRONMENTS];
     ComPtr<ID3D12Resource> m_brdfLut; // R32G32_FLOAT, kBrdfLutSize^2, at BRDF_LUT_SLOT
+    // d3d12_renderer_sky.cpp — the environment map behind the scene. Not
+    // fatal: without the pipeline the background stays the clear colour
+    bool CreateSkyPipeline();
+    // Draws the sky into the open view's HDR target, after its meshes; does
+    // nothing without an environment, with showSky off or in a debug view mode
+    void RecordSkyPass();
 
     // ── Private helpers, by the file they live in ──────────────────────────
 

@@ -19,6 +19,7 @@ target_sources(engine.renderer PRIVATE
         src/d3d12/d3d12_renderer_shadows.cpp    # shadow map array, shadow PSOs, cascades, the shadow pass
         src/d3d12/d3d12_shader_compile.cpp      # shader files next to the DLL: path, read, BOM-safe compile
         src/d3d12/d3d12_renderer_environment.cpp
+        src/d3d12/d3d12_renderer_sky.cpp
 
         src/billboard_layout.hpp    # billboard instances + pixel rects (no D3D12, tested in engine.tests)
         src/debug_line_budget.hpp   # DrawDebugLines: points that fit the frame budget (tested in engine.tests)
@@ -40,6 +41,7 @@ target_sources(engine.renderer PRIVATE
         src/shadow_constants.hpp    # C++ side of mesh_shader.hlsl's Shadow cbuffer (b2) (tested in engine.tests)
         src/shadow_debug.hpp        # cascades as boxes for GetShadowCascadeBounds (tested in engine.tests)
         src/environment_constants.hpp
+        src/sky_constants.hpp
 )
 
 # stb_truetype.h comes with vcpkg's stb, next to stb_image.h (the cooker finds the same folder)
