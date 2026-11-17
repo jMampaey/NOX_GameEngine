@@ -54,6 +54,31 @@ using CharacterID = uint32_t;
 /// Returned by IPhysics::CreateCharacter on failure.
 constexpr CharacterID INVALID_CHARACTER = UINT32_MAX;
 
+/// A query shape for IPhysics::SweepShape, centred on the pose it is swept with.
+///
+/// POD, safe to cross the DLL boundary. Fill only the fields relevant to the shape:
+/// - Box: #halfExtents
+/// - Sphere: #radius
+/// - Capsule: #radius, #halfHeight (along local Y)
+struct QueryShape {
+    ShapeType shape       = ShapeType::Box;     ///< Shape type.
+    vec3      halfExtents = {0.5f, 0.5f, 0.5f}; ///< Box only: half size per axis.
+    float     radius      = 0.5f;               ///< Sphere and Capsule.
+    float     halfHeight  = 0.5f;               ///< Capsule only: half the cylinder part.
+};
+
+/// One thing touched by IPhysics::SweepShape.
+///
+/// Exactly one of #body and #character is valid.
+struct ShapeHit {
+    BodyID      body      = INVALID_BODY;      ///< The body touched, or INVALID_BODY for a character.
+    CharacterID character = INVALID_CHARACTER; ///< The character touched, or INVALID_CHARACTER for a body.
+    vec3        point     = {};                ///< World-space contact point on the thing touched.
+    vec3        normal    = {};                ///< World-space normal at #point, pointing out of the thing touched.
+    /// Where along the sweep it was first touched: 0 at the start pose, 1 at the end pose.
+    float       fraction  = 0.f;
+};
+
 /// Description of a character controller, passed to IPhysics::CreateCharacter.
 ///
 /// A character is a kinematic capsule (Jolt CharacterVirtual) moved by
@@ -161,13 +186,29 @@ struct IPhysics : IModule {
     /// @return Number of bodies written (at most @p maxCount).
     virtual uint32_t GetDebugBodies(DebugBodyInfo* outBuffer, uint32_t maxCount) = 0;
 
+    /// Gives a dynamic body an instant change in momentum at its centre of mass.
+    ///
+    /// The velocity changes by @p impulse / mass on the next Step(); a
+    /// sleeping body is woken. No-op on static and kinematic bodies and on
+    /// unknown IDs.
+    ///
+    /// Not pure, so fakes written before it existed still compile.
+    /// @param id      Body to push.
+    /// @param impulse World-space impulse, in kg·m/s.
+    virtual void AddImpulse(BodyID id, const vec3& impulse) {
+        (void)id;
+        (void)impulse;
+    }
+
     /// @}
 
     /// @name Queries
-    /// Both queries return the closest hit only and see the world as of the
-    /// last Step(). The direction doesn't have to be normalised. A zero
-    /// direction, `maxDistance <= 0` or an empty mask returns false. Only
-    /// bodies whose layer bit is in the mask are hit.
+    /// All queries see the world as of the last Step(). Only bodies whose
+    /// layer bit is in the mask are hit; an empty mask hits nothing.
+    ///
+    /// RayCast and SphereCast return the closest hit only. Their direction
+    /// doesn't have to be normalised; a zero direction or
+    /// `maxDistance <= 0` returns false.
     /// @{
 
     /// Casts a ray.
@@ -191,6 +232,43 @@ struct IPhysics : IModule {
     /// @return True if something was hit.
     virtual bool SphereCast(const vec3& from, const vec3& dir, float maxDistance, float radius, LayerMask mask,
                             RayHit* hit) = 0;
+
+    /// Sweeps a shape from one pose to another and returns everything it touches on the way.
+    ///
+    /// Made for melee hitboxes: pass the hitbox's pose at the previous fixed
+    /// step and at this one, so nothing between the two is skipped however
+    /// fast the swing is. Translation is swept exactly. Rotation can't be
+    /// (Jolt casts a shape at one fixed rotation), so the path is split into
+    /// pieces that each turn at most 15 degrees, with the rotation
+    /// interpolated (slerp) between them: at most 8 pieces, so a turn of more
+    /// than 120 degrees in one sweep uses bigger pieces and prints a warning.
+    /// Equal poses make it a plain overlap test.
+    ///
+    /// The centre moves in a straight line between the two poses: an arc
+    /// between them is only as fine as how often you sample the pose.
+    ///
+    /// - Things the shape overlaps at the start pose are hit at fraction 0.
+    /// - Each body or character is reported once, at the point it was first
+    ///   touched; hits are sorted by #ShapeHit::fraction.
+    /// - Characters are hit through their capsule on their own layer.
+    ///
+    /// Not pure, so fakes written before it existed still compile.
+    /// @param shape        Shape to sweep; sizes must be > 0.
+    /// @param fromPosition World-space centre at the start.
+    /// @param fromRotation World-space rotation at the start, Euler degrees.
+    /// @param toPosition   World-space centre at the end.
+    /// @param toRotation   World-space rotation at the end, Euler degrees.
+    /// @param mask         Layers that can be hit.
+    /// @param[out] outHits Receives the hits; may be null to only count them.
+    /// @param maxHits      Capacity of @p outHits; extra hits (the latest ones) are dropped.
+    /// @return Number of hits written (all of them when @p outHits is null).
+    virtual uint32_t SweepShape(const QueryShape& shape, const vec3& fromPosition, const vec3& fromRotation,
+                                const vec3& toPosition, const vec3& toRotation, LayerMask mask, ShapeHit* outHits,
+                                uint32_t maxHits) {
+        (void)shape; (void)fromPosition; (void)fromRotation; (void)toPosition; (void)toRotation;
+        (void)mask; (void)outHits; (void)maxHits;
+        return 0;
+    }
 
     /// @}
 

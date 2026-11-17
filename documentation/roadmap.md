@@ -66,14 +66,39 @@ Pick these up between larger items, or fold them into the item noted.
 
 **Goal:** one sword swing that knocks a prop away and damages a dummy — the smallest proof that Nox is built for hack & slash. Moved forward from the backlog for v0.1.0.
 
-**Design questions to settle:**
-- **Triggers:** sensor bodies in Jolt (a `nox.Trigger` component or a sensor flag on the collider); enter / exit events delivered to `game.dll` on the main thread (the contact listener queues them, drained after the physics step — one writer per resource).
-- **Collision events** for solid bodies (contact added / removed), through the same queue.
-- **Layer matrix:** editable in project settings (layers and queries already exist).
-- **Hitbox from animation:** a hitbox entity on the weapon socket, enabled between the attack clip's notify frames; hits deduplicated per swing.
-- **Damage:** a minimal `Health` component in the game (not the engine), and an impulse on dynamic props.
-
 **Done when:** pressing attack plays the clip, the hitbox is active only during the hit window, a dummy loses health once per swing, a crate gets knocked away, and all of it works in `nox_game.exe`.
+
+### Decisions (agreed)
+
+**D1 — The hitbox is a swept shape query, not a body.** The hitbox lives on an entity under the weapon socket, i.e. a *child*, and `PhysicsSync` only simulates root entities (Decision 9). So instead of a sensor body, `IPhysics::SweepShape(shape, fromPose, toPose, mask, hits, max)` returns every body and character the shape touches between two poses. The attack system keeps the hitbox's world pose from its last sweep and sweeps from there to the current pose every fixed step, so a fast swing can't pass through a target between two steps.
+- Translation is swept exactly (Jolt `CastShape`, all-hits collector). Rotation can't be cast, so the path is split into pieces of at most 15° (slerp), each overlapped at its start and cast along its translation; a last overlap checks the end pose. At most 8 pieces; a bigger turn in one sweep uses bigger pieces and prints a warning.
+- Bodies the shape is already inside are hits at fraction 0. Each body or character is reported once, at its first touch; hits are sorted by fraction. Characters are found through their inner body and come back as a `CharacterID`.
+- The first step after `HitStart` has no previous pose: it sweeps from the current pose to itself (an overlap).
+- *Known limit:* the centre moves in a straight line between two samples. An arc is only as fine as the pose sampling (once per frame, from the animation).
+- *Rejected:* kinematic sensor bodies on the socket children — breaks Decision 9 and needs world-to-local writeback every step.
+
+**D2 — Triggers are Jolt sensor bodies on root entities.** A `nox.Trigger` component (shape, sizes, layer mask of what it reports). `PhysicsSync` creates it as a static sensor (`mIsSensor`) on the Trigger layer. For level volumes: damage zones, doors, checkpoints.
+
+**D3 — Contact events go through one queue, drained on the main thread.** Jolt's `ContactListener` runs on job threads; it only pushes `{bodyA, bodyB, kind, point, normal}` into a mutex-guarded vector. After `Step`, `PhysicsSync` drains it, maps bodies to entities and publishes `EVENT_TRIGGER_ENTER` / `EVENT_TRIGGER_EXIT` and `EVENT_COLLISION_BEGIN` / `EVENT_COLLISION_END` (payload `{entityA, entityB, point, normal}`). One writer per resource. Exits come from `OnContactRemoved` (body IDs only, which is enough).
+
+**D4 — The layer matrix is a project setting.** A `PhysicsSettings` struct with `NOX_SETTINGS`: a symmetric 5×5 matrix whose defaults are today's table in `physics_module.hpp`. The physics module reads it at `Init` and when it changes; Project Settings → Physics shows it as a checkbox grid.
+
+**D5 — The hit window comes from notifies.** The attack clip gets `HitStart` and `HitEnd` notifies. A game-side `Attack` component holds the hitbox entity (`EntityUUID`), damage, impulse and mask, plus transient `active`, the last swept pose and `hitThisSwing`. `HitStart` clears the list and activates; `HitEnd` deactivates. Each target is hit at most once per swing.
+
+**D6 — Damage is the game's, knockback the engine's.** Damage subtracts from `game.Health` and respects `invulnerable`. Knockback uses `IPhysics::AddImpulse(BodyID, vec3)` on the target's body (the game reaches `PhysicsSync::BodyOf` through the game context): attacker to target, flattened, plus a small upward kick.
+
+**D7 — Editor feedback.** The collider overlay draws trigger volumes in their own colour; while playing, an active hitbox is drawn red with debug draw, so the hit window can be checked by eye.
+
+### Steps
+
+Each leaves a working editor and green CI.
+
+1. **`SweepShape` + `AddImpulse`** in `IPhysics` and `PhysicsModule`. Both are non-pure virtuals with no-op defaults, so the test fakes of `IPhysics` keep compiling. Tests (`tests/modules/test_physics_sweep.cpp`): a thin wall hit by a fast sweep and missed by overlaps at both ends; two targets in order; a turning blade hits a target on its arc and misses it held still; starting inside a body gives fraction 0; one report per body; mask filtering; characters come back as characters; `maxHits` and the null buffer; invalid arguments and before `Init`; impulse / mass on a dynamic body, nothing on a static one.
+2. **Layer matrix setting** and the Project Settings grid. Tests: defaults match today's table, persistence, a cleared pair stops colliding and stops being hit by queries filtered through it.
+3. **Contact queue + collision events** for solid bodies. Tests: begin / end fire once per pair, after `Step` and on the main thread; none after `End()`.
+4. **`nox.Trigger`**: component, sensor creation, enter / exit, overlay colour. Tests: enter / exit pairs, the mask, a trigger doesn't push bodies.
+5. **Game: `Attack`, hit window, damage, impulse.** Adds `HitStart` / `HitEnd` to the attack clip if it has none. Tests in the game tests: once per swing, nothing outside the window, invulnerable is ignored, the swept pose carries over between steps.
+6. **Wire it up:** an attack input action plays the clip; a test scene with a dummy (`Health`) and a dynamic crate; check it with `nox game`.
 
 ---
 

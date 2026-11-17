@@ -145,16 +145,24 @@ public:
     void SetTransform(BodyID id, const vec3& position, const vec3& eulerDegrees) override;
     void SetGravity(const vec3& gravity) override;
     uint32_t GetDebugBodies(DebugBodyInfo* outBuffer, uint32_t maxCount) override;
+    void AddImpulse(BodyID id, const vec3& impulse) override;
 
     bool RayCast(const vec3& from, const vec3& dir, float maxDistance, LayerMask mask, RayHit* hit) override;
     bool SphereCast(const vec3& from, const vec3& dir, float maxDistance, float radius, LayerMask mask,
                     RayHit* hit) override;
+    uint32_t SweepShape(const QueryShape& shape, const vec3& fromPosition, const vec3& fromRotation,
+                        const vec3& toPosition, const vec3& toRotation, LayerMask mask, ShapeHit* outHits,
+                        uint32_t maxHits) override;
 
     CharacterID CreateCharacter(const CharacterDesc& desc) override;
     void DestroyCharacter(CharacterID id) override;
     void MoveCharacter(CharacterID id, const vec3& velocity, float deltaTime) override;
     void GetCharacterState(CharacterID id, CharacterState* out) override;
     void SetCharacterPosition(CharacterID id, const vec3& position) override;
+
+    // Most a single sweep turns per piece, and the most pieces (SweepShape)
+    static constexpr float kSweepMaxPieceDegrees = 15.f;
+    static constexpr int   kSweepMaxPieces       = 8;
 
 private:
     // ── Jolt globals (initialized once per process) ────────────────────────
@@ -196,8 +204,15 @@ private:
     // ── Helpers ────────────────────────────────────────────────────────────
     static JPH::Vec3 ToJPH(const vec3& v) { return {v.x, v.y, v.z}; }
     static vec3 FromJPH(JPH::Vec3Arg v) { return {v.GetX(), v.GetY(), v.GetZ()}; }
+    static JPH::Quat ToJoltRotation(const vec3& eulerDegrees);
+
+    // Box / sphere / capsule from their sizes; null (with a message) if Jolt refuses them
+    static JPH::RefConst<JPH::Shape> MakeShape(ShapeType type, const vec3& halfExtents, float radius,
+                                               float halfHeight);
 
     BodyID ToNox(const JPH::BodyID& joltId) const;
+    // The character whose inner body this is, or INVALID_CHARACTER
+    CharacterID CharacterOfInnerBody(const JPH::BodyID& joltId) const;
 
     // Shared validation for both casts: normalises dir, false if the query
     // can't hit anything
