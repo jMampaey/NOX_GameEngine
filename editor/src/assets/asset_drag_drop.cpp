@@ -35,7 +35,7 @@ namespace AssetDragDrop {
             case AssetType::Model:    return false; // no field holds a model
             case AssetType::Skeleton:
             case AssetType::AnimationClip: return false; // not draggable yet (step 3)
-            case AssetType::Environment: return false; // nox.Environment's field: HDR step 5
+            case AssetType::Environment: wanted = DraggedKind::Environment; break;
         }
         if (item.kind != wanted || !item.id.IsValid()) return false;
         if (outId) *outId = item.id;

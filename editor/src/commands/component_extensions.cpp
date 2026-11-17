@@ -2,6 +2,8 @@
 #include "play_controller.hpp"
 #include "material_registry.hpp"
 #include "asset_database.hpp"
+#include "environment_status.hpp"
+#include "lighting.hpp" // EnvironmentComponent
 
 #include <imgui.h>
 
@@ -146,12 +148,47 @@ namespace {
         return e;
     }
 
+    // ── nox.Environment ────────────────────────────────────────────────────
+    // HDR environment maps, step 5: what the environment map is doing. A
+    // deleted asset is flagged by the field itself ("Asset ... no longer exists")
+    void EnvironmentDrawAfter(const ComponentExtensionContext& ctx, const EntityID entity) {
+        const EnvironmentComponent* env = ctx.scene->Get<EnvironmentComponent>(entity);
+        if (!env) return;
+
+        ImGui::PushTextWrapPos(0.f);
+        switch (EnvironmentMapStateOf(env->environmentMap, ctx.environments)) {
+            case EnvironmentMapState::None:
+                ImGui::TextDisabled("No environment map - Sky Color and Ground Color light the scene");
+                break;
+            case EnvironmentMapState::Loading:
+                ImGui::TextDisabled("Loading the environment map...");
+                break;
+            case EnvironmentMapState::Loaded:
+                if (!env->showSky) ImGui::TextDisabled("Lighting the scene; the sky isn't drawn (Show Sky is off)");
+                break;
+            case EnvironmentMapState::NotLoaded:
+                if (!ctx.assets || ctx.assets->Find(env->environmentMap))
+                    ImGui::TextColored(kWarning, "Environment map not loaded - not cooked yet, or the cook failed "
+                                                 "(see the Console). Sky Color and Ground Color light the scene");
+                break;
+        }
+        ImGui::PopTextWrapPos();
+    }
+
+    ComponentExtension Environment() {
+        ComponentExtension e;
+        e.component = "nox.Environment";
+        e.drawAfter = &EnvironmentDrawAfter;
+        return e;
+    }
+
     const std::vector<ComponentExtension> kExtensions = {
         Transform(),
         Material(),
         RigidBody(),
         Camera(),
         DebugShowcase(),
+        Environment(),
     };
 
 } // namespace

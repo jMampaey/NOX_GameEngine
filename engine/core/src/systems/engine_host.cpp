@@ -154,8 +154,12 @@ void EngineHost::FlushAssets() {
     materials.FlushPending(&textures);
     textures.FlushPending(m_renderer);
     // The scene's environment map, whoever set it (scene load, Inspector,
-    // Stop, game code): asking every frame is a no-op once it is loaded
-    if (const AssetID map = RenderSystem::EnvironmentMapOf(m_scene); map.IsValid()) environments.Request(map);
+    // Stop, game code). Requested when it changes: a failed load is then not
+    // retried every frame; a re-cook still reloads it (AssetReloader)
+    if (const AssetID map = RenderSystem::EnvironmentMapOf(m_scene); !(map == m_requestedEnvironment)) {
+        m_requestedEnvironment = map;
+        if (map.IsValid()) environments.Request(map);
+    }
     environments.FlushPending(m_renderer);
     // CPU only: requested by the animation update, used from the next frame
     skeletons.FlushPending();
@@ -188,6 +192,7 @@ void EngineHost::ReleaseAssets() {
         meshes.Shutdown(m_renderer);
         textures.Shutdown(m_renderer);
         environments.Shutdown(m_renderer);
+        m_requestedEnvironment = INVALID_ASSET; // the next FlushAssets requests it again
         materials.Shutdown();
         skeletons.Shutdown();
         clips.Shutdown();

@@ -6,6 +6,8 @@ class PlayController;
 class MaterialRegistry;
 class AssetDatabase;
 
+#include "environment_registry.hpp" // EnvironmentRegistry is an alias: no forward declaration
+
 // ── component_extensions.hpp ───────────────────────────────────────────────
 //
 // Editor behaviour a component needs beyond "draw every field" (Phase 17,
@@ -22,6 +24,7 @@ struct ComponentExtensionContext {
     PlayController*      play      = nullptr; // may be null
     MaterialRegistry*    materials = nullptr; // may be null
     const AssetDatabase* assets    = nullptr; // may be null
+    const EnvironmentRegistry* environments = nullptr; // may be null (HDR environment maps, step 5)
 };
 
 struct ComponentExtension {

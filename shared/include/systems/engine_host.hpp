@@ -194,4 +194,7 @@ private:
 
     uint32_t m_width  = 0;
     uint32_t m_height = 0;
+
+    // The environment map last requested (FlushAssets): requested again only when the scene's changes
+    AssetID m_requestedEnvironment;
 };

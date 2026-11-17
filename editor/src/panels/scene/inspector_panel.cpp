@@ -290,6 +290,7 @@ ComponentExtensionContext InspectorPanel::ExtensionContext() const {
     ctx.play      = m_play;
     ctx.materials = m_materialRegistry;
     ctx.assets    = m_assetDatabase;
+    ctx.environments = m_environments;
     return ctx;
 }
 

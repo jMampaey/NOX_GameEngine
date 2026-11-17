@@ -576,9 +576,11 @@ void ContentBrowserPanel::BeginTileDrag(const uint32_t index) {
                                 : AssetDragDrop::AddModel(m_dragPayload, item->id, item->name.c_str(), ids, names);
                     break;
                 }
+                case BrowserItemKind::Environment: // nox.Environment's field (HDR environment maps, step 5)
+                    added = AssetDragDrop::Add(m_dragPayload, DraggedKind::Environment, item->id, item->name.c_str());
+                    break;
                 case BrowserItemKind::Skeleton:
                 case BrowserItemKind::Animation:
-                case BrowserItemKind::Environment: // nox.Environment's field comes in HDR step 5
                     break; // nothing takes them yet (the Animator's clip field comes in step 3)
             }
             if (!added) break;
@@ -592,7 +594,10 @@ void ContentBrowserPanel::BeginTileDrag(const uint32_t index) {
     const ImVec2 min  = ImGui::GetCursorScreenPos();
     ImGui::Dummy({icon, icon});
     if (m_dragPayload.count > 0) {
-        const auto kind = static_cast<BrowserItemKind>(m_dragPayload.items[0].kind); // same order (never a ModelMesh)
+        // Same order as BrowserItemKind up to Model (never a ModelMesh); Environment is appended after it
+        const DraggedKind first = m_dragPayload.items[0].kind;
+        const auto        kind  = first == DraggedKind::Environment ? BrowserItemKind::Environment
+                                                                    : static_cast<BrowserItemKind>(first);
         DrawTypeIcon(ImGui::GetWindowDrawList(), kind, min, icon);
         ImGui::SameLine();
         ImGui::AlignTextToFramePadding();

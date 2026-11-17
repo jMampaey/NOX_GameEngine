@@ -36,6 +36,7 @@ enum class DraggedKind : uint8_t {
     Material,  // same order as BrowserItemKind
     Model,     // glTF import, step 6: followed by its ModelMesh items
     ModelMesh, // one mesh of the Model before it (no BrowserItemKind)
+    Environment, // HDR environment maps, step 5: nox.Environment's field. Not in BrowserItemKind's order
 };
 
 struct DraggedAsset {

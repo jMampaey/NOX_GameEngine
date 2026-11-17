@@ -169,6 +169,11 @@ struct EditorUI {
         sceneTree.SetMeshRegistry(meshRegistry); // a mesh dropped onto an entity is requested
     }
 
+    // The Inspector's nox.Environment status line reads it (HDR environment maps, step 5)
+    void SetEnvironmentRegistry(const EnvironmentRegistry* environments) {
+        inspector.SetEnvironmentRegistry(environments);
+    }
+
     // Play mode: the view toolbars drive it, the inspector forwards
     // transform edits to it, and a Stop clears the selection (entity IDs change)
     void SetPlayController(PlayController* play) {

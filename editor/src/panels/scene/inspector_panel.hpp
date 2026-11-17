@@ -13,6 +13,8 @@
 
 #include <string>
 
+#include "environment_registry.hpp"
+
 struct ComponentExtensionContext;
 #include <vector>
 
@@ -57,25 +59,28 @@ struct ComponentExtensionContext;
 
 class InspectorPanel : public EditorPanel {
 public:
-    InspectorPanel() : EditorPanel("Inspector") {}
+    InspectorPanel() : EditorPanel("Inspector") {
+    }
 
-    void SetScene(IScene* scene)                  { m_scene            = scene; }
-    void SetSceneTree(SceneTreePanel* tree)       { m_treePanel        = tree; }
-    void SetMaterialRegistry(MaterialRegistry* r) { m_materialRegistry = r; }
-    void SetMeshRegistry(MeshRegistry* r)         { m_meshRegistry     = r; }
-    void SetAssetDatabase(const AssetDatabase* d) { m_assetDatabase    = d; }
+    void SetScene(IScene *scene) { m_scene = scene; }
+    void SetSceneTree(SceneTreePanel *tree) { m_treePanel = tree; }
+    void SetMaterialRegistry(MaterialRegistry *r) { m_materialRegistry = r; }
+    void SetMeshRegistry(MeshRegistry *r) { m_meshRegistry = r; }
+    void SetAssetDatabase(const AssetDatabase *d) { m_assetDatabase = d; }
+    // Optional: nox.Environment shows whether its map is loaded (HDR environment maps, step 5)
+    void SetEnvironmentRegistry(const EnvironmentRegistry *r) { m_environments = r; }
 
     // Optional: transform edits made while playing are forwarded to it, so the
     // entity's physics body is teleported along (PlayController::OnTransformEdited,
     // through the nox.Transform editor extension)
-    void SetPlayController(PlayController* play) { m_play = play; }
+    void SetPlayController(PlayController *play) { m_play = play; }
 
     // Optional: every edit marks the scene document dirty
-    void SetSceneDocument(SceneDocument* document) { m_document = document; }
+    void SetSceneDocument(SceneDocument *document) { m_document = document; }
 
     // Every edit goes through these (Phase 20). Without them (tests of
     // other panels), edits are applied directly and can't be undone.
-    void SetCommands(EditorCommands* commands) { m_commands = commands; }
+    void SetCommands(EditorCommands *commands) { m_commands = commands; }
 
     void Draw() override;
 
@@ -83,12 +88,14 @@ private:
     // The generic sections of one owner's components (Engine at the top,
     // Game at the bottom), in the scene's component order
     void DrawComponentSections(EntityID selected, ComponentOwner owner);
+
     void DrawUnresolvedComponents(EntityID selected);
+
     void DrawAddComponent(EntityID selected);
 
     // One field's widget, editing the value at `fieldData` (inside a copy of
     // the component on `selected`). True if the user changed it this frame.
-    bool DrawField(const FieldInfo& field, void* fieldData, EntityID selected) const;
+    bool DrawField(const FieldInfo &field, void *fieldData, EntityID selected) const;
 
     // The entity shown: the Scene Tree's selection, or the locked one
     [[nodiscard]] EntityID Shown();
@@ -97,23 +104,25 @@ private:
     [[nodiscard]] ComponentExtensionContext ExtensionContext() const;
 
     // "Name" of an asset, or a short UUID when the database doesn't know it
-    [[nodiscard]] std::string AssetName(const AssetID& id) const;
+    [[nodiscard]] std::string AssetName(const AssetID &id) const;
 
-    IScene*           m_scene            = nullptr;
-    SceneTreePanel*   m_treePanel        = nullptr;
-    MaterialRegistry* m_materialRegistry = nullptr;
+    IScene *m_scene = nullptr;
+    SceneTreePanel *m_treePanel = nullptr;
+    MaterialRegistry *m_materialRegistry = nullptr;
 
     // Ask the right registry to load an asset picked in an AssetID field (at
     // its next FlushPending). Textures and unknown types: nothing to do here.
-    void RequestAsset(AssetType type, const AssetID& id) const {
+    void RequestAsset(AssetType type, const AssetID &id) const {
         if (type == AssetType::Mesh && m_meshRegistry) m_meshRegistry->Request(id);
         if (type == AssetType::Material && m_materialRegistry) m_materialRegistry->Request(id);
     }
-    MeshRegistry*        m_meshRegistry  = nullptr;
-    const AssetDatabase* m_assetDatabase = nullptr;
-    PlayController*   m_play             = nullptr;
-    SceneDocument*    m_document         = nullptr;
-    EditorCommands*   m_commands         = nullptr;
+
+    MeshRegistry *m_meshRegistry = nullptr;
+    const AssetDatabase *m_assetDatabase = nullptr;
+    const EnvironmentRegistry *m_environments = nullptr;
+    PlayController *m_play = nullptr;
+    SceneDocument *m_document = nullptr;
+    EditorCommands *m_commands = nullptr;
 
     // The ImGui active ID whose drag is merged into one undo step; 0 = none
     uint32_t m_mergeId = 0;
@@ -121,14 +130,15 @@ private:
     // The last rejected edit, shown under its component until the next
     // accepted edit of that component or another selection
     struct RejectedEdit {
-        EntityID        entity = INVALID_ENTITY;
-        ComponentTypeID type   = INVALID_COMPONENT_TYPE;
-        std::string     message;
+        EntityID entity = INVALID_ENTITY;
+        ComponentTypeID type = INVALID_COMPONENT_TYPE;
+        std::string message;
     };
+
     RejectedEdit m_rejected;
 
     // Lock (Phase 29): the entity kept on screen, whatever the Scene Tree selects
-    bool       m_locked = false;
+    bool m_locked = false;
     EntityUUID m_lockedEntity;
 
     // Scratch copy of the component being drawn (reused every frame)

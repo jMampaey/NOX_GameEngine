@@ -1,0 +1,9 @@
+{
+  "uuid": "04f2a72c-fb9c-4cd0-8caf-63673e7c5a8c",
+  "type": "environment",
+  "faceSize": 512,
+  "sampleCount": 256,
+  "clampRadiance": 0.0,
+  "softenIrradiance": true,
+  "metaVersion": 1
+}
