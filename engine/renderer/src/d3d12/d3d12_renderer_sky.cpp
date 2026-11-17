@@ -103,7 +103,8 @@ bool D3D12Renderer::CreateSkyPipeline() {
 void D3D12Renderer::RecordSkyPass() {
     if (!m_currentList || !m_skyPSO) return;
     const GPUEnvironment* env = ViewEnvironment();
-    if (!nox::render::ShouldDrawSky(m_lighting, env != nullptr, m_viewMode)) return;
+    // env is checked here too (not only through ShouldDrawSky) so /analyze sees it can't be null below
+    if (!env || !nox::render::ShouldDrawSky(m_lighting, true, m_viewMode)) return;
 
     const nox::render::RingAllocation alloc =
         m_constantRings[m_frameIndex].Push(nox::render::MakeSkyConstants(m_viewMatrix, m_projMatrix, m_lighting));

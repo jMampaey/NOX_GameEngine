@@ -499,6 +499,7 @@ TEST_SUITE("Environment - meta") {
         REQUIRE(WriteMeta((dir / "m.obj.meta").c_str(), mesh));
         FILE* f = nullptr;
         REQUIRE(fopen_s(&f, (dir / "m.obj.meta").c_str(), "rb") == 0);
+        if (!f) return; // REQUIRE already failed; /analyze can't see that it stops here
         char text[512] = {};
         const size_t bytesRead = fread(text, 1, sizeof(text) - 1, f);
         fclose(f);
