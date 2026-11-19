@@ -41,8 +41,16 @@
     "anim:Attack": {
       "notifies": [
         {
+          "time": 0.30000001192092896,
+          "name": "HitStart"
+        },
+        {
           "time": 0.44999998807907104,
           "name": "Hit"
+        },
+        {
+          "time": 0.6000000238418579,
+          "name": "HitEnd"
         }
       ]
     }

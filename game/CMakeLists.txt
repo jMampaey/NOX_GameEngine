@@ -6,6 +6,7 @@ target_sources(game PRIVATE
         src/game_module.cpp
         src/movement_lab.cpp     # character test level: live movement measurements (debug draw)
         src/player_animator.cpp  # idle / run / attack choice for game.PlayerAnimation (Skeletal animation, step 6)
+        src/attack_logic.cpp     # game.Attack: hit window, swept hitbox, damage (Physics triggers and a first attack)
 )
 
 # ── Components: one header each, nothing else to register ─────────────────

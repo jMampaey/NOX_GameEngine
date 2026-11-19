@@ -77,6 +77,11 @@ target_sources(engine.tests PRIVATE
         "${CMAKE_SOURCE_DIR}/editor/src/settings/editor_state.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/scene/editor_camera.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/settings/binding_capture.cpp"
+
+        # game sources under test (pure game logic, no game module): their
+        # components (game.Attack, game.Health) are in this executable's
+        # component list too
+        "${CMAKE_SOURCE_DIR}/game/src/attack_logic.cpp"
 )
 
 target_include_directories(engine.tests PRIVATE
@@ -86,6 +91,8 @@ target_include_directories(engine.tests PRIVATE
         "${CMAKE_SOURCE_DIR}/engine/renderer/src" # debug_text, upload_ring, gpu_constants, color_math, light_culling, frustum, mesh_culling, billboard_layout, cascade_math
         ${STB_INCLUDE_DIRS}                    # stb_truetype.h for debug_text.cpp and billboard_icons.cpp (found in engine/renderer)
         ${NOX_EDITOR_TEST_INCLUDE_DIRS}        # every editor folder (root CMakeLists.txt, nox_header_dirs)
+        "${CMAKE_SOURCE_DIR}/game/src"            # attack_logic.hpp
+        "${CMAKE_SOURCE_DIR}/game/src/components" # attack.hpp, health.hpp (included by name, as in game.dll)
 )
 
 # The billboard icon atlas tests bake the real icon font, read in place from the source tree

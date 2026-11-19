@@ -112,6 +112,7 @@ uint32_t PhysicsSync::Begin(IScene* scene, IPhysics* physics) {
             desc.radius       = trigger->radius;
             desc.half_height  = trigger->halfHeight;
             desc.is_sensor    = true;
+            desc.user_data    = entity;
 
             const BodyID body = physics->CreateBody(desc);
             if (body == INVALID_BODY) {
@@ -134,6 +135,7 @@ uint32_t PhysicsSync::Begin(IScene* scene, IPhysics* physics) {
             desc.maxSlope     = controller->maxSlope;
             desc.stepHeight   = controller->stepHeight;
             desc.snapDistance = controller->snapDistance;
+            desc.userData     = entity; // sweeps hand it back (ShapeHit::userData)
 
             const CharacterID character = physics->CreateCharacter(desc);
             if (character == INVALID_CHARACTER) {
@@ -156,6 +158,7 @@ uint32_t PhysicsSync::Begin(IScene* scene, IPhysics* physics) {
         desc.is_static    = rb.motion == MotionType::Static;
         desc.is_kinematic = rb.motion == MotionType::Kinematic;
         desc.layer        = rb.layer; // Auto is resolved by the physics module (Phase 29)
+        desc.user_data    = entity;   // sweeps hand it back (ShapeHit::userData)
 
         const BodyID body = physics->CreateBody(desc);
         if (body == INVALID_BODY) {

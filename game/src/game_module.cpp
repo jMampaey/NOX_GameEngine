@@ -1,5 +1,7 @@
 ﻿#include "game_module.hpp"
 #include "animation_events.hpp"
+#include "attack_logic.hpp"
+#include "health.hpp"
 #include "math.hpp"
 #include "log.hpp"
 #include "component_registry.hpp"
@@ -58,6 +60,7 @@ void GameModule::Update(const float deltaTime) {
     m_state.score += 1;
     // The debug-draw demo moved to the editor (DebugShowcase, Phase 15)
     UpdatePlayer();
+    UpdateAttacks(deltaTime);
     m_lab.Update(m_ctx, deltaTime); // after the player: shows what was just requested
 }
 
@@ -145,9 +148,55 @@ void GameModule::OnNotify(const void* data, void* user) {
     const auto& event = *static_cast<const AnimationNotifyEvent*>(data);
     auto&       game  = *static_cast<GameModule*>(user);
     if (event.nameHash == kHit) {
-        // Hit detection comes with "Physics triggers and a first attack"
         ++game.m_hits;
         Log::Info("Game: Hit #{} ({:.2f} s into the attack)", game.m_hits, event.time);
+    }
+    // HitStart / HitEnd open and close the window of the attack on that animator's entity
+    if (game.m_ctx.scene)
+        if (Attack* attack = game.m_ctx.scene->Get<Attack>(event.entity)) AttackLogic::OnNotify(*attack, event.nameHash);
+}
+
+// ── Attacks (Physics triggers and a first attack, step 5) ──────────────────
+// Once per frame, after the player: the poses are last frame's animation, so
+// sweeping from last frame's pose to this one covers the whole swing.
+
+void GameModule::UpdateAttacks(const float deltaTime) {
+    if (!m_ctx.scene || !m_ctx.physics) return; // tests pass GameContext{}
+
+    EntityID       attackers[16];
+    const uint32_t count = m_ctx.scene->GetEntitiesWith(ComponentID<Attack>(), attackers, 16);
+    for (uint32_t i = 0; i < count && i < 16; ++i) {
+        const EntityID attacker = attackers[i];
+        Attack*        attack   = m_ctx.scene->Get<Attack>(attacker);
+        if (!attack || !attack->active) continue;
+
+        // The hitbox: the blade entity, or the attacker itself without one
+        EntityID blade = m_ctx.scene->FindEntityByUUID(attack->hitbox);
+        if (blade == INVALID_ENTITY) blade = attacker;
+        mat4 world;
+        m_ctx.scene->GetWorldTransform(blade, &world);
+        vec3 position, rotation;
+        Math::DecomposeTRS(world, &position, &rotation, nullptr);
+
+        AttackLogic::Hit hits[8];
+        const uint32_t   hitCount = AttackLogic::Sweep(*attack, *m_ctx.physics, *m_ctx.scene, attacker, position,
+                                                       rotation, deltaTime, hits, 8);
+
+        mat4 attackerWorld;
+        m_ctx.scene->GetWorldTransform(attacker, &attackerWorld);
+        const vec3 from = {attackerWorld.m[3][0], attackerWorld.m[3][1], attackerWorld.m[3][2]};
+        for (uint32_t h = 0; h < hitCount; ++h) {
+            AttackLogic::Apply(*m_ctx.scene, *m_ctx.physics, *attack, from, hits[h]);
+            char name[64];
+            m_ctx.scene->GetEntityName(hits[h].entity, name, sizeof(name));
+            const Health* health = m_ctx.scene->Get<Health>(hits[h].entity);
+            if (health) Log::Info("Game: hit '{}' - health {:.0f} / {:.0f}", name, health->current, health->max);
+            else Log::Info("Game: hit '{}'", name);
+        }
+
+        // The hit window, by eye (D7): the hitbox in red while it is open
+        if (m_ctx.debugDraw)
+            m_ctx.debugDraw->DrawBox(Math::TRS(position, rotation, attack->hitboxHalfExtents), {1.f, 0.15f, 0.15f});
     }
 }
 

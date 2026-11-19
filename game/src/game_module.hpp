@@ -31,6 +31,11 @@ struct GameState {
 // (and a nox.Animator) is the player's body. It plays idle / run from the
 // controller's speed and the attack clip on Attack (player_animation.hpp).
 // The attack's "Hit" notify arrives as EVENT_ANIMATION_NOTIFY (OnNotify).
+//
+// Physics triggers and a first attack, step 5: the attack clip's "HitStart"
+// and "HitEnd" notifies open and close the hit window of the game.Attack on
+// the same entity; UpdateAttacks sweeps its hitbox every frame in between
+// (AttackLogic), damages game.Health and knocks props away.
 class GameModule : public IGameModule {
 public:
     bool Init(const GameContext& context) override;
@@ -41,6 +46,7 @@ public:
 
 private:
     void UpdatePlayer();
+    void UpdateAttacks(float deltaTime); // every game.Attack with an open hit window (attack.hpp)
     [[nodiscard]] float CameraYaw() const; // first nox.ThirdPersonCamera (Phase 29, Step 5)
 
     // The player's animation for this frame; returns the movement scale

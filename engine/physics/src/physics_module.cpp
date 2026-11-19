@@ -200,6 +200,7 @@ BodyID PhysicsModule::CreateBody(const BodyDesc& desc) {
         settings.mIsSensor                     = true;
         settings.mCollideKinematicVsNonDynamic = true;
     }
+    settings.mUserData = desc.user_data; // handed back by SweepShape (ShapeHit::userData)
 
     // Mass only matters for dynamic bodies. mOverrideMassProperties must be set
     // or Jolt ignores mMassPropertiesOverride and uses density 1000 kg/m^3 -
@@ -634,6 +635,7 @@ uint32_t PhysicsModule::SweepShape(const QueryShape& queryShape, const vec3& fro
         hit.point    = FromJPH(t.point);
         hit.normal   = FromJPH(t.normal);
         hit.fraction = t.fraction;
+        hit.userData = m_physicsSystem->GetBodyInterface().GetUserData(t.body); // a character's: on its inner body
         hits.push_back(hit);
     }
     std::ranges::stable_sort(hits, {}, &ShapeHit::fraction);
@@ -847,6 +849,9 @@ CharacterID PhysicsModule::CreateCharacter(const CharacterDesc& desc) {
         &settings, JPH::RVec3(desc.position.x, desc.position.y, desc.position.z), JPH::Quat::sIdentity(), 0,
         m_physicsSystem);
     character->SetListener(&m_characterContacts);
+    // Queries hit the inner body: that is where a sweep finds the user data
+    if (!character->GetInnerBodyID().IsInvalid())
+        m_physicsSystem->GetBodyInterface().SetUserData(character->GetInnerBodyID(), desc.userData);
 
     const CharacterID id = m_nextCharacterID++;
     CharacterRecord& record = m_characters[id];

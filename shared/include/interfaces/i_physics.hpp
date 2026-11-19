@@ -15,6 +15,9 @@ using BodyID = uint32_t;
 /// Returned by IPhysics::CreateBody on failure; also used for "no body".
 constexpr auto INVALID_BODY = UINT32_MAX;
 
+/// "No user data" in BodyDesc::user_data, CharacterDesc::userData and ShapeHit::userData.
+constexpr uint64_t NO_USER_DATA = UINT64_MAX;
+
 /// Which collision layers collide with which, passed to IPhysics::SetCollisionMatrix.
 ///
 /// One LayerMask row per real layer: bit b of `rows[a]` is set when layers a
@@ -105,6 +108,9 @@ struct BodyDesc {
     /// Sees dynamic bodies and characters, as far as the collision matrix's
     /// Trigger row lets it.
     bool is_sensor = false;
+    /// Anything the creator wants back from queries (ShapeHit::userData).
+    /// PhysicsSync stores the body's EntityID here.
+    uint64_t user_data = NO_USER_DATA;
     /// Collision layer. Auto = World for static bodies, Dynamic otherwise. A
     /// moving body on the World layer is moved to Dynamic with a warning:
     /// World doesn't collide with World, so it would fall through the level.
@@ -151,6 +157,9 @@ struct ShapeHit {
     vec3        normal    = {};                ///< World-space normal at #point, pointing out of the thing touched.
     /// Where along the sweep it was first touched: 0 at the start pose, 1 at the end pose.
     float       fraction  = 0.f;
+    /// BodyDesc::user_data or CharacterDesc::userData of what was touched.
+    /// For bodies and characters PhysicsSync made, the EntityID.
+    uint64_t    userData  = NO_USER_DATA;
 };
 
 /// Description of a character controller, passed to IPhysics::CreateCharacter.
@@ -168,6 +177,9 @@ struct CharacterDesc {
     float stepHeight   = 0.35f;  ///< Highest step walked up without jumping.
     float snapDistance = 0.3f;   ///< How far the character sticks to the floor walking down slopes and steps.
     CollisionLayer layer = CollisionLayer::Character; ///< Collision layer.
+    /// Anything the creator wants back from queries (ShapeHit::userData).
+    /// PhysicsSync stores the character's EntityID here.
+    uint64_t userData = NO_USER_DATA;
 };
 
 /// What a character is standing on.
