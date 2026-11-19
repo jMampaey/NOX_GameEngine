@@ -11,12 +11,20 @@ void PlaySession::SetPhysicsSettings(const vec3& gravity, const uint32_t stepRat
     if (changed && m_active && m_physics) m_physics->SetGravity(gravity);
 }
 
+void PlaySession::SetCollisionMatrix(const CollisionMatrix& matrix) {
+    const bool changed   = !m_hasCollisionMatrix || matrix != m_collisionMatrix;
+    m_hasCollisionMatrix = true;
+    m_collisionMatrix    = matrix;
+    if (changed && m_active && m_physics) m_physics->SetCollisionMatrix(matrix);
+}
+
 uint32_t PlaySession::Begin(IScene* scene, IPhysics* physics) {
     End();
 
     m_scene   = scene;
     m_physics = physics;
     if (m_hasGravity && m_physics) m_physics->SetGravity(m_gravity);
+    if (m_hasCollisionMatrix && m_physics) m_physics->SetCollisionMatrix(m_collisionMatrix);
     m_accumulator = 0.f;
     if (m_animation) m_animation->Clear(); // no pose left over from another scene
 

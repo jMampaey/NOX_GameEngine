@@ -314,6 +314,7 @@ struct Runtime {
 
         const ProjectPhysicsSettings& physics = settings.Get<ProjectPhysicsSettings>();
         session.SetPhysicsSettings(physics.gravity, physics.stepRate);
+        session.SetCollisionMatrix(ProjectSettings::CollisionMatrixFrom(settings.Get<ProjectCollisionSettings>()));
         session.SetInput(host.Input()); // follow cameras' Look (Phase 29)
         session.SetAnimation(&host.animation);
         const uint32_t bodies = session.Begin(host.Scene(), host.Physics());

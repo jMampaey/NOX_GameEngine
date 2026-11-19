@@ -9,7 +9,8 @@
 // Jolt object layers are the CollisionLayer values one to one (Auto is
 // resolved before a body is created, so it never reaches Jolt).
 //
-// Collision matrix — symmetric, X = the pair collides:
+// Which pairs collide is a CollisionMatrix (i_physics.hpp), set from the
+// project settings (Physics triggers and a first attack, D4). The default:
 //
 //              World  Dynamic  Character  Enemy  Trigger
 //   World        .       X         X        X       .
@@ -18,29 +19,16 @@
 //   Enemy        X       X         X        X       X
 //   Trigger      .       X         X        X       .
 //
-// World vs World: static geometry never needs contacts. Trigger only overlaps
-// moving things (triggers themselves come with the backlog item).
+// The filters below read the module's live matrix. Jolt calls them from its
+// job threads during Update, so the matrix only changes between steps
+// (SetCollisionMatrix, main thread).
 namespace Layers {
     static constexpr JPH::uint COUNT = COLLISION_LAYER_COUNT;
 
     constexpr JPH::ObjectLayer ToJolt(const CollisionLayer layer) { return static_cast<JPH::ObjectLayer>(layer); }
 
-    // Row of the matrix above as a LayerMask
-    constexpr LayerMask CollidesWith(const JPH::ObjectLayer layer) {
-        constexpr LayerMask moving = LayerBit(CollisionLayer::Dynamic) | LayerBit(CollisionLayer::Character) |
-                                     LayerBit(CollisionLayer::Enemy);
-        switch (static_cast<CollisionLayer>(layer)) {
-            case CollisionLayer::World:
-            case CollisionLayer::Trigger:   return moving;
-            case CollisionLayer::Dynamic:
-            case CollisionLayer::Character:
-            case CollisionLayer::Enemy:     return LAYER_MASK_ALL;
-            default:                        return 0;
-        }
-    }
-
-    constexpr bool PairCollides(const JPH::ObjectLayer a, const JPH::ObjectLayer b) {
-        return b < COUNT && (CollidesWith(a) & (1u << b)) != 0;
+    inline bool PairCollides(const CollisionMatrix& matrix, const JPH::ObjectLayer a, const JPH::ObjectLayer b) {
+        return a < COUNT && b < COUNT && matrix.Collides(static_cast<CollisionLayer>(a), static_cast<CollisionLayer>(b));
     }
 }
 
@@ -52,14 +40,8 @@ namespace BPLayers {
     static constexpr JPH::uint COUNT = 2;
 }
 
-// Compile-time check that the matrix is symmetric — Jolt assumes it is
-constexpr bool LayerMatrixIsSymmetric() {
-    for (JPH::ObjectLayer a = 0; a < Layers::COUNT; ++a)
-        for (JPH::ObjectLayer b = 0; b < Layers::COUNT; ++b)
-            if (Layers::PairCollides(a, b) != Layers::PairCollides(b, a)) return false;
-    return true;
-}
-static_assert(LayerMatrixIsSymmetric(), "collision matrix must be symmetric");
+// Jolt assumes the matrix is symmetric; SetCollisionMatrix keeps it so
+static_assert(CollisionMatrix::Default().IsSymmetric(), "the default collision matrix must be symmetric");
 
 // ── Collision filter implementations ──────────────────────────────────────
 // Jolt requires concrete implementations of these three interfaces.
@@ -82,19 +64,30 @@ public:
 
 class ObjectVsBPLayerFilter final : public JPH::ObjectVsBroadPhaseLayerFilter {
 public:
+    explicit ObjectVsBPLayerFilter(const CollisionMatrix* matrix) : m_matrix(matrix) {}
+
     [[nodiscard]] bool ShouldCollide(const JPH::ObjectLayer layer, const JPH::BroadPhaseLayer bp) const override {
-        // The NON_MOVING tree only holds World; the MOVING tree holds every
-        // other layer, and every layer collides with at least one of those
-        if (bp == BPLayers::NON_MOVING) return Layers::PairCollides(layer, Layers::ToJolt(CollisionLayer::World));
+        // The NON_MOVING tree only holds World. The MOVING tree holds every
+        // other layer: always searched, the pair filter decides per object
+        if (bp == BPLayers::NON_MOVING)
+            return Layers::PairCollides(*m_matrix, layer, Layers::ToJolt(CollisionLayer::World));
         return true;
     }
+
+private:
+    const CollisionMatrix* m_matrix;
 };
 
 class ObjectLayerPairFilter final : public JPH::ObjectLayerPairFilter {
 public:
+    explicit ObjectLayerPairFilter(const CollisionMatrix* matrix) : m_matrix(matrix) {}
+
     [[nodiscard]] bool ShouldCollide(const JPH::ObjectLayer a, const JPH::ObjectLayer b) const override {
-        return a < Layers::COUNT && Layers::PairCollides(a, b);
+        return Layers::PairCollides(*m_matrix, a, b);
     }
+
+private:
+    const CollisionMatrix* m_matrix;
 };
 
 // Query filter: only layers whose bit is in the mask
@@ -146,6 +139,8 @@ public:
     void SetGravity(const vec3& gravity) override;
     uint32_t GetDebugBodies(DebugBodyInfo* outBuffer, uint32_t maxCount) override;
     void AddImpulse(BodyID id, const vec3& impulse) override;
+    void SetCollisionMatrix(const CollisionMatrix& matrix) override;
+    [[nodiscard]] CollisionMatrix GetCollisionMatrix() const override { return m_collisionMatrix; }
 
     bool RayCast(const vec3& from, const vec3& dir, float maxDistance, LayerMask mask, RayHit* hit) override;
     bool SphereCast(const vec3& from, const vec3& dir, float maxDistance, float radius, LayerMask mask,
@@ -176,9 +171,12 @@ private:
     JPH::JobSystemThreadPool* m_jobSystem = nullptr;
     JPH::PhysicsSystem* m_physicsSystem = nullptr;
 
+    // Declared before the filters, which keep a pointer to it
+    CollisionMatrix m_collisionMatrix = CollisionMatrix::Default();
+
     BPLayerInterface m_bpLayerInterface;
-    ObjectVsBPLayerFilter m_objVsBpFilter;
-    ObjectLayerPairFilter m_objLayerFilter;
+    ObjectVsBPLayerFilter m_objVsBpFilter{&m_collisionMatrix};
+    ObjectLayerPairFilter m_objLayerFilter{&m_collisionMatrix};
 
     // ── Body tracking ──────────────────────────────────────────────────────
     // Maps our BodyID (uint32_t) to Jolt's JPH::BodyID so we can look up

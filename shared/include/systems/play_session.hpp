@@ -19,7 +19,7 @@
 ///
 /// | Call       | What it does |
 /// |------------|--------------|
-/// | Begin()    | Applies the project gravity (if set), creates the bodies and characters (PhysicsSync) and starts the session. |
+/// | Begin()    | Applies the project gravity and collision matrix (if set), creates the bodies and characters (PhysicsSync) and starts the session. |
 /// | Tick()     | Once per frame: as many fixed physics steps as the frame time needs (at most #kMaxStepsPerFrame), then `game->Update(dt)` once with the real frame time, then animation, then the follow cameras. |
 /// | StepOnce() | Exactly one fixed step and one game update (the editor's Step button while paused), then animation and the follow cameras. |
 /// | End()      | Destroys the bodies and characters and drops the poses. The scene is left as it is; restoring it is the caller's business. |
@@ -60,6 +60,14 @@ public:
     /// @param gravity  World gravity.
     /// @param stepRate Fixed steps per second, or 0 for one step per frame.
     void SetPhysicsSettings(const vec3& gravity, uint32_t stepRate);
+
+    /// Sets which collision layers collide (the project's collision settings).
+    ///
+    /// Applied by Begin(), and right away if it changes while a session is
+    /// active. Until it is first called, the physics world keeps whatever
+    /// matrix it has.
+    /// @param matrix The collision matrix.
+    void SetCollisionMatrix(const CollisionMatrix& matrix);
 
     /// Sets the input the follow cameras read their Look actions from.
     ///
@@ -123,5 +131,7 @@ private:
     bool     m_hasGravity  = false;
     vec3     m_gravity     = {};
     uint32_t m_stepRate    = 0;
+    bool            m_hasCollisionMatrix = false;
+    CollisionMatrix m_collisionMatrix;
     float    m_accumulator = 0.f; // frame time not yet simulated (fixed steps)
 };

@@ -15,6 +15,74 @@ using BodyID = uint32_t;
 /// Returned by IPhysics::CreateBody on failure; also used for "no body".
 constexpr auto INVALID_BODY = UINT32_MAX;
 
+/// Which collision layers collide with which, passed to IPhysics::SetCollisionMatrix.
+///
+/// One LayerMask row per real layer: bit b of `rows[a]` is set when layers a
+/// and b collide. Always symmetric: Set() writes both cells. Bodies on a pair
+/// that doesn't collide pass through each other; a character passes through
+/// what its layer doesn't collide with. Queries don't use it: they filter by
+/// their own LayerMask.
+///
+/// POD, safe to cross the DLL boundary. The project setting
+/// settings.Project.Collision is turned into one by
+/// ProjectSettings::CollisionMatrixFrom.
+struct CollisionMatrix {
+    LayerMask rows[COLLISION_LAYER_COUNT] = {}; ///< Row per CollisionLayer; see the struct description.
+
+    /// The engine's default matrix: everything collides, except World with
+    /// World (static geometry needs no contacts) and Trigger with World and
+    /// with Trigger (triggers only report moving things).
+    /// @return The default matrix.
+    static constexpr CollisionMatrix Default() {
+        CollisionMatrix m;
+        for (uint32_t a = 0; a < COLLISION_LAYER_COUNT; ++a) m.rows[a] = LAYER_MASK_ALL;
+        m.Set(CollisionLayer::World, CollisionLayer::World, false);
+        m.Set(CollisionLayer::World, CollisionLayer::Trigger, false);
+        m.Set(CollisionLayer::Trigger, CollisionLayer::Trigger, false);
+        return m;
+    }
+
+    /// @param a A real layer. @param b A real layer.
+    /// @return True if the two layers collide; false for Auto or an unknown layer.
+    [[nodiscard]] constexpr bool Collides(const CollisionLayer a, const CollisionLayer b) const {
+        const auto ia = static_cast<uint32_t>(a), ib = static_cast<uint32_t>(b);
+        return ia < COLLISION_LAYER_COUNT && ib < COLLISION_LAYER_COUNT && (rows[ia] & (1u << ib)) != 0;
+    }
+
+    /// Sets whether two layers collide, in both cells. Auto or an unknown layer is ignored.
+    /// @param a A real layer. @param b A real layer. @param collide The new value.
+    constexpr void Set(const CollisionLayer a, const CollisionLayer b, const bool collide) {
+        const auto ia = static_cast<uint32_t>(a), ib = static_cast<uint32_t>(b);
+        if (ia >= COLLISION_LAYER_COUNT || ib >= COLLISION_LAYER_COUNT) return;
+        if (collide) {
+            rows[ia] |= 1u << ib;
+            rows[ib] |= 1u << ia;
+        } else {
+            rows[ia] &= ~(1u << ib);
+            rows[ib] &= ~(1u << ia);
+        }
+    }
+
+    /// @return True if every pair has the same value both ways round, and no bits outside the real layers are set.
+    [[nodiscard]] constexpr bool IsSymmetric() const {
+        for (uint32_t a = 0; a < COLLISION_LAYER_COUNT; ++a) {
+            if ((rows[a] & ~LAYER_MASK_ALL) != 0) return false;
+            for (uint32_t b = 0; b < COLLISION_LAYER_COUNT; ++b)
+                if (((rows[a] >> b) & 1u) != ((rows[b] >> a) & 1u)) return false;
+        }
+        return true;
+    }
+
+    /// @param o Matrix to compare with. @return True if every row is equal.
+    constexpr bool operator==(const CollisionMatrix& o) const {
+        for (uint32_t a = 0; a < COLLISION_LAYER_COUNT; ++a)
+            if (rows[a] != o.rows[a]) return false;
+        return true;
+    }
+    /// @param o Matrix to compare with. @return True if any row differs.
+    constexpr bool operator!=(const CollisionMatrix& o) const { return !(*this == o); }
+};
+
 /// Description of a rigid body, passed to IPhysics::CreateBody.
 ///
 /// POD, safe to cross the DLL boundary. Fill only the fields relevant to the shape:
@@ -199,6 +267,22 @@ struct IPhysics : IModule {
         (void)id;
         (void)impulse;
     }
+
+    /// Sets which layers collide with which.
+    ///
+    /// Takes effect on the next Step() and the next MoveCharacter(). Bodies
+    /// asleep on something they no longer collide with are woken, so they
+    /// fall instead of floating. Call between steps, never during one. A
+    /// matrix that isn't symmetric is made symmetric (a pair collides if
+    /// either cell says so), with a warning.
+    ///
+    /// Not pure, so fakes written before it existed still compile.
+    /// @param matrix The new matrix.
+    virtual void SetCollisionMatrix(const CollisionMatrix& matrix) { (void)matrix; }
+
+    /// Returns the matrix in use.
+    /// @return The last matrix passed to SetCollisionMatrix(), or CollisionMatrix::Default().
+    [[nodiscard]] virtual CollisionMatrix GetCollisionMatrix() const { return CollisionMatrix::Default(); }
 
     /// @}
 

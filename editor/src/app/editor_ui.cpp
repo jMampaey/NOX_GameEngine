@@ -538,6 +538,7 @@ void EditorUI::BeginFrame() {
     if (m_play) {
         const auto& physics = settings.Get<ProjectPhysicsSettings>();
         m_play->SetPhysicsSettings(physics.gravity, physics.stepRate);
+        m_play->SetCollisionMatrix(ProjectSettings::CollisionMatrixFrom(settings.Get<ProjectCollisionSettings>()));
     }
 
     SetupDockspace();

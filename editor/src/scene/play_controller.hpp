@@ -49,6 +49,8 @@ public:
 
     // Project physics settings (Phase 21, Step 5) — see PlaySession
     void SetPhysicsSettings(const vec3& gravity, uint32_t stepRate);
+    // Project collision settings (Physics triggers and a first attack, D4) — see PlaySession
+    void SetCollisionMatrix(const CollisionMatrix& matrix) { m_session.SetCollisionMatrix(matrix); }
 
     // Called after Stop has restored the scene (entity IDs changed)
     std::function<void()> onSceneRestored;

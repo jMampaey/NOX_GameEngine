@@ -14,6 +14,7 @@
 #include "log_capture.hpp"
 #include "editor_ui.hpp"
 #include "input_bindings_editor.hpp"
+#include "collision_matrix_editor.hpp"
 #include "game_context.hpp"
 #include "asset_reloader.hpp"
 #include "scene_serializer.hpp"
@@ -228,6 +229,10 @@ struct EditorApp {
         ui.projectSettings.SetCustomDrawer("settings.Project.Input", [this](void* value) {
             auto* settings = static_cast<ProjectInputSettings*>(value);
             return bindingsEditor.Draw(settings->bindings, sizeof(settings->bindings));
+        });
+        // Project Settings > Project/Physics: the collision pairs as a grid
+        ui.projectSettings.SetCustomDrawer("settings.Project.Collision", [](void* value) {
+            return CollisionMatrixEditor::Draw(*static_cast<ProjectCollisionSettings*>(value));
         });
 
         ui.SetScene(scene);

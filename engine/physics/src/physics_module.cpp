@@ -254,6 +254,27 @@ void PhysicsModule::AddImpulse(const BodyID id, const vec3& impulse) {
     bodyInterface.AddImpulse(it->second, ToJPH(impulse)); // wakes the body
 }
 
+void PhysicsModule::SetCollisionMatrix(const CollisionMatrix& matrix) {
+    CollisionMatrix symmetric = matrix;
+    if (!symmetric.IsSymmetric()) {
+        printf("Physics: collision matrix isn't symmetric - a pair collides if either cell says so\n");
+        for (uint32_t a = 0; a < COLLISION_LAYER_COUNT; ++a) {
+            symmetric.rows[a] &= LAYER_MASK_ALL;
+            for (uint32_t b = 0; b < COLLISION_LAYER_COUNT; ++b)
+                if ((matrix.rows[a] >> b) & 1u) symmetric.rows[b] |= 1u << a;
+        }
+    }
+    if (symmetric == m_collisionMatrix) return;
+    m_collisionMatrix = symmetric; // the filters point at it: used from the next Step
+
+    // A body asleep on something it no longer collides with would hang in
+    // the air until something woke it
+    if (!m_physicsSystem) return;
+    auto& bodyInterface = m_physicsSystem->GetBodyInterface();
+    for (const JPH::BodyID& joltId : m_bodies | std::views::values)
+        if (bodyInterface.GetMotionType(joltId) == JPH::EMotionType::Dynamic) bodyInterface.ActivateBody(joltId);
+}
+
 void PhysicsModule::GetTransform(const BodyID id, vec3* outPosition, vec3* outRotation) {
     const auto it = m_bodies.find(id);
     if (it == m_bodies.end()) return;

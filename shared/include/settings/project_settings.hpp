@@ -3,6 +3,7 @@
 #include "settings.hpp"
 #include "types.hpp"
 #include "input_bindings.hpp"
+#include "i_physics.hpp"
 #include "i_renderer.hpp"
 
 #include <string>
@@ -50,6 +51,45 @@ NOX_META(ProjectPhysicsSettings) {
     r.Meta(&ProjectPhysicsSettings::gravity).Range(-1000.f, 1000.f).Tooltip("Applied when Play starts and while playing");
     r.Meta(&ProjectPhysicsSettings::stepRate).Range(10.f, 1000.f)
         .Tooltip("Physics updates per second, independent of the frame rate");
+}
+/// @endcond
+
+/// Which collision layers collide with which ("settings.Project.Collision").
+///
+/// One bool per pair of layers, so the matrix is symmetric by construction
+/// and the project file reads as plain words. The defaults are
+/// CollisionMatrix::Default(). The editor shows it as a grid under
+/// Project/Physics (CollisionMatrixEditor) and applies it when Play starts
+/// and while playing; game.exe at startup. Turned into a CollisionMatrix by
+/// ProjectSettings::CollisionMatrixFrom; ProjectSettings::CollisionPair
+/// finds the bool for two layers.
+struct ProjectCollisionSettings {
+    /// @name Pairs (true: they collide)
+    /// @{
+    bool worldWorld         = false; ///< Static geometry never needs contacts with itself.
+    bool worldDynamic       = true;  ///< World and Dynamic.
+    bool worldCharacter     = true;  ///< World and Character.
+    bool worldEnemy         = true;  ///< World and Enemy.
+    bool worldTrigger       = false; ///< World and Trigger.
+    bool dynamicDynamic     = true;  ///< Dynamic and Dynamic.
+    bool dynamicCharacter   = true;  ///< Dynamic and Character.
+    bool dynamicEnemy       = true;  ///< Dynamic and Enemy.
+    bool dynamicTrigger     = true;  ///< Dynamic and Trigger.
+    bool characterCharacter = true;  ///< Character and Character.
+    bool characterEnemy     = true;  ///< Character and Enemy.
+    bool characterTrigger   = true;  ///< Character and Trigger.
+    bool enemyEnemy         = true;  ///< Enemy and Enemy.
+    bool enemyTrigger       = true;  ///< Enemy and Trigger.
+    bool triggerTrigger     = false; ///< Trigger and Trigger.
+    /// @}
+};
+/// @cond INTERNAL
+NOX_SETTINGS(ProjectCollisionSettings, "settings.Project.Collision", Project, "Project/Physics", worldWorld,
+             worldDynamic, worldCharacter, worldEnemy, worldTrigger, dynamicDynamic, dynamicCharacter, dynamicEnemy,
+             dynamicTrigger, characterCharacter, characterEnemy, characterTrigger, enemyEnemy, enemyTrigger,
+             triggerTrigger)
+NOX_META(ProjectCollisionSettings) {
+    r.Meta(&ProjectCollisionSettings::worldWorld).Tooltip("Static geometry against itself: never needed");
 }
 /// @endcond
 
@@ -167,6 +207,21 @@ namespace ProjectSettings {
     /// @return Number of actions defined.
     uint32_t ApplyInputBindings(const SettingsRegistry& settings, IInput* input,
                                 std::vector<std::string>* warnings = nullptr);
+
+    /// Returns the bool for a pair of layers, in either order.
+    /// @param collision The collision settings.
+    /// @param a A real layer.
+    /// @param b A real layer.
+    /// @return The pair's field, or null for Auto or an unknown layer.
+    bool* CollisionPair(ProjectCollisionSettings& collision, CollisionLayer a, CollisionLayer b);
+
+    /// @copydoc CollisionPair(ProjectCollisionSettings&, CollisionLayer, CollisionLayer)
+    const bool* CollisionPair(const ProjectCollisionSettings& collision, CollisionLayer a, CollisionLayer b);
+
+    /// The collision settings as the physics module takes them.
+    /// @param collision The collision settings.
+    /// @return The matrix; symmetric by construction.
+    CollisionMatrix CollisionMatrixFrom(const ProjectCollisionSettings& collision);
 
     /// The shadow part of the rendering settings, as the renderer takes it.
     /// @param rendering The rendering settings.
