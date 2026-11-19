@@ -3,6 +3,8 @@
 #include "i_physics.hpp"
 #include "jolt_config.hpp"
 
+#include <deque>
+#include <mutex>
 #include <unordered_map>
 
 // ── Object layers (Phase 29, Decision 6) ───────────────────────────────────
@@ -121,6 +123,66 @@ public:
     }
 };
 
+// ── Contact queue (Physics triggers and a first attack, D3) ─────────────────
+// Jolt calls the listener from its worker threads during Update, several at
+// once. The listener only counts contacts per body pair and queues a Begin
+// when a pair goes from 0 to 1 sub-shape contacts and an End when it goes
+// back to 0, under one mutex. The main thread drains the queue after the step
+// (PhysicsModule::DrainContacts) and turns Jolt IDs into ours there.
+//
+// Sleep: when a body falls asleep, Jolt removes its contacts (OnContactRemoved
+// with neither body active), and adds them again when it wakes. That is not
+// the pair parting, so the pair is parked as asleep instead: no End, and the
+// OnContactAdded on waking brings no new Begin. A parked pair whose bodies
+// are awake again but that Jolt didn't re-add for two steps did part while
+// asleep (e.g. teleported away): AfterStep queues its End then.
+class ContactQueue final : public JPH::ContactListener {
+public:
+    struct Entry {
+        ContactKind kind;
+        JPH::BodyID a;
+        JPH::BodyID b;
+        JPH::Vec3   point;
+        JPH::Vec3   normal;
+    };
+
+    void OnContactAdded(const JPH::Body& body1, const JPH::Body& body2, const JPH::ContactManifold& manifold,
+                        JPH::ContactSettings& settings) override;
+    void OnContactRemoved(const JPH::SubShapeIDPair& pair) override;
+
+    // Init: to ask whether a body is awake, from inside the callbacks
+    void SetBodyInterface(const JPH::BodyInterface* noLock) { m_bodies = noLock; }
+
+    // Main thread, right after each Update: parked pairs that woke up apart
+    void AfterStep();
+
+    // Main thread, between steps. The oldest entry, false if none.
+    bool Pop(Entry* out);
+    [[nodiscard]] uint32_t Size();
+
+    // A destroyed body: its pairs and queued entries go, without an End
+    void Forget(const JPH::BodyID& body);
+    void Clear();
+
+private:
+    static uint64_t Key(const JPH::BodyID& a, const JPH::BodyID& b);
+
+    struct Pair {
+        JPH::BodyID a;
+        JPH::BodyID b;
+        uint32_t    contacts   = 0;     // sub-shape contacts touching now
+        bool        asleep     = false; // parked: Jolt dropped the contacts because the bodies sleep
+        uint32_t    awakeSteps = 0;     // parked, but a body is awake again: steps without a re-add
+    };
+
+    [[nodiscard]] bool IsAwake(const JPH::BodyID& body) const;
+
+    std::mutex                         m_mutex;
+    std::unordered_map<uint64_t, Pair> m_pairs; // every begun pair
+    std::deque<Entry>                  m_queue;
+    const JPH::BodyInterface*          m_bodies = nullptr;
+};
+
 // ── PhysicsModule ──────────────────────────────────────────────────────────
 
 class PhysicsModule : public IPhysics {
@@ -140,6 +202,7 @@ public:
     uint32_t GetDebugBodies(DebugBodyInfo* outBuffer, uint32_t maxCount) override;
     void AddImpulse(BodyID id, const vec3& impulse) override;
     void SetCollisionMatrix(const CollisionMatrix& matrix) override;
+    uint32_t DrainContacts(ContactEvent* outEvents, uint32_t maxEvents) override;
     [[nodiscard]] CollisionMatrix GetCollisionMatrix() const override { return m_collisionMatrix; }
 
     bool RayCast(const vec3& from, const vec3& dir, float maxDistance, LayerMask mask, RayHit* hit) override;
@@ -198,6 +261,9 @@ private:
     uint32_t m_nextCharacterID = 0;
     std::unordered_map<CharacterID, CharacterRecord> m_characters;
     CharacterContactRules m_characterContacts;
+
+    // ── Contacts (D3) ──────────────────────────────────────────────────────
+    ContactQueue m_contacts;
 
     // ── Helpers ────────────────────────────────────────────────────────────
     static JPH::Vec3 ToJPH(const vec3& v) { return {v.x, v.y, v.z}; }

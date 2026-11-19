@@ -1,4 +1,5 @@
 ﻿#include "physics_sync.hpp"
+#include "physics_events.hpp"
 #include "log.hpp"
 
 // ── CharacterMotion ────────────────────────────────────────────────────────
@@ -45,6 +46,7 @@ uint32_t PhysicsSync::Begin(IScene* scene, IPhysics* physics) {
 
     m_scene   = scene;
     m_physics = physics;
+    DiscardContacts(); // left over from before this session
 
     const uint32_t total = scene->GetAllEntities(nullptr, 0);
     std::vector<EntityID> entities(total);
@@ -140,6 +142,50 @@ void PhysicsSync::Step(const float deltaTime) {
     }
 
     ReadBackCharacters();
+    PublishContacts();
+}
+
+EntityID PhysicsSync::EntityOf(const BodyID body, const CharacterID character) const {
+    if (body != INVALID_BODY) {
+        for (const Binding& binding : m_bodies)
+            if (binding.body == body) return binding.entity;
+        return INVALID_ENTITY;
+    }
+    for (const CharacterBinding& binding : m_characters)
+        if (binding.character == character) return binding.entity;
+    return INVALID_ENTITY;
+}
+
+void PhysicsSync::PublishContacts() {
+    if (!m_events) {
+        DiscardContacts();
+        return;
+    }
+
+    ContactEvent contacts[64];
+    uint32_t     count;
+    do {
+        count = m_physics->DrainContacts(contacts, 64);
+        for (uint32_t i = 0; i < count; ++i) {
+            const ContactEvent& contact = contacts[i];
+            CollisionEvent      event;
+            event.entityA = EntityOf(contact.bodyA, contact.characterA);
+            event.entityB = EntityOf(contact.bodyB, contact.characterB);
+            if (event.entityA == INVALID_ENTITY || event.entityB == INVALID_ENTITY) continue;
+            event.point  = contact.point;
+            event.normal = contact.normal;
+            // A subscriber may stop the session (End): m_physics is null after that
+            m_events->Publish(contact.kind == ContactKind::Begin ? EVENT_COLLISION_BEGIN : EVENT_COLLISION_END,
+                              &event);
+            if (!m_physics) return;
+        }
+    } while (count == 64);
+}
+
+void PhysicsSync::DiscardContacts() {
+    if (!m_physics) return;
+    ContactEvent contacts[64];
+    while (m_physics->DrainContacts(contacts, 64) == 64) {}
 }
 
 void PhysicsSync::StepCharacters(const float deltaTime) {
@@ -190,6 +236,7 @@ void PhysicsSync::End() {
     if (m_physics) {
         for (const Binding& binding : m_bodies) m_physics->DestroyBody(binding.body);
         for (const CharacterBinding& binding : m_characters) m_physics->DestroyCharacter(binding.character);
+        DiscardContacts(); // contacts with what wasn't ours (bodies game code made) stay out of the next session
     }
     m_bodies.clear();
     m_characters.clear();

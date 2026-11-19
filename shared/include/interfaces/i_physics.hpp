@@ -179,6 +179,26 @@ struct CharacterState {
     vec3        groundNormal;              ///< Valid unless #ground is InAir.
 };
 
+/// Whether two things started or stopped touching (ContactEvent).
+enum class ContactKind : uint32_t {
+    Begin, ///< They started touching.
+    End    ///< They stopped touching (or one of them was destroyed).
+};
+
+/// Two bodies or characters started or stopped touching, from IPhysics::DrainContacts.
+///
+/// Each side is a body or a character: exactly one of #bodyA and #characterA
+/// is valid, and the same for B. Which side is A is arbitrary.
+struct ContactEvent {
+    ContactKind kind       = ContactKind::Begin; ///< Begin or End.
+    BodyID      bodyA      = INVALID_BODY;       ///< Side A's body, or INVALID_BODY for a character.
+    CharacterID characterA = INVALID_CHARACTER;  ///< Side A's character, or INVALID_CHARACTER for a body.
+    BodyID      bodyB      = INVALID_BODY;       ///< Side B's body, or INVALID_BODY for a character.
+    CharacterID characterB = INVALID_CHARACTER;  ///< Side B's character, or INVALID_CHARACTER for a body.
+    vec3        point;  ///< Begin: world-space contact point on A's surface. End: zero.
+    vec3        normal; ///< Begin: world-space contact normal, pointing from A towards B. End: zero.
+};
+
 /// Plain data about one physics body, used by the editor's collider overlay.
 ///
 /// Safe to cross the DLL boundary.
@@ -283,6 +303,34 @@ struct IPhysics : IModule {
     /// Returns the matrix in use.
     /// @return The last matrix passed to SetCollisionMatrix(), or CollisionMatrix::Default().
     [[nodiscard]] virtual CollisionMatrix GetCollisionMatrix() const { return CollisionMatrix::Default(); }
+
+    /// @}
+
+    /// @name Contacts
+    /// @{
+
+    /// Takes the contact events queued by the last Step() calls, oldest first.
+    ///
+    /// Jolt reports contacts on its worker threads during Step(); they wait in
+    /// a queue until this is called on the main thread. A pair gets one Begin
+    /// when it starts touching and one End when it stops, however many
+    /// contact points it has in between; a pair that falls asleep touching
+    /// stays begun. Pairs whose layers don't collide (SetCollisionMatrix)
+    /// never touch. A character only reports contacts with dynamic bodies
+    /// (its capsule is kinematic): standing on the floor is no contact.
+    ///
+    /// Destroying a body ends its contacts silently: no End is queued for it.
+    ///
+    /// Not pure, so fakes written before it existed still compile.
+    /// @param[out] outEvents Receives up to @p maxEvents events, which leave the
+    ///                       queue; null to only count what is queued.
+    /// @param maxEvents      Capacity of @p outEvents.
+    /// @return Events written, or the number queued when @p outEvents is null.
+    virtual uint32_t DrainContacts(ContactEvent* outEvents, uint32_t maxEvents) {
+        (void)outEvents;
+        (void)maxEvents;
+        return 0;
+    }
 
     /// @}
 

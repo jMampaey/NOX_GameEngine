@@ -317,6 +317,7 @@ struct Runtime {
         session.SetCollisionMatrix(ProjectSettings::CollisionMatrixFrom(settings.Get<ProjectCollisionSettings>()));
         session.SetInput(host.Input()); // follow cameras' Look (Phase 29)
         session.SetAnimation(&host.animation);
+        session.SetEventBus(&host.eventBus); // collision events
         const uint32_t bodies = session.Begin(host.Scene(), host.Physics());
         Log::Info("Playing ({} physics bodies)", bodies);
         return true;

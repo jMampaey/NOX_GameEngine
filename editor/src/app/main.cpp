@@ -289,6 +289,7 @@ struct EditorApp {
         // without Game view focus, so they then only follow.
         playController.Init(scene, host.Physics(), &host.materials, &host.meshes, &host.textures, input);
         playController.SetAnimation(&host.animation); // nox.Animator plays in Play mode
+        playController.SetEventBus(&host.eventBus);   // collision events while playing
         ui.SetPlayController(&playController);
         ui.SetSceneDocument(&sceneDocument, NOX_SCENE_DIR);
         // An old (v1 / v2) default scene: turn its materials table into assets

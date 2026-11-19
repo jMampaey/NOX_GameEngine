@@ -83,6 +83,12 @@ public:
     /// @param animation The animation system, or null.
     void SetAnimation(AnimationSystem* animation) { m_animation = animation; }
 
+    /// Sets the bus collision events (physics_events.hpp) are published on.
+    ///
+    /// Optional: without it, contacts are dropped. Usually EngineHost::eventBus.
+    /// @param events The bus, or null.
+    void SetEventBus(EventBus* events) { m_physicsSync.SetEventBus(events); }
+
     /// Starts the session, ending a previous one first.
     ///
     /// Works with a null @p physics: nothing simulates, the game still updates.

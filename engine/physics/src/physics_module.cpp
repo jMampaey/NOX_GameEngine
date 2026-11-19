@@ -24,6 +24,7 @@ void PhysicsModule::Shutdown() {
     // Characters first: destroying a CharacterVirtual removes its inner body,
     // which needs the physics system to still exist
     m_characters.clear();
+    m_contacts.Clear();
 
     // Remove all bodies before destroying the system
     for (auto& jphId: m_bodies | std::views::values) {
@@ -80,6 +81,8 @@ bool PhysicsModule::Init(const vec3& gravity) {
                           m_bpLayerInterface, m_objVsBpFilter, m_objLayerFilter);
 
     m_physicsSystem->SetGravity(ToJPH(gravity));
+    m_physicsSystem->SetContactListener(&m_contacts);
+    m_contacts.SetBodyInterface(&m_physicsSystem->GetBodyInterfaceNoLock()); // bodies are locked in the callbacks
 
     // Continuous collision (LinearCast, see CreateBody) only kicks in once a
     // body moves more than this fraction of its inner radius per step. Jolt's
@@ -104,6 +107,7 @@ void PhysicsModule::Step(const float dt) {
     // 1 step per frame is fine for 60 Hz; increase for slower frame rates.
     constexpr auto k_collision_steps = 1;
     m_physicsSystem->Update(dt, k_collision_steps, m_tempAllocator, m_jobSystem);
+    m_contacts.AfterStep();
 }
 
 JPH::Quat PhysicsModule::ToJoltRotation(const vec3& eulerDegrees) {
@@ -233,6 +237,7 @@ void PhysicsModule::DestroyBody(const BodyID id) {
     auto& bodyInterface = m_physicsSystem->GetBodyInterface();
     bodyInterface.RemoveBody(it->second);
     bodyInterface.DestroyBody(it->second);
+    m_contacts.Forget(it->second);
     m_bodyByJolt.erase(it->second.GetIndexAndSequenceNumber());
     m_bodies.erase(it);
 }
@@ -624,6 +629,130 @@ uint32_t PhysicsModule::SweepShape(const QueryShape& queryShape, const vec3& fro
     return count;
 }
 
+// ── Contacts (Physics triggers and a first attack, D3) ─────────────────────
+
+uint64_t ContactQueue::Key(const JPH::BodyID& a, const JPH::BodyID& b) {
+    const uint64_t x = a.GetIndexAndSequenceNumber(), y = b.GetIndexAndSequenceNumber();
+    return x < y ? (x << 32) | y : (y << 32) | x;
+}
+
+bool ContactQueue::IsAwake(const JPH::BodyID& body) const {
+    // Static bodies never count as active: a box asleep on the floor has neither awake
+    return m_bodies && m_bodies->IsActive(body);
+}
+
+void ContactQueue::OnContactAdded(const JPH::Body& body1, const JPH::Body& body2,
+                                  const JPH::ContactManifold& manifold, JPH::ContactSettings&) {
+    // Worker thread: count and queue, nothing else
+    const JPH::Vec3 point(manifold.GetWorldSpaceContactPointOn1(0));
+    const std::scoped_lock lock(m_mutex);
+    Pair& pair = m_pairs[Key(body1.GetID(), body2.GetID())];
+    pair.a     = body1.GetID();
+    pair.b     = body2.GetID();
+    if (pair.asleep) { // woke up still touching: the pair never parted
+        pair.asleep     = false;
+        pair.awakeSteps = 0;
+        pair.contacts   = 1;
+        return;
+    }
+    if (pair.contacts++ == 0)
+        m_queue.push_back({ContactKind::Begin, body1.GetID(), body2.GetID(), point, manifold.mWorldSpaceNormal});
+}
+
+void ContactQueue::OnContactRemoved(const JPH::SubShapeIDPair& removed) {
+    const std::scoped_lock lock(m_mutex);
+    const auto it = m_pairs.find(Key(removed.GetBody1ID(), removed.GetBody2ID()));
+    if (it == m_pairs.end() || it->second.asleep) return; // forgotten (destroyed body), or already parked
+
+    Pair& pair = it->second;
+    if (!IsAwake(removed.GetBody1ID()) && !IsAwake(removed.GetBody2ID())) {
+        pair.asleep     = true; // gone to sleep touching: park it, see the class comment
+        pair.awakeSteps = 0;
+        pair.contacts   = 0;
+        return;
+    }
+    if (pair.contacts > 0 && --pair.contacts > 0) return; // other sub-shapes still touch
+    m_queue.push_back({ContactKind::End, pair.a, pair.b, JPH::Vec3::sZero(), JPH::Vec3::sZero()});
+    m_pairs.erase(it);
+}
+
+void ContactQueue::AfterStep() {
+    // Two steps' grace: a body woken by a hit during a step may only get its
+    // contacts back in the next one
+    constexpr uint32_t kGraceSteps = 2;
+
+    const std::scoped_lock lock(m_mutex);
+    for (auto it = m_pairs.begin(); it != m_pairs.end();) {
+        Pair& pair = it->second;
+        if (!pair.asleep) {
+            ++it;
+            continue;
+        }
+        if (!IsAwake(pair.a) && !IsAwake(pair.b)) {
+            pair.awakeSteps = 0; // still asleep
+            ++it;
+            continue;
+        }
+        if (++pair.awakeSteps < kGraceSteps) {
+            ++it;
+            continue;
+        }
+        m_queue.push_back({ContactKind::End, pair.a, pair.b, JPH::Vec3::sZero(), JPH::Vec3::sZero()});
+        it = m_pairs.erase(it);
+    }
+}
+
+bool ContactQueue::Pop(Entry* out) {
+    const std::scoped_lock lock(m_mutex);
+    if (m_queue.empty()) return false;
+    *out = m_queue.front();
+    m_queue.pop_front();
+    return true;
+}
+
+uint32_t ContactQueue::Size() {
+    const std::scoped_lock lock(m_mutex);
+    return static_cast<uint32_t>(m_queue.size());
+}
+
+void ContactQueue::Forget(const JPH::BodyID& body) {
+    const std::scoped_lock lock(m_mutex);
+    const JPH::uint32 id = body.GetIndexAndSequenceNumber();
+    std::erase_if(m_pairs, [id](const auto& entry) {
+        return static_cast<JPH::uint32>(entry.first >> 32) == id || static_cast<JPH::uint32>(entry.first) == id;
+    });
+    std::erase_if(m_queue, [&body](const Entry& e) { return e.a == body || e.b == body; });
+}
+
+void ContactQueue::Clear() {
+    const std::scoped_lock lock(m_mutex);
+    m_pairs.clear();
+    m_queue.clear();
+}
+
+uint32_t PhysicsModule::DrainContacts(ContactEvent* outEvents, const uint32_t maxEvents) {
+    if (!outEvents) return m_contacts.Size();
+
+    uint32_t            written = 0;
+    ContactQueue::Entry entry;
+    while (written < maxEvents && m_contacts.Pop(&entry)) {
+        ContactEvent& event = outEvents[written];
+        event.kind          = entry.kind;
+        event.bodyA         = ToNox(entry.a);
+        event.characterA    = event.bodyA == INVALID_BODY ? CharacterOfInnerBody(entry.a) : INVALID_CHARACTER;
+        event.bodyB         = ToNox(entry.b);
+        event.characterB    = event.bodyB == INVALID_BODY ? CharacterOfInnerBody(entry.b) : INVALID_CHARACTER;
+        // Neither ours nor a character's (can't happen while Forget keeps up): skip it
+        if ((event.bodyA == INVALID_BODY && event.characterA == INVALID_CHARACTER) ||
+            (event.bodyB == INVALID_BODY && event.characterB == INVALID_CHARACTER))
+            continue;
+        event.point  = FromJPH(entry.point);
+        event.normal = FromJPH(entry.normal);
+        ++written;
+    }
+    return written;
+}
+
 // ── Characters (Phase 29, Step 2) ──────────────────────────────────────────
 
 namespace {
@@ -707,8 +836,11 @@ CharacterID PhysicsModule::CreateCharacter(const CharacterDesc& desc) {
 }
 
 void PhysicsModule::DestroyCharacter(const CharacterID id) {
+    const auto it = m_characters.find(id);
+    if (it == m_characters.end()) return;
+    m_contacts.Forget(it->second.character->GetInnerBodyID());
     // Dropping the last Ref destroys the CharacterVirtual and its inner body
-    m_characters.erase(id);
+    m_characters.erase(it);
 }
 
 void PhysicsModule::MoveCharacter(const CharacterID id, const vec3& velocity, const float deltaTime) {

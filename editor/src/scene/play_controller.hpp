@@ -78,6 +78,10 @@ public:
     /// @param animation Usually EngineHost::animation, or null.
     void SetAnimation(AnimationSystem* animation) { m_session.SetAnimation(animation); }
 
+    /// Sets the bus PlaySession publishes collision events on.
+    /// @param events Usually EngineHost::eventBus, or null.
+    void SetEventBus(EventBus* events) { m_session.SetEventBus(events); }
+
     /// @return True while a PlaySession runs (Play or Paused); false in Edit mode.
     [[nodiscard]] bool IsSimulating() const { return m_session.IsActive(); }
 

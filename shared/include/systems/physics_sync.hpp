@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "event_bus.hpp"
 #include "i_physics.hpp"
 #include "i_scene.hpp"
 
@@ -61,6 +62,11 @@ namespace CharacterMotion {
 /// 2. The physics world steps (rigidbodies).
 /// 3. Dynamic bodies and characters write their position back into their
 ///    entities; the character's runtime fields (velocity, grounded) are filled in.
+/// 4. The step's contacts (IPhysics::DrainContacts) are published as
+///    EVENT_COLLISION_BEGIN / EVENT_COLLISION_END (physics_events.hpp), when
+///    an event bus is set. Contacts with something that isn't one of this
+///    session's entities are dropped. Begin() and End() throw away whatever
+///    is still queued, so a session never sees another one's contacts.
 ///
 /// Static and kinematic entities are left as they are.
 ///
@@ -83,6 +89,10 @@ public:
     /// project's gravity. Kept across Begin() and End().
     /// @param gravity Gravity vector; only y is used.
     void SetGravity(const vec3& gravity) { m_gravity = gravity; }
+
+    /// Sets the bus collision events are published on. Kept across Begin() and End().
+    /// @param events The bus, or null to drop contacts.
+    void SetEventBus(EventBus* events) { m_events = events; }
 
     /// Returns the gravity characters fall with.
     /// @return The gravity set with SetGravity() (default (0, -9.81, 0)).
@@ -141,10 +151,14 @@ private:
 
     void StepCharacters(float deltaTime);
     void ReadBackCharacters();
+    void PublishContacts();
+    void DiscardContacts();
+    [[nodiscard]] EntityID EntityOf(BodyID body, CharacterID character) const;
 
     IScene*                       m_scene   = nullptr;
     IPhysics*                     m_physics = nullptr;
     std::vector<Binding>          m_bodies;
     std::vector<CharacterBinding> m_characters;
     vec3                          m_gravity = {0.f, -9.81f, 0.f};
+    EventBus*                     m_events  = nullptr;
 };
