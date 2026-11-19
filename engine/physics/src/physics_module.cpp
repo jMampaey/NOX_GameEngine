@@ -167,8 +167,8 @@ BodyID PhysicsModule::CreateBody(const BodyDesc& desc) {
     // ── Motion type ────────────────────────────────────────────────────────
     // is_static wins over is_kinematic
     MotionType motion = MotionType::Dynamic;
-    if (desc.is_static)         motion = MotionType::Static;
-    else if (desc.is_kinematic) motion = MotionType::Kinematic;
+    if (desc.is_static || desc.is_sensor) motion = MotionType::Static;
+    else if (desc.is_kinematic)           motion = MotionType::Kinematic;
 
     JPH::EMotionType joltMotion = JPH::EMotionType::Dynamic;
     if (motion == MotionType::Static)         joltMotion = JPH::EMotionType::Static;
@@ -187,9 +187,19 @@ BodyID PhysicsModule::CreateBody(const BodyDesc& desc) {
         printf("Physics: a moving body can't be on the World layer - using Dynamic\n");
         layer = CollisionLayer::Dynamic;
     }
+    if (desc.is_sensor) layer = CollisionLayer::Trigger; // triggers live on their own layer
 
     JPH::BodyCreationSettings settings(shape, JPH::RVec3(desc.position.x, desc.position.y, desc.position.z),
                                        ToJoltRotation(desc.rotation), joltMotion, Layers::ToJolt(layer));
+
+    // Sensor (Physics triggers and a first attack, D2): contacts are reported
+    // but never solved. A static body normally only meets dynamic ones;
+    // characters are kinematic inner bodies, so the sensor is asked to see
+    // kinematic bodies too.
+    if (desc.is_sensor) {
+        settings.mIsSensor                     = true;
+        settings.mCollideKinematicVsNonDynamic = true;
+    }
 
     // Mass only matters for dynamic bodies. mOverrideMassProperties must be set
     // or Jolt ignores mMassPropertiesOverride and uses density 1000 kg/m^3 -
@@ -377,6 +387,10 @@ uint32_t PhysicsModule::GetDebugBodies(DebugBodyInfo* outBuffer, const uint32_t 
                 info.halfExtents = {0.5f, 0.5f, 0.5f};
         }
 
+        info.sensor = false;
+        if (const JPH::BodyLockRead lock(m_physicsSystem->GetBodyLockInterface(), joltId); lock.Succeeded())
+            info.sensor = lock.GetBody().IsSensor();
+
         ++count;
     }
 
@@ -393,6 +407,7 @@ uint32_t PhysicsModule::GetDebugBodies(DebugBodyInfo* outBuffer, const uint32_t 
         info.shape        = ShapeType::Capsule;
         info.halfExtents  = {record.desc.radius, half, record.desc.radius};
         info.motionType   = MotionType::Kinematic;
+        info.sensor       = false;
         ++count;
     }
 
@@ -646,9 +661,11 @@ void ContactQueue::OnContactAdded(const JPH::Body& body1, const JPH::Body& body2
     // Worker thread: count and queue, nothing else
     const JPH::Vec3 point(manifold.GetWorldSpaceContactPointOn1(0));
     const std::scoped_lock lock(m_mutex);
-    Pair& pair = m_pairs[Key(body1.GetID(), body2.GetID())];
-    pair.a     = body1.GetID();
-    pair.b     = body2.GetID();
+    Pair& pair   = m_pairs[Key(body1.GetID(), body2.GetID())];
+    pair.a       = body1.GetID();
+    pair.b       = body2.GetID();
+    pair.sensorA = body1.IsSensor();
+    pair.sensorB = body2.IsSensor();
     if (pair.asleep) { // woke up still touching: the pair never parted
         pair.asleep     = false;
         pair.awakeSteps = 0;
@@ -656,7 +673,8 @@ void ContactQueue::OnContactAdded(const JPH::Body& body1, const JPH::Body& body2
         return;
     }
     if (pair.contacts++ == 0)
-        m_queue.push_back({ContactKind::Begin, body1.GetID(), body2.GetID(), point, manifold.mWorldSpaceNormal});
+        m_queue.push_back({ContactKind::Begin, pair.a, pair.b, point, manifold.mWorldSpaceNormal, pair.sensorA,
+                           pair.sensorB});
 }
 
 void ContactQueue::OnContactRemoved(const JPH::SubShapeIDPair& removed) {
@@ -672,7 +690,8 @@ void ContactQueue::OnContactRemoved(const JPH::SubShapeIDPair& removed) {
         return;
     }
     if (pair.contacts > 0 && --pair.contacts > 0) return; // other sub-shapes still touch
-    m_queue.push_back({ContactKind::End, pair.a, pair.b, JPH::Vec3::sZero(), JPH::Vec3::sZero()});
+    m_queue.push_back(
+        {ContactKind::End, pair.a, pair.b, JPH::Vec3::sZero(), JPH::Vec3::sZero(), pair.sensorA, pair.sensorB});
     m_pairs.erase(it);
 }
 
@@ -697,7 +716,8 @@ void ContactQueue::AfterStep() {
             ++it;
             continue;
         }
-        m_queue.push_back({ContactKind::End, pair.a, pair.b, JPH::Vec3::sZero(), JPH::Vec3::sZero()});
+        m_queue.push_back(
+            {ContactKind::End, pair.a, pair.b, JPH::Vec3::sZero(), JPH::Vec3::sZero(), pair.sensorA, pair.sensorB});
         it = m_pairs.erase(it);
     }
 }
@@ -746,8 +766,10 @@ uint32_t PhysicsModule::DrainContacts(ContactEvent* outEvents, const uint32_t ma
         if ((event.bodyA == INVALID_BODY && event.characterA == INVALID_CHARACTER) ||
             (event.bodyB == INVALID_BODY && event.characterB == INVALID_CHARACTER))
             continue;
-        event.point  = FromJPH(entry.point);
-        event.normal = FromJPH(entry.normal);
+        event.sensorA = entry.sensorA;
+        event.sensorB = entry.sensorB;
+        event.point   = FromJPH(entry.point);
+        event.normal  = FromJPH(entry.normal);
         ++written;
     }
     return written;

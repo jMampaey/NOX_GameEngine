@@ -99,6 +99,12 @@ struct BodyDesc {
     float mass = 1.f;                 ///< Ignored for static bodies.
     bool is_static = false;           ///< Static bodies never move.
     bool is_kinematic = false;        ///< Kinematic bodies move by velocity only; ignored if #is_static is set.
+    /// A sensor: detects what overlaps it (ContactEvent::sensorA / sensorB)
+    /// but pushes nothing and is pushed by nothing. Always static and on the
+    /// Trigger layer: #is_static, #is_kinematic, #mass and #layer are ignored.
+    /// Sees dynamic bodies and characters, as far as the collision matrix's
+    /// Trigger row lets it.
+    bool is_sensor = false;
     /// Collision layer. Auto = World for static bodies, Dynamic otherwise. A
     /// moving body on the World layer is moved to Dynamic with a warning:
     /// World doesn't collide with World, so it would fall through the level.
@@ -195,6 +201,8 @@ struct ContactEvent {
     CharacterID characterA = INVALID_CHARACTER;  ///< Side A's character, or INVALID_CHARACTER for a body.
     BodyID      bodyB      = INVALID_BODY;       ///< Side B's body, or INVALID_BODY for a character.
     CharacterID characterB = INVALID_CHARACTER;  ///< Side B's character, or INVALID_CHARACTER for a body.
+    bool        sensorA    = false;              ///< Side A is a sensor (BodyDesc::is_sensor): B entered or left it.
+    bool        sensorB    = false;              ///< Side B is a sensor: A entered or left it.
     vec3        point;  ///< Begin: world-space contact point on A's surface. End: zero.
     vec3        normal; ///< Begin: world-space contact normal, pointing from A towards B. End: zero.
 };
@@ -210,6 +218,7 @@ struct DebugBodyInfo {
     /// Capsule: (radius, half cylinder height + radius, radius).
     vec3      halfExtents;
     MotionType motionType;    ///< Static, dynamic or kinematic.
+    bool       sensor = false; ///< A sensor (trigger volume): drawn in its own colour.
 };
 
 /// The physics world: rigid bodies, queries and character controllers.

@@ -55,7 +55,10 @@ namespace CharacterMotion {
 /// **Begin rules.** Parented entities are skipped with a warning: bodies live
 /// in world space, the scene stores local transforms. An entity with both a
 /// rigidbody and a character controller gets only the character, with a
-/// warning. Collider sizes come from the component, not from the entity's scale.
+/// warning. A root entity with a nox.Trigger gets a static sensor (BodyDesc::is_sensor)
+/// on the Trigger layer, unless it also has a rigidbody or character
+/// controller: then the trigger is skipped with a warning. Collider sizes
+/// come from the component, not from the entity's scale.
 ///
 /// **Step order.**
 /// 1. Characters: gravity, jump, IPhysics::MoveCharacter.
@@ -64,7 +67,10 @@ namespace CharacterMotion {
 ///    entities; the character's runtime fields (velocity, grounded) are filled in.
 /// 4. The step's contacts (IPhysics::DrainContacts) are published as
 ///    EVENT_COLLISION_BEGIN / EVENT_COLLISION_END (physics_events.hpp), when
-///    an event bus is set. Contacts with something that isn't one of this
+///    an event bus is set; contacts with a trigger's sensor as
+///    EVENT_TRIGGER_ENTER / EVENT_TRIGGER_EXIT instead, if the trigger
+///    reports the other side's layer (read from its component when the
+///    contact happens, so edits while playing count). Contacts with something that isn't one of this
 ///    session's entities are dropped. Begin() and End() throw away whatever
 ///    is still queued, so a session never sees another one's contacts.
 ///
@@ -121,7 +127,7 @@ public:
     /// @return True between Begin() and End().
     [[nodiscard]] bool     IsActive() const { return m_physics != nullptr; }
 
-    /// @return Number of bodies created by Begin().
+    /// @return Number of bodies created by Begin(), trigger sensors included.
     [[nodiscard]] uint32_t BodyCount() const { return static_cast<uint32_t>(m_bodies.size()); }
 
     /// @return Number of characters created by Begin().
@@ -139,9 +145,11 @@ public:
 
 private:
     struct Binding {
-        EntityID   entity;
-        BodyID     body;
-        MotionType motion;
+        EntityID       entity;
+        BodyID         body;
+        MotionType     motion;
+        CollisionLayer layer   = CollisionLayer::Dynamic; // resolved, as the physics module uses it
+        bool           trigger = false;                   // a nox.Trigger's sensor
     };
 
     struct CharacterBinding {
@@ -154,6 +162,8 @@ private:
     void PublishContacts();
     void DiscardContacts();
     [[nodiscard]] EntityID EntityOf(BodyID body, CharacterID character) const;
+    [[nodiscard]] CollisionLayer LayerOf(BodyID body) const; // a character: Character
+    void PublishTrigger(const ContactEvent& contact);
 
     IScene*                       m_scene   = nullptr;
     IPhysics*                     m_physics = nullptr;

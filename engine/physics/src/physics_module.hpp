@@ -144,6 +144,8 @@ public:
         JPH::BodyID b;
         JPH::Vec3   point;
         JPH::Vec3   normal;
+        bool        sensorA = false;
+        bool        sensorB = false;
     };
 
     void OnContactAdded(const JPH::Body& body1, const JPH::Body& body2, const JPH::ContactManifold& manifold,
@@ -171,6 +173,8 @@ private:
         JPH::BodyID a;
         JPH::BodyID b;
         uint32_t    contacts   = 0;     // sub-shape contacts touching now
+        bool        sensorA    = false;
+        bool        sensorB    = false;
         bool        asleep     = false; // parked: Jolt dropped the contacts because the bodies sleep
         uint32_t    awakeSteps = 0;     // parked, but a body is awake again: steps without a re-add
     };

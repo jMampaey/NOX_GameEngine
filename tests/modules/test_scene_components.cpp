@@ -816,8 +816,9 @@ TEST_SUITE("Scene - native components") {
         SceneManager scene;
         scene.Init();
         ComponentRegistry registry;
-        // + nox.CharacterController, nox.ThirdPersonCamera (Phase 29), nox.Animator, nox.JointAttachment (Skeletal animation)
-        CHECK(scene.RegisterComponents(registry) == 13);
+        // + nox.CharacterController, nox.ThirdPersonCamera (Phase 29), nox.Animator, nox.JointAttachment (Skeletal animation),
+        // nox.Trigger (Physics triggers and a first attack)
+        CHECK(scene.RegisterComponents(registry) == 14);
 
         const EntityID e = scene.CreateEntity("Everything");
         const RigidBodyDesc body;
@@ -843,19 +844,20 @@ TEST_SUITE("Scene - native components") {
         // Each NOX_ENGINE_COMPONENT registers itself (components/*.hpp); the
         // order numbers, not file or link order, decide the sequence
         const std::span<const NativeComponent> natives = NativeComponents();
-        REQUIRE(natives.size() == 13);
+        REQUIRE(natives.size() == 14);
         for (size_t i = 1; i < natives.size(); ++i) CHECK(natives[i - 1].order < natives[i].order);
 
         CHECK(natives[0].id == HashComponentName("nox.Transform"));
         CHECK(natives[0].order == 10);
-        CHECK(natives[4].id == HashComponentName("nox.CharacterController")); // order 45
-        CHECK(natives[5].id == HashComponentName("nox.Animator"));            // order 47
-        CHECK(natives[6].id == HashComponentName("nox.JointAttachment"));     // order 48
-        CHECK(natives[8].id == HashComponentName("nox.ThirdPersonCamera"));   // order 55
-        CHECK(natives[9].id == HashComponentName("nox.DebugShowcase"));       // order 60
-        CHECK(natives[10].id == HashComponentName("nox.DirectionalLight"));   // order 70
-        CHECK(natives[11].id == HashComponentName("nox.PointLight"));         // order 71
-        CHECK(natives[12].id == HashComponentName("nox.Environment"));        // order 72
+        CHECK(natives[4].id == HashComponentName("nox.Trigger"));             // order 42
+        CHECK(natives[5].id == HashComponentName("nox.CharacterController")); // order 45
+        CHECK(natives[6].id == HashComponentName("nox.Animator"));            // order 47
+        CHECK(natives[7].id == HashComponentName("nox.JointAttachment"));     // order 48
+        CHECK(natives[9].id == HashComponentName("nox.ThirdPersonCamera"));   // order 55
+        CHECK(natives[10].id == HashComponentName("nox.DebugShowcase"));      // order 60
+        CHECK(natives[11].id == HashComponentName("nox.DirectionalLight"));   // order 70
+        CHECK(natives[12].id == HashComponentName("nox.PointLight"));         // order 71
+        CHECK(natives[13].id == HashComponentName("nox.Environment"));        // order 72
 
         // Required = can't be removed; the others can
         SceneManager scene;

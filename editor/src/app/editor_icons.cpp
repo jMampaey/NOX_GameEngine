@@ -50,7 +50,7 @@ namespace nox::editor::EditorIcons {
             {"square-dashed", ICON_LC_SQUARE_DASHED}, {"camera", ICON_LC_CAMERA}, {"video", ICON_LC_VIDEO},
             {"person-standing", ICON_LC_PERSON_STANDING}, {"weight", ICON_LC_WEIGHT}, {"bug", ICON_LC_BUG},
             {"heart", ICON_LC_HEART}, {"lightbulb", ICON_LC_LIGHTBULB}, {"lightbulb", ICON_LC_LIGHTBULB},
-            {"sun", ICON_LC_SUN},
+            {"sun", ICON_LC_SUN}, {"scan", ICON_LC_SCAN},
         };
     } // namespace
 

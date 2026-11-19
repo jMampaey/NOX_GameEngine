@@ -585,3 +585,44 @@ using ThirdPersonCameraComponent = ThirdPersonCameraDesc;
     return "nox.ThirdPersonCamera";
 }
 /// @endcond
+
+/// A trigger volume (nox.Trigger): reports what enters and leaves it, never pushes anything.
+///
+/// While playing, PhysicsSync creates a static sensor on the Trigger layer
+/// for each root entity with the component, at the entity's position and
+/// rotation, and publishes EVENT_TRIGGER_ENTER / EVENT_TRIGGER_EXIT
+/// (physics_events.hpp) for the entities that enter and leave it:
+/// @code
+/// static void OnEnter(const void* data, void* user) {
+///     const auto* e = static_cast<const TriggerEvent*>(data);
+///     if (e->trigger == lavaPit) { /* hurt e->other */ }
+/// }
+/// @endcode
+/// - What can enter at all is the collision matrix's Trigger row
+///   (settings.Project.Collision); the report flags narrow it per trigger.
+/// - A body that comes to rest inside stays inside: no exit when it sleeps.
+/// - An entity can't be a trigger and a rigidbody or character at once: the
+///   trigger is skipped with a warning.
+/// - Like rigidbodies, only root entities: collider sizes come from the
+///   component, not the entity's scale.
+///
+/// Fill only the fields relevant to the shape:
+/// - Box: #halfExtents
+/// - Sphere: #radius
+/// - Capsule: #radius, #halfHeight
+struct TriggerDesc {
+    ShapeType shape            = ShapeType::Box;   ///< Volume shape.
+    vec3      halfExtents      = {1.f, 1.f, 1.f};  ///< Box only: half size per axis.
+    float     radius           = 1.f;              ///< Sphere and Capsule.
+    float     halfHeight       = 0.5f;             ///< Capsule only: half the cylinder part.
+    bool      reportDynamic    = true;             ///< Report bodies on the Dynamic layer.
+    bool      reportCharacters = true;             ///< Report bodies and characters on the Character layer.
+    bool      reportEnemies    = true;             ///< Report bodies and characters on the Enemy layer.
+};
+
+/// The component type name for TriggerDesc.
+using TriggerComponent = TriggerDesc;
+
+/// @cond INTERNAL
+[[maybe_unused]] constexpr const char* NoxComponentName(const TriggerDesc*) { return "nox.Trigger"; }
+/// @endcond

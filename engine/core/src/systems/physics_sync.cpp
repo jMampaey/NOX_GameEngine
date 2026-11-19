@@ -38,6 +38,23 @@ void WarnEntity(IScene* scene, const EntityID entity, const char* what) {
     Log::Warning("[PhysicsSync] '{}' {}", name, what);
 }
 
+// The layer the physics module puts a rigidbody on (PhysicsModule::CreateBody)
+CollisionLayer BodyLayer(const RigidBodyDesc& rb) {
+    CollisionLayer layer = ResolveLayer(rb.layer, rb.motion);
+    if (static_cast<uint32_t>(layer) >= COLLISION_LAYER_COUNT) layer = ResolveLayer(CollisionLayer::Auto, rb.motion);
+    if (layer == CollisionLayer::World && rb.motion != MotionType::Static) layer = CollisionLayer::Dynamic;
+    return layer;
+}
+
+bool Reports(const TriggerDesc& trigger, const CollisionLayer layer) {
+    switch (layer) {
+        case CollisionLayer::Dynamic:   return trigger.reportDynamic;
+        case CollisionLayer::Character: return trigger.reportCharacters;
+        case CollisionLayer::Enemy:     return trigger.reportEnemies;
+        default:                        return false; // World and Trigger never enter a trigger
+    }
+}
+
 } // namespace
 
 uint32_t PhysicsSync::Begin(IScene* scene, IPhysics* physics) {
@@ -66,19 +83,44 @@ uint32_t PhysicsSync::Begin(IScene* scene, IPhysics* physics) {
         const EntityID entity = entities[i];
 
         const CharacterControllerDesc* controller = scene->Get<CharacterControllerDesc>(entity);
+        const TriggerDesc*             trigger    = scene->Get<TriggerDesc>(entity);
         RigidBodyDesc rb;
         const bool hasBody = scene->GetRigidBody(entity, &rb);
-        if (!controller && !hasBody) continue;
+        if (!controller && !hasBody && !trigger) continue;
 
         if (!isRoot(entity)) {
             WarnEntity(scene, entity,
                        controller ? "has a character controller but a parent - only root entities are simulated"
-                                  : "has a rigidbody but a parent - only root entities are simulated");
+                       : hasBody  ? "has a rigidbody but a parent - only root entities are simulated"
+                                  : "has a trigger but a parent - only root entities are simulated");
             continue;
         }
 
         vec3 position, rotation, scale;
         scene->GetLocalTransform(entity, &position, &rotation, &scale);
+
+        // ── Trigger (Physics triggers and a first attack, D2) ──────────────
+        if (trigger && (controller || hasBody))
+            WarnEntity(scene, entity,
+                       "has a trigger and a rigidbody or character controller - the trigger is skipped");
+        if (trigger && !controller && !hasBody) {
+            BodyDesc desc;
+            desc.shape        = trigger->shape;
+            desc.position     = position;
+            desc.rotation     = rotation;
+            desc.half_extents = trigger->halfExtents;
+            desc.radius       = trigger->radius;
+            desc.half_height  = trigger->halfHeight;
+            desc.is_sensor    = true;
+
+            const BodyID body = physics->CreateBody(desc);
+            if (body == INVALID_BODY) {
+                WarnEntity(scene, entity, "- trigger creation failed");
+                continue;
+            }
+            m_bodies.push_back({entity, body, MotionType::Static, CollisionLayer::Trigger, true});
+            continue;
+        }
 
         // ── Character (Phase 29) ───────────────────────────────────────────
         if (controller) {
@@ -120,7 +162,7 @@ uint32_t PhysicsSync::Begin(IScene* scene, IPhysics* physics) {
             Log::Warning("[PhysicsSync] body creation failed for entity {}", entity);
             continue;
         }
-        m_bodies.push_back({entity, body, rb.motion});
+        m_bodies.push_back({entity, body, rb.motion, BodyLayer(rb), false});
     }
 
     return static_cast<uint32_t>(m_bodies.size());
@@ -156,6 +198,36 @@ EntityID PhysicsSync::EntityOf(const BodyID body, const CharacterID character) c
     return INVALID_ENTITY;
 }
 
+CollisionLayer PhysicsSync::LayerOf(const BodyID body) const {
+    if (body == INVALID_BODY) return CollisionLayer::Character; // PhysicsSync creates every character on it
+    for (const Binding& binding : m_bodies)
+        if (binding.body == body) return binding.layer;
+    return CollisionLayer::Auto;
+}
+
+void PhysicsSync::PublishTrigger(const ContactEvent& contact) {
+    if (contact.sensorA && contact.sensorB) return; // two triggers: nothing entered anything
+
+    TriggerEvent event;
+    BodyID       otherBody;
+    if (contact.sensorA) {
+        event.trigger = EntityOf(contact.bodyA, contact.characterA);
+        event.other   = EntityOf(contact.bodyB, contact.characterB);
+        otherBody     = contact.bodyB;
+    } else {
+        event.trigger = EntityOf(contact.bodyB, contact.characterB);
+        event.other   = EntityOf(contact.bodyA, contact.characterA);
+        otherBody     = contact.bodyA;
+    }
+    if (event.trigger == INVALID_ENTITY || event.other == INVALID_ENTITY) return;
+
+    // The component as it is now: report flags edited while playing count
+    const TriggerDesc* trigger = m_scene->Get<TriggerDesc>(event.trigger);
+    if (!trigger || !Reports(*trigger, LayerOf(otherBody))) return;
+
+    m_events->Publish(contact.kind == ContactKind::Begin ? EVENT_TRIGGER_ENTER : EVENT_TRIGGER_EXIT, &event);
+}
+
 void PhysicsSync::PublishContacts() {
     if (!m_events) {
         DiscardContacts();
@@ -168,6 +240,11 @@ void PhysicsSync::PublishContacts() {
         count = m_physics->DrainContacts(contacts, 64);
         for (uint32_t i = 0; i < count; ++i) {
             const ContactEvent& contact = contacts[i];
+            if (contact.sensorA || contact.sensorB) {
+                PublishTrigger(contact);
+                if (!m_physics) return; // a subscriber ended the session
+                continue;
+            }
             CollisionEvent      event;
             event.entityA = EntityOf(contact.bodyA, contact.characterA);
             event.entityB = EntityOf(contact.bodyB, contact.characterB);

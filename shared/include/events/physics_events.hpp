@@ -12,7 +12,7 @@
 /// |-----|-------|
 /// | 1   | EVENT_ANIMATION_NOTIFY (animation_events.hpp) |
 /// | 2-3 | Collisions (this file) |
-/// | 4-5 | Reserved for triggers (this file, step 4) |
+/// | 4-5 | Triggers (this file) |
 ///
 /// All of them are published by PhysicsSync on the main thread, inside the
 /// fixed physics step, right after the world stepped and the entities were
@@ -60,3 +60,25 @@ struct CollisionEvent {
 };
 
 static_assert(sizeof(CollisionEvent) <= EVENT_QUEUE_MAX_PAYLOAD, "CollisionEvent too large");
+
+/// An entity entered a trigger volume (nox.Trigger).
+///
+/// Published once when it starts overlapping, if the trigger reports its
+/// layer (TriggerDesc::reportDynamic and friends). A body that comes to rest
+/// inside stays inside. Triggers never produce collision events. Payload:
+/// TriggerEvent.
+constexpr auto EVENT_TRIGGER_ENTER = EVENT_ID(4);
+
+/// An entity left a trigger volume.
+///
+/// Published once per EVENT_TRIGGER_ENTER, when it stops overlapping. Not
+/// published when the session ends. Payload: TriggerEvent.
+constexpr auto EVENT_TRIGGER_EXIT = EVENT_ID(5);
+
+/// Payload of EVENT_TRIGGER_ENTER and EVENT_TRIGGER_EXIT.
+struct TriggerEvent {
+    EntityID trigger = INVALID_ENTITY; ///< The entity with the nox.Trigger.
+    EntityID other   = INVALID_ENTITY; ///< What entered or left it.
+};
+
+static_assert(sizeof(TriggerEvent) <= EVENT_QUEUE_MAX_PAYLOAD, "TriggerEvent too large");

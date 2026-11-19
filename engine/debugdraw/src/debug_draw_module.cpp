@@ -16,6 +16,9 @@ namespace {
         }
     }
 
+    // Trigger volumes (sensors): one colour for every shape
+    const vec3 kTriggerColor = {1.00f, 0.90f, 0.15f}; // yellow
+
     float MotionBrightness(const MotionType motion) {
         switch (motion) {
             case MotionType::Dynamic:   return 1.00f;
@@ -675,9 +678,11 @@ void DebugDrawModule::RenderPhysics() {
                 break;
         }
 
-        // Colliders always show through geometry
-        m_renderer->DrawDebugLines(m_lineScratch.data(), static_cast<uint32_t>(m_lineScratch.size()),
-                                   GetPhysicsColor(body.shape, body.motionType), false);
+        // Colliders always show through geometry. Trigger volumes are yellow
+        // whatever their shape: they push nothing, so they shouldn't read as solid.
+        const vec3 color = body.sensor ? kTriggerColor : GetPhysicsColor(body.shape, body.motionType);
+        m_renderer->DrawDebugLines(m_lineScratch.data(), static_cast<uint32_t>(m_lineScratch.size()), color,
+                                   false);
     }
 }
 
