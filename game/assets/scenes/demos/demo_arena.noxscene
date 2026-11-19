@@ -9,21 +9,9 @@
       "order": 0,
       "components": {
         "nox.Transform": {
-          "position": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            1.0,
-            1.0,
-            1.0
-          ]
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
         },
         "nox.Mesh": {
           "mesh": "58af5f21-2874-5fdf-aa3b-e2d54a764b93",
@@ -36,16 +24,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            20.0,
-            0.25,
-            20.0
-          ],
-          "offset": [
-            0.0,
-            -0.25,
-            0.0
-          ],
+          "halfExtents": [20.0, 0.25, 20.0],
+          "offset": [0.0, -0.25, 0.0],
           "layer": "World"
         }
       }
@@ -57,21 +37,9 @@
       "order": 1,
       "components": {
         "nox.Transform": {
-          "position": [
-            0.0,
-            10.0,
-            0.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            1.0,
-            1.0,
-            1.0
-          ]
+          "position": [0.0, 10.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
         },
         "nox.Environment": {
           "skyColor": "FFCCA68C",
@@ -93,21 +61,9 @@
       "order": 2,
       "components": {
         "nox.Transform": {
-          "position": [
-            0.0,
-            10.0,
-            0.0
-          ],
-          "rotation": [
-            -48.0,
-            35.0,
-            0.0
-          ],
-          "scale": [
-            1.0,
-            1.0,
-            1.0
-          ]
+          "position": [0.0, 10.0, 0.0],
+          "rotation": [-48.0, 35.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
         },
         "nox.DirectionalLight": {
           "color": "FFD8EEFF",
@@ -125,21 +81,9 @@
       "order": 3,
       "components": {
         "nox.Transform": {
-          "position": [
-            0.0,
-            0.0,
-            9.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            1.0,
-            1.0,
-            1.0
-          ]
+          "position": [0.0, 0.0, 9.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
         },
         "nox.CharacterController": {
           "radius": 0.35,
@@ -158,21 +102,9 @@
       "order": 0,
       "components": {
         "nox.Transform": {
-          "position": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "rotation": [
-            0.0,
-            180.0,
-            0.0
-          ],
-          "scale": [
-            1.0,
-            1.0,
-            1.0
-          ]
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
         },
         "nox.Mesh": {
           "mesh": "0afad368-9210-43d7-8dd2-431c0c2c2e69",
@@ -193,11 +125,7 @@
         },
         "game.Attack": {
           "hitbox": "92c64b93-cdc0-52a2-9ec6-4be552faf113",
-          "hitboxHalfExtents": [
-            0.06,
-            0.06,
-            0.45
-          ],
+          "hitboxHalfExtents": [0.06, 0.06, 0.45],
           "damage": 25.0,
           "knockback": 4.0,
           "knockbackUp": 1.5,
@@ -214,34 +142,14 @@
       "order": 0,
       "components": {
         "nox.Transform": {
-          "position": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            1.0,
-            1.0,
-            1.0
-          ]
+          "position": [-0.25844413, 0.9402232, 0.44203436],
+          "rotation": [-7.9999995, -0.0, -3.9999993],
+          "scale": [1.0, 1.0, 0.99999994]
         },
         "nox.JointAttachment": {
           "joint": "Hand_R",
-          "position": [
-            0.0,
-            -0.08,
-            0.4
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ]
+          "position": [0.0, -0.08, 0.4],
+          "rotation": [0.0, 0.0, 0.0]
         }
       }
     },
@@ -252,21 +160,9 @@
       "order": 0,
       "components": {
         "nox.Transform": {
-          "position": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.04,
-            0.04,
-            0.8
-          ]
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.04, 0.04, 0.8]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -285,21 +181,9 @@
       "order": 4,
       "components": {
         "nox.Transform": {
-          "position": [
-            0.0,
-            3.0,
-            14.0
-          ],
-          "rotation": [
-            -15.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            1.0,
-            1.0,
-            1.0
-          ]
+          "position": [0.0, 3.0, 14.0],
+          "rotation": [-15.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
         },
         "nox.Camera": {
           "fovYDegrees": 60.0,
@@ -309,11 +193,7 @@
         },
         "nox.ThirdPersonCamera": {
           "target": "a3a94cee-831d-5e3b-b047-4d7c82d252fb",
-          "pivotOffset": [
-            0.0,
-            1.5,
-            0.0
-          ],
+          "pivotOffset": [0.0, 1.5, 0.0],
           "distance": 4.5,
           "minPitch": -60.0,
           "maxPitch": 70.0,
@@ -334,21 +214,9 @@
       "order": 5,
       "components": {
         "nox.Transform": {
-          "position": [
-            -16.0,
-            1.5,
-            -18.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            4.0,
-            3.0,
-            0.5
-          ]
+          "position": [-16.0, 1.5, -18.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [4.0, 3.0, 0.5]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -361,16 +229,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            2.0,
-            1.5,
-            0.25
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [2.0, 1.5, 0.25],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -382,21 +242,9 @@
       "order": 6,
       "components": {
         "nox.Transform": {
-          "position": [
-            -12.0,
-            1.5,
-            -18.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            4.0,
-            3.0,
-            0.5
-          ]
+          "position": [-12.0, 1.5, -18.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [4.0, 3.0, 0.5]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -409,16 +257,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            2.0,
-            1.5,
-            0.25
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [2.0, 1.5, 0.25],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -430,21 +270,9 @@
       "order": 7,
       "components": {
         "nox.Transform": {
-          "position": [
-            -8.0,
-            1.5,
-            -18.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            4.0,
-            3.0,
-            0.5
-          ]
+          "position": [-8.0, 1.5, -18.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [4.0, 3.0, 0.5]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -457,16 +285,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            2.0,
-            1.5,
-            0.25
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [2.0, 1.5, 0.25],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -478,21 +298,9 @@
       "order": 8,
       "components": {
         "nox.Transform": {
-          "position": [
-            -4.0,
-            1.5,
-            -18.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            4.0,
-            3.0,
-            0.5
-          ]
+          "position": [-4.0, 1.5, -18.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [4.0, 3.0, 0.5]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -505,16 +313,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            2.0,
-            1.5,
-            0.25
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [2.0, 1.5, 0.25],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -526,21 +326,9 @@
       "order": 9,
       "components": {
         "nox.Transform": {
-          "position": [
-            0.0,
-            1.5,
-            -18.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            4.0,
-            3.0,
-            0.5
-          ]
+          "position": [0.0, 1.5, -18.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [4.0, 3.0, 0.5]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -553,16 +341,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            2.0,
-            1.5,
-            0.25
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [2.0, 1.5, 0.25],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -574,21 +354,9 @@
       "order": 10,
       "components": {
         "nox.Transform": {
-          "position": [
-            4.0,
-            1.5,
-            -18.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            4.0,
-            3.0,
-            0.5
-          ]
+          "position": [4.0, 1.5, -18.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [4.0, 3.0, 0.5]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -601,16 +369,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            2.0,
-            1.5,
-            0.25
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [2.0, 1.5, 0.25],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -622,21 +382,9 @@
       "order": 11,
       "components": {
         "nox.Transform": {
-          "position": [
-            8.0,
-            1.5,
-            -18.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            4.0,
-            3.0,
-            0.5
-          ]
+          "position": [8.0, 1.5, -18.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [4.0, 3.0, 0.5]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -649,16 +397,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            2.0,
-            1.5,
-            0.25
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [2.0, 1.5, 0.25],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -670,21 +410,9 @@
       "order": 12,
       "components": {
         "nox.Transform": {
-          "position": [
-            12.0,
-            1.5,
-            -18.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            4.0,
-            3.0,
-            0.5
-          ]
+          "position": [12.0, 1.5, -18.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [4.0, 3.0, 0.5]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -697,16 +425,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            2.0,
-            1.5,
-            0.25
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [2.0, 1.5, 0.25],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -718,21 +438,9 @@
       "order": 13,
       "components": {
         "nox.Transform": {
-          "position": [
-            16.0,
-            1.5,
-            -18.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            4.0,
-            3.0,
-            0.5
-          ]
+          "position": [16.0, 1.5, -18.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [4.0, 3.0, 0.5]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -745,16 +453,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            2.0,
-            1.5,
-            0.25
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [2.0, 1.5, 0.25],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -766,21 +466,9 @@
       "order": 14,
       "components": {
         "nox.Transform": {
-          "position": [
-            -16.0,
-            1.5,
-            18.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            4.0,
-            3.0,
-            0.5
-          ]
+          "position": [-16.0, 1.5, 18.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [4.0, 3.0, 0.5]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -793,16 +481,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            2.0,
-            1.5,
-            0.25
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [2.0, 1.5, 0.25],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -814,21 +494,9 @@
       "order": 15,
       "components": {
         "nox.Transform": {
-          "position": [
-            -12.0,
-            1.5,
-            18.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            4.0,
-            3.0,
-            0.5
-          ]
+          "position": [-12.0, 1.5, 18.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [4.0, 3.0, 0.5]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -841,16 +509,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            2.0,
-            1.5,
-            0.25
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [2.0, 1.5, 0.25],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -862,21 +522,9 @@
       "order": 16,
       "components": {
         "nox.Transform": {
-          "position": [
-            -8.0,
-            1.5,
-            18.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            4.0,
-            3.0,
-            0.5
-          ]
+          "position": [-8.0, 1.5, 18.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [4.0, 3.0, 0.5]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -889,16 +537,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            2.0,
-            1.5,
-            0.25
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [2.0, 1.5, 0.25],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -910,21 +550,9 @@
       "order": 17,
       "components": {
         "nox.Transform": {
-          "position": [
-            -4.0,
-            1.5,
-            18.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            4.0,
-            3.0,
-            0.5
-          ]
+          "position": [-4.1, 1.5, 18.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.9, 3.0, 0.5]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -937,16 +565,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            2.0,
-            1.5,
-            0.25
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [2.0, 1.5, 0.25],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -958,21 +578,9 @@
       "order": 18,
       "components": {
         "nox.Transform": {
-          "position": [
-            4.0,
-            1.5,
-            18.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            4.0,
-            3.0,
-            0.5
-          ]
+          "position": [4.1, 1.5, 18.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.9, 3.0, 0.5]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -985,16 +593,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            2.0,
-            1.5,
-            0.25
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [2.0, 1.5, 0.25],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -1006,21 +606,9 @@
       "order": 19,
       "components": {
         "nox.Transform": {
-          "position": [
-            8.0,
-            1.5,
-            18.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            4.0,
-            3.0,
-            0.5
-          ]
+          "position": [8.0, 1.5, 18.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [4.0, 3.0, 0.5]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -1033,16 +621,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            2.0,
-            1.5,
-            0.25
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [2.0, 1.5, 0.25],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -1054,21 +634,9 @@
       "order": 20,
       "components": {
         "nox.Transform": {
-          "position": [
-            12.0,
-            1.5,
-            18.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            4.0,
-            3.0,
-            0.5
-          ]
+          "position": [12.0, 1.5, 18.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [4.0, 3.0, 0.5]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -1081,16 +649,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            2.0,
-            1.5,
-            0.25
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [2.0, 1.5, 0.25],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -1102,21 +662,9 @@
       "order": 21,
       "components": {
         "nox.Transform": {
-          "position": [
-            16.0,
-            1.5,
-            18.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            4.0,
-            3.0,
-            0.5
-          ]
+          "position": [16.0, 1.5, 18.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [4.0, 3.0, 0.5]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -1129,16 +677,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            2.0,
-            1.5,
-            0.25
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [2.0, 1.5, 0.25],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -1150,21 +690,9 @@
       "order": 22,
       "components": {
         "nox.Transform": {
-          "position": [
-            -18.0,
-            1.5,
-            -16.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.5,
-            3.0,
-            4.0
-          ]
+          "position": [-18.0, 1.5, -16.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 3.0, 4.0]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -1177,16 +705,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            0.25,
-            1.5,
-            2.0
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [0.25, 1.5, 2.0],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -1198,21 +718,9 @@
       "order": 23,
       "components": {
         "nox.Transform": {
-          "position": [
-            -18.0,
-            1.5,
-            -12.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.5,
-            3.0,
-            4.0
-          ]
+          "position": [-18.0, 1.5, -12.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 3.0, 4.0]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -1225,16 +733,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            0.25,
-            1.5,
-            2.0
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [0.25, 1.5, 2.0],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -1246,21 +746,9 @@
       "order": 24,
       "components": {
         "nox.Transform": {
-          "position": [
-            -18.0,
-            1.5,
-            -8.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.5,
-            3.0,
-            4.0
-          ]
+          "position": [-18.0, 1.5, -8.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 3.0, 4.0]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -1273,16 +761,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            0.25,
-            1.5,
-            2.0
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [0.25, 1.5, 2.0],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -1294,21 +774,9 @@
       "order": 25,
       "components": {
         "nox.Transform": {
-          "position": [
-            -18.0,
-            1.5,
-            -4.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.5,
-            3.0,
-            4.0
-          ]
+          "position": [-18.0, 1.5, -4.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 3.0, 4.0]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -1321,16 +789,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            0.25,
-            1.5,
-            2.0
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [0.25, 1.5, 2.0],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -1342,21 +802,9 @@
       "order": 26,
       "components": {
         "nox.Transform": {
-          "position": [
-            -18.0,
-            1.5,
-            0.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.5,
-            3.0,
-            4.0
-          ]
+          "position": [-18.0, 1.5, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 3.0, 4.0]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -1369,16 +817,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            0.25,
-            1.5,
-            2.0
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [0.25, 1.5, 2.0],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -1390,21 +830,9 @@
       "order": 27,
       "components": {
         "nox.Transform": {
-          "position": [
-            -18.0,
-            1.5,
-            4.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.5,
-            3.0,
-            4.0
-          ]
+          "position": [-18.0, 1.5, 4.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 3.0, 4.0]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -1417,16 +845,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            0.25,
-            1.5,
-            2.0
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [0.25, 1.5, 2.0],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -1438,21 +858,9 @@
       "order": 28,
       "components": {
         "nox.Transform": {
-          "position": [
-            -18.0,
-            1.5,
-            8.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.5,
-            3.0,
-            4.0
-          ]
+          "position": [-18.0, 1.5, 8.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 3.0, 4.0]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -1465,16 +873,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            0.25,
-            1.5,
-            2.0
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [0.25, 1.5, 2.0],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -1486,21 +886,9 @@
       "order": 29,
       "components": {
         "nox.Transform": {
-          "position": [
-            -18.0,
-            1.5,
-            12.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.5,
-            3.0,
-            4.0
-          ]
+          "position": [-18.0, 1.5, 12.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 3.0, 4.0]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -1513,16 +901,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            0.25,
-            1.5,
-            2.0
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [0.25, 1.5, 2.0],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -1534,21 +914,9 @@
       "order": 30,
       "components": {
         "nox.Transform": {
-          "position": [
-            -18.0,
-            1.5,
-            16.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.5,
-            3.0,
-            4.0
-          ]
+          "position": [-18.0, 1.5, 16.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 3.0, 4.0]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -1561,16 +929,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            0.25,
-            1.5,
-            2.0
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [0.25, 1.5, 2.0],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -1582,21 +942,9 @@
       "order": 31,
       "components": {
         "nox.Transform": {
-          "position": [
-            18.0,
-            1.5,
-            -16.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.5,
-            3.0,
-            4.0
-          ]
+          "position": [18.0, 1.5, -16.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 3.0, 4.0]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -1609,16 +957,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            0.25,
-            1.5,
-            2.0
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [0.25, 1.5, 2.0],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -1630,21 +970,9 @@
       "order": 32,
       "components": {
         "nox.Transform": {
-          "position": [
-            18.0,
-            1.5,
-            -12.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.5,
-            3.0,
-            4.0
-          ]
+          "position": [18.0, 1.5, -12.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 3.0, 4.0]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -1657,16 +985,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            0.25,
-            1.5,
-            2.0
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [0.25, 1.5, 2.0],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -1678,21 +998,9 @@
       "order": 33,
       "components": {
         "nox.Transform": {
-          "position": [
-            18.0,
-            1.5,
-            -8.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.5,
-            3.0,
-            4.0
-          ]
+          "position": [18.0, 1.5, -8.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 3.0, 4.0]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -1705,16 +1013,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            0.25,
-            1.5,
-            2.0
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [0.25, 1.5, 2.0],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -1726,21 +1026,9 @@
       "order": 34,
       "components": {
         "nox.Transform": {
-          "position": [
-            18.0,
-            1.5,
-            -4.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.5,
-            3.0,
-            4.0
-          ]
+          "position": [18.0, 1.5, -4.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 3.0, 4.0]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -1753,16 +1041,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            0.25,
-            1.5,
-            2.0
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [0.25, 1.5, 2.0],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -1774,21 +1054,9 @@
       "order": 35,
       "components": {
         "nox.Transform": {
-          "position": [
-            18.0,
-            1.5,
-            0.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.5,
-            3.0,
-            4.0
-          ]
+          "position": [18.0, 1.5, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 3.0, 4.0]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -1801,16 +1069,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            0.25,
-            1.5,
-            2.0
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [0.25, 1.5, 2.0],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -1822,21 +1082,9 @@
       "order": 36,
       "components": {
         "nox.Transform": {
-          "position": [
-            18.0,
-            1.5,
-            4.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.5,
-            3.0,
-            4.0
-          ]
+          "position": [18.0, 1.5, 4.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 3.0, 4.0]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -1849,16 +1097,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            0.25,
-            1.5,
-            2.0
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [0.25, 1.5, 2.0],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -1870,21 +1110,9 @@
       "order": 37,
       "components": {
         "nox.Transform": {
-          "position": [
-            18.0,
-            1.5,
-            8.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.5,
-            3.0,
-            4.0
-          ]
+          "position": [18.0, 1.5, 8.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 3.0, 4.0]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -1897,16 +1125,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            0.25,
-            1.5,
-            2.0
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [0.25, 1.5, 2.0],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -1918,21 +1138,9 @@
       "order": 38,
       "components": {
         "nox.Transform": {
-          "position": [
-            18.0,
-            1.5,
-            12.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.5,
-            3.0,
-            4.0
-          ]
+          "position": [18.0, 1.5, 12.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 3.0, 4.0]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -1945,16 +1153,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            0.25,
-            1.5,
-            2.0
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [0.25, 1.5, 2.0],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -1966,21 +1166,9 @@
       "order": 39,
       "components": {
         "nox.Transform": {
-          "position": [
-            18.0,
-            1.5,
-            16.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.5,
-            3.0,
-            4.0
-          ]
+          "position": [18.0, 1.5, 16.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 3.0, 4.0]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -1993,16 +1181,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            0.25,
-            1.5,
-            2.0
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [0.25, 1.5, 2.0],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -2014,21 +1194,9 @@
       "order": 40,
       "components": {
         "nox.Transform": {
-          "position": [
-            -18.0,
-            2.5,
-            -18.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            1.6,
-            5.0,
-            1.6
-          ]
+          "position": [-18.0, 2.5, -18.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.6, 5.0, 1.6]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -2041,16 +1209,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            0.8,
-            2.5,
-            0.8
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [0.8, 2.5, 0.8],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -2062,21 +1222,9 @@
       "order": 41,
       "components": {
         "nox.Transform": {
-          "position": [
-            -18.0,
-            5.15,
-            -18.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            1.8,
-            0.3,
-            1.8
-          ]
+          "position": [-18.0, 5.15, -18.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.8, 0.3, 1.8]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -2095,21 +1243,9 @@
       "order": 42,
       "components": {
         "nox.Transform": {
-          "position": [
-            -18.0,
-            2.5,
-            18.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            1.6,
-            5.0,
-            1.6
-          ]
+          "position": [-18.0, 2.5, 18.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.6, 5.0, 1.6]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -2122,16 +1258,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            0.8,
-            2.5,
-            0.8
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [0.8, 2.5, 0.8],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -2143,21 +1271,9 @@
       "order": 43,
       "components": {
         "nox.Transform": {
-          "position": [
-            -18.0,
-            5.15,
-            18.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            1.8,
-            0.3,
-            1.8
-          ]
+          "position": [-18.0, 5.15, 18.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.8, 0.3, 1.8]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -2176,21 +1292,9 @@
       "order": 44,
       "components": {
         "nox.Transform": {
-          "position": [
-            18.0,
-            2.5,
-            -18.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            1.6,
-            5.0,
-            1.6
-          ]
+          "position": [18.0, 2.5, -18.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.6, 5.0, 1.6]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -2203,16 +1307,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            0.8,
-            2.5,
-            0.8
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [0.8, 2.5, 0.8],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -2224,21 +1320,9 @@
       "order": 45,
       "components": {
         "nox.Transform": {
-          "position": [
-            18.0,
-            5.15,
-            -18.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            1.8,
-            0.3,
-            1.8
-          ]
+          "position": [18.0, 5.15, -18.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.8, 0.3, 1.8]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -2257,21 +1341,9 @@
       "order": 46,
       "components": {
         "nox.Transform": {
-          "position": [
-            18.0,
-            2.5,
-            18.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            1.6,
-            5.0,
-            1.6
-          ]
+          "position": [18.0, 2.5, 18.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.6, 5.0, 1.6]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -2284,16 +1356,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            0.8,
-            2.5,
-            0.8
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [0.8, 2.5, 0.8],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -2305,21 +1369,9 @@
       "order": 47,
       "components": {
         "nox.Transform": {
-          "position": [
-            18.0,
-            5.15,
-            18.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            1.8,
-            0.3,
-            1.8
-          ]
+          "position": [18.0, 5.15, 18.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.8, 0.3, 1.8]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -2338,21 +1390,9 @@
       "order": 48,
       "components": {
         "nox.Transform": {
-          "position": [
-            0.0,
-            0.15,
-            0.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            9.0,
-            0.3,
-            9.0
-          ]
+          "position": [0.0, 0.15, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [9.0, 0.3, 9.0]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -2365,16 +1405,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            4.5,
-            0.15,
-            4.5
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [4.5, 0.15, 4.5],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -2386,21 +1418,9 @@
       "order": 49,
       "components": {
         "nox.Transform": {
-          "position": [
-            0.0,
-            0.31,
-            0.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            9.2,
-            0.02,
-            9.2
-          ]
+          "position": [0.0, 0.31, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [9.2, 0.02, 9.2]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -2419,21 +1439,9 @@
       "order": 50,
       "components": {
         "nox.Transform": {
-          "position": [
-            0.0,
-            0.325,
-            0.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            5.0,
-            0.02,
-            5.0
-          ]
+          "position": [0.0, 0.325, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.0, 0.02, 5.0]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -2452,21 +1460,9 @@
       "order": 51,
       "components": {
         "nox.Transform": {
-          "position": [
-            -1.4913,
-            1.2,
-            -2.1298
-          ],
-          "rotation": [
-            0.0,
-            35.0,
-            0.0
-          ],
-          "scale": [
-            0.6,
-            1.8,
-            0.6
-          ]
+          "position": [-1.4913, 1.2, -2.1298],
+          "rotation": [0.0, 35.0, 0.0],
+          "scale": [0.6, 1.8, 0.6]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -2479,16 +1475,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Kinematic",
-          "halfExtents": [
-            0.3,
-            0.9,
-            0.3
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [0.3, 0.9, 0.3],
+          "offset": [0.0, 0.0, 0.0],
           "mass": 1.0,
           "layer": "Enemy"
         },
@@ -2506,21 +1494,9 @@
       "order": 52,
       "components": {
         "nox.Transform": {
-          "position": [
-            0.0,
-            1.2,
-            -2.6
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.6,
-            1.8,
-            0.6
-          ]
+          "position": [0.0, 1.2, -2.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.6, 1.8, 0.6]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -2533,16 +1509,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Kinematic",
-          "halfExtents": [
-            0.3,
-            0.9,
-            0.3
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [0.3, 0.9, 0.3],
+          "offset": [0.0, 0.0, 0.0],
           "mass": 1.0,
           "layer": "Enemy"
         },
@@ -2560,21 +1528,9 @@
       "order": 53,
       "components": {
         "nox.Transform": {
-          "position": [
-            1.4913,
-            1.2,
-            -2.1298
-          ],
-          "rotation": [
-            0.0,
-            -35.0,
-            0.0
-          ],
-          "scale": [
-            0.6,
-            1.8,
-            0.6
-          ]
+          "position": [1.4913, 1.2, -2.1298],
+          "rotation": [0.0, -35.0, 0.0],
+          "scale": [0.6, 1.8, 0.6]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -2587,16 +1543,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Kinematic",
-          "halfExtents": [
-            0.3,
-            0.9,
-            0.3
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [0.3, 0.9, 0.3],
+          "offset": [0.0, 0.0, 0.0],
           "mass": 1.0,
           "layer": "Enemy"
         },
@@ -2614,21 +1562,9 @@
       "order": 54,
       "components": {
         "nox.Transform": {
-          "position": [
-            -9.0,
-            2.0,
-            -9.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.9,
-            4.0,
-            0.9
-          ]
+          "position": [-9.0, 2.0, -9.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.9, 4.0, 0.9]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -2641,16 +1577,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            0.45,
-            2.0,
-            0.45
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [0.45, 2.0, 0.45],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -2662,21 +1590,9 @@
       "order": 55,
       "components": {
         "nox.Transform": {
-          "position": [
-            -9.0,
-            4.1,
-            -9.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.6,
-            0.2,
-            0.6
-          ]
+          "position": [-9.0, 4.1, -9.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.6, 0.2, 0.6]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -2695,21 +1611,9 @@
       "order": 56,
       "components": {
         "nox.Transform": {
-          "position": [
-            -9.0,
-            4.6,
-            -9.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            1.0,
-            1.0,
-            1.0
-          ]
+          "position": [-9.0, 4.6, -9.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
         },
         "nox.PointLight": {
           "color": "FF2080FF",
@@ -2725,21 +1629,9 @@
       "order": 57,
       "components": {
         "nox.Transform": {
-          "position": [
-            -9.0,
-            2.0,
-            9.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.9,
-            4.0,
-            0.9
-          ]
+          "position": [-9.0, 2.0, 9.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.9, 4.0, 0.9]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -2752,16 +1644,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            0.45,
-            2.0,
-            0.45
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [0.45, 2.0, 0.45],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -2773,21 +1657,9 @@
       "order": 58,
       "components": {
         "nox.Transform": {
-          "position": [
-            -9.0,
-            4.1,
-            9.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.6,
-            0.2,
-            0.6
-          ]
+          "position": [-9.0, 4.1, 9.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.6, 0.2, 0.6]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -2806,21 +1678,9 @@
       "order": 59,
       "components": {
         "nox.Transform": {
-          "position": [
-            -9.0,
-            4.6,
-            9.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            1.0,
-            1.0,
-            1.0
-          ]
+          "position": [-9.0, 4.6, 9.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
         },
         "nox.PointLight": {
           "color": "FF2080FF",
@@ -2836,21 +1696,9 @@
       "order": 60,
       "components": {
         "nox.Transform": {
-          "position": [
-            9.0,
-            2.0,
-            -9.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.9,
-            4.0,
-            0.9
-          ]
+          "position": [9.0, 2.0, -9.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.9, 4.0, 0.9]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -2863,16 +1711,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            0.45,
-            2.0,
-            0.45
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [0.45, 2.0, 0.45],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -2884,21 +1724,9 @@
       "order": 61,
       "components": {
         "nox.Transform": {
-          "position": [
-            9.0,
-            4.1,
-            -9.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.6,
-            0.2,
-            0.6
-          ]
+          "position": [9.0, 4.1, -9.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.6, 0.2, 0.6]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -2917,21 +1745,9 @@
       "order": 62,
       "components": {
         "nox.Transform": {
-          "position": [
-            9.0,
-            4.6,
-            -9.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            1.0,
-            1.0,
-            1.0
-          ]
+          "position": [9.0, 4.6, -9.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
         },
         "nox.PointLight": {
           "color": "FF2080FF",
@@ -2947,21 +1763,9 @@
       "order": 63,
       "components": {
         "nox.Transform": {
-          "position": [
-            9.0,
-            2.0,
-            9.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.9,
-            4.0,
-            0.9
-          ]
+          "position": [9.0, 2.0, 9.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.9, 4.0, 0.9]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -2974,16 +1778,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            0.45,
-            2.0,
-            0.45
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [0.45, 2.0, 0.45],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -2995,21 +1791,9 @@
       "order": 64,
       "components": {
         "nox.Transform": {
-          "position": [
-            9.0,
-            4.1,
-            9.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.6,
-            0.2,
-            0.6
-          ]
+          "position": [9.0, 4.1, 9.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.6, 0.2, 0.6]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -3028,21 +1812,9 @@
       "order": 65,
       "components": {
         "nox.Transform": {
-          "position": [
-            9.0,
-            4.6,
-            9.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            1.0,
-            1.0,
-            1.0
-          ]
+          "position": [9.0, 4.6, 9.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
         },
         "nox.PointLight": {
           "color": "FF2080FF",
@@ -3058,21 +1830,9 @@
       "order": 66,
       "components": {
         "nox.Transform": {
-          "position": [
-            -12.45,
-            0.4,
-            -4.45
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.8,
-            0.8,
-            0.8
-          ]
+          "position": [-12.45, 0.4, -4.45],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.8, 0.8, 0.8]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -3085,18 +1845,10 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Dynamic",
-          "halfExtents": [
-            0.4,
-            0.4,
-            0.4
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "layer": "Auto",
-          "mass": 2.0
+          "halfExtents": [0.4, 0.4, 0.4],
+          "offset": [0.0, 0.0, 0.0],
+          "mass": 2.0,
+          "layer": "Auto"
         }
       }
     },
@@ -3107,21 +1859,9 @@
       "order": 67,
       "components": {
         "nox.Transform": {
-          "position": [
-            -11.55,
-            0.4,
-            -4.45
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.8,
-            0.8,
-            0.8
-          ]
+          "position": [-11.55, 0.4, -4.45],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.8, 0.8, 0.8]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -3134,18 +1874,10 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Dynamic",
-          "halfExtents": [
-            0.4,
-            0.4,
-            0.4
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "layer": "Auto",
-          "mass": 2.0
+          "halfExtents": [0.4, 0.4, 0.4],
+          "offset": [0.0, 0.0, 0.0],
+          "mass": 2.0,
+          "layer": "Auto"
         }
       }
     },
@@ -3156,21 +1888,9 @@
       "order": 68,
       "components": {
         "nox.Transform": {
-          "position": [
-            -12.45,
-            0.4,
-            -3.55
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.8,
-            0.8,
-            0.8
-          ]
+          "position": [-12.45, 0.4, -3.55],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.8, 0.8, 0.8]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -3183,18 +1903,10 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Dynamic",
-          "halfExtents": [
-            0.4,
-            0.4,
-            0.4
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "layer": "Auto",
-          "mass": 2.0
+          "halfExtents": [0.4, 0.4, 0.4],
+          "offset": [0.0, 0.0, 0.0],
+          "mass": 2.0,
+          "layer": "Auto"
         }
       }
     },
@@ -3205,21 +1917,9 @@
       "order": 69,
       "components": {
         "nox.Transform": {
-          "position": [
-            -11.55,
-            0.4,
-            -3.55
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.8,
-            0.8,
-            0.8
-          ]
+          "position": [-11.55, 0.4, -3.55],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.8, 0.8, 0.8]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -3232,18 +1932,10 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Dynamic",
-          "halfExtents": [
-            0.4,
-            0.4,
-            0.4
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "layer": "Auto",
-          "mass": 2.0
+          "halfExtents": [0.4, 0.4, 0.4],
+          "offset": [0.0, 0.0, 0.0],
+          "mass": 2.0,
+          "layer": "Auto"
         }
       }
     },
@@ -3254,21 +1946,9 @@
       "order": 70,
       "components": {
         "nox.Transform": {
-          "position": [
-            -12.0,
-            1.22,
-            -4.45
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.8,
-            0.8,
-            0.8
-          ]
+          "position": [-12.0, 1.22, -4.45],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.8, 0.8, 0.8]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -3281,18 +1961,10 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Dynamic",
-          "halfExtents": [
-            0.4,
-            0.4,
-            0.4
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "layer": "Auto",
-          "mass": 2.0
+          "halfExtents": [0.4, 0.4, 0.4],
+          "offset": [0.0, 0.0, 0.0],
+          "mass": 2.0,
+          "layer": "Auto"
         }
       }
     },
@@ -3303,21 +1975,9 @@
       "order": 71,
       "components": {
         "nox.Transform": {
-          "position": [
-            -12.0,
-            1.22,
-            -3.55
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.8,
-            0.8,
-            0.8
-          ]
+          "position": [-12.0, 1.22, -3.55],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.8, 0.8, 0.8]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -3330,18 +1990,10 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Dynamic",
-          "halfExtents": [
-            0.4,
-            0.4,
-            0.4
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "layer": "Auto",
-          "mass": 2.0
+          "halfExtents": [0.4, 0.4, 0.4],
+          "offset": [0.0, 0.0, 0.0],
+          "mass": 2.0,
+          "layer": "Auto"
         }
       }
     },
@@ -3352,21 +2004,9 @@
       "order": 72,
       "components": {
         "nox.Transform": {
-          "position": [
-            -12.0,
-            2.04,
-            -4.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.8,
-            0.8,
-            0.8
-          ]
+          "position": [-12.0, 2.04, -4.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.8, 0.8, 0.8]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -3379,18 +2019,10 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Dynamic",
-          "halfExtents": [
-            0.4,
-            0.4,
-            0.4
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "layer": "Auto",
-          "mass": 2.0
+          "halfExtents": [0.4, 0.4, 0.4],
+          "offset": [0.0, 0.0, 0.0],
+          "mass": 2.0,
+          "layer": "Auto"
         }
       }
     },
@@ -3401,21 +2033,9 @@
       "order": 73,
       "components": {
         "nox.Transform": {
-          "position": [
-            11.55,
-            0.4,
-            2.55
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.8,
-            0.8,
-            0.8
-          ]
+          "position": [11.55, 0.4, 2.55],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.8, 0.8, 0.8]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -3428,18 +2048,10 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Dynamic",
-          "halfExtents": [
-            0.4,
-            0.4,
-            0.4
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "layer": "Auto",
-          "mass": 2.0
+          "halfExtents": [0.4, 0.4, 0.4],
+          "offset": [0.0, 0.0, 0.0],
+          "mass": 2.0,
+          "layer": "Auto"
         }
       }
     },
@@ -3450,21 +2062,9 @@
       "order": 74,
       "components": {
         "nox.Transform": {
-          "position": [
-            12.45,
-            0.4,
-            2.55
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.8,
-            0.8,
-            0.8
-          ]
+          "position": [12.45, 0.4, 2.55],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.8, 0.8, 0.8]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -3477,18 +2077,10 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Dynamic",
-          "halfExtents": [
-            0.4,
-            0.4,
-            0.4
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "layer": "Auto",
-          "mass": 2.0
+          "halfExtents": [0.4, 0.4, 0.4],
+          "offset": [0.0, 0.0, 0.0],
+          "mass": 2.0,
+          "layer": "Auto"
         }
       }
     },
@@ -3499,21 +2091,9 @@
       "order": 75,
       "components": {
         "nox.Transform": {
-          "position": [
-            11.55,
-            0.4,
-            3.45
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.8,
-            0.8,
-            0.8
-          ]
+          "position": [11.55, 0.4, 3.45],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.8, 0.8, 0.8]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -3526,18 +2106,10 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Dynamic",
-          "halfExtents": [
-            0.4,
-            0.4,
-            0.4
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "layer": "Auto",
-          "mass": 2.0
+          "halfExtents": [0.4, 0.4, 0.4],
+          "offset": [0.0, 0.0, 0.0],
+          "mass": 2.0,
+          "layer": "Auto"
         }
       }
     },
@@ -3548,21 +2120,9 @@
       "order": 76,
       "components": {
         "nox.Transform": {
-          "position": [
-            12.45,
-            0.4,
-            3.45
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.8,
-            0.8,
-            0.8
-          ]
+          "position": [12.45, 0.4, 3.45],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.8, 0.8, 0.8]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -3575,18 +2135,10 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Dynamic",
-          "halfExtents": [
-            0.4,
-            0.4,
-            0.4
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "layer": "Auto",
-          "mass": 2.0
+          "halfExtents": [0.4, 0.4, 0.4],
+          "offset": [0.0, 0.0, 0.0],
+          "mass": 2.0,
+          "layer": "Auto"
         }
       }
     },
@@ -3597,21 +2149,9 @@
       "order": 77,
       "components": {
         "nox.Transform": {
-          "position": [
-            12.0,
-            1.22,
-            2.55
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.8,
-            0.8,
-            0.8
-          ]
+          "position": [12.0, 1.22, 2.55],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.8, 0.8, 0.8]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -3624,18 +2164,10 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Dynamic",
-          "halfExtents": [
-            0.4,
-            0.4,
-            0.4
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "layer": "Auto",
-          "mass": 2.0
+          "halfExtents": [0.4, 0.4, 0.4],
+          "offset": [0.0, 0.0, 0.0],
+          "mass": 2.0,
+          "layer": "Auto"
         }
       }
     },
@@ -3646,21 +2178,9 @@
       "order": 78,
       "components": {
         "nox.Transform": {
-          "position": [
-            12.0,
-            1.22,
-            3.45
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.8,
-            0.8,
-            0.8
-          ]
+          "position": [12.0, 1.22, 3.45],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.8, 0.8, 0.8]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -3673,18 +2193,10 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Dynamic",
-          "halfExtents": [
-            0.4,
-            0.4,
-            0.4
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "layer": "Auto",
-          "mass": 2.0
+          "halfExtents": [0.4, 0.4, 0.4],
+          "offset": [0.0, 0.0, 0.0],
+          "mass": 2.0,
+          "layer": "Auto"
         }
       }
     },
@@ -3695,21 +2207,9 @@
       "order": 79,
       "components": {
         "nox.Transform": {
-          "position": [
-            12.0,
-            2.04,
-            3.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.8,
-            0.8,
-            0.8
-          ]
+          "position": [12.0, 2.04, 3.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.8, 0.8, 0.8]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -3722,18 +2222,10 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Dynamic",
-          "halfExtents": [
-            0.4,
-            0.4,
-            0.4
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "layer": "Auto",
-          "mass": 2.0
+          "halfExtents": [0.4, 0.4, 0.4],
+          "offset": [0.0, 0.0, 0.0],
+          "mass": 2.0,
+          "layer": "Auto"
         }
       }
     },
@@ -3744,21 +2236,9 @@
       "order": 80,
       "components": {
         "nox.Transform": {
-          "position": [
-            -5.0,
-            0.4,
-            7.0
-          ],
-          "rotation": [
-            0.0,
-            20.0,
-            0.0
-          ],
-          "scale": [
-            0.8,
-            0.8,
-            0.8
-          ]
+          "position": [-5.0, 0.4, 7.0],
+          "rotation": [0.0, 20.0, 0.0],
+          "scale": [0.8, 0.8, 0.8]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -3771,18 +2251,10 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Dynamic",
-          "halfExtents": [
-            0.4,
-            0.4,
-            0.4
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "layer": "Auto",
-          "mass": 1.0
+          "halfExtents": [0.4, 0.4, 0.4],
+          "offset": [0.0, 0.0, 0.0],
+          "mass": 1.0,
+          "layer": "Auto"
         }
       }
     },
@@ -3793,21 +2265,9 @@
       "order": 81,
       "components": {
         "nox.Transform": {
-          "position": [
-            6.0,
-            0.4,
-            6.5
-          ],
-          "rotation": [
-            0.0,
-            -35.0,
-            0.0
-          ],
-          "scale": [
-            0.8,
-            0.8,
-            0.8
-          ]
+          "position": [6.0, 0.4, 6.5],
+          "rotation": [0.0, -35.0, 0.0],
+          "scale": [0.8, 0.8, 0.8]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -3820,18 +2280,10 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Dynamic",
-          "halfExtents": [
-            0.4,
-            0.4,
-            0.4
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "layer": "Auto",
-          "mass": 1.0
+          "halfExtents": [0.4, 0.4, 0.4],
+          "offset": [0.0, 0.0, 0.0],
+          "mass": 1.0,
+          "layer": "Auto"
         }
       }
     },
@@ -3842,21 +2294,9 @@
       "order": 82,
       "components": {
         "nox.Transform": {
-          "position": [
-            14.0,
-            0.4,
-            -5.0
-          ],
-          "rotation": [
-            0.0,
-            10.0,
-            0.0
-          ],
-          "scale": [
-            0.8,
-            0.8,
-            0.8
-          ]
+          "position": [14.0, 0.4, -5.0],
+          "rotation": [0.0, 10.0, 0.0],
+          "scale": [0.8, 0.8, 0.8]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -3869,18 +2309,10 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Dynamic",
-          "halfExtents": [
-            0.4,
-            0.4,
-            0.4
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "layer": "Auto",
-          "mass": 1.0
+          "halfExtents": [0.4, 0.4, 0.4],
+          "offset": [0.0, 0.0, 0.0],
+          "mass": 1.0,
+          "layer": "Auto"
         }
       }
     },
@@ -3891,21 +2323,9 @@
       "order": 83,
       "components": {
         "nox.Transform": {
-          "position": [
-            -13.0,
-            0.4,
-            12.0
-          ],
-          "rotation": [
-            0.0,
-            45.0,
-            0.0
-          ],
-          "scale": [
-            0.8,
-            0.8,
-            0.8
-          ]
+          "position": [-13.0, 0.4, 12.0],
+          "rotation": [0.0, 45.0, 0.0],
+          "scale": [0.8, 0.8, 0.8]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -3918,18 +2338,10 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Dynamic",
-          "halfExtents": [
-            0.4,
-            0.4,
-            0.4
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "layer": "Auto",
-          "mass": 1.0
+          "halfExtents": [0.4, 0.4, 0.4],
+          "offset": [0.0, 0.0, 0.0],
+          "mass": 1.0,
+          "layer": "Auto"
         }
       }
     },
@@ -3940,21 +2352,9 @@
       "order": 84,
       "components": {
         "nox.Transform": {
-          "position": [
-            -6.0,
-            0.75,
-            -12.0
-          ],
-          "rotation": [
-            0.0,
-            15.0,
-            0.0
-          ],
-          "scale": [
-            1.5,
-            1.5,
-            1.5
-          ]
+          "position": [-6.0, 0.75, -12.0],
+          "rotation": [0.0, 15.0, 0.0],
+          "scale": [1.5, 1.5, 1.5]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -3967,18 +2367,10 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Dynamic",
-          "halfExtents": [
-            0.75,
-            0.75,
-            0.75
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "layer": "Auto",
-          "mass": 40.0
+          "halfExtents": [0.75, 0.75, 0.75],
+          "offset": [0.0, 0.0, 0.0],
+          "mass": 40.0,
+          "layer": "Auto"
         }
       }
     },
@@ -3989,21 +2381,9 @@
       "order": 85,
       "components": {
         "nox.Transform": {
-          "position": [
-            12.5,
-            0.75,
-            -12.5
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            6.0,
-            1.5,
-            6.0
-          ]
+          "position": [12.5, 0.75, -12.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [6.0, 1.5, 6.0]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -4016,16 +2396,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            3.0,
-            0.75,
-            3.0
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [3.0, 0.75, 3.0],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -4037,21 +2409,9 @@
       "order": 86,
       "components": {
         "nox.Transform": {
-          "position": [
-            12.5,
-            0.15,
-            -6.8
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            3.0,
-            0.3,
-            0.6
-          ]
+          "position": [12.5, 0.15, -6.8],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.0, 0.3, 0.6]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -4064,16 +2424,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            1.5,
-            0.15,
-            0.3
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [1.5, 0.15, 0.3],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -4085,21 +2437,9 @@
       "order": 87,
       "components": {
         "nox.Transform": {
-          "position": [
-            12.5,
-            0.3,
-            -7.4
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            3.0,
-            0.6,
-            0.6
-          ]
+          "position": [12.5, 0.3, -7.4],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.0, 0.6, 0.6]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -4112,16 +2452,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            1.5,
-            0.3,
-            0.3
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [1.5, 0.3, 0.3],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -4133,21 +2465,9 @@
       "order": 88,
       "components": {
         "nox.Transform": {
-          "position": [
-            12.5,
-            0.45,
-            -8.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            3.0,
-            0.9,
-            0.6
-          ]
+          "position": [12.5, 0.45, -8.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.0, 0.9, 0.6]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -4160,16 +2480,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            1.5,
-            0.45,
-            0.3
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [1.5, 0.45, 0.3],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -4181,21 +2493,9 @@
       "order": 89,
       "components": {
         "nox.Transform": {
-          "position": [
-            12.5,
-            0.6,
-            -8.6
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            3.0,
-            1.2,
-            0.6
-          ]
+          "position": [12.5, 0.6, -8.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.0, 1.2, 0.6]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -4208,16 +2508,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            1.5,
-            0.6,
-            0.3
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [1.5, 0.6, 0.3],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -4229,21 +2521,9 @@
       "order": 90,
       "components": {
         "nox.Transform": {
-          "position": [
-            12.5,
-            0.75,
-            -9.2
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            3.0,
-            1.5,
-            0.6
-          ]
+          "position": [12.5, 0.75, -9.2],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.0, 1.5, 0.6]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -4256,16 +2536,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            1.5,
-            0.75,
-            0.3
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [1.5, 0.75, 0.3],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -4277,21 +2549,9 @@
       "order": 91,
       "components": {
         "nox.Transform": {
-          "position": [
-            12.5,
-            3.2,
-            -12.5
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            1.0,
-            1.0,
-            1.0
-          ]
+          "position": [12.5, 3.2, -12.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
         },
         "nox.PointLight": {
           "color": "FFFFC080",
@@ -4307,21 +2567,9 @@
       "order": 92,
       "components": {
         "nox.Transform": {
-          "position": [
-            -2.3,
-            2.0,
-            18.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.6,
-            4.0,
-            0.8
-          ]
+          "position": [-2.3, 2.0, 18.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.6, 4.0, 0.8]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -4334,16 +2582,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            0.3,
-            2.0,
-            0.4
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [0.3, 2.0, 0.4],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -4355,21 +2595,9 @@
       "order": 93,
       "components": {
         "nox.Transform": {
-          "position": [
-            2.3,
-            2.0,
-            18.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            0.6,
-            4.0,
-            0.8
-          ]
+          "position": [2.3, 2.0, 18.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.6, 4.0, 0.8]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -4382,16 +2610,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            0.3,
-            2.0,
-            0.4
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [0.3, 2.0, 0.4],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -4403,21 +2623,9 @@
       "order": 94,
       "components": {
         "nox.Transform": {
-          "position": [
-            0.0,
-            4.25,
-            18.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            5.2,
-            0.5,
-            0.9
-          ]
+          "position": [0.0, 4.25, 18.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.2, 0.5, 0.9]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -4430,16 +2638,8 @@
         "nox.RigidBody": {
           "shape": "Box",
           "motion": "Static",
-          "halfExtents": [
-            2.6,
-            0.25,
-            0.45
-          ],
-          "offset": [
-            0.0,
-            0.0,
-            0.0
-          ],
+          "halfExtents": [2.6, 0.25, 0.45],
+          "offset": [0.0, 0.0, 0.0],
           "layer": "Auto"
         }
       }
@@ -4451,21 +2651,9 @@
       "order": 95,
       "components": {
         "nox.Transform": {
-          "position": [
-            0.0,
-            3.95,
-            18.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            3.8,
-            0.08,
-            0.5
-          ]
+          "position": [0.0, 3.95, 18.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.8, 0.08, 0.5]
         },
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
@@ -4484,26 +2672,158 @@
       "order": 96,
       "components": {
         "nox.Transform": {
-          "position": [
-            0.0,
-            3.4,
-            17.0
-          ],
-          "rotation": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "scale": [
-            1.0,
-            1.0,
-            1.0
-          ]
+          "position": [0.0, 3.4, 17.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
         },
         "nox.PointLight": {
           "color": "FFFFB060",
           "intensity": 3.0,
           "range": 7.0
+        }
+      }
+    },
+    {
+      "name": "Lantern",
+      "uuid": "7353983e-38a3-48c9-809c-4455ffb9d4e2",
+      "parent": -1,
+      "order": 97,
+      "components": {
+        "nox.Transform": {
+          "position": [-2.2289329, 0.0, 17.124762],
+          "rotation": [0.0, 74.99995, 0.0],
+          "scale": [0.25, 0.25, 0.25]
+        },
+        "nox.RigidBody": {
+          "shape": "Capsule",
+          "motion": "Static",
+          "radius": 0.25,
+          "halfHeight": 1.3,
+          "offset": [0.0, 1.5, 0.0],
+          "layer": "World"
+        }
+      }
+    },
+    {
+      "name": "LanternPole_Body",
+      "uuid": "462094d7-ea14-43cf-853c-a3f7a6c3df89",
+      "parent": 100,
+      "order": 0,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.Mesh": {
+          "mesh": "30435a24-a4d2-4e42-a1ea-aab01daa2262",
+          "castShadows": true
+        }
+      }
+    },
+    {
+      "name": "LanternPole_Chain",
+      "uuid": "9b20e1b9-1263-4e38-b903-2b7de1abe340",
+      "parent": 100,
+      "order": 1,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.Mesh": {
+          "mesh": "80be94ba-daa3-486c-b6ea-bdd34e881064",
+          "castShadows": true
+        }
+      }
+    },
+    {
+      "name": "LanternPole_Lantern",
+      "uuid": "f170e007-672e-43e7-814a-dedf87972703",
+      "parent": 100,
+      "order": 2,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.Mesh": {
+          "mesh": "6b15f0c5-dc45-4332-af3e-91d1895039b3",
+          "castShadows": true
+        }
+      }
+    },
+    {
+      "name": "Lantern",
+      "uuid": "ec8e0210-1ad5-4bef-8130-124972f827ae",
+      "parent": -1,
+      "order": 98,
+      "components": {
+        "nox.Transform": {
+          "position": [2.2710671, 0.0, 17.124762],
+          "rotation": [-179.99998, 60.000114, -179.99998],
+          "scale": [0.25, 0.25, 0.25]
+        },
+        "nox.RigidBody": {
+          "shape": "Capsule",
+          "motion": "Static",
+          "radius": 0.25,
+          "halfHeight": 1.3,
+          "offset": [0.0, 1.5, 0.0],
+          "layer": "World"
+        }
+      }
+    },
+    {
+      "name": "LanternPole_Body",
+      "uuid": "89719be6-d0f1-4816-bfba-2c85136e3ba6",
+      "parent": 104,
+      "order": 0,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.Mesh": {
+          "mesh": "30435a24-a4d2-4e42-a1ea-aab01daa2262",
+          "castShadows": true
+        }
+      }
+    },
+    {
+      "name": "LanternPole_Chain",
+      "uuid": "9a60f6ca-3fe9-448a-b9a9-9c76ee533e6f",
+      "parent": 104,
+      "order": 1,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.Mesh": {
+          "mesh": "80be94ba-daa3-486c-b6ea-bdd34e881064",
+          "castShadows": true
+        }
+      }
+    },
+    {
+      "name": "LanternPole_Lantern",
+      "uuid": "24ca8907-21b1-4eb5-bae6-48ef7df67f5e",
+      "parent": 104,
+      "order": 2,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.Mesh": {
+          "mesh": "6b15f0c5-dc45-4332-af3e-91d1895039b3",
+          "castShadows": true
         }
       }
     }
