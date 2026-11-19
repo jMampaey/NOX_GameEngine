@@ -1,0 +1,96 @@
+{
+  "format": "noxscene",
+  "version": 4,
+  "entities": [
+    {
+      "name": "Floor",
+      "uuid": "b66fa6f4-30d3-488c-8279-f6969154715d",
+      "parent": -1,
+      "order": 0,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.Mesh": {
+          "mesh": "58af5f21-2874-5fdf-aa3b-e2d54a764b93",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "da78822a-a499-5983-a47a-be18488f9c89",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [4.45, 0.5, 3.5],
+          "layer": "World"
+        }
+      }
+    },
+    {
+      "name": "Sky",
+      "uuid": "ad9fa9bf-0cd5-421a-82df-a29a4d3ed017",
+      "parent": -1,
+      "order": 1,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.48576754, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.Environment": {
+          "skyColor": "FFCCA68C",
+          "groundColor": "FF333840",
+          "ambientIntensity": 0.3,
+          "exposure": 0.0,
+          "environmentMap": null,
+          "iblIntensity": 1.0,
+          "skyIntensity": 1.0,
+          "rotation": 0.0,
+          "showSky": true
+        }
+      }
+    },
+    {
+      "name": "Sun",
+      "uuid": "ac125879-a028-4628-bb0f-482bbeb89e68",
+      "parent": -1,
+      "order": 2,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.49044183, 0.0],
+          "rotation": [-19.034441, 18.790789, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.DirectionalLight": {
+          "color": "FFFFFFFF",
+          "intensity": 1.0,
+          "castShadows": true,
+          "depthBias": 1.0,
+          "normalBias": 1.0
+        }
+      }
+    },
+    {
+      "name": "Camera",
+      "uuid": "5773a69e-b2df-470f-a3d5-af32d2abb49f",
+      "parent": -1,
+      "order": 3,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 1.3978372, 2.8714273],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.Camera": {
+          "fovYDegrees": 60.0,
+          "nearPlane": 0.1,
+          "farPlane": 1000.0,
+          "primary": true
+        }
+      }
+    }
+  ]
+}

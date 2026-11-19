@@ -18,6 +18,7 @@
 #include "billboard_icons.hpp"
 #include "billboards.hpp"
 #include "light_gizmos.hpp"
+#include "collider_shapes.hpp"
 #include "shadow_cascade_gizmo.hpp"
 #include <cstdint>
 #include <functional>
@@ -164,7 +165,7 @@ public:
 
     // Editor-only rendering into the Scene view: the selection outline (every
     // selected entity and its children), the light and camera gizmos (and
-    // the shadow cascades, when shown), then the billboards. Call between
+    // the shadow cascades, when shown), the colliders, then the billboards. Call between
     // BeginView(DEFAULT_VIEW) and EndView, after the scene and before debug lines.
     void DrawSceneOverlays() const;
 
@@ -216,6 +217,12 @@ private:
 
     // The Game camera's shadow cascades, when showShadowCascades (DrawGizmoShapes)
     void DrawShadowCascades() const;
+
+    // Colliders from the components (Demo scene, step 0): every selected
+    // entity's always; every other one's while debug drawing shows the
+    // physics overlay. While playing with the overlay on, the overlay already
+    // draws the real bodies, so nothing is added. Needs the debug draw module
+    void DrawColliders() const;
 
     // Every selected entity: getSelection's, else getSelected's one
     [[nodiscard]] const std::vector<EntityID>& SelectedEntities() const;
@@ -269,6 +276,10 @@ private:
     mutable std::vector<vec3>                    m_gizmoSelectedLines;
     mutable std::vector<vec3>                    m_gizmoOtherLines;
     mutable std::vector<EntityID>                m_gizmoEntities;
+
+    // Colliders (DrawColliders), reused between frames
+    mutable std::vector<DebugBodyInfo> m_colliderBodies;
+    mutable std::vector<EntityID>      m_colliderEntities;
 
     // Shadow cascade boxes, one line list per cascade, reused between frames
     mutable std::vector<vec3> m_cascadeLines[ShadowCascadeBounds::kMaxCascades];

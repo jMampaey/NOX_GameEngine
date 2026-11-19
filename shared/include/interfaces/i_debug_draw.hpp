@@ -343,6 +343,23 @@ struct IDebugDraw : IModule {
     ///         Render() or Clear().
     virtual const DebugLabel* GetLabels(uint32_t* outCount) const = 0;
 
+    /// Draws colliders the way the physics overlay draws its bodies, right now.
+    ///
+    /// For colliders that have no physics body: the editor's Scene view draws
+    /// the colliders of the scene's components with it in Edit mode. Same
+    /// shapes and colours as the overlay (triggers yellow), always visible
+    /// through geometry. Not queued and not affected by the settings: the
+    /// caller decides what to show. Must be called between
+    /// IRenderer::BeginView and IRenderer::EndView.
+    ///
+    /// Non-pure with a no-op default, so test fakes of IDebugDraw keep compiling.
+    /// @param bodies Colliders to draw, in the IPhysics::GetDebugBodies format.
+    /// @param count  Number of entries in @p bodies.
+    virtual void DrawBodies(const DebugBodyInfo* bodies, uint32_t count) {
+        (void)bodies;
+        (void)count;
+    }
+
     /// @}
 
     /// @name Settings and colours

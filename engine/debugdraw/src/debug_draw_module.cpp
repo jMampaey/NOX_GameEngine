@@ -657,33 +657,41 @@ void DebugDrawModule::RenderPhysics() {
             case MotionType::Kinematic: visible = m_settings.physicsKinematic; break;
         }
         if (!visible) continue;
-
-        m_lineScratch.clear();
-        switch (body.shape) {
-            case ShapeType::Sphere:
-                // halfExtents = (r, r, r). Rotation is applied so rolling is visible.
-                AppendSphere(m_lineScratch, RotationOnly(body.position, body.eulerDegrees), body.halfExtents.x);
-                break;
-            case ShapeType::Capsule: {
-                // halfExtents = (r, halfHeightOfCylinder + r, r)
-                const float r = body.halfExtents.x;
-                AppendCapsule(m_lineScratch, RotationOnly(body.position, body.eulerDegrees), r,
-                              body.halfExtents.y - r);
-                break;
-            }
-            case ShapeType::Box:
-            default:
-                // Unit cube (±1 per axis) scaled by half-extents
-                AppendBox(m_lineScratch, Math::TRS(body.position, body.eulerDegrees, body.halfExtents));
-                break;
-        }
-
-        // Colliders always show through geometry. Trigger volumes are yellow
-        // whatever their shape: they push nothing, so they shouldn't read as solid.
-        const vec3 color = body.sensor ? kTriggerColor : GetPhysicsColor(body.shape, body.motionType);
-        m_renderer->DrawDebugLines(m_lineScratch.data(), static_cast<uint32_t>(m_lineScratch.size()), color,
-                                   false);
+        DrawBody(body);
     }
+}
+
+void DebugDrawModule::DrawBodies(const DebugBodyInfo* bodies, const uint32_t count) {
+    if (!m_renderer || !bodies) return;
+    for (uint32_t i = 0; i < count; ++i) DrawBody(bodies[i]);
+}
+
+void DebugDrawModule::DrawBody(const DebugBodyInfo& body) {
+    m_lineScratch.clear();
+    switch (body.shape) {
+        case ShapeType::Sphere:
+            // halfExtents = (r, r, r). Rotation is applied so rolling is visible.
+            AppendSphere(m_lineScratch, RotationOnly(body.position, body.eulerDegrees), body.halfExtents.x);
+            break;
+        case ShapeType::Capsule: {
+            // halfExtents = (r, halfHeightOfCylinder + r, r)
+            const float r = body.halfExtents.x;
+            AppendCapsule(m_lineScratch, RotationOnly(body.position, body.eulerDegrees), r,
+                          body.halfExtents.y - r);
+            break;
+        }
+        case ShapeType::Box:
+        default:
+            // Unit cube (±1 per axis) scaled by half-extents
+            AppendBox(m_lineScratch, Math::TRS(body.position, body.eulerDegrees, body.halfExtents));
+            break;
+    }
+
+    // Colliders always show through geometry. Trigger volumes are yellow
+    // whatever their shape: they push nothing, so they shouldn't read as solid.
+    const vec3 color = body.sensor ? kTriggerColor : GetPhysicsColor(body.shape, body.motionType);
+    m_renderer->DrawDebugLines(m_lineScratch.data(), static_cast<uint32_t>(m_lineScratch.size()), color,
+                               false);
 }
 
 // ── Colours ────────────────────────────────────────────────────────────────

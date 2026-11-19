@@ -70,6 +70,19 @@ Pick these up between larger items, or fold them into the item noted.
 
 **Rules:** bugs found while building the demo are fixed in the engine before release, not worked around in the scene. Anything that would need a backlog feature is noted, not built.
 
+### Step 0 — Colliders visible in Edit mode (found while building the arena)
+
+Collider sizes come from the component, not the transform scale, so they need to be seen while placing them. In Edit mode there are no Jolt bodies, so the collider overlay (`GetDebugBodies`) shows nothing.
+
+**Decisions (agreed):**
+- **Selected entities' colliders: always**, like the selected lights' shapes (also with debug drawing off, and in Play).
+- **Every other collider: only while the physics overlay is on** (Debug > Show Debug Drawing + Physics), with its Dynamic / Static / Kinematic filters. In Play the overlay itself draws the real Jolt bodies then, so nothing is drawn twice.
+- **The shapes come from the components** and follow `PhysicsSync::Begin`'s rules, so Edit mode shows what Play creates: root entities only (a parented collider gets no body and isn't drawn), a character controller wins over a rigidbody, either wins over a trigger; position and rotation from the transform, scale ignored. Characters are the overlay's kinematic capsule above the feet.
+- **Drawn by the debug draw module:** `IDebugDraw::DrawBodies(bodies, count)` (non-pure, no-op default) draws `DebugBodyInfo`s right away with the overlay's shapes and colours (triggers yellow), ignoring the settings. `RenderPhysics` uses the same per-body code.
+- `Colliders::BodyFor` / `Collect` (`editor/src/scene/collider_shapes.*`) are CPU code with no Jolt; the Scene view calls them after the light gizmos.
+
+**Tests:** `test_collider_shapes.cpp` — box, sphere, capsule, trigger and character give the body the real `engine.physics.dll` reports after `PhysicsSync::Begin` (rotation included); scale is ignored; parented: nothing (and no body in Play); precedence; selected always, others only when asked and filtered by motion type, selection first. `test_debug_draw_bodies.cpp` — one line list per body in the overlay's colour, sensors yellow, drawn with debug drawing off and not queued.
+
 **Done when:** someone else can download the package, run it, walk around and hit things at a stable frame rate without a crash.
 
 ---

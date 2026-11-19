@@ -48,6 +48,7 @@ target_sources(engine.tests PRIVATE
         "${CMAKE_SOURCE_DIR}/editor/src/scene/gizmo_shapes.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/scene/light_gizmos.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/scene/camera_gizmos.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/scene/collider_shapes.cpp" # Demo scene step 0: colliders in Edit mode
         "${CMAKE_SOURCE_DIR}/editor/src/scene/selection.cpp"   # Multi-select
         "${CMAKE_SOURCE_DIR}/editor/src/scene/group_transform.cpp" # Multi-select: the group gizmo's maths
 

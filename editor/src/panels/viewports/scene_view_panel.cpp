@@ -458,6 +458,7 @@ void SceneViewPanel::DrawSceneOverlays() const {
     // selected mesh or a light's range lines
     DrawGizmoShapes();
     DrawShadowCascades();
+    DrawColliders();
     DrawBillboards();
 }
 
@@ -512,6 +513,30 @@ void SceneViewPanel::DrawShadowCascades() const {
         m_renderer->DrawDebugLines(m_cascadeLines[c].data(), static_cast<uint32_t>(m_cascadeLines[c].size()),
                                    nox::editor::Gizmos::kShadowCascadeColors[c], false);
     }
+}
+
+void SceneViewPanel::DrawColliders() const {
+    if (!m_debugDraw) return;
+    namespace Colliders = nox::editor::Colliders;
+
+    // The Debug menu's physics overlay: on means every collider is shown
+    const DebugDrawSettings* settings = m_debugDraw->GetSettings();
+    const bool overlay = settings && settings->enabled && settings->physics;
+
+    // Playing with the overlay on: it draws every real body already
+    const bool playing = m_play && !m_play->IsEditing();
+    if (playing && overlay) return;
+
+    Colliders::OtherFilter others;
+    if (settings) {
+        others.dynamic   = settings->physicsDynamic;
+        others.statics   = settings->physicsStatic;
+        others.kinematic = settings->physicsKinematic;
+    }
+    Colliders::Collect(m_scene, SelectedEntities(), overlay ? &others : nullptr, m_colliderBodies,
+                       m_colliderEntities);
+    if (!m_colliderBodies.empty())
+        m_debugDraw->DrawBodies(m_colliderBodies.data(), static_cast<uint32_t>(m_colliderBodies.size()));
 }
 
 void SceneViewPanel::DrawBillboards() const {

@@ -63,6 +63,7 @@ public:
     void Render(float deltaTime) override;
     void Clear() override;
     const DebugLabel* GetLabels(uint32_t* outCount) const override;
+    void DrawBodies(const DebugBodyInfo* bodies, uint32_t count) override;
 
     DebugDrawSettings* GetSettings() override { return &m_settings; }
     [[nodiscard]] vec3 GetPhysicsColor(ShapeType shape, MotionType motion) const override;
@@ -91,6 +92,7 @@ private:
     void EndShape(uint32_t first, const vec3& color, const DebugDrawOptions& options);
 
     void RenderPhysics();
+    void DrawBody(const DebugBodyInfo& body); // one collider, as the overlay draws it
     void RenderShapes();
     void RenderLabels();
     void AgeAndCompact(float deltaTime);

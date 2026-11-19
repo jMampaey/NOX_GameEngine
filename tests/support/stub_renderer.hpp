@@ -39,6 +39,13 @@ struct RecordingRenderer : IRenderer {
         bool        depthTest;
     };
 
+    // One DrawDebugLines call, with its points copied (pairs, one segment each)
+    struct LineCall {
+        std::vector<vec3> points;
+        vec3              color;
+        bool              depthTest;
+    };
+
     // One DrawBillboards call, with its items copied (the caller's array
     // only lives for the call, as with the real renderer)
     struct BillboardCall {
@@ -56,6 +63,7 @@ struct RecordingRenderer : IRenderer {
     TextureHandle nextTexture = 0;
     std::vector<DrawCall> draws;
     std::vector<TextCall> texts;          // DrawDebugText, in call order
+    std::vector<LineCall> lines;          // DrawDebugLines, in call order
     std::vector<BillboardCall> billboards; // DrawBillboards, in call order
     float                 debugTextScale = 1.0f; // the last SetDebugTextScale
 
@@ -138,7 +146,9 @@ struct RecordingRenderer : IRenderer {
         if (joints && jointCount <= MAX_SKIN_JOINTS) call.joints.assign(joints, joints + jointCount);
         draws.push_back(std::move(call));
     }
-    void DrawDebugLines(const vec3*, uint32_t, const vec3&, bool) override {}
+    void DrawDebugLines(const vec3* points, const uint32_t count, const vec3& color, const bool depthTest) override {
+        if (points && count > 0) lines.push_back({std::vector<vec3>(points, points + count), color, depthTest});
+    }
     void DrawDebugText(const vec3& anchor, const char* text, const vec3& color, const bool depthTest) override {
         if (text) texts.push_back({anchor, text, color, depthTest});
     }
