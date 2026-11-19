@@ -3,8 +3,25 @@
   "version": 1,
   "scope": "project",
   "settings": {
+    "settings.Project.Collision": {
+      "worldWorld": false,
+      "worldDynamic": true,
+      "worldCharacter": true,
+      "worldEnemy": true,
+      "worldTrigger": false,
+      "dynamicDynamic": true,
+      "dynamicCharacter": true,
+      "dynamicEnemy": true,
+      "dynamicTrigger": true,
+      "characterCharacter": true,
+      "characterEnemy": true,
+      "characterTrigger": true,
+      "enemyEnemy": true,
+      "enemyTrigger": true,
+      "triggerTrigger": false
+    },
     "settings.Project.General": {
-      "startupScene": "scenes/demos/model_test.noxscene"
+      "startupScene": "scenes/demos/character_test.noxscene"
     },
     "settings.Project.Input": {
       "bindings": "Move: Axis2D = Keys(W, S, A, D), PadAxis(LeftStick); Look: Axis2D = MouseDelta(); LookStick: Axis2D = PadAxis(RightStick); Jump: Button = Key(Space), Pad(A); Run: Button = Key(Shift), Pad(LeftStickPress); Attack: Button = Mouse(Left), Pad(X)"
@@ -12,6 +29,15 @@
     "settings.Project.Physics": {
       "gravity": [0.0, -9.8, 0.0],
       "stepRate": 60
+    },
+    "settings.Project.Rendering": {
+      "depthPrepass": true,
+      "shadows": true,
+      "shadowCascades": 3,
+      "shadowResolution": 2048,
+      "shadowDistance": 60.0,
+      "shadowSplitLambda": 0.7,
+      "shadowFilter": "PCF3x3"
     },
     "settings.Project.Window": {
       "title": "Nox Game",

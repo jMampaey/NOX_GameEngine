@@ -383,7 +383,8 @@ Workers report through queued events, published on the main thread:
 | 21 | `EVENT_ASSET_FILE_OP` | An editor file operation finished (success or failure) |
 
 Event IDs 1–15 are reserved for the engine (1 is `EVENT_ANIMATION_NOTIFY`,
-[Skeletal animation](#skeletal-animation)), 16–31 for assets, and 32 and up for the game.
+[Skeletal animation](#skeletal-animation); 2–5 are the collision and trigger events,
+[Contacts and collision events](#contacts-and-collision-events)), 16–31 for assets, and 32 and up for the game.
 Fixed-size `EventQueue`s refuse a full queue or an oversized payload instead of dropping
 data silently; the asset watcher uses an unbounded queue, because its events per poll
 grow with the number of assets.
@@ -588,9 +589,11 @@ at the next flush.
 
 ### Physics in the scene
 
-Only **root** entities get a physics body or character. Bodies live in world space
-while the scene stores local transforms; a rigidbody on a parented entity is skipped
-with a warning. Collider sizes come from the component, not the entity's scale.
+Only **root** entities get a physics body, trigger or character. Bodies live in world
+space while the scene stores local transforms; a rigidbody, trigger or controller on a
+parented entity is skipped with a warning. Collider sizes come from the component, not
+the entity's scale. Something that must follow a parent (a sword's hitbox) is a query
+instead of a body: see [Melee attacks](#melee-attacks-gameattack).
 
 ---
 
@@ -1016,7 +1019,8 @@ through events; add a look-alike to *Debug > Test Toasts*; use theme colours,
 `PlaySession` is what "playing" means, without any editor state. The editor's
 `PlayController` and `nox_game.exe` both use it.
 
-- `Begin`: applies the project's gravity and creates the bodies and characters.
+- `Begin`: applies the project's gravity and collision matrix and creates the bodies,
+  triggers and characters. Both settings are applied again when they change while playing.
 - `Tick(dt, game)`: as many **fixed physics steps** as the frame time needs
   (`1 / stepRate` s each, from project settings; at most 8 per frame, and the backlog
   is dropped after a hitch), then `game->Update(dt)` **once** with the real frame time,
@@ -1035,12 +1039,66 @@ bodies only exist between `Begin` and `End`, and the scene never stores a physic
 - **Rigid bodies:** box, sphere or capsule; static, dynamic or kinematic. Each step,
   dynamic bodies write their position back into their entities. Static and kinematic
   entities are left alone.
-- **Collision layers:** a fixed set (`World`, `Dynamic`, `Character`, `Enemy`, `Trigger`)
-  with a fixed matrix in the physics module. `Auto` (the default) picks `World` for
-  static bodies and `Dynamic` for the rest, so older scenes are unchanged.
-- **Queries:** `RayCast` and `SphereCast`, closest hit only, filtered by a `LayerMask`.
-  A sphere cast that starts inside a wall hits at distance 0 instead of missing.
+- **Collision layers:** a fixed set (`World`, `Dynamic`, `Character`, `Enemy`, `Trigger`).
+  `Auto` (the default) picks `World` for static bodies and `Dynamic` for the rest, so
+  older scenes are unchanged.
+- **Collision matrix:** which layers collide is the project setting
+  `settings.Project.Collision` — one bool per pair, so it is symmetric by construction
+  and reads as words in the project file — edited as a half grid in Project Settings →
+  Physics (`CollisionMatrixEditor`). `PlaySession` hands it to
+  `IPhysics::SetCollisionMatrix`; Jolt's filters read the module's live copy, and dynamic
+  bodies are woken on a change so nothing is left floating. Defaults: everything
+  collides except World–World, World–Trigger and Trigger–Trigger. Queries don't use it.
+- **Queries:** `RayCast` and `SphereCast` (closest hit) and `SweepShape` (every body
+  and character a box, sphere or capsule touches between two poses), filtered by a
+  `LayerMask`. Anything a query starts inside is hit at distance or fraction 0.
+  `SweepShape` casts translation exactly; rotation is sampled every 15° (at most 8
+  pieces), because Jolt only casts at a fixed rotation. Hits carry the body's or
+  character's **user data** (`BodyDesc::user_data`, `CharacterDesc::userData`), which
+  `PhysicsSync` sets to the EntityID — that is how game code gets from a hit to an entity.
+- **Impulses:** `AddImpulse` changes a dynamic body's velocity by impulse / mass;
+  static and kinematic bodies ignore it.
 - Dynamic bodies use linear-cast motion quality, so fast objects don't tunnel.
+- New `IPhysics` methods since the first version are non-pure virtuals with no-op
+  defaults, so the test fakes of `IPhysics` keep compiling.
+
+#### Contacts and collision events
+
+Jolt reports contacts from its worker threads during the step. The physics module's
+`ContactQueue` listener only counts sub-shape contacts per body pair under a mutex and
+queues a **Begin** when a pair goes from 0 to 1 and an **End** when it goes back to 0;
+the main thread takes them with `IPhysics::DrainContacts` after the step. One writer per
+resource: nothing else happens on the worker threads.
+
+- **Sleep:** Jolt removes a pair's contacts when its bodies fall asleep and adds them
+  again on waking. The queue parks such a pair instead — no End, and no second Begin on
+  waking — and only ends it if its bodies stay awake for two steps without Jolt adding
+  it back (moved apart while asleep). So a crate resting on the floor, or inside a
+  trigger, stays touching.
+- Destroying a body forgets its pairs without an End.
+- A character's capsule is kinematic, so it only touches dynamic bodies this way;
+  standing on the floor is no contact.
+
+`PhysicsSync` drains after writing positions back (a subscriber sees this step's
+positions) and publishes `EVENT_COLLISION_BEGIN` / `EVENT_COLLISION_END` with a
+`CollisionEvent` of two entities, plus point and normal on Begin
+(`physics_events.hpp`, IDs 2 and 3), on the bus `PlaySession::SetEventBus` gave it.
+Contacts with something that isn't one of the session's entities are dropped; `Begin`
+and `End` throw leftovers away, so a session never sees another one's contacts, and
+ending a session publishes nothing.
+
+#### Triggers (`nox.Trigger`)
+
+A volume that reports what enters and leaves it and pushes nothing: a box, sphere or
+capsule with three report flags (Dynamic, Characters, Enemies). `PhysicsSync` makes it a
+static Jolt **sensor** on the Trigger layer (`BodyDesc::is_sensor`) that also sees
+kinematic bodies, so characters count. Contacts with a sensor (`ContactEvent::sensorA` /
+`sensorB`) become `EVENT_TRIGGER_ENTER` / `EVENT_TRIGGER_EXIT` (`TriggerEvent {trigger,
+other}`, IDs 4 and 5) when the trigger reports the other side's layer, read from the
+component at that moment; they are never collision events. The collision matrix's
+Trigger row decides what can reach a trigger at all. An entity that is also a rigidbody
+or character keeps those and loses the trigger, with a warning. The collider overlay
+draws sensors yellow.
 
 ### Character controller (`nox.CharacterController`)
 
@@ -1180,6 +1238,27 @@ which the import keeps by key). A playable knight with a sword and a follow came
 a row showing the bind pose, Idle, Run, a looping Attack, Attack at quarter speed and a
 sword socket on a running knight, under a shadow-casting sun. Checked in the editor and
 a packaged `nox_game.exe`.
+
+### Melee attacks (`game.Attack`)
+
+A game component (not engine): the hack & slash proof. It sits on the entity with the
+nox.Animator that plays the attack clip.
+
+| Decision | Choice |
+|---|---|
+| Hitbox | A **swept shape query**, not a sensor body. The blade is a child under a nox.JointAttachment, and only root entities get bodies; a query needs nothing created, moved or torn down. |
+| Fast swings | Every frame the hitbox is swept from last frame's pose to this one (`IPhysics::SweepShape`), so a swing can't skip a target between two samples. The first sweep after the window opens is an overlap. |
+| When | Once per frame in `GameModule::Update`, not per fixed step: the blade's pose comes from the animation, which changes once per frame. Known limit: the centre moves in a straight line between two frames. |
+| Hit window | The clip's `HitStart` / `HitEnd` notifies (model Import Settings, Clips). After `HitEnd` one closing sweep runs; a window whose `HitEnd` never comes closes after 2 s. |
+| Who is hit | Entities from `ShapeHit::userData`, on the layers the component allows (props and enemies by default); never the attacker or its parents; each one at most once per swing. |
+| What a hit does | `damage` from `game.Health` (not below 0, not when invulnerable); a dynamic body gets an impulse away from the attacker, flattened, plus `knockbackUp`. Characters take damage but aren't pushed. |
+| Seeing it | The open window is drawn as a red box with debug draw. |
+
+The rules live in `AttackLogic` (`game/src/attack_logic.*`: no input, no game module),
+which `engine.tests` compiles directly (`tests/systems/test_attack.cpp`); `GameModule`
+feeds it. `character_test.noxscene` has the setup: the player's `body` with an Attack
+whose hitbox is the `blade`, a kinematic **Training Dummy** on the Enemy layer with
+`game.Health`, and an **Attack Crate**. Checked in the editor and `nox_game.exe`.
 
 ### Input
 

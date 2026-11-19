@@ -25,24 +25,24 @@ Rules for everything on this list:
 The goal of v0.1.0 is one claim, backed by a playable demo and an article:
 **a DLL-based engine with a real editor, built for a hack & slash.** The editor side
 already supports it; what's missing is what the demo and the article's screenshots show:
-one attack that hits. glTF import, the depth prepass, shadows, skeletal animation and
-the HDR sky are done ([Models (glTF)](engine_design.md#models-gltf),
+one attack that hits. glTF import, the depth prepass, shadows, skeletal animation,
+the HDR sky, and physics triggers with a first attack are done ([Models (glTF)](engine_design.md#models-gltf),
 [Depth prepass](engine_design.md#depth-prepass), [Shadows](engine_design.md#shadows),
 [Skeletal animation](engine_design.md#skeletal-animation),
-[Environment maps and sky](engine_design.md#environment-maps-and-sky)).
+[Environment maps and sky](engine_design.md#environment-maps-and-sky),
+[Physics](engine_design.md#physics), [Melee attacks](engine_design.md#melee-attacks-gameattack)).
 
 | | What | Needs first |
 |---|---|---|
-| 1 | [Physics triggers and a first attack](#physics-triggers-and-a-first-attack) | Skeletal animation (done: notifies, sockets) |
-| 2 | [Stats overlay in nox_game.exe](#stats-overlay-in-nox_gameexe) | — |
-| 3 | [Demo scene](#demo-scene) | 1–2 |
-| 4 | [Release v0.1.0](#release-v010) | Demo scene |
+| 1 | [Stats overlay in nox_game.exe](#stats-overlay-in-nox_gameexe) | — |
+| 2 | [Demo scene](#demo-scene) | 1 |
+| 3 | [Release v0.1.0](#release-v010) | Demo scene |
 
 **Why this order:**
-- **Triggers + attack** prove "built for hack & slash"; the **stats overlay** gives the article real numbers.
+- The attack (done) proves "built for hack & slash"; the **stats overlay** gives the article real numbers.
 - **Demo scene** last among features: building it surfaces the bugs that actually matter, and those are fixed before the release.
 
-**Cut line if v0.1.0 needs to ship sooner:** drop 2 (stats overlay). The attack and the demo are never cut.
+**Cut line if v0.1.0 needs to ship sooner:** drop 1 (stats overlay). The demo is never cut.
 
 ---
 
@@ -62,46 +62,6 @@ Pick these up between larger items, or fold them into the item noted.
 
 ---
 
-## Physics triggers and a first attack
-
-**Goal:** one sword swing that knocks a prop away and damages a dummy — the smallest proof that Nox is built for hack & slash. Moved forward from the backlog for v0.1.0.
-
-**Done when:** pressing attack plays the clip, the hitbox is active only during the hit window, a dummy loses health once per swing, a crate gets knocked away, and all of it works in `nox_game.exe`.
-
-### Decisions (agreed)
-
-**D1 — The hitbox is a swept shape query, not a body.** The hitbox lives on an entity under the weapon socket, i.e. a *child*, and `PhysicsSync` only simulates root entities (Decision 9). So instead of a sensor body, `IPhysics::SweepShape(shape, fromPose, toPose, mask, hits, max)` returns every body and character the shape touches between two poses. The attack system keeps the hitbox's world pose from its last sweep and sweeps from there to the current pose every fixed step, so a fast swing can't pass through a target between two steps.
-- Translation is swept exactly (Jolt `CastShape`, all-hits collector). Rotation can't be cast, so the path is split into pieces of at most 15° (slerp), each overlapped at its start and cast along its translation; a last overlap checks the end pose. At most 8 pieces; a bigger turn in one sweep uses bigger pieces and prints a warning.
-- Bodies the shape is already inside are hits at fraction 0. Each body or character is reported once, at its first touch; hits are sorted by fraction. Characters are found through their inner body and come back as a `CharacterID`.
-- The first step after `HitStart` has no previous pose: it sweeps from the current pose to itself (an overlap).
-- *Known limit:* the centre moves in a straight line between two samples. An arc is only as fine as the pose sampling (once per frame, from the animation).
-- *Rejected:* kinematic sensor bodies on the socket children — breaks Decision 9 and needs world-to-local writeback every step.
-
-**D2 — Triggers are Jolt sensor bodies on root entities.** A `nox.Trigger` component (shape, sizes, layer mask of what it reports). `PhysicsSync` creates it as a static sensor (`mIsSensor`) on the Trigger layer. For level volumes: damage zones, doors, checkpoints.
-
-**D3 — Contact events go through one queue, drained on the main thread.** Jolt's `ContactListener` runs on job threads; it only pushes `{bodyA, bodyB, kind, point, normal}` into a mutex-guarded vector. After `Step`, `PhysicsSync` drains it, maps bodies to entities and publishes `EVENT_TRIGGER_ENTER` / `EVENT_TRIGGER_EXIT` and `EVENT_COLLISION_BEGIN` / `EVENT_COLLISION_END` (payload `{entityA, entityB, point, normal}`). One writer per resource. Exits come from `OnContactRemoved` (body IDs only, which is enough).
-
-**D4 — The layer matrix is a project setting.** `settings.Project.Collision` (`ProjectCollisionSettings`): one bool per pair of layers, so it is symmetric by construction and reads as words in the project file; the defaults are `CollisionMatrix::Default()`, the table the engine always had. `ProjectSettings::CollisionMatrixFrom` turns it into a `CollisionMatrix`; `PlaySession` hands it to `IPhysics::SetCollisionMatrix` on `Begin` and when it changes while playing (editor and `nox_game.exe` alike). The physics filters read the module's live matrix; dynamic bodies are woken on a change so nothing is left floating. Queries keep filtering by their own mask. Project Settings → Physics shows it as a half grid (`CollisionMatrixEditor`).
-
-**D5 — The hit window comes from notifies.** The attack clip gets `HitStart` and `HitEnd` notifies. A game-side `Attack` component holds the hitbox entity (`EntityUUID`), damage, impulse and mask, plus transient `active`, the last swept pose and `hitThisSwing`. `HitStart` clears the list and activates; `HitEnd` deactivates. Each target is hit at most once per swing.
-
-**D6 — Damage is the game's, knockback the engine's.** Damage subtracts from `game.Health` and respects `invulnerable`. Knockback uses `IPhysics::AddImpulse(BodyID, vec3)` on the target's body (the game reaches `PhysicsSync::BodyOf` through the game context): attacker to target, flattened, plus a small upward kick.
-
-**D7 — Editor feedback.** The collider overlay draws trigger volumes in their own colour; while playing, an active hitbox is drawn red with debug draw, so the hit window can be checked by eye.
-
-### Steps
-
-Each leaves a working editor and green CI.
-
-1. *(Done.)* **`SweepShape` + `AddImpulse`** in `IPhysics` and `PhysicsModule`. Both are non-pure virtuals with no-op defaults, so the test fakes of `IPhysics` keep compiling. Tests (`tests/modules/test_physics_sweep.cpp`): a thin wall hit by a fast sweep and missed by overlaps at both ends; two targets in order; a turning blade hits a target on its arc and misses it held still; starting inside a body gives fraction 0; one report per body; mask filtering; characters come back as characters; `maxHits` and the null buffer; invalid arguments and before `Init`; impulse / mass on a dynamic body, nothing on a static one.
-2. *(Done.)* **Layer matrix setting** and the Project Settings grid. Tests (`test_physics_layers.cpp`, `test_collision_settings.cpp`): the default matches the old table; `Set` keeps it symmetric; a non-symmetric matrix is repaired; a cleared World / Dynamic pair drops a box through the floor, also one already asleep on it; a cleared Dynamic / Dynamic pair lets boxes pass through each other; a cleared World / Character pair drops a character; the settings' defaults equal the default matrix; every pair has one bool in either order; project-file round trip and a file without the section; `PlaySession` sends the matrix on `Begin` and on a change, not when unchanged or stopped.
-3. *(Done.)* **Contact queue + collision events** for solid bodies. `IPhysics::DrainContacts` (non-pure, like steps 1–2) hands out `ContactEvent`s: a `ContactQueue` listener counts sub-shape contacts per body pair under a mutex and queues a Begin at 0→1 and an End at 1→0; `DestroyBody` / `DestroyCharacter` forget a body's pairs without an End. Jolt removes a pair's contacts when its bodies fall asleep and adds them back on waking; the queue parks such a pair instead (no End, no second Begin), and ends it only if its bodies are awake for two steps without Jolt re-adding it (moved apart while asleep). `PhysicsSync` drains after the write-back and publishes `EVENT_COLLISION_BEGIN` / `EVENT_COLLISION_END` (IDs 2 and 3, `physics_events.hpp`; 4–5 reserved for triggers) with a `CollisionEvent` of two entities, when `PlaySession::SetEventBus` gave it a bus; `Begin` and `End` throw leftovers away. Characters only touch dynamic bodies this way. Tests (`test_physics_contacts.cpp`, `test_collision_events.cpp`): one Begin for a landing box however long it lies; End when lifted, a new Begin when it lands again; mid-air pairs; nothing for a cleared layer pair; character contacts come back as characters; destroying a body leaves no End and nothing queued; counting and partial drains; entities in the payload, positions already written when it fires, End on moving away, nothing published on `End()` and a clean next session, contacts dropped without a bus.
-4. *(Done.)* **`nox.Trigger`**: `TriggerDesc` in `types.hpp` (shape, sizes, `reportDynamic` / `reportCharacters` / `reportEnemies`), its component header in `engine/scene/src/components/trigger.hpp` (order 42, icon `scan`). `BodyDesc::is_sensor` makes a static Jolt sensor on the Trigger layer that also sees kinematic bodies (characters); `ContactEvent::sensorA` / `sensorB` say which side is one; `DebugBodyInfo::sensor` draws it yellow. `PhysicsSync` creates one per root entity with the component (skipped with a warning next to a rigidbody or character controller) and publishes `EVENT_TRIGGER_ENTER` / `EVENT_TRIGGER_EXIT` (`TriggerEvent {trigger, other}`) when the trigger reports the other side's layer, read from the component at that moment; contacts with a sensor are never collision events. The sleep parking from step 3 means a body resting inside stays inside. Tests (`test_physics_sensors.cpp`, `test_trigger_events.cpp`): a box falls through untouched with one enter and one exit; a box asleep inside stays inside until moved out; a character walks through, unblocked; the matrix hides a layer; sensors are flagged in the debug bodies; entity events, report flags for boxes and characters, no collision events from triggers, skipped on a rigidbody or a child.
-5. **Game: `Attack`, hit window, damage, impulse.** `game.Attack` (`game/src/components/attack.hpp`) on the entity with the nox.Animator: hitbox entity (`EntityUUID`, usually the blade under a nox.JointAttachment), box size, damage, knockback, layer flags; Transient window state. `AttackLogic` (`game/src/attack_logic.*`, no input or game module): `HitStart` / `HitEnd` notifies open and close the window (one closing sweep after `HitEnd`, and a 2 s safety limit); every frame in between, `GameModule::UpdateAttacks` sweeps the hitbox from last frame's pose to this one — per frame, not per fixed step, because the pose only changes once per frame (animation); entities are found from `ShapeHit::userData`, which `PhysicsSync` now fills with the EntityID (`BodyDesc::user_data`, `CharacterDesc::userData`); the attacker and its parents are skipped, each entity is hit once per swing; a hit takes `damage` from `game.Health` (not below 0, not when invulnerable) and pushes a dynamic body away, flattened, plus `knockbackUp`. The open window is drawn as a red box with debug draw. `blocky_knight.gltf.meta`'s Attack clip gets `HitStart` (0.30 s) and `HitEnd` (0.60 s) around its `Hit`. `attack_logic.cpp` is compiled into engine.tests too. Tests (`tests/systems/test_attack.cpp`): window opening, closing and the safety limit; once per swing and again next swing; a 6 m one-frame swing through a 4 cm plank; never the attacker's parent; layer flags; damage, clamping, invulnerable; knockback direction and a static body that stays; the whole loop through two props.
-6. **Wire it up:** an attack input action plays the clip; a test scene with a dummy (`Health`) and a dynamic crate; check it with `nox game`.
-
----
-
 ## Stats overlay in nox_game.exe
 
 **Goal:** FPS, frame time (CPU / GPU), draw calls and entity count on screen in `nox_game.exe`, toggled with a key or `--stats`. Moved forward from the backlog for v0.1.0; the in-game debug console stays in the backlog.
@@ -116,7 +76,7 @@ Each leaves a working editor and green CI.
 
 **Goal:** a small playable arena that shows everything in v0.1.0, packaged as `nox_game.exe`. It is the subject of the article and the first test of the engine as a whole.
 
-**Contents:** the skinned, animated character with the third-person camera; an arena with PBR materials, the HDR sky and shadows; a few physics props and a training dummy; the attack from [Physics triggers and a first attack](#physics-triggers-and-a-first-attack). Only assets whose licence allows redistribution (listed in the third-party notices); the Khronos samples Lantern and AntiqueCamera are CC0 and fit as set dressing.
+**Contents:** the skinned, animated character with the third-person camera; an arena with PBR materials, the HDR sky and shadows; a few physics props and a training dummy; the attack ([Melee attacks](engine_design.md#melee-attacks-gameattack); `character_test.noxscene` has a working dummy and crate to copy). Only assets whose licence allows redistribution (listed in the third-party notices); the Khronos samples Lantern and AntiqueCamera are CC0 and fit as set dressing.
 
 **Rules:** bugs found while building the demo are fixed in the engine before release, not worked around in the scene. Anything that would need a backlog feature is noted, not built.
 

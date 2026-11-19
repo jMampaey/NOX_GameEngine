@@ -3760,6 +3760,16 @@
           "attack": "2c7b991e-01d8-47bb-b8bf-a8df06ee0d3f",
           "runThreshold": 0.5,
           "attackMoveScale": 0.3
+        },
+        "game.Attack": {
+          "hitbox": "e6b30330-b925-41b0-91d7-fe886893f917",
+          "hitboxHalfExtents": [0.06, 0.06, 0.45],
+          "damage": 25.0,
+          "knockback": 4.0,
+          "knockbackUp": 1.5,
+          "hitDynamic": true,
+          "hitEnemies": true,
+          "hitCharacters": false
         }
       }
     },
@@ -3867,6 +3877,72 @@
           "groundColor": "FF333840",
           "ambientIntensity": 0.3,
           "exposure": 0.0
+        }
+      }
+    },
+    {
+      "name": "Training Dummy",
+      "uuid": "5d0c6f3e-8b1a-4f27-9c4e-2a7d1e9b6c31",
+      "parent": -1,
+      "order": 161,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.9, 4.4],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.6, 1.8, 0.6]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Kinematic",
+          "halfExtents": [0.3, 0.9, 0.3],
+          "mass": 1.0,
+          "layer": "Enemy"
+        },
+        "game.Health": {
+          "current": 100.0,
+          "max": 100.0,
+          "invulnerable": false
+        },
+        "game.LabLabel": {
+          "text": "DUMMY: attack it (LMB / X)",
+          "color": [1.0, 0.5, 0.4, 1.0],
+          "offset": [0.0, 1.4, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Attack Crate",
+      "uuid": "c3a9e2d4-6f18-4b5c-8e07-91d4b2f6a85e",
+      "parent": -1,
+      "order": 162,
+      "components": {
+        "nox.Transform": {
+          "position": [1.3, 0.4, 4.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.8, 0.8, 0.8]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Dynamic",
+          "halfExtents": [0.4, 0.4, 0.4],
+          "mass": 1.0,
+          "layer": "Auto"
         }
       }
     }
