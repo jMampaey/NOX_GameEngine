@@ -41,14 +41,14 @@ public:
 
     /// What the text shows, as numbers.
     struct Summary {
-        float    fps            = 0.f;
+        float    fps            = 0.f; ///< Frames per second over the window.
         float    cpuMs          = 0.f; ///< Average frame time.
-        float    cpuWorstMs     = 0.f;
-        float    gpuMs          = 0.f;
-        float    gpuWorstMs     = 0.f;
-        float    physicsMs      = 0.f;
-        float    physicsWorstMs = 0.f;
-        float    stepsPerFrame  = 0.f;
+        float    cpuWorstMs     = 0.f; ///< Slowest frame in the window.
+        float    gpuMs          = 0.f; ///< Average GPU time; 0 when not measured.
+        float    gpuWorstMs     = 0.f; ///< Slowest GPU frame in the window.
+        float    physicsMs      = 0.f; ///< Average physics time per frame.
+        float    physicsWorstMs = 0.f; ///< Slowest physics frame in the window.
+        float    stepsPerFrame  = 0.f; ///< Average fixed steps per frame.
         uint32_t frames         = 0;   ///< Frames in the window.
         FrameStats newest;             ///< Counts are read from here.
     };

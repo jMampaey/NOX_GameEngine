@@ -124,16 +124,15 @@ public:
     /// @return `1 / stepRate` seconds, or #kDefaultStepTime when the step rate is 0.
     [[nodiscard]] float    FixedStep() const;
 
-    /// @name Physics time (the stats overlay)
-    /// @{
-    /// CPU time the last Tick() or StepOnce() spent in physics steps
-    /// (PhysicsSync::Step: characters, the world step, the write-back and the
-    /// collision events with their subscribers), in milliseconds. 0 when no
-    /// step ran.
+    /// CPU time the last Tick() or StepOnce() spent in physics steps, for the
+    /// stats overlay.
+    /// @return Milliseconds in PhysicsSync::Step (characters, the world step,
+    ///         the write-back and the collision events with their subscribers);
+    ///         0 when no step ran.
     [[nodiscard]] float    LastPhysicsMs() const { return m_physicsMs; }
-    /// Physics steps the last Tick() or StepOnce() ran: 0 to kMaxStepsPerFrame.
+    /// Physics steps the last Tick() or StepOnce() ran, for the stats overlay.
+    /// @return 0 to kMaxStepsPerFrame.
     [[nodiscard]] uint32_t LastPhysicsSteps() const { return m_physicsSteps; }
-    /// @}
 
 private:
     void UpdateAfterGame(float deltaTime);

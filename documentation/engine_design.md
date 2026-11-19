@@ -1789,6 +1789,17 @@ world-space point, inside the view, in every host (Scene view, Game view, `nox_g
   debug lines (depth off; depth test without write), alpha-blended, point sampling.
 - **Budget:** `MAX_DEBUG_TEXT_GLYPHS` per frame, shared by all views; a label that
   doesn't fit is dropped whole.
+- **Screen text:** `DrawScreenText(x, y, text, color)` draws top-left aligned text in
+  pixels from the view's top-left, never depth tested. Same font, atlas, budget and
+  shader: an identity view-projection makes the anchor its own NDC position, and
+  `LayoutDebugText` takes `TextAlign::TopLeft`. `GetDebugTextLineHeight()` spaces lines.
+
+### Draw call count
+
+`IRenderer::GetDrawCallCount()` is every `Draw*Instanced` the renderer recorded in the
+last finished frame (shadows, prepass, shading, sky, tonemap, outline, debug lines and
+text, billboards); ImGui is not counted. `BeginFrame` moves the running count to the
+last-frame count.
 
 ### Billboards
 
@@ -1877,7 +1888,17 @@ camera means a black window and one warning. Exit code 0, or 1 with the reason l
 frames, for CI), `--debug-draw`,
 `--view-mode <lit|base-color|lighting-only|normals|roughness|metallic|ao|shadow-cascades>`,
 `--depth-prepass <on|off>` and `--shadows <on|off>` (override the project settings; the
-other shadow settings stay the project's).
+other shadow settings stay the project's), `--stats` (start with the stats overlay on).
+
+**Stats overlay:** F3 toggles it (read straight from the keyboard while the window has
+focus, no input action; never saved). Five lines, top left, drawn after the scene:
+FPS and CPU frame time, GPU time, physics time and steps per frame, draw calls and
+meshes drawn / submitted / culled, entities and bodies. `StatsOverlay`
+(engine.systems, no GPU, no clock: tested on pushed frame times) averages times over
+0.5 s with the slowest frame as "worst", changes the text 4 times a second, and shows
+counts from the newest frame. Physics time comes from `PlaySession::LastPhysicsMs()` /
+`LastPhysicsSteps()`, the fixed steps of the last frame. The editor keeps its
+Performance panel instead.
 
 ### Packaging
 
@@ -1972,7 +1993,7 @@ document and the roadmap stay in `documentation/`.
 
 | Job | When | What |
 |---|---|---|
-| `build-and-test` | Every push and PR | Test-name check, Debug build (including editor, cooker, runtime), asset cook, CTest, packaging, a check that the package has no editor files, and a 120-frame run of `nox_game.exe` from the package |
+| `build-and-test` | Every push and PR | Test-name check, Debug build (including editor, cooker, runtime), asset cook, CTest, packaging, a check that the package has no editor files, and a 120-frame run of `nox_game.exe --stats` from the package |
 | `nightly-soak` | 02:00 UTC | Soak and ASan |
 | `static-analysis` | 02:00 UTC, or manual | `/analyze`; fails on any warning |
 

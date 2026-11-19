@@ -30,19 +30,19 @@ the HDR sky, and physics triggers with a first attack are done ([Models (glTF)](
 [Depth prepass](engine_design.md#depth-prepass), [Shadows](engine_design.md#shadows),
 [Skeletal animation](engine_design.md#skeletal-animation),
 [Environment maps and sky](engine_design.md#environment-maps-and-sky),
-[Physics](engine_design.md#physics), [Melee attacks](engine_design.md#melee-attacks-gameattack)).
+[Physics](engine_design.md#physics), [Melee attacks](engine_design.md#melee-attacks-gameattack),
+[stats overlay](engine_design.md#nox_gameexe)).
 
 | | What | Needs first |
 |---|---|---|
-| 1 | [Stats overlay in nox_game.exe](#stats-overlay-in-nox_gameexe) | — |
-| 2 | [Demo scene](#demo-scene) | 1 |
-| 3 | [Release v0.1.0](#release-v010) | Demo scene |
+| 1 | [Demo scene](#demo-scene) | — |
+| 2 | [Release v0.1.0](#release-v010) | Demo scene |
 
 **Why this order:**
-- The attack (done) proves "built for hack & slash"; the **stats overlay** gives the article real numbers.
+- The attack and the stats overlay (both done) prove "built for hack & slash" and give the article real numbers.
 - **Demo scene** last among features: building it surfaces the bugs that actually matter, and those are fixed before the release.
 
-**Cut line if v0.1.0 needs to ship sooner:** drop 1 (stats overlay). The demo is never cut.
+**Cut line:** none left; the demo is never cut.
 
 ---
 
@@ -59,16 +59,6 @@ Pick these up between larger items, or fold them into the item noted.
 - [ ] HDR sky, content: a CC0 Poly Haven HDRI in `game/assets/environments/` (listed in the third-party notices) for the validation scene and the demo, in place of the generated test maps; an environment in the CI smoke-test scene, so `nox_game.exe --frames 120` covers IBL and the sky.
 - [ ] HDR sky, editor: grey out Sky / Ground Color while an environment map is set (needs an "enabled if" next to `VisibleIf`); a toast when an `.hdr` fails to cook (today: the Console and the Inspector's status line).
 - *Known limit, no action:* gizmo on a child of a rotated, non-uniformly scaled parent loses shear. `PhysicsModule::Shutdown` global state (revisit only for a "restart simulation" feature).
-
----
-
-## Stats overlay in nox_game.exe
-
-**Goal:** FPS, frame time (CPU / GPU), draw calls and entity count on screen in `nox_game.exe`, toggled with a key or `--stats`. Moved forward from the backlog for v0.1.0; the in-game debug console stays in the backlog.
-
-**Design questions to settle:** screen-space text reusing the debug-text pipeline ([Debug text](engine_design.md#debug-text)); which numbers come from the Performance panel's timers; the toggle stored as a user setting.
-
-**Done when:** `nox_game.exe --stats` shows stable, readable numbers in the demo scene, good enough for the article's screenshots.
 
 ---
 

@@ -99,7 +99,7 @@ TEST_SUITE("StatsOverlay") {
         CHECK(overlay.Shown().cpuMs > shown);
     }
 
-    TEST_CASE("Counts are the newest frame's; physics is averaged") {
+    TEST_CASE("Counts are the newest frame's. Physics is averaged") {
         StatsOverlay overlay;
         FrameStats   f = Frame(10.f);
         f.physicsMs    = 2.f;
