@@ -142,6 +142,8 @@ void D3D12Renderer::BeginFrame() {
     m_stampListsUsed              = 0;
     m_currentPass                 = nox::render::kPassMarkEnd;
     m_culler.BeginFrame(); // last frame's culling counts become GetCullingStats
+    m_lastDrawCalls = m_drawCalls; // and its draw calls GetDrawCallCount
+    m_drawCalls     = 0;
 
     // Reset per-frame scratch — all temporary allocations from last frame
     // are reclaimed in one go, with no individual frees needed.

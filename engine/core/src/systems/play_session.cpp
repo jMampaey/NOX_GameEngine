@@ -1,6 +1,8 @@
 ﻿#include "play_session.hpp"
 #include "camera_rig.hpp"
 
+#include <chrono>
+
 void PlaySession::SetPhysicsSettings(const vec3& gravity, const uint32_t stepRate) {
     const bool changed = !m_hasGravity || gravity.x != m_gravity.x || gravity.y != m_gravity.y ||
                          gravity.z != m_gravity.z;
@@ -33,15 +35,24 @@ uint32_t PlaySession::Begin(IScene* scene, IPhysics* physics) {
     return bodies;
 }
 
+void PlaySession::TimedStep(const float deltaTime) {
+    const auto start = std::chrono::steady_clock::now();
+    m_physicsSync.Step(deltaTime);
+    m_physicsMs += std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count();
+    ++m_physicsSteps;
+}
+
 float PlaySession::FixedStep() const {
     return m_stepRate > 0 ? 1.f / static_cast<float>(m_stepRate) : kDefaultStepTime;
 }
 
 void PlaySession::Tick(const float deltaTime, IGameModule* game) {
+    m_physicsMs    = 0.f; // this frame's physics time (stats overlay)
+    m_physicsSteps = 0;
     if (!m_active) return;
 
     if (m_stepRate == 0) { // variable: one step of the frame's length
-        m_physicsSync.Step(deltaTime);
+        TimedStep(deltaTime);
         if (game) game->Update(deltaTime);
         UpdateAfterGame(deltaTime);
         return;
@@ -51,7 +62,7 @@ void PlaySession::Tick(const float deltaTime, IGameModule* game) {
     m_accumulator += deltaTime;
     uint32_t steps = 0;
     while (m_accumulator >= fixedStep * 0.999f && steps < kMaxStepsPerFrame) {
-        m_physicsSync.Step(fixedStep);
+        TimedStep(fixedStep);
         m_accumulator -= fixedStep;
         ++steps;
     }
@@ -63,9 +74,11 @@ void PlaySession::Tick(const float deltaTime, IGameModule* game) {
 }
 
 void PlaySession::StepOnce(IGameModule* game) {
+    m_physicsMs    = 0.f;
+    m_physicsSteps = 0;
     if (!m_active) return;
     const float fixedStep = FixedStep();
-    m_physicsSync.Step(fixedStep);
+    TimedStep(fixedStep);
     if (game) game->Update(fixedStep);
     UpdateAfterGame(fixedStep);
 }

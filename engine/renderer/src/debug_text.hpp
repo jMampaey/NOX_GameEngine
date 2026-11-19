@@ -82,11 +82,19 @@ namespace nox::debugtext {
     // characters. 0 for null or empty text.
     uint32_t CountDebugGlyphs(const char* text);
 
-    // Lays text out centred on the anchor (horizontally on the advance width,
-    // vertically on the ascent..descent box) and writes the quads to out.
-    // Returns how many were written. If they don't all fit in maxQuads,
-    // nothing is written and 0 is returned: a label is drawn whole or not at
-    // all. An invalid font, null or empty text also give 0.
-    uint32_t LayoutDebugText(const DebugFont& font, const char* text, DebugGlyphQuad* out, uint32_t maxQuads);
+    // Where the anchor is on the text
+    enum class TextAlign : uint8_t {
+        Center,  // centred on the anchor: world-space labels (DrawDebugText)
+        TopLeft, // the anchor is the top-left corner of the line: screen text (DrawScreenText)
+    };
+
+    // Lays text out around the anchor and writes the quads to out. Center:
+    // horizontally on the advance width, vertically on the ascent..descent
+    // box. TopLeft: the pen starts at x 0, the top of the ascent..descent box
+    // at y 0. Returns how many were written. If they don't all fit in
+    // maxQuads, nothing is written and 0 is returned: a label is drawn whole
+    // or not at all. An invalid font, null or empty text also give 0.
+    uint32_t LayoutDebugText(const DebugFont& font, const char* text, DebugGlyphQuad* out, uint32_t maxQuads,
+                             TextAlign align = TextAlign::Center);
 
 } // namespace nox::debugtext

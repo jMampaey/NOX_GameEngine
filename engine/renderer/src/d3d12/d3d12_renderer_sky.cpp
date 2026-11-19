@@ -123,5 +123,6 @@ void D3D12Renderer::RecordSkyPass() {
     list->SetGraphicsRootConstantBufferView(0, alloc.gpu);
     list->SetGraphicsRootDescriptorTable(1, env->gpuHandle);
     list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    ++m_drawCalls;
     list->DrawInstanced(3, 1, 0, 0);
 }

@@ -201,6 +201,7 @@ void D3D12Renderer::DrawDebugLines(const vec3* points, uint32_t pointCount, cons
     const float colorData[4] = {color.x, color.y, color.z, 0.f};
     m_currentList->SetGraphicsRoot32BitConstants(1, 4, colorData, 0);
 
+    ++m_drawCalls;
     m_currentList->DrawInstanced(pointCount, 1, 0, 0);
 }
 
@@ -473,6 +474,24 @@ void D3D12Renderer::SetDebugTextScale(float scale) {
 }
 
 void D3D12Renderer::DrawDebugText(const vec3& anchor, const char* text, const vec3& color, const bool depthTest) {
+    DrawTextGlyphs(anchor, text, color, depthTest, false);
+}
+
+// Screen text (stats overlay) goes through the same shader: with an identity
+// view-projection the anchor *is* its NDC position, the camera sits on the
+// anchor (so no depth bias), and the layout starts at the top-left corner
+// instead of being centred on the anchor
+void D3D12Renderer::DrawScreenText(const float x, const float y, const char* text, const vec3& color) {
+    if (!m_currentList) return;
+    const RenderView& v = m_views[m_currentView];
+    if (v.width == 0 || v.height == 0) return;
+    const vec3 ndc = {std::floor(x) / static_cast<float>(v.width) * 2.f - 1.f,
+                      1.f - std::floor(y) / static_cast<float>(v.height) * 2.f, 0.f};
+    DrawTextGlyphs(ndc, text, color, false, true);
+}
+
+void D3D12Renderer::DrawTextGlyphs(const vec3& anchor, const char* text, const vec3& color, const bool depthTest,
+                                   const bool screen) {
     namespace dt = nox::debugtext;
     ID3D12PipelineState* pso = depthTest ? m_debugTextPSODepth.Get() : m_debugTextPSO.Get();
     if (!m_currentList || !pso || !text || !m_debugFont.IsValid() || !m_debugTextAtlas) return;
@@ -485,7 +504,8 @@ void D3D12Renderer::DrawDebugText(const vec3& anchor, const char* text, const ve
     const uint32_t       remaining = MAX_DEBUG_TEXT_GLYPHS - m_debugTextGlyphs;
     dt::DebugGlyphQuad   quads[dt::kMaxTextLength];
     const uint32_t count = dt::LayoutDebugText(m_debugFont, text, quads,
-                                               remaining < dt::kMaxTextLength ? remaining : dt::kMaxTextLength);
+                                               remaining < dt::kMaxTextLength ? remaining : dt::kMaxTextLength,
+                                               screen ? dt::TextAlign::TopLeft : dt::TextAlign::Center);
     if (count == 0) return;
 
     // Shadows first (1 px right and down, black), then the glyphs over them
@@ -517,15 +537,15 @@ void D3D12Renderer::DrawDebugText(const vec3& anchor, const char* text, const ve
     vbv.StrideInBytes  = sizeof(DebugTextInstance);
 
     // Camera position: the translation row of the inverse view matrix (row-major)
-    const mat4       vp      = Math::MatMul(m_viewMatrix, m_projMatrix);
+    const mat4       vp      = screen ? Math::Identity() : Math::MatMul(m_viewMatrix, m_projMatrix);
     const mat4       invView = Math::Inverse(m_viewMatrix);
     const RenderView& v      = m_views[m_currentView];
     float constants[24] = {};
     memcpy(constants, vp.m, sizeof(vp.m)); // the whole 4x4 (16 floats)
-    constants[16] = invView.m[3][0];
-    constants[17] = invView.m[3][1];
-    constants[18] = invView.m[3][2];
-    constants[19] = kDebugTextDepthBias;
+    constants[16] = screen ? anchor.x : invView.m[3][0];
+    constants[17] = screen ? anchor.y : invView.m[3][1];
+    constants[18] = screen ? anchor.z : invView.m[3][2];
+    constants[19] = screen ? 0.f : kDebugTextDepthBias;
     constants[20] = static_cast<float>(v.width);
     constants[21] = static_cast<float>(v.height);
 
@@ -540,5 +560,6 @@ void D3D12Renderer::DrawDebugText(const vec3& anchor, const char* text, const ve
     m_currentList->SetGraphicsRoot32BitConstants(0, 24, constants, 0);
     m_currentList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
     m_currentList->IASetVertexBuffers(0, 1, &vbv);
+    ++m_drawCalls;
     m_currentList->DrawInstanced(4, count * 2, 0, 0);
 }

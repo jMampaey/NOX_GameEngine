@@ -65,6 +65,7 @@ public:
     void SetFrustumCulling(bool enabled) override { m_culler.SetEnabled(enabled); }
     [[nodiscard]] bool IsFrustumCullingEnabled() const override { return m_culler.Enabled(); }
     bool GetCullingStats(CullingStats* out) const override { return m_culler.LastFrame(out); }
+    [[nodiscard]] uint32_t GetDrawCallCount() const override { return m_lastDrawCalls; }
     void SetDepthPrepass(bool enabled) override { m_depthPrepass = enabled; }
     [[nodiscard]] bool IsDepthPrepassEnabled() const override { return m_depthPrepass; }
     // Shadows (roadmap: Shadows): stored clamped. A new resolution or cascade
@@ -96,6 +97,10 @@ public:
                   bool castShadows = true, const mat4* joints = nullptr, uint32_t jointCount = 0) override;
     void DrawDebugLines(const vec3* points, uint32_t pointCount, const vec3& color, bool depthTest) override;
     void DrawDebugText(const vec3& anchor, const char* text, const vec3& color, bool depthTest) override;
+    void DrawScreenText(float x, float y, const char* text, const vec3& color) override;
+    [[nodiscard]] float GetDebugTextLineHeight() const override {
+        return m_debugFont.IsValid() ? m_debugFont.lineHeight : 0.f;
+    }
     void SetDebugTextScale(float scale) override;
     void DrawBillboards(TextureHandle texture, const Billboard* items, uint32_t count, float hiddenAlpha) override;
 
@@ -320,6 +325,15 @@ private:
     ComPtr<ID3D12Resource>      m_debugTextBuffers[FRAME_COUNT];
     DebugTextInstance*          m_debugTextMapped[FRAME_COUNT] = {};
     uint32_t                    m_debugTextGlyphs = 0; // glyphs written this frame, by all views (shadows not counted)
+
+    // Shared by DrawDebugText (world anchor, centred) and DrawScreenText
+    // (screen anchor, top-left): see d3d12_renderer_debug_draw.cpp
+    void DrawTextGlyphs(const vec3& anchor, const char* text, const vec3& color, bool depthTest, bool screen);
+
+    // Draw calls (stats overlay): every Draw*Instanced this frame does
+    // ++m_drawCalls; BeginFrame moves the total into m_lastDrawCalls
+    uint32_t m_drawCalls     = 0;
+    uint32_t m_lastDrawCalls = 0;
 
     ComPtr<ID3D12Resource>     m_debugTextAtlas; // SRV at DEBUG_TEXT_ATLAS_SLOT
     std::vector<uint8_t>       m_debugFontFile;  // the TTF, kept to rebake at a new scale

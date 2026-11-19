@@ -724,6 +724,7 @@ void D3D12Renderer::RecordMeshPass(const bool depthOnly, const bool prepass) {
 
         // Per draw: two draws of one mesh may have different joints
         BindMeshForItem(list, item, psoSkinned);
+        ++m_drawCalls;
         list->DrawIndexedInstanced(item.indexCount, 1, item.firstIndex, 0, 0);
     }
 }

@@ -308,6 +308,7 @@ void D3D12Renderer::RecordShadowPass() {
             BindMaterialTextures(list, &item.material); // PSDepthMask reads the base colour alpha
 
             BindMeshForItem(list, item, psoSkinned);
+            ++m_drawCalls;
             list->DrawIndexedInstanced(item.indexCount, 1, item.firstIndex, 0, 0);
         }
     }

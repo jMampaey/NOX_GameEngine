@@ -30,6 +30,9 @@
 //                             measuring and CI
 //   --shadows <on|off>        overrides Project Settings > Rendering > Shadows
 //                             (the other shadow settings stay the project's)
+//   --stats                   start with the stats overlay on (F3 toggles it):
+//                             FPS, CPU / GPU / physics time, draw calls,
+//                             meshes, entities and bodies, top left
 //
 // Exit codes: 0 success, 1 startup failure (the reason is logged).
 
@@ -43,6 +46,7 @@
 #include "scene_assets.hpp"
 #include "scene_serializer.hpp"
 #include "settings.hpp"
+#include "stats_overlay.hpp"
 #include "view_mode.hpp"
 
 #include <cstdlib>
@@ -64,6 +68,7 @@ struct Options {
     std::string  scene;           // empty: the project's startup scene
     long long    frames    = -1;  // < 0: run until the window closes
     bool         debugDraw = false;
+    bool         stats     = false; // the stats overlay at startup; F3 toggles it
     ViewMode     viewMode  = ViewMode::Lit;
     SwitchOption depthPrepass = SwitchOption::Project;
     SwitchOption shadows      = SwitchOption::Project;
@@ -72,7 +77,7 @@ struct Options {
 constexpr const char* kUsage =
     "Usage: nox_game [--project <file>] [--scene <path>] [--frames <n>] [--debug-draw] "
     "[--view-mode lit|base-color|lighting-only|normals|roughness|metallic|ao|shadow-cascades] "
-    "[--depth-prepass on|off] [--shadows on|off]";
+    "[--depth-prepass on|off] [--shadows on|off] [--stats]";
 
 // "on" or "off" after a switch argument; false (logged) for anything else
 bool ParseSwitch(const char* argument, const char* value, SwitchOption& out) {
@@ -101,6 +106,8 @@ bool ParseOptions(const int argc, char** argv, Options& out) {
             }
         } else if (std::strcmp(arg, "--debug-draw") == 0) {
             out.debugDraw = true;
+        } else if (std::strcmp(arg, "--stats") == 0) {
+            out.stats = true;
         } else if (std::strcmp(arg, "--view-mode") == 0 && !last) {
             const char* name = argv[++i];
             if (!ViewModeFromName(name, &out.viewMode)) {
@@ -169,8 +176,9 @@ struct Runtime {
     std::unique_ptr<ScopedModule<IGameModule>> gameModule;
     IGameModule*                                game = nullptr;
 
-    ViewHandle view       = INVALID_VIEW;
-    bool       warnedNoCamera = false;
+    ViewHandle   view           = INVALID_VIEW;
+    bool         warnedNoCamera = false;
+    StatsOverlay stats; // --stats / F3
 
     // ── Startup ────────────────────────────────────────────────────────────
 
@@ -338,18 +346,31 @@ struct Runtime {
         QueryPerformanceFrequency(&frequency);
         QueryPerformanceCounter(&previous);
 
-        long long frame = 0;
+        long long frame     = 0;
+        bool      showStats = options.stats;
+        bool      f3WasDown = false;
         while (!platform->ShouldClose()) {
             if (options.frames > 0 && frame >= options.frames) break;
 
             LARGE_INTEGER now;
             QueryPerformanceCounter(&now);
             float dt = static_cast<float>(now.QuadPart - previous.QuadPart) / static_cast<float>(frequency.QuadPart);
+            const float frameMs = dt * 1000.f; // the real frame time, for the stats overlay
             if (dt > 0.1f) dt = 0.1f;
             previous = now;
 
             platform->PollEvents();
             host.UpdateInput(); // this frame's input snapshot, before the game reads it
+
+            // F3: the stats overlay. Read from the keyboard, not an input
+            // action: a debug toggle needs no project binding. Only while the
+            // window has focus; nothing is saved.
+            const bool f3Down = GetForegroundWindow() == hwnd && (GetAsyncKeyState(VK_F3) & 0x8000) != 0;
+            if (f3Down && !f3WasDown) {
+                showStats = !showStats;
+                stats.Reset(); // averages start fresh, not from before it was hidden
+            }
+            f3WasDown = f3Down;
 
             // Window resized (or made full screen): swapchain and view follow.
             // Minimized (0 x 0): nothing to draw.
@@ -381,6 +402,7 @@ struct Runtime {
                                    &host.animation.Poses(), &host.environments);
                 if (IDebugDraw* debugDraw = host.DebugDraw()) debugDraw->Render(dt);
             }
+            if (showStats) DrawStats(renderer, scene, frameMs);
             renderer->EndView();
 
             renderer->PresentView(view);
@@ -388,6 +410,29 @@ struct Runtime {
             ++frame;
         }
         Log::Info("Stopped after {} frame(s)", frame);
+    }
+
+    // ── Stats overlay (--stats, F3) ────────────────────────────────────────
+    // This frame's numbers into the overlay, its lines top left. GPU time,
+    // draw calls and culling are the renderer's last finished frame.
+    void DrawStats(IRenderer* renderer, IScene* scene, const float frameMs) {
+        FrameStats f;
+        f.cpuMs        = frameMs;
+        f.gpuMs        = renderer->GetLastGPUFrameTimeMs();
+        f.physicsMs    = session.LastPhysicsMs();
+        f.physicsSteps = session.LastPhysicsSteps();
+        f.drawCalls    = renderer->GetDrawCallCount();
+        renderer->GetCullingStats(&f.culling);
+        f.entities = scene->GetAllEntities(nullptr, 0);
+        f.bodies   = session.BodyCount();
+        stats.Push(f);
+
+        const float lineHeight = renderer->GetDebugTextLineHeight();
+        if (lineHeight <= 0.f) return; // no debug font: logged once by the renderer
+        constexpr float kMargin = 10.f;
+        for (uint32_t i = 0; i < StatsOverlay::kLineCount; ++i)
+            renderer->DrawScreenText(kMargin, kMargin + lineHeight * static_cast<float>(i), stats.Line(i),
+                                     {1.f, 1.f, 0.6f});
     }
 
     // The scene's primary camera; false (and one warning) if there is none

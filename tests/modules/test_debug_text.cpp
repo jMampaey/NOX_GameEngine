@@ -2,6 +2,7 @@
 #include "debug_text.hpp"
 #include "support/test_paths.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -222,5 +223,52 @@ TEST_SUITE("DebugText") {
         CHECK(Layout("abcde", 4).empty()); // never "abcd"
         CHECK(Layout("ab de", 4).size() == 4); // the space costs nothing
         CHECK(Layout("a", 0).empty());
+    }
+
+    // ── Screen text (stats overlay) ────────────────────────────────────────
+
+    TEST_CASE("Top-left text starts at the anchor and is the centred layout moved, on whole pixels") {
+        REQUIRE(Font().ok);
+        const char* text = "FPS 142   CPU 7.04 ms";
+        std::vector<dt::DebugGlyphQuad> left(64), centred(64);
+        left.resize(dt::LayoutDebugText(Font().font, text, left.data(), 64, dt::TextAlign::TopLeft));
+        centred.resize(dt::LayoutDebugText(Font().font, text, centred.data(), 64, dt::TextAlign::Center));
+        REQUIRE(left.size() == centred.size());
+        REQUIRE_FALSE(left.empty());
+
+        // Everything to the right of and below the anchor, near it
+        float minX = left[0].x0, minY = left[0].y0;
+        for (const dt::DebugGlyphQuad& q : left) {
+            minX = (std::min)(minX, q.x0);
+            minY = (std::min)(minY, q.y0);
+            CHECK(IsWhole(q.x0));
+            CHECK(IsWhole(q.y0));
+        }
+        CHECK(minX >= 0.f);
+        CHECK(minX < 4.f);  // the first glyph's side bearing, no more
+        CHECK(minY >= 0.f);
+        CHECK(minY < Font().font.lineHeight);
+
+        // Same glyphs, same spacing: only shifted
+        const float dx = left[0].x0 - centred[0].x0;
+        const float dy = left[0].y0 - centred[0].y0;
+        CHECK(dx > 0.f);
+        CHECK(dy > 0.f);
+        for (size_t i = 0; i < left.size(); ++i) {
+            CHECK(left[i].x0 - centred[i].x0 == dx);
+            CHECK(left[i].y0 - centred[i].y0 == dy);
+            CHECK(left[i].x1 - left[i].x0 == centred[i].x1 - centred[i].x0);
+            CHECK(left[i].u0 == centred[i].u0);
+        }
+    }
+
+    TEST_CASE("Lines of top-left text a line height apart don't overlap") {
+        REQUIRE(Font().ok);
+        std::vector<dt::DebugGlyphQuad> line(64);
+        line.resize(dt::LayoutDebugText(Font().font, "Agjy|", line.data(), 64, dt::TextAlign::TopLeft));
+        REQUIRE_FALSE(line.empty());
+        float maxY = 0.f;
+        for (const dt::DebugGlyphQuad& q : line) maxY = (std::max)(maxY, q.y1);
+        CHECK(maxY <= Font().font.lineHeight + 1.f); // the next line starts below this one's glyphs
     }
 }

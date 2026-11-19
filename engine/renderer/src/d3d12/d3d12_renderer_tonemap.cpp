@@ -118,6 +118,7 @@ void D3D12Renderer::TonemapCurrentView() {
     list->SetGraphicsRoot32BitConstants(0, 4, constants, 0);
     list->SetGraphicsRootDescriptorTable(1, hdrSrv);
     list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    ++m_drawCalls;
     list->DrawInstanced(3, 1, 0, 0);
 
     // The overlay phase: the display target, with the scene's depth for the

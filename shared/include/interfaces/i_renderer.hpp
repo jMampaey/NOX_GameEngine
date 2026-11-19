@@ -222,6 +222,13 @@ struct IRenderer : IModule {
     /// @return False for a renderer that doesn't cull.
     [[nodiscard]] virtual bool IsFrustumCullingEnabled() const { return false; }
 
+    /// Draw calls the renderer recorded in the last finished frame, over every
+    /// view and pass: shadow cascades, depth prepass, shading, sky, tonemap,
+    /// outline, debug lines and text, billboards. Command lists submitted with
+    /// SubmitCommandList() (the editor's ImGui) aren't counted.
+    /// @return The count; 0 before the first frame or for a renderer that doesn't count.
+    [[nodiscard]] virtual uint32_t GetDrawCallCount() const { return 0; }
+
     /// Meshes submitted, drawn and culled in the last finished frame, summed
     /// over its views.
     /// @param[out] out Receives the counts.
@@ -505,6 +512,32 @@ struct IRenderer : IModule {
     /// @param depthTest False: always visible. True: hidden behind scene
     ///                  geometry; does not write depth.
     virtual void DrawDebugText(const vec3& anchor, const char* text, const vec3& color, bool depthTest) = 0;
+
+    /// Draws a line of debug text at a fixed spot on the current view's screen.
+    ///
+    /// Like DrawDebugText(), but placed in pixels instead of at a world-space
+    /// point: the text's top-left corner sits at (@p x, @p y), measured from
+    /// the view's top-left corner, y down. Always visible, never depth tested;
+    /// no camera is needed. Same font, size, drop shadow, character set, 63
+    /// character limit and per-frame glyph budget. Used by nox_game.exe's
+    /// stats overlay.
+    ///
+    /// Not pure, so renderer fakes written before it existed still compile.
+    /// @param x     Pixels from the view's left edge to the text's left edge.
+    /// @param y     Pixels from the view's top edge to the top of the text's line.
+    /// @param text  Null-terminated text.
+    /// @param color Text colour (RGB, 0-1).
+    virtual void DrawScreenText(float x, float y, const char* text, const vec3& color) {
+        (void) x;
+        (void) y;
+        (void) text;
+        (void) color;
+    }
+
+    /// Height of one line of debug text, in pixels: how far apart to put
+    /// DrawScreenText() lines. 0 when no debug font is loaded.
+    /// @return The line height.
+    [[nodiscard]] virtual float GetDebugTextLineHeight() const { return 0.f; }
 
     /// Draws camera-facing icons (billboards) from one texture, e.g. the
     /// editor's light and camera icons in the Scene view.

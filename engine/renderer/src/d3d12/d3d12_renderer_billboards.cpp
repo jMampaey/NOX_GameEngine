@@ -289,6 +289,7 @@ void D3D12Renderer::DrawBillboards(const TextureHandle texture, const Billboard*
         constants[22] = hidden;
         m_currentList->SetPipelineState(m_billboardHiddenPSO.Get());
         m_currentList->SetGraphicsRoot32BitConstants(0, kBillboardConstantCount, constants, 0);
+        ++m_drawCalls;
         m_currentList->DrawInstanced(4, written, 0, 0);
     }
 
@@ -296,5 +297,6 @@ void D3D12Renderer::DrawBillboards(const TextureHandle texture, const Billboard*
     constants[22] = 1.f;
     m_currentList->SetPipelineState(m_billboardVisiblePSO.Get());
     m_currentList->SetGraphicsRoot32BitConstants(0, kBillboardConstantCount, constants, 0);
+    ++m_drawCalls;
     m_currentList->DrawInstanced(4, written, 0, 0);
 }

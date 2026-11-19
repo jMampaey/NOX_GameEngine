@@ -50,6 +50,7 @@ target_sources(engine.systems.objects PRIVATE
         src/systems/render_system.cpp
         src/systems/physics_sync.cpp
         src/systems/play_session.cpp       # Phase 22: simulating a scene, shared by the editor and game.exe
+        src/systems/stats_overlay.cpp      # nox_game.exe's stats overlay: averaging and text, no GPU
         src/systems/animation_system.cpp
         src/systems/skeleton_debug.cpp
         src/systems/camera_rig.cpp         # Phase 29: nox.ThirdPersonCamera, driven by PlaySession

@@ -131,7 +131,8 @@ namespace nox::debugtext {
         return count;
     }
 
-    uint32_t LayoutDebugText(const DebugFont& font, const char* text, DebugGlyphQuad* out, const uint32_t maxQuads) {
+    uint32_t LayoutDebugText(const DebugFont& font, const char* text, DebugGlyphQuad* out, const uint32_t maxQuads,
+                             const TextAlign align) {
         if (!font.IsValid() || !out) return 0;
         const uint32_t length = TextLength(text);
         const uint32_t count  = CountDebugGlyphs(text);
@@ -142,8 +143,9 @@ namespace nox::debugtext {
 
         // Whole pixels: the start of the pen and the baseline, so every quad
         // lands on the pixel grid
-        const float startX   = std::floor(-width * 0.5f + 0.5f);
-        const float boxTop   = -(font.ascent - font.descent) * 0.5f;
+        const bool  centred  = align == TextAlign::Center;
+        const float startX   = centred ? std::floor(-width * 0.5f + 0.5f) : 0.f;
+        const float boxTop   = centred ? -(font.ascent - font.descent) * 0.5f : 0.f;
         const float baseline = std::floor(boxTop + font.ascent + 0.5f);
 
         uint32_t written = 0;

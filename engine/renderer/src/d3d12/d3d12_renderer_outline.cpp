@@ -231,6 +231,7 @@ void D3D12Renderer::DrawOutline(const MeshHandle* meshes, const mat4* worldMatri
             if (materials) BindMaterialTextures(list, &materials[i]); // PSMask reads the base colour alpha
             list->IASetVertexBuffers(0, 1, &gm.vbv);
             list->IASetIndexBuffer(&gm.ibv);
+            ++m_drawCalls;
             list->DrawIndexedInstanced(gm.indexCount, 1, 0, 0, 0);
         }
     }
@@ -252,6 +253,7 @@ void D3D12Renderer::DrawOutline(const MeshHandle* meshes, const mat4* worldMatri
                                 style.hiddenAlpha, 0.f, 0.f};
     list->SetGraphicsRoot32BitConstants(0, 8, constants, 0);
     list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    ++m_drawCalls;
     list->DrawInstanced(3, 1, 0, 0);
 
     // Leave the view as TonemapCurrentView set it, for anything drawn after (debug lines)
