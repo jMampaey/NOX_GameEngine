@@ -468,6 +468,9 @@ struct RigidBodyDesc {
     float          halfHeight  = 0.5f;                    ///< Capsule only: half the cylinder part.
     float          mass        = 1.f;                     ///< Ignored for static bodies.
     CollisionLayer layer       = CollisionLayer::Auto;    ///< Auto picks World for static bodies, Dynamic for the rest.
+    /// The collider's centre relative to the entity, in metres, in the
+    /// entity's local space (it turns with the entity; scale doesn't apply).
+    vec3           offset      = {};
 };
 
 /// A kinematic character controller (nox.CharacterController).
@@ -618,6 +621,9 @@ struct TriggerDesc {
     bool      reportDynamic    = true;             ///< Report bodies on the Dynamic layer.
     bool      reportCharacters = true;             ///< Report bodies and characters on the Character layer.
     bool      reportEnemies    = true;             ///< Report bodies and characters on the Enemy layer.
+    /// The volume's centre relative to the entity, in metres, in the
+    /// entity's local space (it turns with the entity; scale doesn't apply).
+    vec3      offset           = {};
 };
 
 /// The component type name for TriggerDesc.

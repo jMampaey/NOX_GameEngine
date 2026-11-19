@@ -99,6 +99,9 @@ struct BodyDesc {
     vec3 half_extents = {};           ///< Box only: half size per axis.
     float radius = 0.5f;              ///< Sphere and Capsule.
     float half_height = 0.5f;         ///< Capsule only: half height of the cylindrical part, excluding the caps.
+    /// The shape's centre relative to #position, in the body's local space
+    /// (it turns with the body). A dynamic body's centre of mass follows it.
+    vec3 offset = {};
     float mass = 1.f;                 ///< Ignored for static bodies.
     bool is_static = false;           ///< Static bodies never move.
     bool is_kinematic = false;        ///< Kinematic bodies move by velocity only; ignored if #is_static is set.

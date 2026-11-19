@@ -166,6 +166,49 @@ TEST_SUITE("Colliders") {
         CheckSameBody(edit, w.PlayBody());
     }
 
+    TEST_CASE("An offset collider is drawn where Play puts it, turning with the entity") {
+        ColliderWorld w;
+        RigidBodyDesc desc;
+        desc.motion      = MotionType::Static;
+        desc.halfExtents = {5.f, 0.1f, 5.f};
+        desc.offset      = {1.f, -0.1f, 0.f}; // a thin floor whose surface is the entity's origin
+        const EntityID floor = w.AddBody(desc, {0.f, 2.f, 0.f}, {0.f, 90.f, 0.f});
+
+        const DebugBodyInfo edit = w.EditBody(floor);
+        CHECK(Near(edit.position.y, 1.9f));
+        CHECK(Near(std::fabs(edit.position.z), 1.f)); // +X turned 90 degrees about Y
+        CHECK(Near(edit.position.x, 0.f));
+        CheckSameBody(edit, w.PlayBody());
+    }
+
+    TEST_CASE("The physics body really is at the offset: a ray finds its top there") {
+        ColliderWorld w;
+        RigidBodyDesc desc;
+        desc.motion      = MotionType::Static;
+        desc.halfExtents = {0.5f, 0.5f, 0.5f};
+        desc.offset      = {3.f, 0.f, 0.f};
+        w.AddBody(desc);
+        REQUIRE(w.sync.Begin(&w.scene, w.physics) == 1);
+
+        RayHit hit;
+        CHECK_FALSE(w.physics->RayCast({0.f, 5.f, 0.f}, {0.f, -1.f, 0.f}, 10.f, LAYER_MASK_ALL, &hit)); // not at the origin
+        REQUIRE(w.physics->RayCast({3.f, 5.f, 0.f}, {0.f, -1.f, 0.f}, 10.f, LAYER_MASK_ALL, &hit));
+        CHECK(Near(hit.point.y, 0.5f));
+    }
+
+    TEST_CASE("A trigger's offset is drawn where Play puts it") {
+        ColliderWorld  w;
+        const EntityID gate = w.scene.CreateEntity("Gate");
+        w.scene.SetLocalPosition(gate, {0.f, 0.f, 5.f});
+        TriggerDesc* trigger = w.scene.Add<TriggerDesc>(gate);
+        REQUIRE(trigger != nullptr);
+        trigger->offset = {0.f, 1.f, 0.f};
+
+        const DebugBodyInfo edit = w.EditBody(gate);
+        CHECK(Near(edit.position, {0.f, 1.f, 5.f}));
+        CheckSameBody(edit, w.PlayBody());
+    }
+
     TEST_CASE("Scale changes nothing, as in Play") {
         ColliderWorld w;
         const RigidBodyDesc desc;
@@ -243,4 +286,4 @@ TEST_SUITE("Colliders") {
         shown = Collect(&scene, {a}, &noStatic);
         CHECK(shown.size() == 2); // a and c; b hidden
     }
-}
+}   

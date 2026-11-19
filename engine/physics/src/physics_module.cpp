@@ -161,8 +161,21 @@ BodyID PhysicsModule::CreateBody(const BodyDesc& desc) {
     }
 
     // ── Build the Jolt shape ───────────────────────────────────────────────
-    const JPH::RefConst<JPH::Shape> shape = MakeShape(desc.shape, desc.half_extents, desc.radius, desc.half_height);
+    JPH::RefConst<JPH::Shape> shape = MakeShape(desc.shape, desc.half_extents, desc.radius, desc.half_height);
     if (!shape) return INVALID_BODY;
+
+    // An offset collider (Demo scene, step 0b): the shape moved inside the
+    // body, so the body's position stays the entity's. Jolt puts a dynamic
+    // body's centre of mass at the moved shape's centre
+    if (desc.offset.x != 0.f || desc.offset.y != 0.f || desc.offset.z != 0.f) {
+        const JPH::ShapeSettings::ShapeResult moved =
+            JPH::RotatedTranslatedShapeSettings(ToJPH(desc.offset), JPH::Quat::sIdentity(), shape).Create();
+        if (moved.HasError()) {
+            printf("Physics: offset shape creation failed: %s\n", moved.GetError().c_str());
+            return INVALID_BODY;
+        }
+        shape = moved.Get();
+    }
 
     // ── Motion type ────────────────────────────────────────────────────────
     // is_static wins over is_kinematic
@@ -360,6 +373,15 @@ uint32_t PhysicsModule::GetDebugBodies(DebugBodyInfo* outBuffer, const uint32_t 
         // Shape type and half-extents — use GetSubType() since Box/Sphere/Capsule
         // are EShapeSubType values, not top-level EShapeType values in this Jolt version.
         const JPH::Shape* shape = bi.GetShape(joltId).GetPtr();
+
+        // An offset collider: report the inner shape at its moved centre
+        if (shape->GetSubType() == JPH::EShapeSubType::RotatedTranslated) {
+            const auto*     moved  = static_cast<const JPH::RotatedTranslatedShape*>(shape);
+            const JPH::Vec3 centre = q * moved->GetPosition();
+            info.position = {info.position.x + centre.GetX(), info.position.y + centre.GetY(),
+                             info.position.z + centre.GetZ()};
+            shape = moved->GetInnerShape();
+        }
         switch (shape->GetSubType()) {
             case JPH::EShapeSubType::Box: {
                 const auto* box = static_cast<const JPH::BoxShape*>(shape);

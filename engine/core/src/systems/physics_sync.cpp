@@ -111,6 +111,7 @@ uint32_t PhysicsSync::Begin(IScene* scene, IPhysics* physics) {
             desc.half_extents = trigger->halfExtents;
             desc.radius       = trigger->radius;
             desc.half_height  = trigger->halfHeight;
+            desc.offset       = trigger->offset;
             desc.is_sensor    = true;
             desc.user_data    = entity;
 
@@ -154,6 +155,7 @@ uint32_t PhysicsSync::Begin(IScene* scene, IPhysics* physics) {
         desc.half_extents = rb.halfExtents;
         desc.radius       = rb.radius;
         desc.half_height  = rb.halfHeight;
+        desc.offset       = rb.offset;
         desc.mass         = rb.mass;
         desc.is_static    = rb.motion == MotionType::Static;
         desc.is_kinematic = rb.motion == MotionType::Kinematic;

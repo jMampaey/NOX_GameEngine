@@ -23,7 +23,8 @@ namespace nox::editor::Colliders {
     //   - only root entities (Play skips parented ones with a warning)
     //   - a character controller wins over a rigidbody, and either wins over a
     //     trigger (Play skips that trigger with a warning)
-    //   - position and rotation from the transform; scale is ignored, as in Play
+    //   - position and rotation from the transform, plus the component's
+    //     offset turned with it; scale is ignored, as in Play
     // Pure functions, unit-tested without a renderer or physics.
 
     // Which motion types of the unselected colliders are shown: the overlay's

@@ -83,6 +83,17 @@ Collider sizes come from the component, not the transform scale, so they need to
 
 **Tests:** `test_collider_shapes.cpp` — box, sphere, capsule, trigger and character give the body the real `engine.physics.dll` reports after `PhysicsSync::Begin` (rotation included); scale is ignored; parented: nothing (and no body in Play); precedence; selected always, others only when asked and filtered by motion type, selection first. `test_debug_draw_bodies.cpp` — one line list per body in the overlay's colour, sensors yellow, drawn with debug drawing off and not queued.
 
+### Step 0b — Collider offset (found while building the arena)
+
+A floor mesh has its origin on its surface, so a box collider centred on the entity sticks out half above it. Rigidbodies and triggers get an offset.
+
+**Decisions (agreed):**
+- **`offset`** (vec3, metres, default 0) on `nox.RigidBody` and `nox.Trigger`, after the size fields: the collider's centre relative to the entity, in its local space, so it turns with the entity; scale doesn't apply, like the sizes. Older scenes load with 0 and behave as before. Not on the character controller: its capsule already stands on the feet.
+- **Physics:** `BodyDesc::offset`; `CreateBody` wraps a non-zero offset's shape in Jolt's `RotatedTranslatedShape`, so the body's position stays the entity's (write-back unchanged) and a dynamic body's centre of mass follows the shape. `GetDebugBodies` reports the inner shape at its moved centre. `SweepShape` is unchanged.
+- **Edit mode** draws it the same way (`Colliders::BodyFor`).
+
+**Tests** (`test_collider_shapes.cpp`): a rotated, offset box and an offset trigger give the body Play creates; a ray finds the body's top at the offset and nothing at the entity's origin.
+
 **Done when:** someone else can download the package, run it, walk around and hit things at a stable frame rate without a crash.
 
 ---

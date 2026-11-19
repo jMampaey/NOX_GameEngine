@@ -610,7 +610,12 @@ TEST_SUITE("Scene - native components") {
         const ComponentInfo* info = registry.Find("nox.RigidBody");
         REQUIRE(info != nullptr);
         CHECK(info->size == sizeof(RigidBodyDesc));
-        REQUIRE(info->fieldCount == 7);
+        REQUIRE(info->fieldCount == 8); // offset: Demo scene, step 0b
+
+        // Step 0b: the collider offset, always shown, zero by default
+        const FieldInfo* offset = FindField(*info, "offset");
+        REQUIRE(offset != nullptr);
+        CHECK(offset->type == FieldType::Vec3);
 
         const FieldInfo* shape = FindField(*info, "shape");
         REQUIRE(shape->type == FieldType::Enum);

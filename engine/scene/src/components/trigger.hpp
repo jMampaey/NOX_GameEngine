@@ -16,7 +16,7 @@
 //
 // Order 42: after nox.RigidBody (40), before nox.CharacterController (45).
 
-NOX_ENGINE_COMPONENT_FIELDS(TriggerComponent, 42, shape, halfExtents, radius, halfHeight, reportDynamic,
+NOX_ENGINE_COMPONENT_FIELDS(TriggerComponent, 42, shape, halfExtents, radius, halfHeight, offset, reportDynamic,
                             reportCharacters, reportEnemies)
 NOX_META(TriggerComponent) {
     r.Icon("scan");
@@ -30,6 +30,8 @@ NOX_META(TriggerComponent) {
     r.Meta(&TriggerComponent::halfHeight).Range(0.001f, 1000.f).VisibleIf([](const TriggerDesc& t) {
         return t.shape == ShapeType::Capsule;
     });
+    r.Meta(&TriggerComponent::offset).Tooltip(
+        "Volume centre relative to the entity, in metres, turning with it (scale doesn't apply)");
     r.Meta(&TriggerComponent::reportDynamic).Tooltip("Report props and other bodies on the Dynamic layer");
     r.Meta(&TriggerComponent::reportCharacters).Tooltip("Report the player and anything else on the Character layer");
     r.Meta(&TriggerComponent::reportEnemies).Tooltip("Report anything on the Enemy layer");

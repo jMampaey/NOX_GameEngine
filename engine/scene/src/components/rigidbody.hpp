@@ -20,8 +20,8 @@ NOX_REFLECT_ENUM(ShapeType, "Box", "Sphere", "Capsule")
 NOX_REFLECT_ENUM(MotionType, "Static", "Dynamic", "Kinematic")
 NOX_REFLECT_ENUM(CollisionLayer, "World", "Dynamic", "Character", "Enemy", "Trigger", "Auto")
 
-NOX_ENGINE_COMPONENT(RigidBodyComponent, "nox.RigidBody", 40, shape, motion, halfExtents, radius, halfHeight, mass,
-                     layer)
+NOX_ENGINE_COMPONENT(RigidBodyComponent, "nox.RigidBody", 40, shape, motion, halfExtents, radius, halfHeight, offset,
+                     mass, layer)
 NOX_META(RigidBodyComponent) {
     r.Icon("weight");
     r.Meta(&RigidBodyComponent::halfExtents).Range(0.001f, 1000.f).VisibleIf([](const RigidBodyDesc& b) {
@@ -33,6 +33,8 @@ NOX_META(RigidBodyComponent) {
     r.Meta(&RigidBodyComponent::halfHeight).Range(0.001f, 1000.f).VisibleIf([](const RigidBodyDesc& b) {
         return b.shape == ShapeType::Capsule;
     });
+    r.Meta(&RigidBodyComponent::offset).Tooltip(
+        "Collider centre relative to the entity, in metres, turning with it (scale doesn't apply)");
     r.Meta(&RigidBodyComponent::mass).Range(0.001f, 100000.f).Tooltip("Kilograms").VisibleIf(
         [](const RigidBodyDesc& b) { return b.motion != MotionType::Static; });
     r.Meta(&RigidBodyComponent::layer).Tooltip(

@@ -1,5 +1,6 @@
 #include "collider_shapes.hpp"
 #include "i_scene.hpp"
+#include "math.hpp"
 
 #include <algorithm>
 
@@ -25,6 +26,15 @@ namespace nox::editor::Colliders {
                 case ShapeType::Box:
                 default:                 return halfExtents;
             }
+        }
+
+        // An offset collider's centre: the offset turned with the entity
+        // (Demo scene, step 0b), as the physics module places it
+        vec3 OffsetCentre(const vec3& position, const vec3& rotation, const vec3& offset) {
+            const mat4 m = Math::TRS(position, rotation, {1.f, 1.f, 1.f});
+            return {offset.x * m.m[0][0] + offset.y * m.m[1][0] + offset.z * m.m[2][0] + m.m[3][0],
+                    offset.x * m.m[0][1] + offset.y * m.m[1][1] + offset.z * m.m[2][1] + m.m[3][1],
+                    offset.x * m.m[0][2] + offset.y * m.m[1][2] + offset.z * m.m[2][2] + m.m[3][2]};
         }
     } // namespace
 
@@ -58,12 +68,14 @@ namespace nox::editor::Colliders {
             info.motionType   = MotionType::Kinematic;
             info.sensor       = false;
         } else if (hasBody) {
+            info.position    = OffsetCentre(position, rotation, rb.offset);
             info.shape       = rb.shape;
             info.halfExtents = ShapeExtents(rb.shape, rb.halfExtents, rb.radius, rb.halfHeight);
             info.motionType  = rb.motion;
             info.sensor      = false;
         } else {
             // A trigger is a static sensor (PhysicsSync::Begin)
+            info.position    = OffsetCentre(position, rotation, trigger->offset);
             info.shape       = trigger->shape;
             info.halfExtents = ShapeExtents(trigger->shape, trigger->halfExtents, trigger->radius, trigger->halfHeight);
             info.motionType  = MotionType::Static;
