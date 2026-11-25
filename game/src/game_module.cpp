@@ -178,9 +178,11 @@ void GameModule::UpdateAttacks(const float deltaTime) {
         vec3 position, rotation;
         Math::DecomposeTRS(world, &position, &rotation, nullptr);
 
-        AttackLogic::Hit hits[8];
+        // Room for a whole swing's worth of hits: a smaller buffer would make Sweep
+        // stop early, and the targets it didn't get to would be skipped, not deferred
+        AttackLogic::Hit hits[Attack::kMaxHits];
         const uint32_t   hitCount = AttackLogic::Sweep(*attack, *m_ctx.physics, *m_ctx.scene, attacker, position,
-                                                       rotation, deltaTime, hits, 8);
+                                                       rotation, deltaTime, hits, Attack::kMaxHits);
 
         mat4 attackerWorld;
         m_ctx.scene->GetWorldTransform(attacker, &attackerWorld);

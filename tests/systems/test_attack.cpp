@@ -67,9 +67,11 @@ struct AttackWorld {
 
     // One frame of the window: the blade at position, no rotation
     std::vector<AttackLogic::Hit> Swing(const vec3& position, const vec3& rotation = {}) {
-        AttackLogic::Hit hits[8];
+        // A whole swing's worth, as GameModule::UpdateAttacks passes: a smaller
+        // buffer would hide targets past its size from these tests
+        AttackLogic::Hit hits[Attack::kMaxHits];
         const uint32_t   n = AttackLogic::Sweep(Attacker(), *physics, scene, attacker, position, rotation, kFrame,
-                                                hits, 8);
+                                                hits, Attack::kMaxHits);
         return {hits, hits + n};
     }
 
@@ -172,6 +174,38 @@ TEST_SUITE("Attack - sweeps") {
         CHECK(w.Swing({0.f, 0.f, 0.f}).empty());
         CHECK(w.HealthOf(box) == 100.f);
         CHECK(AttackLogic::MaskOf(w.Attacker()) == LayerBit(CollisionLayer::Enemy));
+    }
+
+    TEST_CASE("One sweep hits every target it touches, more than 8 included") {
+        AttackWorld w;
+        std::vector<EntityID> targets;
+        for (int i = 0; i < 12; ++i) // a 4 x 3 grid of small boxes, all inside the hitbox
+            targets.push_back(w.AddTarget("Box",
+                                          {-1.2f + 0.8f * static_cast<float>(i % 4), 0.f,
+                                           -0.8f + 0.8f * static_cast<float>(i / 4)},
+                                          {0.1f, 0.1f, 0.1f}));
+        w.Attacker().hitboxHalfExtents = {2.f, 2.f, 2.f};
+        w.Start();
+
+        AttackLogic::OnNotify(w.Attacker(), AttackLogic::kHitStart);
+        const auto hits = w.Swing({0.f, 0.f, 0.f});
+        CHECK(hits.size() == 12);
+        for (const EntityID t : targets) CHECK(Contains(hits, t));
+    }
+
+    TEST_CASE("A swing stops at kMaxHits targets") {
+        AttackWorld w;
+        for (int i = 0; i < 20; ++i) // a 5 x 4 grid
+            w.AddTarget("Box",
+                        {-1.6f + 0.8f * static_cast<float>(i % 5), 0.f, -1.2f + 0.8f * static_cast<float>(i / 5)},
+                        {0.1f, 0.1f, 0.1f});
+        w.Attacker().hitboxHalfExtents = {2.f, 2.f, 2.f};
+        w.Start();
+
+        AttackLogic::OnNotify(w.Attacker(), AttackLogic::kHitStart);
+        CHECK(w.Swing({0.f, 0.f, 0.f}).size() == Attack::kMaxHits);
+        CHECK(w.Attacker().hitCount == Attack::kMaxHits);
+        CHECK(w.Swing({0.f, 0.f, 0.f}).empty()); // the list is full: the rest of this swing hits nothing
     }
 }
 
