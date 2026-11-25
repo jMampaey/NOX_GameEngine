@@ -105,4 +105,20 @@ namespace nox::editor::Colliders {
         }
     }
 
+    void CollectForView(IScene* scene, const std::vector<EntityID>& selection, const bool overlay,
+                    const bool playing, const OtherFilter& filter, std::vector<DebugBodyInfo>& out,
+                    std::vector<EntityID>& scratch) {
+        if (!(playing && overlay)) {
+            Collect(scene, selection, overlay ? &filter : nullptr, out, scratch);
+            return;
+        }
+
+        // Playing with the overlay on: the selected bodies its filter hides
+        out.clear();
+        if (!scene) return;
+        DebugBodyInfo body;
+        for (const EntityID entity : selection)
+            if (BodyFor(scene, entity, body) && !filter.Shows(body.motionType)) out.push_back(body);
+    }
+
 } // namespace nox::editor::Colliders

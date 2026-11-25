@@ -47,4 +47,15 @@ namespace nox::editor::Colliders {
     void Collect(IScene* scene, const std::vector<EntityID>& selection, const OtherFilter* others,
                  std::vector<DebugBodyInfo>& out, std::vector<EntityID>& scratch);
 
+    // What the Scene view draws, from the overlay state (Debug > Show Debug
+    // Drawing + Physics, with its motion filters) and whether the scene is
+    // playing:
+    //   - Edit mode, or the overlay off: Collect (the selection always; with
+    //     the overlay, every other collider the filter shows)
+    //   - Play with the overlay on: the overlay already draws every real body
+    //     the filter shows, so only the selected colliders it hides; nothing
+    //     else. The selection is always drawn, and never twice
+    void CollectForView(IScene* scene, const std::vector<EntityID>& selection, bool overlay, bool playing,
+                        const OtherFilter& filter, std::vector<DebugBodyInfo>& out, std::vector<EntityID>& scratch);
+
 } // namespace nox::editor::Colliders

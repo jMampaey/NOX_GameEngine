@@ -286,4 +286,48 @@ TEST_SUITE("Colliders") {
         shown = Collect(&scene, {a}, &noStatic);
         CHECK(shown.size() == 2); // a and c; b hidden
     }
+
+        TEST_CASE("In Play with the overlay on, only the selected colliders its filter hides") {
+        SceneManager scene;
+        scene.Init();
+        RigidBodyDesc dynamicBox; // dynamic by default
+        RigidBodyDesc floor;
+        floor.motion = MotionType::Static;
+        TriggerDesc gate; // a static sensor
+        const EntityID box     = scene.CreateEntity("Box");
+        const EntityID ground  = scene.CreateEntity("Ground");
+        const EntityID trigger = scene.CreateEntity("Trigger");
+        scene.SetRigidBody(box, &dynamicBox);
+        scene.SetRigidBody(ground, &floor);
+        REQUIRE(scene.Add<TriggerDesc>(trigger) != nullptr);
+        *scene.Get<TriggerDesc>(trigger) = gate;
+
+        auto forView = [&](const std::vector<EntityID>& selection, const bool overlay, const bool playing,
+                           const Colliders::OtherFilter& filter) {
+            std::vector<DebugBodyInfo> out;
+            std::vector<EntityID>      scratch;
+            Colliders::CollectForView(&scene, selection, overlay, playing, filter, out, scratch);
+            return out;
+        };
+
+        Colliders::OtherFilter noStatic;
+        noStatic.statics = false;
+
+        // The bug: a selected static trigger with "Static" unchecked drew nothing in Play
+        auto shown = forView({trigger}, true, true, noStatic);
+        REQUIRE(shown.size() == 1);
+        CHECK(shown[0].sensor);
+
+        // A selected body the overlay shows is left to the overlay: not drawn twice
+        CHECK(forView({box}, true, true, noStatic).empty());
+
+        // Unselected colliders are never added in Play with the overlay on
+        CHECK(forView({}, true, true, Colliders::OtherFilter{}).empty());
+
+        // Play with the overlay off: the selection, as in Edit mode
+        CHECK(forView({box, ground}, false, true, noStatic).size() == 2);
+
+        // Edit mode with the overlay on: unchanged (selection + filtered others)
+        CHECK(forView({ground}, true, false, noStatic).size() == 2); // ground (selected) + box; trigger hidden
+    }
 }   

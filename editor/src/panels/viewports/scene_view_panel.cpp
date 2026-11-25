@@ -522,19 +522,18 @@ void SceneViewPanel::DrawColliders() const {
     // The Debug menu's physics overlay: on means every collider is shown
     const DebugDrawSettings* settings = m_debugDraw->GetSettings();
     const bool overlay = settings && settings->enabled && settings->physics;
-
-    // Playing with the overlay on: it draws every real body already
     const bool playing = m_play && !m_play->IsEditing();
-    if (playing && overlay) return;
 
-    Colliders::OtherFilter others;
+    Colliders::OtherFilter filter;
     if (settings) {
-        others.dynamic   = settings->physicsDynamic;
-        others.statics   = settings->physicsStatic;
-        others.kinematic = settings->physicsKinematic;
+        filter.dynamic   = settings->physicsDynamic;
+        filter.statics   = settings->physicsStatic;
+        filter.kinematic = settings->physicsKinematic;
     }
-    Colliders::Collect(m_scene, SelectedEntities(), overlay ? &others : nullptr, m_colliderBodies,
-                       m_colliderEntities);
+    // In Play with the overlay on, only the selected colliders the overlay's
+    // filter hides (it draws the rest itself): see Colliders::CollectForView
+    Colliders::CollectForView(m_scene, SelectedEntities(), overlay, playing, filter, m_colliderBodies,
+                              m_colliderEntities);
     if (!m_colliderBodies.empty())
         m_debugDraw->DrawBodies(m_colliderBodies.data(), static_cast<uint32_t>(m_colliderBodies.size()));
 }
