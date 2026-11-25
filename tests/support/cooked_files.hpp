@@ -78,7 +78,7 @@ namespace TestFiles {
         return ok;
     }
 
-    // .noxmtl for `id` with this texture and tint. storedId, if valid, goes in
+    // A cooked material. storedId, if valid, goes in
     // the header instead — to fake a mismatched file.
     inline bool WriteCookedMaterial(const std::string& root, const AssetID id, const AssetID texture = INVALID_ASSET,
                                     const uint32_t tint = 0xFFFFFFFF, const AssetID storedId = INVALID_ASSET) {
@@ -91,6 +91,24 @@ namespace TestFiles {
         file.id      = storedId.IsValid() ? storedId : id;
         file.texture = texture;
         file.tint    = tint;
+
+        FILE* f = nullptr;
+        if (fopen_s(&f, path, "wb") != 0 || !f) return false;
+        const bool ok = fwrite(&file, sizeof(file), 1, f) == 1;
+        fclose(f);
+        return ok;
+    }
+
+    // A version 2 cooked material with every field from data (all five texture slots).
+    inline bool WriteCookedMaterial(const std::string& root, const AssetID id, const MaterialData& data) {
+        char path[512];
+        if (!MakeCookedPath(path, sizeof(path), root.c_str(), id, AssetType::Material)) return false;
+
+        NoxMatFile file{};
+        file.magic   = NOX_MAT_MAGIC;
+        file.version = NOX_MAT_VERSION;
+        file.id      = id;
+        MaterialToCooked(data, file);
 
         FILE* f = nullptr;
         if (fopen_s(&f, path, "wb") != 0 || !f) return false;

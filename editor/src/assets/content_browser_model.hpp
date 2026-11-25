@@ -211,8 +211,9 @@ bool RemapMovedPath(const std::string& path, const std::string& from, const std:
 
 // How many entities in the open scene refer to each of ids: through any
 // AssetID field of any reflected component (nox.Mesh, nox.Material and game
-// components alike), or through the texture of a material they use. An entity counts once
-// per ID even if several fields point at it. Result is parallel to ids. A
-// null scene gives all zeros; a null material registry skips textures.
+// components alike), or through any of the five texture slots of a material
+// they use. An entity counts once per ID even if several fields or slots
+// point at it. Result is parallel to ids. A null scene gives all zeros; a
+// null material registry skips textures.
 std::vector<uint32_t> CountEntityReferences(IScene* scene, const MaterialRegistry* materials,
                                             const std::vector<AssetID>& ids);

@@ -2,6 +2,7 @@
 #include "model_meta.hpp" // SourceFileOf, SplitSubAssetPath
 #include "reflection.hpp"
 #include "component_registry.hpp"
+#include "material_fields.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -561,9 +562,12 @@ std::vector<uint32_t> CountEntityReferences(IScene* scene, const MaterialRegistr
                 AssetID id;
                 std::memcpy(&id, FieldPtr(field, data), sizeof(AssetID));
                 note(id);
-                // A material also brings its texture (when it is loaded)
+                // A material also brings its textures (when it is loaded): all
+                // five slots, so deleting e.g. a normal map that's in use warns
                 if (field.assetType == AssetType::Material && materials)
-                    if (const MaterialData* material = materials->Get(id)) note(material->texture);
+                    if (const MaterialData* material = materials->Get(id))
+                        for (uint32_t s = 0; s < MaterialFields::kTextureSlotCount; ++s)
+                            note(MaterialFields::Texture(*material, s));
             }
         }
 
