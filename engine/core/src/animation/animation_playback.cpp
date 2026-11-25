@@ -130,7 +130,9 @@ namespace AnimationPlayback {
                 t += remaining;
                 break;
             }
-            Fire(*clip, t, duration, false, notifies); // the notify at `duration` is next pass's time 0
+            // The wrap: [t, duration] inclusive, so a notify on the last frame fires at the end
+            // of this pass. The next pass starts at 0 and never revisits `duration`: once per loop
+            Fire(*clip, t, duration, true, notifies);
             remaining -= toEnd;
             t = 0.f;
             if (++passes >= kMaxPassesPerUpdate) remaining = std::fmod(remaining, duration); // a long hitch

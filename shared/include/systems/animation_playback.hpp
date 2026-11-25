@@ -92,8 +92,9 @@ struct FiredNotify {
 /// - A clip that just started fires its notifies at time 0 on its first update
 ///   that moves time (an update with `dt` 0 or speed 0 fires nothing).
 /// - A clip that doesn't loop fires notifies at its very end when it reaches it.
-/// - In a looping clip a notify at exactly its duration is the same moment as
-///   time 0 of the next pass, and fires as that.
+/// - In a looping clip a notify at exactly its duration fires once per pass, at
+///   the end of that pass (the wrap includes the end; the next pass starts at 0).
+///   Notifies at 0 and at the duration are separate notifies and both fire.
 /// - A large `dt` that covers several passes of a looping clip fires every
 ///   pass's notifies, up to kMaxPassesPerUpdate passes; beyond that the time
 ///   skips ahead without firing (a hitch of many seconds).

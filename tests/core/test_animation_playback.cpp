@@ -179,9 +179,36 @@ TEST_SUITE("Animation playback - notifies") {
         std::vector<float> steps(12, 0.25f); // three passes, ending exactly at a wrap (exact in binary)
         const auto fired = Run(state, clip, steps);
         CHECK(Count(fired, "Hit") == 3);
-        // Time 0 of passes 1, 2 and 3; the end of pass 3 is time 0 of pass 4, not reached yet
+        // Time 0 of passes 1, 2 and 3, and the end of passes 1, 2 and 3 (the last update ends exactly on it)
         CHECK(Count(fired, "Step") == 3);
-        CHECK(Count(fired, "End") == 0); // at exactly the duration: fires as the next pass's time 0
+        CHECK(Count(fired, "End") == 3);
+    }
+
+    TEST_CASE("A looping clip's notify on its last frame fires once per pass, whatever the step size") {
+        const AnimationClipAsset clip = Clip(kWalk, 0.f, 1.f, {{1.f, "Footstep"}});
+        for (const float dt: {1.f / 60.f, 1.f / 30.f, 0.1f, 0.25f, 0.3f, 0.5f}) {
+            CAPTURE(dt);
+            AnimationPlayback::State state = Playing(kWalk);
+            // About 3.5 passes: past the end of pass 3, well short of the end of pass 4
+            std::vector<float> steps(static_cast<size_t>(3.5f / dt), dt);
+            CHECK(Count(Run(state, clip, steps), "Footstep") == 3);
+        }
+    }
+
+    TEST_CASE("A large dt fires the last-frame notify once per pass covered") {
+        const AnimationClipAsset clip = Clip(kWalk, 0.f, 1.f, {{1.f, "Footstep"}});
+        AnimationPlayback::State state = Playing(kWalk);
+        CHECK(Count(Run(state, clip, {2.75f}), "Footstep") == 2); // ends of passes 1 and 2
+        CHECK(Count(Run(state, clip, {0.25f}), "Footstep") == 1); // 2.75 -> 3.0: the end of pass 3
+        CHECK(Count(Run(state, clip, {0.1f}), "Footstep") == 0);  // not again at the start of pass 4
+    }
+
+    TEST_CASE("The last-frame notify and a time-0 notify alternate, never doubled") {
+        const AnimationClipAsset clip = Clip(kWalk, 0.f, 1.f, {{0.f, "Start"}, {1.f, "End"}});
+        AnimationPlayback::State state = Playing(kWalk);
+        const auto fired = Run(state, clip, std::vector<float>(8, 0.25f)); // exactly two passes
+        CHECK(fired == std::vector<uint32_t>{NoxNotifyHash("Start"), NoxNotifyHash("End"),
+                                             NoxNotifyHash("Start"), NoxNotifyHash("End")});
     }
 
     TEST_CASE("A large dt covering several passes fires every pass's notifies, up to the limit") {
