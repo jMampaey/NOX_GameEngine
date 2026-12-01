@@ -38,34 +38,17 @@ the HDR sky, and physics triggers with a first attack are done ([Models (glTF)](
 
 | | What | Needs first |
 |---|---|---|
-| 1 | [Correctness fixes](#correctness-fixes-before-release) | — |
-| 2 | [Demo scene](#demo-scene) | — (can run in parallel with 1) |
-| 3 | [Release packaging and licensing](#release-packaging-and-licensing) | Demo scene's asset list settled |
-| 4 | [Release v0.1.0](#release-v010) | 1, 2, 3 |
+| 1 | [Demo scene](#demo-scene) | — |
+| 2 | [Release packaging and licensing](#release-packaging-and-licensing) | Demo scene's asset list settled |
+| 3 | [Release v0.1.0](#release-v010) | 1, 2 |
 
 **Why this order:**
 - The attack and the stats overlay (both done) prove "built for hack & slash" and give the article real numbers.
-- **Correctness fixes first:** two of them silently drop work a designer authored (a deleted texture still in use, a notify that never fires). A public release is the moment people start authoring content, so these go before it, not after.
+- The seven correctness fixes from the 2026-11-25 review are done (merged into `engine_design.md`), so the demo is built on them.
 - **Demo scene** last among features: building it surfaces the bugs that actually matter, and those are fixed before the release.
 - **Packaging and licensing** before the tag: today the packager ships every file in `game/assets`, including CC BY models that the demo never shows.
 
-**Cut line:** the demo and items 1–3 of *Correctness fixes* are never cut. Items 4–7 of *Correctness fixes* may slip to just after v0.1.0 if they block the release date, and are then listed under *Known limitations*.
-
----
-
-## Correctness fixes (before release)
-
-From the 2026-11-25 code review. Each fix lands with the test named next to it.
-
-1. [ ] **`CountEntityReferences` checks all five material texture slots** (`editor/src/assets/content_browser_model.cpp`): today only base colour is counted, so deleting a normal / ORM / occlusion / emissive texture that's in use passes the delete-safety check. Carried for two review cycles. *Test:* a material using a texture only in each non-base slot reports one reference.
-2. [ ] **Looping clip: a notify at exactly `duration` never fires** (`engine/core/src/animation/animation_playback.cpp`, looping branch of `Advance`): `Fire(..., includeEnd = false)` excludes it and the next pass starts at 0, so it's never checked. Fix: treat a notify at `duration` as time 0 when the clip loops (remap at cook or in `BuildClipNotifies`), or fire it with `includeEnd` on the wrap. Fix the misleading comment either way. *Test:* extend `test_animation_playback.cpp` past the wrap — a notify at `duration` fires exactly once per loop, across several loops and with a large `dt` that spans several loops.
-3. [ ] **`Attack` hit cap: 8 vs. `kMaxHits = 16`** (`game/src/game_module.cpp`): the local `hits[8]` buffer silently drops the 9th+ target in one sweep. Size it from `Attack::kMaxHits`. *Test:* a sweep through 12 dummies hits all 12.
-4. [ ] **Selected entity's collider hidden in Play with the overlay on** (`SceneViewPanel::DrawColliders`): `if (playing && overlay) return;` also skips the selected entities, so a selected body whose motion type is filtered out of the overlay draws nothing — against Step 0's "selected always, also in Play". Fix: in that case still draw selected entities whose motion type the overlay filters out. *Test:* move the decision into `Colliders::Collect` (CPU, already tested) and cover Play + overlay + filtered selection there.
-5. [ ] **Regression test for the shadow-gap fix (`442d937`)**: assert casters use cull mode none and the slope-scale bias clamp is `1e-4` in `test_shadow_pass.cpp` — this project has had a correct fix silently revert before (F9).
-6. [ ] **`DrawDebugLines` render regression test** (carried four cycles): line-count clamping and depth / no-depth PSO selection on the real renderer, like the other overlay passes.
-7. [ ] **One collision-layer resolution function**: `PhysicsModule::CreateBody` and `PhysicsSync::BodyLayer` duplicate "resolve `Auto`, validate, move a moving body off `World`". Extract one shared helper so they can't drift.
-
-**Done when:** all seven boxes are ticked (or 4–7 explicitly moved to *Known limitations*), and CI is green.
+**Cut line:** the demo is never cut.
 
 ---
 
@@ -84,6 +67,7 @@ Pick these up between larger items, or fold them into the item noted.
 - [ ] `RenderView::ResetTargets()`: `ResizeView` (`d3d12_renderer_views.cpp`) resets 9 members by hand while `DestroyView` uses `= {}`; one helper so a new target can't be forgotten.
 - [ ] Decide `PoolAllocator`'s fate: no production callers — use it or delete it.
 - [ ] `lighting_common.hlsl`'s `PointLightFalloff`: clamp distance to ≥ 0 like `lighting_math.hpp` (inert today, keeps CPU and GPU identical).
+- [ ] `GameModule::UpdateAttacks` updates at most 16 entities with a `game.Attack` per frame (`attackers[16]`); a 17th attacker silently does nothing. Fine for the demo; revisit with enemy AI.
 - [ ] `tools/pbr_validation/make_pbr_validation.py`: fix its hard-coded paths, broken when the assets moved to `objects/` / `textures/`.
 - *Known limit, no action:* gizmo on a child of a rotated, non-uniformly scaled parent loses shear. `PhysicsModule::Shutdown` global state (revisit only for a "restart simulation" feature).
 
@@ -97,34 +81,12 @@ Pick these up between larger items, or fold them into the item noted.
 
 **Content to add (makes the demo look like a release, not a test scene):**
 - [ ] **A CC0 Poly Haven HDRI** in `game/assets/environments/` for the demo and the validation scene, in place of the generated test maps; also put an environment in the CI smoke-test scene, so `nox_game.exe --frames 120` covers IBL and the sky.
-- [ ] **A notify on the last frame of a looping clip** (e.g. a footstep on the walk loop) once correctness fix 2 lands — the demo then exercises the fix.
+- [ ] **A notify on the last frame of a looping clip** (e.g. a footstep on the walk loop), so the demo exercises that rule; logged or a debug marker until audio components exist.
 - [ ] *Optional:* a Quaternius (CC0) character in place of the generated blocky knight, if time allows; otherwise the knight ships and the swap stays in *After v0.1.0*.
 
 **Rules:** bugs found while building the demo are fixed in the engine before release, not worked around in the scene. Anything that would need a backlog feature is noted, not built.
 
-### Step 0 — Colliders visible in Edit mode (found while building the arena)
-
-Collider sizes come from the component, not the transform scale, so they need to be seen while placing them. In Edit mode there are no Jolt bodies, so the collider overlay (`GetDebugBodies`) shows nothing.
-
-**Decisions (agreed):**
-- **Selected entities' colliders: always**, like the selected lights' shapes (also with debug drawing off, and in Play). *(Play + overlay + filtered motion type is currently broken — correctness fix 4.)*
-- **Every other collider: only while the physics overlay is on** (Debug > Show Debug Drawing + Physics), with its Dynamic / Static / Kinematic filters. In Play the overlay itself draws the real Jolt bodies then, so nothing is drawn twice.
-- **The shapes come from the components** and follow `PhysicsSync::Begin`'s rules, so Edit mode shows what Play creates: root entities only (a parented collider gets no body and isn't drawn), a character controller wins over a rigidbody, either wins over a trigger; position and rotation from the transform, scale ignored. Characters are the overlay's kinematic capsule above the feet.
-- **Drawn by the debug draw module:** `IDebugDraw::DrawBodies(bodies, count)` (non-pure, no-op default) draws `DebugBodyInfo`s right away with the overlay's shapes and colours (triggers yellow), ignoring the settings. `RenderPhysics` uses the same per-body code.
-- `Colliders::BodyFor` / `Collect` (`editor/src/scene/collider_shapes.*`) are CPU code with no Jolt; the Scene view calls them after the light gizmos.
-
-**Tests:** `test_collider_shapes.cpp` — box, sphere, capsule, trigger and character give the body the real `engine.physics.dll` reports after `PhysicsSync::Begin` (rotation included); scale is ignored; parented: nothing (and no body in Play); precedence; selected always, others only when asked and filtered by motion type, selection first. `test_debug_draw_bodies.cpp` — one line list per body in the overlay's colour, sensors yellow, drawn with debug drawing off and not queued.
-
-### Step 0b — Collider offset (found while building the arena)
-
-A floor mesh has its origin on its surface, so a box collider centred on the entity sticks out half above it. Rigidbodies and triggers get an offset.
-
-**Decisions (agreed):**
-- **`offset`** (vec3, metres, default 0) on `nox.RigidBody` and `nox.Trigger`, after the size fields: the collider's centre relative to the entity, in its local space, so it turns with the entity; scale doesn't apply, like the sizes. Older scenes load with 0 and behave as before. Not on the character controller: its capsule already stands on the feet.
-- **Physics:** `BodyDesc::offset`; `CreateBody` wraps a non-zero offset's shape in Jolt's `RotatedTranslatedShape`, so the body's position stays the entity's (write-back unchanged) and a dynamic body's centre of mass follows the shape. `GetDebugBodies` reports the inner shape at its moved centre. `SweepShape` is unchanged.
-- **Edit mode** draws it the same way (`Colliders::BodyFor`).
-
-**Tests** (`test_collider_shapes.cpp`): a rotated, offset box and an offset trigger give the body Play creates; a ray finds the body's top at the offset and nothing at the entity's origin.
+Colliders visible in Edit mode and the collider offset (found while building the arena) are done: [Colliders in the Scene view](engine_design.md#colliders-in-the-scene-view), [Physics](engine_design.md#physics).
 
 **Done when:** someone else can download the package, run it, walk around and hit things at a stable frame rate without a crash.
 
@@ -161,7 +123,7 @@ A floor mesh has its origin on its surface, so a box collider centred on the ent
     - *Test-only, not shipped:* doctest (MIT).
     - *Fonts:* JetBrains Mono (OFL 1.1) and Lucide (ISC, some glyphs MIT) — their licence files already sit next to the fonts; include them in the package too.
     - *Assets:* only what the package actually contains (from the provenance list) — Lantern (CC0), the Poly Haven HDRI (CC0), and anything else used. Any CC BY asset that ships gets its full attribution line here.
-- **Known limitations:** Windows / D3D12 only, OBJ + glTF only, no transparency, double-sided materials or particles yet, and any correctness fix that slipped.
+- **Known limitations:** Windows / D3D12 only, OBJ + glTF only, no transparency, double-sided materials or particles yet, and so on.
 - **Version:** tag `v0.1.0` (matches `vcpkg.json`); a CI release job attaches the packaged demo (with `THIRD_PARTY_NOTICES` and licence files) to the GitHub Release.
 - **CI step for `nox docs`** (moved from the backlog), so the published API docs stay at 0 warnings. Copy the `static-analysis` job's structure (zero-warning baseline, `exit 1` on new warnings).
 - **Clean-machine test:** download the release zip on a machine (or VM) without the dev setup, run it, play for 10 minutes. Then a clean clone builds from the README alone.

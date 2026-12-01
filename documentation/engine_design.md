@@ -770,6 +770,7 @@ rotated, non-uniformly scaled parent).
   ([Billboards and gizmos](#billboards-and-gizmos)).
 - **Toolbar:** Play controls on the left; the view mode, the **Show** dropdown and the
   gizmo controls on the right.
+- **Colliders:** see [Colliders in the Scene view](#colliders-in-the-scene-view).
 - **Skeletons:** *Debug > Skeletons* draws every animated entity's bones over the
   Scene view ([Skeletal animation](#skeletal-animation)).
 - **Debug-draw showcase:** an entity with `nox.DebugShowcase` makes the editor draw
@@ -824,7 +825,21 @@ Scene view reads them through a pointer `EditorUI` hands it each frame, and its
 preferences. Size and opacity are in Preferences. The dropdown's *Shadows > Cascades
 (Game Camera)* is not a setting: a debugging aid, off at every start ([Shadows](#shadows)).
 
-### Content Browser
+### Colliders in the Scene view
+
+Collider sizes come from the components, not the transform's scale, so they have to be
+seen while placing them. In Edit mode there are no physics bodies for the collider
+overlay to read, so the Scene view builds the same description from the components
+(`Colliders`, `editor/src/scene/collider_shapes.*`, CPU only, tested against the real
+`engine.physics.dll`) and draws it with `IDebugDraw::DrawBodies`: the overlay's shapes
+and colours (triggers yellow), drawn at once, ignoring the debug-draw settings.
+
+| Decision | Choice |
+|---|---|
+| Which shape | `BodyFor` follows `PhysicsSync::Begin`, so Edit mode shows what Play creates: root entities only, a character controller wins over a rigidbody and either over a trigger, position and rotation from the transform plus the component's `offset` turned with it, scale ignored. A character is the overlay's kinematic capsule above the feet. |
+| Which entities | `CollectForView(selection, overlay, playing, filter)`. **Selected entities: always**, also with debug drawing off and in Play. **Others:** only while the physics overlay is on (Debug > Show Debug Drawing + Physics), filtered by its Dynamic / Static / Kinematic switches. |
+| In Play with the overlay on | The overlay already draws every real body its filter shows, so the Scene view adds only the selected colliders the filter hides, and nothing else: the selection is always drawn, never twice. |
+
 
 - Shows folders, meshes, models (with their parts, [Models (glTF)](#models-gltf)),
   textures, materials, environment maps and scenes under `game/assets`; never `.meta`
@@ -833,7 +848,8 @@ preferences. Size and opacity are in Preferences. The dropdown's *Shadows > Casc
   the disk itself and refreshes from the resulting events.
 - **Rename and move keep the `.meta`**, so the UUID and every reference survive.
   **Delete goes to the Recycle Bin**; the confirmation lists how many entities in the
-  open scene use each asset. The open scene can't be deleted, and renaming it updates
+  open scene use each asset (`CountEntityReferences`: any `AssetID` field, and every one of
+  the five texture slots of the materials they use; an entity counts once per asset). The open scene can't be deleted, and renaming it updates
   the document's path. A model's parts can't be renamed, moved or deleted on their own.
 - **Import:** drop files from Explorer onto the browser, or use *Import…*. Files are
   copied into the current folder; a name clash gets a suffix; every import gets a new
@@ -1041,7 +1057,17 @@ bodies only exist between `Begin` and `End`, and the scene never stores a physic
   entities are left alone.
 - **Collision layers:** a fixed set (`World`, `Dynamic`, `Character`, `Enemy`, `Trigger`).
   `Auto` (the default) picks `World` for static bodies and `Dynamic` for the rest, so
-  older scenes are unchanged.
+  older scenes are unchanged. The layer a body really ends up on is
+  `EffectiveBodyLayer` (`types.hpp`): `Auto` resolved, an unknown value replaced by the
+  motion type's default, a moving body taken off `World` (World doesn't collide with
+  World: it would fall through the level). `PhysicsModule::CreateBody` (which logs each
+  fix) and `PhysicsSync` both call it, so they can't disagree; a sensor then goes on
+  `Trigger`.
+- **Collider offset:** `nox.RigidBody` and `nox.Trigger` have an `offset` (metres, the
+  collider's centre in the entity's local space, turning with it; scale doesn't apply).
+  `CreateBody` wraps a non-zero offset's shape in Jolt's `RotatedTranslatedShape`, so the
+  body's position stays the entity's and a dynamic body's centre of mass follows the
+  shape. The character controller has none: its capsule already stands on the feet.
 - **Collision matrix:** which layers collide is the project setting
   `settings.Project.Collision` — one bool per pair, so it is symmetric by construction
   and reads as words in the project file — edited as a half grid in Project Settings →
@@ -1177,7 +1203,9 @@ Skinned glTF characters, clips played and crossfaded by `nox.Animator`, named mo
 notifies in half-open ranges `[previous, new)`:
 - a notify at time 0 fires on the first update that moves time;
 - a non-looping clip fires its end inclusively and holds its last frame;
-- a looping clip's notify at exactly the duration fires as the next pass's time 0;
+- a looping clip's notify at exactly the duration fires at the end of every pass: the
+  wrap includes the end, and the next pass starts at 0 and never comes back to it. A
+  notify at 0 and one at the duration are two notifies, and both fire each pass;
 - at most 4 passes per update; only the clip fading in fires, never the one fading out.
 
 `BuildPose` blends the fading-out clip under the fading-in one. A clip that isn't loaded
@@ -1250,7 +1278,7 @@ nox.Animator that plays the attack clip.
 | Fast swings | Every frame the hitbox is swept from last frame's pose to this one (`IPhysics::SweepShape`), so a swing can't skip a target between two samples. The first sweep after the window opens is an overlap. |
 | When | Once per frame in `GameModule::Update`, not per fixed step: the blade's pose comes from the animation, which changes once per frame. Known limit: the centre moves in a straight line between two frames. |
 | Hit window | The clip's `HitStart` / `HitEnd` notifies (model Import Settings, Clips). After `HitEnd` one closing sweep runs; a window whose `HitEnd` never comes closes after 2 s. |
-| Who is hit | Entities from `ShapeHit::userData`, on the layers the component allows (props and enemies by default); never the attacker or its parents; each one at most once per swing. |
+| Who is hit | Entities from `ShapeHit::userData`, on the layers the component allows (props and enemies by default); never the attacker or its parents; each one at most once per swing, up to `Attack::kMaxHits` (16) per swing. `GameModule` passes a buffer of `kMaxHits`, so one sweep can hit all of them. |
 | What a hit does | `damage` from `game.Health` (not below 0, not when invulnerable); a dynamic body gets an impulse away from the attacker, flattened, plus `knockbackUp`. Characters take damage but aren't pushed. |
 | Seeing it | The open window is drawn as a red box with debug draw. |
 
@@ -1712,7 +1740,7 @@ the ambient are never shadowed. Only the lowest-`EntityID` directional light is 
 | Casters outside the view | `DrawMesh` tests every mesh against the camera (visibility, what the culling stats count) **and** each cascade's caster volume (`CascadeCasterMask`). Outside the camera but in a caster volume: queued for the shadow pass only (`MeshDrawItem::visible` false, `shadowCascades` bits set; `ClassifyDraw`). | A separate caster query in `RenderSystem` rejected: the renderer already sees every draw. |
 | Opting out | `nox.Mesh` → `castShadows` (on); `nox.DirectionalLight` → `castShadows` (on). | |
 | The pass | `RenderPass::Shadows`, recorded at the start of each view's scene phase, before the depth prepass: every slice cleared, then each cascade's casters with the cascade's matrix as `gViewProj` (a copy of the view's `FrameConstants`). The map rests in `PIXEL_SHADER_RESOURCE`; the view's own list moves it to `DEPTH_WRITE` and back. | |
-| Pipelines | `VSMain` with no colour target; Opaque without a pixel shader, Masked with `PSDepthMask` (cut-out shadows). **No culling**: a box's far wall fills the texels along its silhouette; with back faces culled, a texel-wide lit line showed between a box and its shadow. **Depth clip off**: casters between the light and a cascade are flattened onto its near plane ("pancaking"). | |
+| Pipelines | `VSMain` with no colour target; Opaque without a pixel shader, Masked with `PSDepthMask` (cut-out shadows). **No culling**: a box's far wall fills the texels along its silhouette; with back faces culled, a texel-wide lit line showed between a box and its shadow. **Depth clip off**: casters between the light and a cascade are flattened onto its near plane ("pancaking"). All four shadow PSOs take their rasterizer state from `ShadowRasterizerState()` (`d3d12_renderer_internal.hpp`), which `test_shadow_pass.cpp` pins (cull none, depth clip off, the bias and its clamp), so the shadow-gap fix can't silently revert. | |
 | Bias | Rasterizer slope-scaled bias **1.0, clamped at 1e-4** (about 5 cm of a cascade's ~500 m depth range): without the clamp, faces almost parallel to the light (a box's sides under a high sun) were pushed out of the map and the shadow started a gap away from the box. Plus the **receiver** offsets on the light, in texels of the cascade being read: depth bias (towards the light) and normal bias (along the geometric normal), both **1.0** by default, 0–10. | Constant rasterizer bias rejected: in a D32 map its size depends on depth. Texels keep the bias looking the same in every cascade. |
 | Filtering | A static comparison sampler (`s1`: bilinear, `LESS_EQUAL`, white border = lit), so every tap is hardware 2×2 PCF; the kernel is 1, 3×3 or 5×5 taps (Hard / PCF 3×3 / PCF 5×5, default 3×3). | Wider soft shadows (PCSS) rejected for now. |
 | Receiving | `cbuffer Shadow : register(b2)` (`ShadowConstants`, 352 bytes, `shadow_constants.hpp`), bound **once per view after its shadow pass**, so receivers read exactly the matrices the map was rendered with; the shadow map at `t6` (a null SRV without one). `ShadowFactor` in `mesh_shader.hlsl` multiplies the directional light only, in Lit and Lighting Only. | Growing `FrameConstants` rejected: the shadow pass would copy it per cascade, and a second `SetCamera` in a view could give receivers other matrices than the map. |
@@ -1764,6 +1792,20 @@ as opaque). The selection is therefore **one shape**: where two selected objects
 overlap, there is no outline between them (as in Unity and Unreal). The Scene view
 resolves the materials as `RenderSystem` does, so it needs the texture registry
 (`SceneViewPanel::SetTextureRegistry`).
+
+### Debug lines
+
+`IRenderer::DrawDebugLines(points, count, color, depthTest)` draws a line list in one
+colour, as an overlay.
+
+- **Two PSOs** that differ only in `DebugLineDepthState(depthTest)`
+  (`d3d12_renderer_internal.hpp`): depth off (always visible, e.g. colliders) or
+  `LESS_EQUAL` like the mesh PSO; neither writes depth, so lines never hide each other.
+- **Budget:** `MAX_DEBUG_LINE_VERTS` points per frame, shared by all views, in one
+  persistently mapped upload buffer per frame in flight. `DebugLinePointsToDraw`
+  (`debug_line_budget.hpp`) keeps whole segments only and cuts a call to what is left.
+- Both are tested without a GPU in `test_debug_draw_lines.cpp`, with a before-`Init`
+  call on the real renderer.
 
 ### Debug text
 
@@ -1972,6 +2014,11 @@ gets one line there (a header-only one needs none).
 - doctest's `MESSAGE` with an inline expression mangles it: build the text first.
 - Run the local test harness with `_GLIBCXX_ASSERTIONS` (or MSVC's debug iterators):
   an out-of-range `operator[]` must fail loudly, not pass by accident.
+- **Render state a fix depends on lives in a function**, not inline in the PSO
+  setup (`ShadowRasterizerState`, `DebugLineDepthState` in `d3d12_renderer_internal.hpp`),
+  so a test can pin it without a device.
+- **A comment that says an edge case is handled has a test that exercises it**, and
+  a comment naming a test file names one that exists.
 - **MSVC needs `<initializer_list>`** for a range-for over a braced list
   (`for (float x : {1.f, 2.f})`); GCC pulls it in through other headers. Loop over a
   named array instead.
