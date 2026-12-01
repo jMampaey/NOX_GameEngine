@@ -16,13 +16,14 @@ Scenes and `.meta` files are not listed: they hold no third-party content.
 | Path | Origin | Licence |
 |---|---|---|
 | `models/Lantern.glb` | Khronos glTF Sample Assets, *Lantern* — https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/Lantern | CC0 1.0 |
+| `models/UAL1_Standard.glb` | Quaternius, *Universal Animation Library* (Standard) — character with in-place animations, the demo's player — https://quaternius.itch.io/universal-animation-library | CC0 1.0 |
 | `environments/environment.hdr` | Poly Haven, *Kloofendal 48d Partly Cloudy (Pure Sky)* — https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky | CC0 1.0 |
 
 ## Project-original
 
 | Path | Origin | Licence |
 |---|---|---|
-| `models/blocky_knight.gltf` | Generated for Nox (skinned, animated test character); generator not committed | Project-original |
+| `models/blocky_knight.gltf` | Generated for Nox (skinned, animated test character, still used by `character_test`); generator not committed | Project-original |
 | `animation_validation/props.gltf` | Generated for Nox (animation validation props); generator not committed | Project-original |
 | `objects/cube.obj` | Hand-written / generated unit cube | Project-original |
 | `textures/checkerboard.png` | Generated checker pattern | Project-original |

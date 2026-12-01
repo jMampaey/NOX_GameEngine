@@ -3841,19 +3841,19 @@
           "scale": [1.0, 1.0, 1.0]
         },
         "nox.Mesh": {
-          "mesh": "0afad368-9210-43d7-8dd2-431c0c2c2e69",
+          "mesh": "28acc86b-7c3c-4b81-b98b-eb465793b82b",
           "castShadows": true
         },
         "nox.Animator": {
-          "clip": "e12082ca-392b-472a-82e7-b2846454ceb0",
+          "clip": "2225d011-98c6-4971-bbff-d0dc2c8f0e9b",
           "speed": 1.0,
           "loop": true,
           "crossfade": 0.2
         },
         "game.PlayerAnimation": {
-          "idle": "e12082ca-392b-472a-82e7-b2846454ceb0",
-          "run": "a5ee205b-91b3-4ddd-b407-0611c22cf388",
-          "attack": "2c7b991e-01d8-47bb-b8bf-a8df06ee0d3f",
+          "idle": "2225d011-98c6-4971-bbff-d0dc2c8f0e9b",
+          "run": "e2657f12-64ff-4063-98a0-786ff284d746",
+          "attack": "d16c4952-b366-4c74-bb8d-50cf95fc67c6",
           "runThreshold": 0.5,
           "attackMoveScale": 0.3
         },
@@ -3876,13 +3876,13 @@
       "order": 0,
       "components": {
         "nox.Transform": {
-          "position": [-0.25844413, 0.9402232, 0.44203436],
-          "rotation": [-7.9999995, -0.0, -3.9999993],
-          "scale": [1.0, 1.0, 0.99999994]
+          "position": [-0.256774, 0.9944153, 0.11211404],
+          "rotation": [29.29204, 0.39672887, 170.04858],
+          "scale": [0.99999976, 0.99999976, 0.9999997]
         },
         "nox.JointAttachment": {
-          "joint": "Hand_R",
-          "position": [0.0, -0.08, 0.4],
+          "joint": "hand_r",
+          "position": [-0.025, 0.08, 0.3],
           "rotation": [0.0, 0.0, 0.0]
         }
       }
@@ -3901,6 +3901,10 @@
         "nox.Mesh": {
           "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
           "castShadows": true
+        },
+        "nox.Material": {
+          "material": "1571ea12-44c6-51cf-9474-c86df5db3b3c",
+          "tintOverride": "FFFFFFFF"
         }
       }
     },
