@@ -86,6 +86,29 @@ namespace nox::render::d3d12 {
     inline constexpr float kShadowSlopeScaledBias = 1.0f;
     inline constexpr float kShadowDepthBiasClamp  = 1.0e-4f;
 
+    // The shadow pass's rasterizer state, shared by all four shadow PSOs
+    // (opaque, masked and their skinned twins). A function of its own so
+    // test_shadow_pass.cpp can check it without a device: the shadow-gap fix
+    // (442d937) depends on every field here.
+    inline D3D12_RASTERIZER_DESC ShadowRasterizerState() {
+        D3D12_RASTERIZER_DESC r = {};
+        r.FillMode = D3D12_FILL_MODE_SOLID;
+        // No culling: a wall facing away from the light (the far side of a box)
+        // is what fills the texels along the caster's silhouette. Culled, a box
+        // on the ground casts from its top and lit sides only, and a texel-wide
+        // lit line shows between its base and its shadow
+        r.CullMode              = D3D12_CULL_MODE_NONE;
+        r.FrontCounterClockwise = TRUE;
+        // Off: a caster between the light and the cascade's near plane (up to
+        // kCasterReach away) is clamped onto it instead of being clipped, so it
+        // still shades what the cascade covers ("pancaking")
+        r.DepthClipEnable      = FALSE;
+        r.DepthBias            = 0;
+        r.SlopeScaledDepthBias = kShadowSlopeScaledBias;
+        r.DepthBiasClamp       = kShadowDepthBiasClamp;
+        return r;
+    }
+
     // The background of every view, as linear scene colour: sRGB (0.1, 0.1,
     // 0.15), the old display clear colour, decoded. It goes through the
     // tonemap like everything else, so on screen it is a little darker.

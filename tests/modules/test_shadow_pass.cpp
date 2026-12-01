@@ -6,6 +6,7 @@
 #include "mesh_draw_queue.hpp"
 #include "module_loader.hpp"
 #include "render_passes.hpp"
+#include "d3d12/d3d12_renderer_internal.hpp"
 
 #include <initializer_list>
 #include <string>
@@ -184,5 +185,26 @@ TEST_SUITE("Shadow pass - renderer without a window") {
         renderer->DrawMesh(0, Math::Identity(), {}, {}, false);
 
         f.Destroy(renderer);
+    }
+}
+
+TEST_SUITE("Shadow pass - rasterizer state (shadow-gap fix, 442d937)") {
+
+    TEST_CASE("Casters draw both faces, so a box's far wall fills its silhouette") {
+        const D3D12_RASTERIZER_DESC r = nox::render::d3d12::ShadowRasterizerState();
+        CHECK(r.CullMode == D3D12_CULL_MODE_NONE);
+        CHECK(r.FillMode == D3D12_FILL_MODE_SOLID);
+    }
+
+    TEST_CASE("The slope-scaled bias is clamped, so steep faces aren't pushed out of the map") {
+        const D3D12_RASTERIZER_DESC r = nox::render::d3d12::ShadowRasterizerState();
+        CHECK(r.SlopeScaledDepthBias == doctest::Approx(1.0f));
+        CHECK(r.DepthBiasClamp == doctest::Approx(1.0e-4f));
+        CHECK(r.DepthBiasClamp > 0.f); // 0 means "no clamp" in D3D12: the bug, back
+        CHECK(r.DepthBias == 0);       // the constant part lives on the receiver, in texels
+    }
+
+    TEST_CASE("Depth clip is off, so casters between the light and the near plane still cast") {
+        CHECK(nox::render::d3d12::ShadowRasterizerState().DepthClipEnable == FALSE);
     }
 }

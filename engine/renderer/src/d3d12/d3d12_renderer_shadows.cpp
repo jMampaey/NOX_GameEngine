@@ -33,20 +33,8 @@ bool D3D12Renderer::CreateShadowPipelines() {
     pso.SampleMask            = UINT_MAX;
     pso.SampleDesc            = {1, 0};
 
-    pso.RasterizerState.FillMode              = D3D12_FILL_MODE_SOLID;
-    // No culling: a wall facing away from the light (the far side of a box)
-    // is what fills the texels along the caster's silhouette. Culled, a box
-    // on the ground casts from its top and lit sides only, and a texel-wide
-    // lit line shows between its base and its shadow
-    pso.RasterizerState.CullMode              = D3D12_CULL_MODE_NONE;
-    pso.RasterizerState.FrontCounterClockwise = TRUE;
-    // Off: a caster between the light and the cascade's near plane (up to
-    // kCasterReach away) is clamped onto it instead of being clipped, so it
-    // still shades what the cascade covers ("pancaking")
-    pso.RasterizerState.DepthClipEnable       = FALSE;
-    pso.RasterizerState.DepthBias             = 0;
-    pso.RasterizerState.SlopeScaledDepthBias  = kShadowSlopeScaledBias;
-    pso.RasterizerState.DepthBiasClamp        = kShadowDepthBiasClamp;
+    // Cull none, depth clip off, slope bias clamped: see ShadowRasterizerState
+    pso.RasterizerState = ShadowRasterizerState();
 
     pso.DepthStencilState.DepthEnable    = TRUE;
     pso.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ALL;
