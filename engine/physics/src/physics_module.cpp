@@ -187,19 +187,15 @@ BodyID PhysicsModule::CreateBody(const BodyDesc& desc) {
     if (motion == MotionType::Static)         joltMotion = JPH::EMotionType::Static;
     else if (motion == MotionType::Kinematic) joltMotion = JPH::EMotionType::Kinematic;
 
-    // ── Collision layer (Phase 29) ─────────────────────────────────────────
-    // Auto: World for static bodies, Dynamic otherwise. A moving body on World
-    // would fall through the level (World doesn't collide with World).
-    CollisionLayer layer = ResolveLayer(desc.layer, motion);
-    if (static_cast<uint32_t>(layer) >= COLLISION_LAYER_COUNT) {
+    // Auto: World for static bodies, Dynamic otherwise; see EffectiveBodyLayer
+    // (types.hpp), the same rule PhysicsSync uses
+    LayerFix       fix   = LayerFix::None;
+    CollisionLayer layer = EffectiveBodyLayer(desc.layer, motion, &fix);
+    if (fix == LayerFix::UnknownLayer)
         printf("Physics: unknown CollisionLayer %u - using the default for the motion type\n",
-               static_cast<unsigned>(layer));
-        layer = ResolveLayer(CollisionLayer::Auto, motion);
-    }
-    if (layer == CollisionLayer::World && motion != MotionType::Static) {
+               static_cast<unsigned>(desc.layer));
+    else if (fix == LayerFix::MovingOnWorld)
         printf("Physics: a moving body can't be on the World layer - using Dynamic\n");
-        layer = CollisionLayer::Dynamic;
-    }
     if (desc.is_sensor) layer = CollisionLayer::Trigger; // triggers live on their own layer
 
     JPH::BodyCreationSettings settings(shape, JPH::RVec3(desc.position.x, desc.position.y, desc.position.z),

@@ -181,6 +181,40 @@ constexpr CollisionLayer ResolveLayer(const CollisionLayer layer, const MotionTy
     return motion == MotionType::Static ? CollisionLayer::World : CollisionLayer::Dynamic;
 }
 
+/// What EffectiveBodyLayer changed about the configured layer, so the physics
+/// module can say why.
+enum class LayerFix : uint32_t {
+    None,          ///< Used as configured (Auto resolved as usual).
+    UnknownLayer,  ///< Out of range: the default for the motion type instead.
+    MovingOnWorld, ///< A dynamic or kinematic body on World: Dynamic instead.
+};
+
+/// The layer a rigid body is actually put on: @p layer resolved
+/// (ResolveLayer), an unknown value replaced by the motion type's default,
+/// and a moving body taken off World (World doesn't collide with World, so it
+/// would fall through the level). The one rule for IPhysics::CreateBody and
+/// PhysicsSync, so they can't disagree. A sensor's Trigger layer is applied
+/// on top by the physics module.
+/// @param layer  The configured layer.
+/// @param motion The body's motion type.
+/// @param[out] fix What was changed; may be null.
+/// @return A real layer (never Auto).
+constexpr CollisionLayer EffectiveBodyLayer(const CollisionLayer layer, const MotionType motion,
+                                            LayerFix* fix = nullptr) {
+    LayerFix       why      = LayerFix::None;
+    CollisionLayer resolved = ResolveLayer(layer, motion);
+    if (static_cast<uint32_t>(resolved) >= COLLISION_LAYER_COUNT) {
+        resolved = ResolveLayer(CollisionLayer::Auto, motion);
+        why      = LayerFix::UnknownLayer;
+    }
+    if (resolved == CollisionLayer::World && motion != MotionType::Static) {
+        resolved = CollisionLayer::Dynamic;
+        why      = LayerFix::MovingOnWorld;
+    }
+    if (fix) *fix = why;
+    return resolved;
+}
+
 /// @}
 
 /// 2D vector. Plain POD; components can also be read as `u`/`v`.

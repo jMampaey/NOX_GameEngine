@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 #include "i_physics.hpp"
 #include "module_loader.hpp"
+#include <initializer_list>
 
 // ── Collision matrix (Physics triggers and a first attack, step 2) ──────────
 // CollisionMatrix itself, and the real engine.physics.dll obeying it.
@@ -177,5 +178,62 @@ TEST_SUITE("Physics - collision matrix") {
         w.p->GetCharacterState(c, &state);
         CHECK(state.position.y < -2.f);
         CHECK(state.ground == GroundState::InAir);
+    }
+}
+
+TEST_SUITE("Physics - effective body layer") {
+    TEST_CASE("Auto resolves from the motion type") {
+        LayerFix fix = LayerFix::UnknownLayer;
+        CHECK(EffectiveBodyLayer(CollisionLayer::Auto, MotionType::Static, &fix) == CollisionLayer::World);
+        CHECK(fix == LayerFix::None);
+        CHECK(EffectiveBodyLayer(CollisionLayer::Auto, MotionType::Dynamic) == CollisionLayer::Dynamic);
+        CHECK(EffectiveBodyLayer(CollisionLayer::Auto, MotionType::Kinematic) == CollisionLayer::Dynamic);
+    }
+
+    TEST_CASE("Real layers are kept") {
+        CHECK(EffectiveBodyLayer(CollisionLayer::Enemy, MotionType::Dynamic) == CollisionLayer::Enemy);
+        CHECK(EffectiveBodyLayer(CollisionLayer::Character, MotionType::Kinematic) == CollisionLayer::Character);
+        CHECK(EffectiveBodyLayer(CollisionLayer::World, MotionType::Static) == CollisionLayer::World);
+    }
+
+    TEST_CASE("A moving body is taken off World") {
+        for (const MotionType motion : {MotionType::Dynamic, MotionType::Kinematic}) {
+            LayerFix fix = LayerFix::None;
+            CHECK(EffectiveBodyLayer(CollisionLayer::World, motion, &fix) == CollisionLayer::Dynamic);
+            CHECK(fix == LayerFix::MovingOnWorld);
+        }
+    }
+
+    TEST_CASE("An unknown layer falls back to the motion type's default") {
+        const auto bad = static_cast<CollisionLayer>(42);
+        LayerFix   fix = LayerFix::None;
+        CHECK(EffectiveBodyLayer(bad, MotionType::Static, &fix) == CollisionLayer::World);
+        CHECK(fix == LayerFix::UnknownLayer);
+        CHECK(EffectiveBodyLayer(bad, MotionType::Dynamic, &fix) == CollisionLayer::Dynamic);
+        CHECK(fix == LayerFix::UnknownLayer);
+    }
+
+    TEST_CASE("Always a real layer, never Auto") {
+        for (uint32_t l = 0; l <= static_cast<uint32_t>(CollisionLayer::Auto) + 1; ++l)
+            for (const MotionType m : {MotionType::Static, MotionType::Dynamic, MotionType::Kinematic})
+                CHECK(static_cast<uint32_t>(EffectiveBodyLayer(static_cast<CollisionLayer>(l), m)) <
+                      COLLISION_LAYER_COUNT);
+    }
+
+    TEST_CASE("The physics module puts bodies on the same layer") {
+        LayerWorld w;
+        BodyDesc   desc;
+        desc.shape        = ShapeType::Box;
+        desc.half_extents = {0.5f, 0.5f, 0.5f};
+        desc.layer        = CollisionLayer::World; // moving body on World: Dynamic
+        const BodyID body = w.p->CreateBody(desc);
+        REQUIRE(body != INVALID_BODY);
+        w.p->Step(kStep); // queries see the world as of the last step
+
+        // A ray that only sees Dynamic finds it; one that only sees World doesn't
+        RayHit hit;
+        REQUIRE(w.p->RayCast({0.f, 5.f, 0.f}, {0.f, -1.f, 0.f}, 10.f, LayerBit(CollisionLayer::Dynamic), &hit));
+        CHECK(hit.body == body);
+        CHECK_FALSE(w.p->RayCast({0.f, 5.f, 0.f}, {0.f, -1.f, 0.f}, 10.f, LayerBit(CollisionLayer::World), nullptr));
     }
 }

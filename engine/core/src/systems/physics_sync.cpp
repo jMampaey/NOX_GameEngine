@@ -38,14 +38,6 @@ void WarnEntity(IScene* scene, const EntityID entity, const char* what) {
     Log::Warning("[PhysicsSync] '{}' {}", name, what);
 }
 
-// The layer the physics module puts a rigidbody on (PhysicsModule::CreateBody)
-CollisionLayer BodyLayer(const RigidBodyDesc& rb) {
-    CollisionLayer layer = ResolveLayer(rb.layer, rb.motion);
-    if (static_cast<uint32_t>(layer) >= COLLISION_LAYER_COUNT) layer = ResolveLayer(CollisionLayer::Auto, rb.motion);
-    if (layer == CollisionLayer::World && rb.motion != MotionType::Static) layer = CollisionLayer::Dynamic;
-    return layer;
-}
-
 bool Reports(const TriggerDesc& trigger, const CollisionLayer layer) {
     switch (layer) {
         case CollisionLayer::Dynamic:   return trigger.reportDynamic;
@@ -167,7 +159,7 @@ uint32_t PhysicsSync::Begin(IScene* scene, IPhysics* physics) {
             Log::Warning("[PhysicsSync] body creation failed for entity {}", entity);
             continue;
         }
-        m_bodies.push_back({entity, body, rb.motion, BodyLayer(rb), false});
+        m_bodies.push_back({entity, body, rb.motion, EffectiveBodyLayer(rb.layer, rb.motion), false});
     }
 
     return static_cast<uint32_t>(m_bodies.size());
