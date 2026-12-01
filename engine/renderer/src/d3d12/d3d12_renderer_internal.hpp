@@ -109,6 +109,18 @@ namespace nox::render::d3d12 {
         return r;
     }
 
+    // DrawDebugLines' two PSOs differ only here. Depth off: always visible,
+    // through walls (colliders, light ranges). Depth tested: hidden behind
+    // meshes, LESS_EQUAL like the mesh PSO. Neither writes depth, so lines
+    // never hide each other or anything drawn after them.
+    inline D3D12_DEPTH_STENCIL_DESC DebugLineDepthState(const bool depthTest) {
+        D3D12_DEPTH_STENCIL_DESC d = {};
+        d.DepthEnable    = depthTest ? TRUE : FALSE;
+        d.DepthFunc      = depthTest ? D3D12_COMPARISON_FUNC_LESS_EQUAL : D3D12_COMPARISON_FUNC_ALWAYS;
+        d.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
+        return d;
+    }
+
     // The background of every view, as linear scene colour: sRGB (0.1, 0.1,
     // 0.15), the old display clear colour, decoded. It goes through the
     // tonemap like everything else, so on screen it is a little darker.

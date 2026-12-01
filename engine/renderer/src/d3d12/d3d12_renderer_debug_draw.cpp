@@ -107,21 +107,19 @@ float4 PSMain()                      : SV_TARGET    { return float4(gColor,1.f);
     pso.RasterizerState.CullMode        = D3D12_CULL_MODE_NONE;
     pso.RasterizerState.DepthClipEnable = TRUE;
 
-    // Depth disabled — colliders always visible through scene geometry
-    pso.DepthStencilState.DepthEnable    = FALSE;
-    pso.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
+    // The two PSOs differ only in their depth state (DebugLineDepthState,
+    // tested in test_debug_draw_lines.cpp). Neither writes depth, so debug
+    // lines never hide each other or anything drawn after them.
 
+    // Depth off — always visible through scene geometry (colliders, light ranges)
+    pso.DepthStencilState = DebugLineDepthState(false);
     if (FAILED(m_device->CreateGraphicsPipelineState(&pso, IID_PPV_ARGS(&m_debugPSO)))) {
         printf("Renderer: debug PSO creation failed\n");
         return false;
     }
 
-    // Depth-tested variant: same shader and layout, hidden behind scene geometry.
-    // Depth writes stay off so debug lines never occlude each other or later draws.
-    pso.DepthStencilState.DepthEnable    = TRUE;
-    pso.DepthStencilState.DepthFunc      = D3D12_COMPARISON_FUNC_LESS_EQUAL; // matches the mesh PSO
-    pso.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
-
+    // Depth tested — hidden behind scene geometry, LESS_EQUAL like the mesh PSO
+    pso.DepthStencilState = DebugLineDepthState(true);
     if (FAILED(m_device->CreateGraphicsPipelineState(&pso, IID_PPV_ARGS(&m_debugPSODepth)))) {
         printf("Renderer: depth-tested debug PSO creation failed\n");
         return false;
