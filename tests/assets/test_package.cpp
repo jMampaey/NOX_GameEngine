@@ -5,12 +5,15 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <string>
 
 // ── Packaging (Phase 22, Step 4) ───────────────────────────────────────────
 // PackageGame on a scratch game folder and a fake build folder: what goes in,
-// what stays out, the scene check, and the rule that it never deletes a
-// folder it didn't create. Everything happens in a scratch folder.
+// what stays out, the scene check, only referenced assets are cooked, a
+// missing reference fails, and the rule that it never deletes a folder it
+// didn't create. Everything happens in a scratch folder.
 
 namespace fs = std::filesystem;
 
@@ -39,6 +42,13 @@ bool WriteText(const fs::path& path, const std::string& text) {
     return ok;
 }
 
+std::string ReadText(const fs::path& path) {
+    std::ifstream      file(path, std::ios::binary);
+    std::ostringstream text;
+    text << file.rdbuf();
+    return text.str();
+}
+
 uint32_t CountFiles(const fs::path& dir, const char* extension) {
     uint32_t        count = 0;
     std::error_code error;
@@ -47,10 +57,26 @@ uint32_t CountFiles(const fs::path& dir, const char* extension) {
     return count;
 }
 
+// Fixed UUIDs, so scenes can reference the materials
+constexpr const char* kRed     = "a1a1a1a1-1111-4111-8111-111111111111"; // used by arena.noxscene
+constexpr const char* kBlue    = "b2b2b2b2-2222-4222-8222-222222222222"; // used by nothing
+constexpr const char* kMissing = "c3c3c3c3-3333-4333-8333-333333333333"; // no such asset
+constexpr const char* kEntity  = "e4e4e4e4-4444-4444-8444-444444444444";
+
 constexpr const char* kSceneV4 = R"({"format": "noxscene", "version": 4, "entities": []})";
 
-// game/ with one material asset, two scenes (one nested) and a project file;
-// bin/ with what a build folder holds
+std::string MaterialMeta(const char* uuid) {
+    return std::string(R"({"uuid": ")") + uuid + R"(", "type": "material", "metaVersion": 1})";
+}
+
+// A scene with one entity whose nox.Material points at `material`
+std::string SceneUsing(const char* material) {
+    return std::string(R"({"format": "noxscene", "version": 4, "entities": [{"uuid": ")") + kEntity +
+           R"(", "name": "Wall", "components": {"nox.Material": {"material": ")" + material + R"("}}}]})";
+}
+
+// game/ with two material assets (red used by arena, blue by nothing), two
+// scenes (one nested) and a project file; bin/ with what a build folder holds
 struct Fixture {
     ScratchDir dir;
     fs::path   game, bin, out;
@@ -61,8 +87,11 @@ struct Fixture {
         out  = dir.root / "package";
 
         REQUIRE(WriteText(game / "assets/materials/red.noxmat", WriteMaterialSource({INVALID_ASSET, 0xFF0000FF})));
+        REQUIRE(WriteText(game / "assets/materials/red.noxmat.meta", MaterialMeta(kRed)));
+        REQUIRE(WriteText(game / "assets/materials/blue.noxmat", WriteMaterialSource({INVALID_ASSET, 0x0000FFFF})));
+        REQUIRE(WriteText(game / "assets/materials/blue.noxmat.meta", MaterialMeta(kBlue)));
         REQUIRE(WriteText(game / "assets/scenes/default.noxscene", kSceneV4));
-        REQUIRE(WriteText(game / "assets/scenes/levels/arena.noxscene", kSceneV4));
+        REQUIRE(WriteText(game / "assets/scenes/levels/arena.noxscene", SceneUsing(kRed)));
         REQUIRE(WriteText(game / "project.noxproject", R"({"format": "noxsettings", "version": 1})"));
 
         for (const char* file : {"nox_game.exe", "editor.exe", "engine.cooker.exe", "engine.platform.dll",
@@ -115,7 +144,7 @@ TEST_SUITE("Packaging") {
         CHECK_FALSE(IsPackagableScene("{ broken", &why));
     }
 
-    TEST_CASE("A package holds the runtime, the cooked assets, the scenes and the project file") {
+    TEST_CASE("A package holds the runtime, the referenced assets, the scenes and the project file") {
         Fixture f("package_contents");
         PackageResult result;
         REQUIRE(f.Package({}, &result));
@@ -127,10 +156,20 @@ TEST_SUITE("Packaging") {
         CHECK(fs::exists(f.out / "scenes/levels/arena.noxscene")); // same relative path
         CHECK(result.scenes == 2);
 
+        // Only red is used by a scene: blue stays out
         CHECK(result.cookedAssets == 1);
+        CHECK(result.skippedAssets == 1);
+        CHECK(fs::exists(f.out / "assets" / (std::string(kRed) + ".noxmtl")));
+        CHECK_FALSE(fs::exists(f.out / "assets" / (std::string(kBlue) + ".noxmtl")));
         CHECK(CountFiles(f.out / "assets", ".noxmtl") == 1);
         CHECK_FALSE(fs::exists(f.out / "materials")); // no source assets
         CHECK(CountFiles(f.out, ".meta") == 0);
+
+        // The manifest says what went in and why
+        const std::string manifest = ReadText(f.out / "manifest.txt");
+        CHECK(manifest.find("materials/red.noxmat") != std::string::npos);
+        CHECK(manifest.find("arena.noxscene") != std::string::npos);
+        CHECK(manifest.find("blue.noxmat") == std::string::npos);
 
         for (const char* file : {"nox_game.exe", "engine.platform.dll", "engine.renderer.dll", "engine.scene.dll",
                                  "engine.physics.dll", "engine.audio.dll", "game.dll", "Jolt.dll", "mesh_shader.hlsl",
@@ -144,6 +183,39 @@ TEST_SUITE("Packaging") {
             CHECK_FALSE(fs::exists(f.out / file));
         }
         CHECK(result.binaries == 11);
+    }
+
+    TEST_CASE("--all-assets cooks every asset, referenced or not") {
+        Fixture        f("package_all_assets");
+        PackageOptions options;
+        options.allAssets = true;
+        PackageResult result;
+        REQUIRE(f.Package(options, &result));
+        CHECK(result.cookedAssets == 2);
+        CHECK(result.skippedAssets == 0);
+        CHECK(CountFiles(f.out / "assets", ".noxmtl") == 2);
+    }
+
+    TEST_CASE("A scene that references a missing asset fails the package before anything is written") {
+        Fixture f("package_missing_asset");
+        REQUIRE(WriteText(f.game / "assets/scenes/levels/arena.noxscene", SceneUsing(kMissing)));
+
+        PackageResult result;
+        CHECK_FALSE(f.Package({}, &result));
+        REQUIRE(result.errors.size() == 1);
+        const std::string& error = result.errors[0];
+        CHECK(error.find("arena.noxscene") != std::string::npos);
+        CHECK(error.find("'Wall'") != std::string::npos);
+        CHECK(error.find(kMissing) != std::string::npos);
+        CHECK_FALSE(fs::exists(f.out));
+    }
+
+    TEST_CASE("A missing asset is fine with --all-assets: nothing is checked") {
+        Fixture f("package_missing_all");
+        REQUIRE(WriteText(f.game / "assets/scenes/levels/arena.noxscene", SceneUsing(kMissing)));
+        PackageOptions options;
+        options.allAssets = true;
+        CHECK(f.Package(options));
     }
 
     TEST_CASE("--debug-draw adds engine.debugdraw.dll") {

@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 // ── Shared cook functions ──────────────────────────────────────────────────
 //
@@ -108,10 +109,29 @@ struct CookAllResult {
     uint32_t duplicates = 0; // sources skipped because another file already has their UUID
 };
 
+// One source file with its resolved .meta: what CollectCookSources finds and
+// CookSources cooks.
+struct CookSource {
+    std::string path; // '/' separators, as found under the source root
+    AssetMeta   meta;
+};
+
+// The first half of CookAll: every supported source under sourceRoot,
+// recursively, with its .meta resolved (ResolveSourceMeta: a missing meta is
+// created). A source whose meta can't be resolved counts as failed; a second
+// source with an already-seen UUID (a file copied together with its .meta)
+// counts as a duplicate and is left out — only the first one is kept.
+// Returns false only if sourceRoot can't be scanned.
+bool CollectCookSources(const char* sourceRoot, std::vector<CookSource>* out, CookAllResult* result);
+
+// The second half: cooks each source to "<cookedDir>/<uuid>.<ext>" (a model:
+// every sub-asset), adding to result->cooked / ->failed. Returns true only
+// if nothing failed.
+bool CookSources(const std::vector<CookSource>& sources, const char* cookedDir, CookAllResult* result);
+
 // Cooks every supported source under sourceRoot, recursively — the batch mode
-// behind "engine.cooker.exe --all", used by CI. Two sources sharing a UUID
-// (a file copied together with its .meta) are reported; only the first one is
-// cooked. Resolving duplicates is the editor's job (Phase 13, Decision 8), so
-// a batch cook never rewrites an existing .meta. Returns true only if nothing
-// failed and there were no duplicates.
+// behind "engine.cooker.exe --all", used by CI. Collect, then cook. Resolving
+// duplicates is the editor's job (Phase 13, Decision 8), so a batch cook never
+// rewrites an existing .meta. Returns true only if nothing failed and there
+// were no duplicates.
 bool CookAll(const char* sourceRoot, const char* cookedDir, CookAllResult* outResult = nullptr);

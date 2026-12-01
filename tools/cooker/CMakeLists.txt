@@ -40,6 +40,8 @@ add_library(engine.cooker.objects OBJECT
         src/stb_impl.cpp
         src/texture_mips.cpp # PBR step 1: mip chains for .noxtex v4
         src/texture_mips.hpp
+        src/asset_references.cpp
+        src/asset_references.hpp
 )
 
 find_path(STB_INCLUDE_DIRS "stb_image.h")

@@ -1,4 +1,5 @@
 ﻿#include "package.hpp"
+#include "asset_references.hpp"
 #include "cooker.hpp"
 #include "file_utils.hpp"
 #include "log.hpp"
@@ -15,6 +16,7 @@ namespace fs = std::filesystem;
 namespace {
 
 constexpr const char* kMarkerName   = ".noxpackage";
+constexpr const char* kManifestName = "manifest.txt";
 constexpr const char* kRuntimeExe   = "nox_game.exe";
 constexpr size_t      kMaxSceneSize = 64u * 1024u * 1024u;
 
@@ -81,6 +83,28 @@ bool CopyOne(const fs::path& from, const fs::path& to, PackageResult& result) {
         return false;
     }
     return true;
+}
+
+// "<source>  <-  <what referenced it>", one line per cooked source file
+std::string ManifestText(const std::vector<CookSource>& sources, const AssetReferenceResult& references,
+                         const fs::path& assets, const bool allAssets, const size_t skipped) {
+    const std::string root = assets.generic_string();
+    auto relative = [&root](const std::string& path) {
+        return path.size() > root.size() && path.compare(0, root.size(), root) == 0 ? path.substr(root.size() + 1)
+                                                                                     : path;
+    };
+
+    std::string text = "Nox package manifest: the source files cooked into assets/\n";
+    if (allAssets) {
+        text += "All assets (--all-assets): " + std::to_string(sources.size()) + " source files\n\n";
+        for (const CookSource& source : sources) text += relative(source.path) + "\n";
+        return text;
+    }
+    text += std::to_string(references.needed.size()) + " source files referenced by the scenes, " +
+            std::to_string(skipped) + " not referenced (not cooked)\n\n";
+    for (size_t i = 0; i < references.needed.size(); ++i)
+        text += relative(sources[references.needed[i]].path) + "  <-  " + references.neededBy[i] + "\n";
+    return text;
 }
 
 } // namespace
@@ -153,7 +177,8 @@ bool PackageGame(const char* gameDir, const char* binDir, const char* outDir, co
     }
 
     // ── Scenes: checked before anything is written ─────────────────────────
-    std::vector<fs::path> scenes;
+    std::vector<fs::path>  scenes;
+    std::vector<SceneFile> sceneFiles; // their text, for the reference walk
     for (fs::recursive_directory_iterator it(assets, error), end; it != end; it.increment(error)) {
         if (error) break;
         if (!it->is_regular_file(error) || Lower(it->path().extension().string()) != ".noxscene") continue;
@@ -168,18 +193,45 @@ bool PackageGame(const char* gameDir, const char* binDir, const char* outDir, co
             continue;
         }
         scenes.push_back(it->path());
+        sceneFiles.push_back({fs::relative(it->path(), assets).generic_string(), std::move(text)});
     }
     if (!result.errors.empty()) return false;
+
+    // ── Sources and references: also before anything is written ────────────
+    CookAllResult           cooked;
+    std::vector<CookSource> sources;
+    if (!CollectCookSources(assets.generic_string().c_str(), &sources, &cooked)) {
+        Fail(result, "could not scan " + assets.string());
+        return false;
+    }
+    if (cooked.failed > 0 || cooked.duplicates > 0) {
+        Fail(result, std::to_string(cooked.failed) + " assets with a broken .meta, " +
+                         std::to_string(cooked.duplicates) + " duplicate UUIDs - see the log above");
+        return false;
+    }
+
+    AssetReferenceResult references;
+    std::vector<CookSource> toCook;
+    if (options.allAssets) {
+        toCook = sources;
+    } else {
+        references = CollectReferencedSources(sources, sceneFiles, assets.generic_string());
+        for (const std::string& missing : references.missing) Fail(result, "missing asset - " + missing);
+        if (!result.errors.empty()) return false;
+        for (const size_t index : references.needed) toCook.push_back(sources[index]);
+    }
+    result.skippedAssets = static_cast<uint32_t>(sources.size() - toCook.size());
 
     if (!PrepareOutput(out, result)) return false;
 
     // ── Cooked assets ──────────────────────────────────────────────────────
-    CookAllResult cooked;
-    if (!CookAll(assets.string().c_str(), (out / "assets").string().c_str(), &cooked)) {
-        Fail(result, "cooking failed (" + std::to_string(cooked.failed) + " failed, " +
-                         std::to_string(cooked.duplicates) + " duplicate UUIDs) - see the log above");
-    }
+    if (!CookSources(toCook, (out / "assets").string().c_str(), &cooked))
+        Fail(result, "cooking failed (" + std::to_string(cooked.failed) + " failed) - see the log above");
     result.cookedAssets = cooked.cooked;
+
+    const std::string manifest = ManifestText(sources, references, assets, options.allAssets, result.skippedAssets);
+    if (!WriteFileAtomic((out / kManifestName).string().c_str(), manifest.data(), manifest.size()))
+        Fail(result, "could not write " + std::string(kManifestName));
 
     // ── Scenes and project settings ────────────────────────────────────────
     for (const fs::path& scene : scenes)
@@ -196,7 +248,7 @@ bool PackageGame(const char* gameDir, const char* binDir, const char* outDir, co
     if (!fs::exists(out / "game.dll")) Fail(result, "game.dll not found in " + bin.string());
 
     if (result.errors.empty())
-        Log::Info("[package] {}: {} binaries, {} assets, {} scenes", out.string(), result.binaries,
-                  result.cookedAssets, result.scenes);
+        Log::Info("[package] {}: {} binaries, {} assets cooked ({} source files not referenced, skipped), {} scenes",
+                  out.string(), result.binaries, result.cookedAssets, result.skippedAssets, result.scenes);
     return result.errors.empty();
 }

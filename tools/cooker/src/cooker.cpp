@@ -530,17 +530,13 @@ bool CookSourceFile(const char* src, const char* cookedDir, AssetID* outId) {
     return ok;
 }
 
-bool CookAll(const char* sourceRoot, const char* cookedDir, CookAllResult* outResult) {
-    CookAllResult result;
-    if (!sourceRoot || !cookedDir) {
-        if (outResult) *outResult = result;
-        return false;
-    }
+bool CollectCookSources(const char* sourceRoot, std::vector<CookSource>* out, CookAllResult* result) {
+    if (!sourceRoot || !out || !result) return false;
+    out->clear();
 
-    // ── Collect sources ────────────────────────────────────────────────────
     // Error-code overloads throughout: a directory that can't be read is
     // reported and skipped, never thrown.
-    std::vector<std::string> sources;
+    std::vector<std::string> paths;
     std::error_code error;
     for (auto it = std::filesystem::recursive_directory_iterator(sourceRoot, error);
          !error && it != std::filesystem::recursive_directory_iterator(); it.increment(error)) {
@@ -549,69 +545,83 @@ bool CookAll(const char* sourceRoot, const char* cookedDir, CookAllResult* outRe
 
         std::string path = it->path().generic_string();
         AssetType type;
-        if (AssetTypeFromSourcePath(path.c_str(), &type)) sources.push_back(std::move(path));
+        if (AssetTypeFromSourcePath(path.c_str(), &type)) paths.push_back(std::move(path));
     }
     if (error) {
         Log::Error("[cooker] cannot scan '{}': {}", sourceRoot, error.message());
-        if (outResult) *outResult = result;
         return false;
     }
 
-    // ── Resolve metas and detect duplicate UUIDs before cooking anything ──
-    // Two sources with the same UUID would cook to the same file and the
-    // second would silently overwrite the first.
-    struct Source {
-        const std::string* path;
-        AssetMeta          meta;
-    };
-    std::vector<Source> toCook;
-    toCook.reserve(sources.size());
-
-    for (const std::string& path : sources) {
+    // Duplicate UUIDs are found before anything is cooked: two sources with
+    // the same UUID would cook to the same file, the second silently
+    // overwriting the first.
+    out->reserve(paths.size());
+    for (std::string& path : paths) {
         AssetMeta meta;
         if (!ResolveSourceMeta(path.c_str(), &meta)) {
-            ++result.failed;
+            ++result->failed;
             continue;
         }
 
-        const Source* duplicateOf = nullptr;
-        for (const Source& other : toCook)
+        const CookSource* duplicateOf = nullptr;
+        for (const CookSource& other : *out)
             if (other.meta.id == meta.id) { duplicateOf = &other; break; }
 
         if (duplicateOf) {
             Log::Error("[cooker] '{}' has the same UUID as '{}' ({}) - skipped. Open the project in the editor "
-                       "to give the copy a new UUID.", path, *duplicateOf->path, IdText(meta.id));
-            ++result.duplicates;
+                       "to give the copy a new UUID.", path, duplicateOf->path, IdText(meta.id));
+            ++result->duplicates;
             continue;
         }
-        toCook.push_back({&path, meta});
+        out->push_back({std::move(path), meta});
     }
+    return true;
+}
 
-    // ── Cook ───────────────────────────────────────────────────────────────
+bool CookSources(const std::vector<CookSource>& sources, const char* cookedDir, CookAllResult* result) {
+    if (!cookedDir || !result) return false;
+
+    std::error_code error;
     std::filesystem::create_directories(cookedDir, error);
     if (error) {
         Log::Error("[cooker] cannot create '{}': {}", cookedDir, error.message());
-        result.failed += static_cast<uint32_t>(toCook.size());
-        if (outResult) *outResult = result;
+        result->failed += static_cast<uint32_t>(sources.size());
         return false;
     }
 
-    for (const Source& source : toCook) {
+    const uint32_t failedBefore = result->failed;
+    for (const CookSource& source : sources) {
         // A model counts each of its sub-assets
         if (source.meta.type == AssetType::Model) {
             CookModelResult model;
-            const bool      ok = CookModel(source.path->c_str(), source.meta, cookedDir, &model);
-            result.cooked += model.cooked;
-            result.failed += model.failed;
-            if (!ok && model.failed == 0) ++result.failed; // the model itself (parse, .meta) failed
+            const bool      ok = CookModel(source.path.c_str(), source.meta, cookedDir, &model);
+            result->cooked += model.cooked;
+            result->failed += model.failed;
+            if (!ok && model.failed == 0) ++result->failed; // the model itself (parse, .meta) failed
             continue;
         }
         char dst[1024];
         const bool ok = MakeCookedPath(dst, sizeof(dst), cookedDir, source.meta.id, source.meta.type) &&
-                        CookByType(source.meta.type, source.path->c_str(), source.meta.id, dst);
-        if (ok) ++result.cooked;
-        else    ++result.failed;
+                        CookByType(source.meta.type, source.path.c_str(), source.meta.id, dst);
+        if (ok) ++result->cooked;
+        else    ++result->failed;
     }
+    return result->failed == failedBefore;
+}
+
+bool CookAll(const char* sourceRoot, const char* cookedDir, CookAllResult* outResult) {
+    CookAllResult result;
+    if (!sourceRoot || !cookedDir) {
+        if (outResult) *outResult = result;
+        return false;
+    }
+
+    std::vector<CookSource> sources;
+    if (!CollectCookSources(sourceRoot, &sources, &result)) {
+        if (outResult) *outResult = result;
+        return false;
+    }
+    CookSources(sources, cookedDir, &result);
 
     Log::Info("[cooker] --all: {} cooked, {} failed, {} duplicate UUIDs", result.cooked, result.failed,
               result.duplicates);

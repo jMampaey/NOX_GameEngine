@@ -12,18 +12,29 @@
 //     nox_game.exe, every engine DLL, game.dll, *.hlsl   ← from binDir
 //     project.noxproject                                 ← <gameDir>/project.noxproject
 //     scenes/... (every .noxscene, same relative path)   ← <gameDir>/assets
-//     assets/<uuid>.noxmesh | .noxtex | .noxmtl           ← cooked from <gameDir>/assets
+//     assets/<uuid>.noxmesh | .noxtex | .noxmtl | ...    ← cooked from <gameDir>/assets
+//     manifest.txt                                       ← what was cooked, and why
 //     .noxpackage                                        ← marker, see below
+//
+// Only referenced assets are cooked (asset_references.hpp): the ones the
+// packaged scenes reach, through materials, models and their remapped
+// materials. Test models, unused textures and leftovers stay out of the
+// build. options.allAssets cooks everything instead — for game code that
+// loads an asset by a UUID no scene contains.
+//
+// Every scene and every reachable material is checked first. A package
+// FAILS, before anything is written, when:
+//   - a scene isn't a current .noxscene (an old file with a materials table,
+//     version < 3, or one from a newer engine — F8; open and save it in the
+//     editor to upgrade it)
+//   - a scene or material references a UUID that is no asset — a deleted
+//     texture, a material whose .meta was regenerated. The error names the
+//     scene, the entity and the field, or the material.
 //
 // What is NOT packaged: engine.scripting.dll (no hot reload, Decision G),
 // the scripting module's temporary game copies, engine.debugdraw.dll unless
 // asked for, editor.exe and every other .exe, debug symbols, source assets
 // and their .meta files, editor state.
-//
-// Every scene is checked first: a scene that isn't a current .noxscene (an
-// old file with a materials table, version < 3, or one from a newer engine)
-// fails the package — the runtime couldn't draw it correctly (F8). Open and
-// save it in the editor to upgrade it.
 //
 // Safety: outDir must be missing, empty, or a previous package (it holds
 // the .noxpackage marker). Only then is it emptied — packaging never deletes
@@ -31,12 +42,14 @@
 
 struct PackageOptions {
     bool includeDebugDraw = false; // engine.debugdraw.dll (nox_game --debug-draw)
+    bool allAssets        = false; // cook every asset, not only the referenced ones
 };
 
 struct PackageResult {
-    uint32_t cookedAssets = 0;
-    uint32_t scenes       = 0;
-    uint32_t binaries     = 0;          // files copied from binDir
+    uint32_t cookedAssets  = 0;
+    uint32_t skippedAssets = 0;         // source files no packaged scene references (not cooked)
+    uint32_t scenes        = 0;
+    uint32_t binaries      = 0;         // files copied from binDir
     std::vector<std::string> errors;    // empty on success; each is also logged
 };
 
