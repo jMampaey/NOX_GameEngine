@@ -161,6 +161,57 @@ bool ClientSize(const HWND hwnd, uint32_t* width, uint32_t* height) {
     return true;
 }
 
+    // ── Cursor ─────────────────────────────────────────────────────────────────
+    // While the game window has focus (and isn't minimized): the cursor is hidden
+    // and kept inside the client area. Mouse look comes from raw input
+    // (engine.input), so the cursor's position doesn't matter. Losing focus
+    // (Alt+Tab) gives it back at once. ShowCursor is a counter: exactly one
+    // FALSE while hidden, one TRUE when released.
+    class CursorLock {
+public:
+    CursorLock() = default;
+    ~CursorLock() { Release(); }
+    CursorLock(const CursorLock&)            = delete;
+    CursorLock& operator=(const CursorLock&) = delete;
+
+    // Once per frame, after PollEvents
+    void Update(const HWND hwnd, const bool wanted) {
+        const bool lock = wanted && hwnd && GetForegroundWindow() == hwnd && !IsIconic(hwnd);
+        if (!lock) {
+            Release();
+            return;
+        }
+        // Every frame: the window may have moved, resized or gone full screen
+        RECT client = {};
+        GetClientRect(hwnd, &client);
+        POINT topLeft = {client.left, client.top}, bottomRight = {client.right, client.bottom};
+        ClientToScreen(hwnd, &topLeft);
+        ClientToScreen(hwnd, &bottomRight);
+        const RECT clip = {topLeft.x, topLeft.y, bottomRight.x, bottomRight.y};
+        ClipCursor(&clip);
+        m_clipped = true;
+        if (!m_hidden) {
+            ShowCursor(FALSE);
+            m_hidden = true;
+        }
+    }
+
+    void Release() {
+        if (m_clipped) {
+            ClipCursor(nullptr);
+            m_clipped = false;
+        }
+        if (m_hidden) {
+            ShowCursor(TRUE);
+            m_hidden = false;
+        }
+    }
+
+private:
+    bool m_hidden  = false;
+    bool m_clipped = false;
+};
+
 // ── The game ───────────────────────────────────────────────────────────────
 
 struct Runtime {
@@ -179,6 +230,7 @@ struct Runtime {
     ViewHandle   view           = INVALID_VIEW;
     bool         warnedNoCamera = false;
     StatsOverlay stats; // --stats / F3
+    CursorLock   cursor; // Project Settings > Window > lockCursor
 
     // ── Startup ────────────────────────────────────────────────────────────
 
@@ -360,6 +412,7 @@ struct Runtime {
             previous = now;
 
             platform->PollEvents();
+            cursor.Update(hwnd, settings.Get<ProjectWindowSettings>().lockCursor);
             host.UpdateInput(); // this frame's input snapshot, before the game reads it
 
             // F3: the stats overlay. Read from the keyboard, not an input
@@ -409,6 +462,7 @@ struct Runtime {
             renderer->EndFrame();
             ++frame;
         }
+        cursor.Release(); // the cursor is back before the window goes
         Log::Info("Stopped after {} frame(s)", frame);
     }
 

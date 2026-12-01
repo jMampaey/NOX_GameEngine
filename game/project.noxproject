@@ -21,7 +21,7 @@
       "triggerTrigger": false
     },
     "settings.Project.General": {
-      "startupScene": "scenes/demos/character_test.noxscene"
+      "startupScene": "scenes/demos/demo_arena.noxscene"
     },
     "settings.Project.Input": {
       "bindings": "Move: Axis2D = Keys(W, S, A, D), PadAxis(LeftStick); Look: Axis2D = MouseDelta(); LookStick: Axis2D = PadAxis(RightStick); Jump: Button = Key(Space), Pad(A); Run: Button = Key(Shift), Pad(LeftStickPress); Attack: Button = Mouse(Left), Pad(X)"
@@ -40,10 +40,10 @@
       "shadowFilter": "PCF3x3"
     },
     "settings.Project.Window": {
-      "title": "Nox Game",
-      "width": 1280,
+      "fullscreen": true,
       "height": 720,
-      "fullscreen": true
+      "title": "Nox Game",
+      "width": 1280
     }
   }
 }
