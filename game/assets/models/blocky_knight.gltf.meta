@@ -53,6 +53,14 @@
           "name": "HitEnd"
         }
       ]
+    },
+    "anim:Run": {
+      "notifies": [
+        {
+          "time": 0.800000011920929,
+          "name": "Footstep"
+        }
+      ]
     }
   },
   "metaVersion": 1

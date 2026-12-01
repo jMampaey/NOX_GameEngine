@@ -62,6 +62,7 @@ private:
     bool        m_warnedNoController = false;
     bool        m_warnedNoAnimator   = false;
     uint32_t    m_hits               = 0; // "Hit" notifies this session (log only)
+    uint32_t m_footsteps = 0; // footstep notifies seen (debug)
 
     // Live movement measurements drawn with debug draw (character test level).
     // Not part of GameState: a hot reload simply starts measuring again.

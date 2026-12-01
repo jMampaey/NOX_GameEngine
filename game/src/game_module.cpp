@@ -13,24 +13,23 @@
 #include <cmath>
 
 namespace {
+    // Player tuning (Phase 29, Step 4)
+    constexpr float kWalkSpeed = 4.f; // m/s at full stick / key
+    constexpr float kRunSpeed = 7.f; // m/s while Run is held
+    constexpr float kJumpSpeed = 6.f; // m/s upwards at take-off: ~1.8 m with 9.81 gravity
 
-// Player tuning (Phase 29, Step 4)
-constexpr float kWalkSpeed = 4.f;   // m/s at full stick / key
-constexpr float kRunSpeed  = 7.f;   // m/s while Run is held
-constexpr float kJumpSpeed = 6.f;   // m/s upwards at take-off: ~1.8 m with 9.81 gravity
+    // Hashes: computed at compile time, valid across hot reloads
+    constexpr ActionId kMove = InputAction("Move");
+    constexpr ActionId kRun = InputAction("Run");
+    constexpr ActionId kJump = InputAction("Jump");
+    constexpr ActionId kAttack = InputAction("Attack");
 
-// Hashes: computed at compile time, valid across hot reloads
-constexpr ActionId kMove   = InputAction("Move");
-constexpr ActionId kRun    = InputAction("Run");
-constexpr ActionId kJump   = InputAction("Jump");
-constexpr ActionId kAttack = InputAction("Attack");
-
-// Animation notifies (Skeletal animation, step 6)
-constexpr uint32_t kHit = NoxNotifyHash("Hit");
-
+    // Animation notifies (Skeletal animation, step 6)
+    constexpr uint32_t kHit = NoxNotifyHash("Hit");
+    constexpr uint32_t kFootstep = NoxNotifyHash("Footstep");
 } // namespace
 
-bool GameModule::Init(const GameContext& context) {
+bool GameModule::Init(const GameContext &context) {
     m_ctx = context;
 
     // Register this DLL's components. The engine unregisters them when it
@@ -42,9 +41,9 @@ bool GameModule::Init(const GameContext& context) {
     }
     if (m_ctx.eventBus) m_ctx.eventBus->Subscribe(EVENT_ANIMATION_NOTIFY, &GameModule::OnNotify, this);
 
-    m_warnedNoPlayer     = false;
+    m_warnedNoPlayer = false;
     m_warnedNoController = false;
-    m_warnedNoAnimator   = false;
+    m_warnedNoAnimator = false;
     printf("Game: Init (level %d, score %d)\n", m_state.levelIndex, m_state.score);
     return true;
 }
@@ -80,7 +79,7 @@ void GameModule::UpdatePlayer() {
     }
     m_warnedNoPlayer = false;
 
-    CharacterControllerComponent* controller = m_ctx.scene->Get<CharacterControllerComponent>(player);
+    CharacterControllerComponent *controller = m_ctx.scene->Get<CharacterControllerComponent>(player);
     if (!controller) {
         if (!m_warnedNoController)
             Log::Warning("Game: 'Player' has no nox.CharacterController - add one in the Inspector to move it");
@@ -91,18 +90,18 @@ void GameModule::UpdatePlayer() {
 
     // Animation first: an attack slows the movement requested below
     const float horizontal =
-        sqrtf(controller->velocity.x * controller->velocity.x + controller->velocity.z * controller->velocity.z);
+            sqrtf(controller->velocity.x * controller->velocity.x + controller->velocity.z * controller->velocity.z);
     const float moveScale = AnimatePlayer(horizontal, m_ctx.input->Pressed(kAttack));
 
     // Move: +x right, +y forward — relative to the follow camera (Step 5), so
     // "forward" is always into the screen. Without one: world -Z, like Step 4.
-    const vec2  move  = m_ctx.input->Axis2D(kMove);
+    const vec2 move = m_ctx.input->Axis2D(kMove);
     const float speed = (m_ctx.input->Held(kRun) ? kRunSpeed : kWalkSpeed) * moveScale;
 
-    const float yaw     = CameraYaw() * Math::TO_RAD;
-    const vec3  forward = {-sinf(yaw), 0.f, -cosf(yaw)}; // flat: pitch doesn't slow you down
-    const vec3  right   = {cosf(yaw), 0.f, -sinf(yaw)};
-    const vec3  dir     = right * move.x + forward * move.y;
+    const float yaw = CameraYaw() * Math::TO_RAD;
+    const vec3 forward = {-sinf(yaw), 0.f, -cosf(yaw)}; // flat: pitch doesn't slow you down
+    const vec3 right = {cosf(yaw), 0.f, -sinf(yaw)};
+    const vec3 dir = right * move.x + forward * move.y;
     controller->moveVelocity = dir * speed;
 
     // Face where we walk (the mesh child turns with it). Only while moving,
@@ -128,8 +127,8 @@ float GameModule::AnimatePlayer(const float horizontalSpeed, const bool attackPr
         if (attackPressed) Log::Info("Game: Attack (no game.PlayerAnimation in the scene to play it)");
         return 1.f;
     }
-    PlayerAnimation*   anim     = m_ctx.scene->Get<PlayerAnimation>(body);
-    AnimatorComponent* animator = m_ctx.scene->Get<AnimatorComponent>(body);
+    PlayerAnimation *anim = m_ctx.scene->Get<PlayerAnimation>(body);
+    AnimatorComponent *animator = m_ctx.scene->Get<AnimatorComponent>(body);
     if (!anim || !animator) {
         if (!m_warnedNoAnimator)
             Log::Warning("Game: the entity with game.PlayerAnimation has no nox.Animator - add one to animate it");
@@ -140,20 +139,35 @@ float GameModule::AnimatePlayer(const float horizontalSpeed, const bool attackPr
 
     PlayerAnimationInput input;
     input.horizontalSpeed = horizontalSpeed;
-    input.attackPressed   = attackPressed;
+    input.attackPressed = attackPressed;
     return UpdatePlayerAnimation(*anim, *animator, input);
 }
 
-void GameModule::OnNotify(const void* data, void* user) {
-    const auto& event = *static_cast<const AnimationNotifyEvent*>(data);
-    auto&       game  = *static_cast<GameModule*>(user);
+void GameModule::OnNotify(const void *data, void *user) {
+    const auto &event = *static_cast<const AnimationNotifyEvent *>(data);
+    auto &game = *static_cast<GameModule *>(user);
     if (event.nameHash == kHit) {
         ++game.m_hits;
         Log::Info("Game: Hit #{} ({:.2f} s into the attack)", game.m_hits, event.time);
     }
     // HitStart / HitEnd open and close the window of the attack on that animator's entity
     if (game.m_ctx.scene)
-        if (Attack* attack = game.m_ctx.scene->Get<Attack>(event.entity)) AttackLogic::OnNotify(*attack, event.nameHash);
+        if (Attack *attack = game.m_ctx.scene->Get<Attack>(event.entity))
+            AttackLogic::OnNotify(*attack, event.nameHash);
+
+    // A footstep (until audio components exist): logged, and a short marker at the feet
+    if (event.nameHash == kFootstep) {
+        ++game.m_footsteps;
+        Log::Debug("Game: Footstep #{} ({:.2f} s into the clip)", game.m_footsteps, event.time);
+        if (game.m_ctx.debugDraw && game.m_ctx.scene) {
+            mat4 world;
+            game.m_ctx.scene->GetWorldTransform(event.entity, &world);
+            const vec3 feet = {world.m[3][0], world.m[3][1], world.m[3][2]};
+            DebugDrawOptions options;
+            options.duration = 0.25f; // visible for a quarter second, then gone
+            game.m_ctx.debugDraw->DrawPoint(feet, 0.15f, {0.3f, 0.8f, 1.f}, options);
+        }
+    }
 }
 
 // ── Attacks (Physics triggers and a first attack, step 5) ──────────────────
@@ -163,11 +177,11 @@ void GameModule::OnNotify(const void* data, void* user) {
 void GameModule::UpdateAttacks(const float deltaTime) {
     if (!m_ctx.scene || !m_ctx.physics) return; // tests pass GameContext{}
 
-    EntityID       attackers[16];
+    EntityID attackers[16];
     const uint32_t count = m_ctx.scene->GetEntitiesWith(ComponentID<Attack>(), attackers, 16);
     for (uint32_t i = 0; i < count && i < 16; ++i) {
         const EntityID attacker = attackers[i];
-        Attack*        attack   = m_ctx.scene->Get<Attack>(attacker);
+        Attack *attack = m_ctx.scene->Get<Attack>(attacker);
         if (!attack || !attack->active) continue;
 
         // The hitbox: the blade entity, or the attacker itself without one
@@ -181,8 +195,8 @@ void GameModule::UpdateAttacks(const float deltaTime) {
         // Room for a whole swing's worth of hits: a smaller buffer would make Sweep
         // stop early, and the targets it didn't get to would be skipped, not deferred
         AttackLogic::Hit hits[Attack::kMaxHits];
-        const uint32_t   hitCount = AttackLogic::Sweep(*attack, *m_ctx.physics, *m_ctx.scene, attacker, position,
-                                                       rotation, deltaTime, hits, Attack::kMaxHits);
+        const uint32_t hitCount = AttackLogic::Sweep(*attack, *m_ctx.physics, *m_ctx.scene, attacker, position,
+                                                     rotation, deltaTime, hits, Attack::kMaxHits);
 
         mat4 attackerWorld;
         m_ctx.scene->GetWorldTransform(attacker, &attackerWorld);
@@ -191,7 +205,7 @@ void GameModule::UpdateAttacks(const float deltaTime) {
             AttackLogic::Apply(*m_ctx.scene, *m_ctx.physics, *attack, from, hits[h]);
             char name[64];
             m_ctx.scene->GetEntityName(hits[h].entity, name, sizeof(name));
-            const Health* health = m_ctx.scene->Get<Health>(hits[h].entity);
+            const Health *health = m_ctx.scene->Get<Health>(hits[h].entity);
             if (health) Log::Info("Game: hit '{}' - health {:.0f} / {:.0f}", name, health->current, health->max);
             else Log::Info("Game: hit '{}'", name);
         }
@@ -207,20 +221,20 @@ void GameModule::UpdateAttacks(const float deltaTime) {
 float GameModule::CameraYaw() const {
     EntityID camera = INVALID_ENTITY;
     if (m_ctx.scene->GetEntitiesWith(ComponentID<ThirdPersonCameraComponent>(), &camera, 1) == 0) return 0.f;
-    const ThirdPersonCameraComponent* rig = m_ctx.scene->Get<ThirdPersonCameraComponent>(camera);
+    const ThirdPersonCameraComponent *rig = m_ctx.scene->Get<ThirdPersonCameraComponent>(camera);
     return rig ? rig->yaw : 0.f;
 }
 
 // State
 
-void GameModule::SaveState(StateBlob& blob) {
+void GameModule::SaveState(StateBlob &blob) {
     static_assert(sizeof(GameState) <= StateBlob::MAX_SIZE, "GameState exceeds StateBlob capacity");
     memcpy(blob.data, &m_state, sizeof(GameState));
     blob.size = sizeof(GameState);
     printf("Game: SaveState (%u bytes) score=%d\n", blob.size, m_state.score);
 }
 
-void GameModule::LoadState(const StateBlob& blob) {
+void GameModule::LoadState(const StateBlob &blob) {
     if (blob.size == sizeof(GameState)) {
         memcpy(&m_state, blob.data, sizeof(GameState));
         printf("Game: LoadState score=%d\n", m_state.score);
@@ -234,5 +248,5 @@ void GameModule::LoadState(const StateBlob& blob) {
 
 // Factory
 
-extern "C" __declspec(dllexport) IGameModule* CreateGame()                         { return new GameModule(); }
-extern "C" __declspec(dllexport) void         DestroyGame(const IGameModule* game) { delete game; }
+extern "C" __declspec(dllexport) IGameModule *CreateGame() { return new GameModule(); }
+extern "C" __declspec(dllexport) void DestroyGame(const IGameModule *game) { delete game; }

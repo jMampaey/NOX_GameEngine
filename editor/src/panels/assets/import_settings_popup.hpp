@@ -360,4 +360,4 @@ private:
     bool                 m_flipGreen       = false;
     EnvironmentImportSettings m_loadedEnvironment; // on disk when opened (environment only)
     EnvironmentImportSettings m_environment;       // being edited
-};itst
+};
