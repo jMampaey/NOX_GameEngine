@@ -349,6 +349,14 @@ void AssetWatcher::RequestTextureSettings(std::string textureRelative, const Tex
     m_fileRequests.push_back(std::move(request));
 }
 
+void AssetWatcher::RequestEnvironmentSettings(std::string environmentRelative, const EnvironmentImportSettings settings) {
+    std::lock_guard lock(m_requestsLock);
+    FileRequest     request{AssetFileOp::ImportSettings, {}, std::move(environmentRelative)};
+    request.forEnvironment = true;
+    request.environment    = settings;
+    m_fileRequests.push_back(std::move(request));
+}
+
 void AssetWatcher::RequestCleanOrphans(std::vector<std::string> paths) {
     std::lock_guard lock(m_requestsLock);
     m_cleanRequests.insert(m_cleanRequests.end(), std::make_move_iterator(paths.begin()),
@@ -512,6 +520,21 @@ bool AssetWatcher::WriteImportSettings(const FileRequest& request, std::string* 
             if (!clip.notifies.empty()) data.clips.push_back(clip);
         }
         if (!WriteModelMeta(metaPath.c_str(), data)) return refuse("could not write its .meta");
+        return true;
+    }
+
+    // ── An environment ─────────────────────────────────────────────────────
+    if (request.forEnvironment) {
+        AssetType type{};
+        if (sub || ClassifyFile(file, &type) != ManagedKind::Asset || type != AssetType::Environment)
+            return refuse("not an environment map");
+        const char* bad = nullptr;
+        if (!request.environment.IsValid(&bad)) return refuse(std::string("\"") + bad + "\" is out of range");
+        AssetMeta meta;
+        if (ReadMeta(metaPath.c_str(), &meta) != MetaReadResult::Ok) return refuse("its .meta can't be read");
+        if (EnvironmentImportSettings::From(meta) == request.environment) return true; // nothing changes: no re-cook
+        request.environment.ApplyTo(meta);
+        if (!WriteMeta(metaPath.c_str(), meta)) return refuse("could not write its .meta");
         return true;
     }
 

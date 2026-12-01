@@ -24,11 +24,14 @@
 //     notifies of each animation clip it holds
 //   - a texture file (.png, ...): usage, flip green
 //   - a model's embedded texture ("<model>|<key>"): usage, flip green
+//   - an environment map (.hdr): face size, prefilter samples, radiance clamp,
+//     soften irradiance
 // The current values are read from the .meta when the dialog opens (only
 // reading: the watcher stays the only writer). Nothing changes until Apply,
-// because a model setting re-cooks the whole model; Revert puts the fields
-// back to what is on disk. Apply queues AssetWatcher::RequestModelSettings or
-// RequestTextureSettings; failures arrive as EVENT_ASSET_FILE_OP toasts.
+// because a setting re-cooks the asset; Revert puts the fields back to what is
+// on disk. Apply queues AssetWatcher::RequestModelSettings,
+// RequestTextureSettings or RequestEnvironmentSettings; failures arrive as
+// EVENT_ASSET_FILE_OP toasts.
 //
 // Notifies: one collapsible row per AnimationClip sub-asset, each notify a
 // time (seconds, clamped to the cooked clip's length when it is known) and a
@@ -40,9 +43,9 @@
 
 class ImportSettingsPopup {
 public:
-    // path: a model file, a texture file or an embedded texture's
-    // "<model>|<key>"; name: what the title shows. False (and nothing opens)
-    // if its settings can't be read.
+    // path: a model file, a texture file, an embedded texture's
+    // "<model>|<key>" or an environment file; name: what the title shows.
+    // False (and nothing opens) if its settings can't be read.
     bool Open(const AssetWatcher* watcher, const std::string& path, const std::string& name) {
         if (!watcher) return false;
         std::string file, key;
@@ -58,7 +61,7 @@ public:
             if (ReadModelMeta(meta.c_str(), &data) != SubAssetReadResult::Ok) return false;
             const SubAssetEntry* entry = data.Find(key);
             if (!entry || entry->type != AssetType::Texture) return false;
-            m_isModel          = false;
+            m_kind             = Kind::Texture;
             m_loadedUsage      = entry->usage;
             m_loadedFlipGreen  = entry->flipGreen;
         } else if (AssetTypeFromSourcePath(path.c_str(), &type) && type == AssetType::Model) {
@@ -70,7 +73,7 @@ public:
                 case SubAssetReadResult::Absent:    break;
             }
             m_loadedModel = data.settings;
-            m_isModel     = true;
+            m_kind        = Kind::Model;
             for (const SubAssetEntry& entry : data.subAssets) {
                 if (entry.type != AssetType::AnimationClip) continue;
                 ClipRow row;
@@ -85,9 +88,14 @@ public:
         } else if (type == AssetType::Texture) {
             AssetMeta textureMeta;
             if (ReadMeta(meta.c_str(), &textureMeta) != MetaReadResult::Ok) return false;
-            m_isModel         = false;
+            m_kind            = Kind::Texture;
             m_loadedUsage     = textureMeta.usage;
             m_loadedFlipGreen = textureMeta.flipGreen;
+        } else if (type == AssetType::Environment) {
+            AssetMeta environmentMeta;
+            if (ReadMeta(meta.c_str(), &environmentMeta) != MetaReadResult::Ok) return false;
+            m_kind              = Kind::Environment;
+            m_loadedEnvironment = EnvironmentImportSettings::From(environmentMeta);
         } else {
             return false;
         }
@@ -109,11 +117,13 @@ public:
         ImGui::TextDisabled("%s", m_path.c_str());
         ImGui::Separator();
 
-        if (m_isModel) {
-            DrawModelFields();
-            DrawClips();
-        } else {
-            DrawTextureFields();
+        switch (m_kind) {
+            case Kind::Model:
+                DrawModelFields();
+                DrawClips();
+                break;
+            case Kind::Texture:     DrawTextureFields(); break;
+            case Kind::Environment: DrawEnvironmentFields(); break;
         }
 
         ImGui::Separator();
@@ -122,8 +132,11 @@ public:
         const float buttonWidth = 110.f * nox::editor::GetDpiScale();
         ImGui::BeginDisabled(!changed || !valid || !watcher);
         if (ImGui::Button("Apply", {buttonWidth, 0.f}) && watcher) {
-            if (m_isModel) watcher->RequestModelSettings(m_path, m_model, ChangedClips());
-            else watcher->RequestTextureSettings(m_path, m_usage, m_flipGreen);
+            switch (m_kind) {
+                case Kind::Model:       watcher->RequestModelSettings(m_path, m_model, ChangedClips()); break;
+                case Kind::Texture:     watcher->RequestTextureSettings(m_path, m_usage, m_flipGreen); break;
+                case Kind::Environment: watcher->RequestEnvironmentSettings(m_path, m_environment); break;
+            }
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndDisabled();
@@ -134,12 +147,20 @@ public:
         ImGui::SameLine();
         if (ImGui::Button(changed ? "Cancel" : "Close", {buttonWidth, 0.f}) || ImGui::IsKeyPressed(ImGuiKey_Escape))
             ImGui::CloseCurrentPopup();
-        if (!valid) ImGui::TextColored({1.f, 0.45f, 0.4f, 1.f}, "Every notify needs a name.");
-        else if (changed && m_isModel) ImGui::TextDisabled("Apply re-cooks the whole model.");
+        if (!valid) {
+            ImGui::TextColored({1.f, 0.45f, 0.4f, 1.f}, "%s",
+                               m_kind == Kind::Environment ? "A setting is out of range." : "Every notify needs a name.");
+        } else if (changed && m_kind == Kind::Model) {
+            ImGui::TextDisabled("Apply re-cooks the whole model.");
+        } else if (changed && m_kind == Kind::Environment) {
+            ImGui::TextDisabled("Apply re-cooks the environment (a few seconds).");
+        }
         ImGui::EndPopup();
     }
 
 private:
+    enum class Kind : uint8_t { Model, Texture, Environment };
+
     // One AnimationClip sub-asset and its notifies
     struct ClipRow {
         std::string             key;
@@ -249,11 +270,49 @@ private:
         Tooltip("For DirectX-style (-Y) normal maps; the engine and glTF expect +Y.");
     }
 
+    void DrawEnvironmentFields() {
+        // Face size: the powers of two in range, as a combo (no invalid value can be picked)
+        char preview[32];
+        snprintf(preview, sizeof(preview), "%u", m_environment.faceSize);
+        if (ImGui::BeginCombo("Face size", preview)) {
+            for (uint32_t size = ENV_META_MIN_FACE_SIZE; size <= ENV_META_MAX_FACE_SIZE; size *= 2) {
+                char label[32];
+                snprintf(label, sizeof(label), "%u", size);
+                if (ImGui::Selectable(label, size == m_environment.faceSize)) m_environment.faceSize = size;
+            }
+            ImGui::EndCombo();
+        }
+        Tooltip("Pixels per cube face: how sharp the visible sky is. 512 suits a 2K HDRI.\n"
+                "Each step up uses 4x the memory and cook time.");
+
+        int samples = static_cast<int>(m_environment.sampleCount);
+        if (ImGui::SliderInt("Prefilter samples", &samples, static_cast<int>(ENV_META_MIN_SAMPLE_COUNT),
+                             static_cast<int>(ENV_META_MAX_SAMPLE_COUNT), "%d",
+                             ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp))
+            m_environment.sampleCount = static_cast<uint32_t>(samples);
+        Tooltip("GGX samples per texel for the rough reflections.\n"
+                "Raise it only if rough metals show noise; more is slower to cook.");
+
+        float clamp = m_environment.clampRadiance;
+        if (ImGui::DragFloat("Clamp radiance", &clamp, 1.f, 0.f, 100000.f, clamp > 0.f ? "%.1f" : "Off",
+                             ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_Logarithmic) &&
+            std::isfinite(clamp))
+            m_environment.clampRadiance = (std::max)(clamp, 0.f);
+        Tooltip("Caps the brightest pixels (the sun), keeping their colour. 0 = off.\n"
+                "Lower it (try 64, then 20-30) if shiny surfaces sparkle or the scene is too bright.\n"
+                "The directional light is what casts shadows, so a capped sun loses nothing there.");
+
+        ImGui::Checkbox("Soften irradiance", &m_environment.softenIrradiance);
+        Tooltip("Keeps the diffuse lighting from ringing (dark rings, negative light) around a strong sun.\n"
+                "Leave it on unless the ambient looks too flat.");
+    }
+
     void Revert() {
-        m_model     = m_loadedModel;
-        m_usage     = m_loadedUsage;
-        m_flipGreen = m_loadedFlipGreen;
-        m_clips     = m_loadedClips;
+        m_model       = m_loadedModel;
+        m_usage       = m_loadedUsage;
+        m_flipGreen   = m_loadedFlipGreen;
+        m_clips       = m_loadedClips;
+        m_environment = m_loadedEnvironment;
     }
 
     // The clips whose notifies differ from the file, for the request
@@ -266,11 +325,16 @@ private:
     }
 
     [[nodiscard]] bool Changed() const {
-        if (!m_isModel) return m_usage != m_loadedUsage || m_flipGreen != m_loadedFlipGreen;
-        return !(m_model == m_loadedModel) || !ChangedClips().empty();
+        switch (m_kind) {
+            case Kind::Model:       return !(m_model == m_loadedModel) || !ChangedClips().empty();
+            case Kind::Texture:     return m_usage != m_loadedUsage || m_flipGreen != m_loadedFlipGreen;
+            case Kind::Environment: return !(m_environment == m_loadedEnvironment);
+        }
+        return false;
     }
 
     [[nodiscard]] bool Valid() const {
+        if (m_kind == Kind::Environment) return m_environment.IsValid();
         for (const ClipRow& clip : m_clips)
             for (const ClipNotify& notify : clip.notifies)
                 if (!IsValidClipNotify(notify)) return false;
@@ -283,7 +347,7 @@ private:
 
     std::string         m_path;
     std::string         m_name;
-    bool                m_isModel  = false;
+    Kind                m_kind     = Kind::Texture;
     bool                m_openNext = false;
 
     ModelImportSettings  m_loadedModel; // on disk when opened
@@ -294,4 +358,6 @@ private:
     TextureUsage         m_usage           = TextureUsage::Color;
     bool                 m_loadedFlipGreen = false;
     bool                 m_flipGreen       = false;
-};
+    EnvironmentImportSettings m_loadedEnvironment; // on disk when opened (environment only)
+    EnvironmentImportSettings m_environment;       // being edited
+};itst

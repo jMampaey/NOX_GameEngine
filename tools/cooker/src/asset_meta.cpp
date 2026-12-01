@@ -28,6 +28,12 @@ namespace {
 
 // ── Type names ─────────────────────────────────────────────────────────────
 
+bool EnvironmentImportSettings::IsValid(const char **badField) const {
+    AssetMeta meta;
+    ApplyTo(meta);
+    return IsValidEnvironmentSettings(meta, badField);
+}
+
 const char* AssetTypeName(const AssetType type) {
     switch (type) {
         case AssetType::Mesh:          return "mesh";

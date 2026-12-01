@@ -147,6 +147,34 @@ struct AssetMeta {
     [[nodiscard]] bool IsSrgb() const { return usage == TextureUsage::Color; }
 };
 
+/// An environment's import settings on their own: the env* fields of
+/// AssetMeta, as the editor edits them and sends them to the asset watcher.
+struct EnvironmentImportSettings {
+    uint32_t faceSize         = 512;  ///< "faceSize": cube face size, a power of two.
+    uint32_t sampleCount      = 256;  ///< "sampleCount": GGX samples per texel.
+    float    clampRadiance    = 0.f;  ///< "clampRadiance": brightest-channel cap; 0 = off.
+    bool     softenIrradiance = true; ///< "softenIrradiance": window the SH against ringing.
+
+    /// @param meta A .meta's contents. @return Its environment settings.
+    static EnvironmentImportSettings From(const AssetMeta& meta) {
+        return {meta.envFaceSize, meta.envSampleCount, meta.envClampRadiance, meta.envSoftenIrradiance};
+    }
+    /// Writes these settings into a .meta's contents.
+    /// @param[out] meta Receives the env* fields; everything else is left alone.
+    void ApplyTo(AssetMeta& meta) const {
+        meta.envFaceSize         = faceSize;
+        meta.envSampleCount      = sampleCount;
+        meta.envClampRadiance    = clampRadiance;
+        meta.envSoftenIrradiance = softenIrradiance;
+    }
+    /// @param badField Receives the first bad setting's name; may be null.
+    /// @return Whether every setting is in range (IsValidEnvironmentSettings).
+    [[nodiscard]] bool IsValid(const char** badField = nullptr) const;
+
+    /// @param o Settings to compare with. @return True if every field is equal.
+    bool operator==(const EnvironmentImportSettings& o) const = default;
+};
+
 /// Outcome of ReadMeta().
 enum class MetaReadResult : uint8_t {
     Ok,                 ///< The output was filled in.

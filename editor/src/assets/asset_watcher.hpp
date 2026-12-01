@@ -188,6 +188,12 @@ public:
     // EVENT_ASSET_FILE_OP (ImportSettings) with the given path.
     void RequestTextureSettings(std::string textureRelative, TextureUsage usage, bool flipGreen);
 
+    // An environment's (.hdr) import settings, in its .meta. Refused (nothing
+    // written) if a setting is out of range (IsValidEnvironmentSettings). The
+    // environment is re-cooked, unless nothing changed. One
+    // EVENT_ASSET_FILE_OP (ImportSettings) with the given path.
+    void RequestEnvironmentSettings(std::string environmentRelative, EnvironmentImportSettings settings);
+
     // Delete the given files — but only those that are STILL orphaned when
     // the request runs (FindOrphanedFiles against the watcher's own table),
     // so a file that was adopted or re-used in the meantime is kept.
@@ -281,6 +287,9 @@ private:
         std::vector<ClipSettings> clips; // notifies to replace, by clip key (may be empty)
         TextureUsage              usage     = TextureUsage::Color;
         bool                      flipGreen = false;
+        // ImportSettings for an environment
+        bool                      forEnvironment = false;
+        EnvironmentImportSettings environment;
     };
     // ImportSettings requests (model or texture); false + *reason on failure
     bool WriteImportSettings(const FileRequest& request, std::string* reason);

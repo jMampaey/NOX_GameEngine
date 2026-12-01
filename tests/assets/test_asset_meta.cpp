@@ -346,4 +346,21 @@ TEST_SUITE("AssetMeta") {
         CHECK(out.usage == TextureUsage::Color); // the defaults: meshes have no import settings
         CHECK_FALSE(out.flipGreen);
     }
+
+    TEST_CASE("EnvironmentImportSettings round-trips through AssetMeta and checks its ranges") {
+        AssetMeta meta = SampleMeta(AssetType::Environment);
+        const EnvironmentImportSettings settings{1024, 512, 64.f, false};
+        settings.ApplyTo(meta);
+        CHECK(EnvironmentImportSettings::From(meta) == settings);
+        CHECK(meta.type == AssetType::Environment); // nothing else touched
+
+        CHECK(EnvironmentImportSettings{}.IsValid()); // the defaults
+        const char* bad = nullptr;
+        CHECK_FALSE(EnvironmentImportSettings{500, 256, 0.f, true}.IsValid(&bad)); // not a power of two
+        CHECK(std::string(bad) == "faceSize");
+        CHECK_FALSE(EnvironmentImportSettings{512, 8, 0.f, true}.IsValid(&bad));
+        CHECK(std::string(bad) == "sampleCount");
+        CHECK_FALSE(EnvironmentImportSettings{512, 256, -1.f, true}.IsValid(&bad));
+        CHECK(std::string(bad) == "clampRadiance");
+    }
 }
