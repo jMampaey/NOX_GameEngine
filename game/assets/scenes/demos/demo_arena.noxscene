@@ -46,7 +46,7 @@
           "groundColor": "FF333840",
           "ambientIntensity": 0.3,
           "exposure": 0.0,
-          "environmentMap": "f6b8ff5f-6de4-43ce-a50a-370ad9a4e2ec",
+          "environmentMap": "9df5183e-81e8-424a-85f1-81d577fb5f5e",
           "iblIntensity": 0.8,
           "skyIntensity": 1.0,
           "rotation": 0.0,
@@ -116,13 +116,6 @@
           "loop": true,
           "crossfade": 0.2
         },
-        "game.PlayerAnimation": {
-          "idle": "e12082ca-392b-472a-82e7-b2846454ceb0",
-          "run": "a5ee205b-91b3-4ddd-b407-0611c22cf388",
-          "attack": "2c7b991e-01d8-47bb-b8bf-a8df06ee0d3f",
-          "runThreshold": 0.5,
-          "attackMoveScale": 0.3
-        },
         "game.Attack": {
           "hitbox": "92c64b93-cdc0-52a2-9ec6-4be552faf113",
           "hitboxHalfExtents": [0.06, 0.06, 0.45],
@@ -132,6 +125,13 @@
           "hitDynamic": true,
           "hitEnemies": true,
           "hitCharacters": false
+        },
+        "game.PlayerAnimation": {
+          "idle": "e12082ca-392b-472a-82e7-b2846454ceb0",
+          "run": "a5ee205b-91b3-4ddd-b407-0611c22cf388",
+          "attack": "2c7b991e-01d8-47bb-b8bf-a8df06ee0d3f",
+          "runThreshold": 0.5,
+          "attackMoveScale": 0.3
         }
       }
     },
