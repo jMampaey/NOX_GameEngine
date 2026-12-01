@@ -197,8 +197,8 @@ the tag to set each line's level.
 
 Every asset has a permanent **`AssetID`**: a UUID, stored in a `.meta` sidecar file
 next to the source (`cube.obj` → `cube.obj.meta`) and committed to Git. The editor
-generates random version-4 UUIDs; any valid non-zero UUID works (the PBR validation
-generator derives version-5 ones from paths, so it can be re-run).
+generates random version-4 UUIDs; any valid non-zero UUID works (a generator script may derive version-5 ones from
+paths, so a re-run produces identical files).
 
 | | `AssetID` | `MeshHandle` / `TextureHandle` |
 |---|---|---|
@@ -338,13 +338,12 @@ material). The watcher operations are `AssetFileOp::ExtractMaterials`,
   import materials, and each clip's notifies), texture files and embedded textures
   (usage, flip green), with Apply / Revert because every change re-cooks the whole model.
 
-**Validation:** the Khronos samples BoxTextured, DamagedHelmet, NormalTangentMirrorTest,
-AlphaBlendModeTest, Lantern and AntiqueCamera were compared with the glTF Sample Viewer
-and in a packaged `nox_game.exe`. Expected differences: AlphaBlendModeTest's blended
-quads draw opaque, and without an environment map rough metals are a little darker
-(the hemisphere path; [Environment maps and sky](#environment-maps-and-sky) fixes it
-where a scene has one). **Licences:** Lantern and AntiqueCamera are CC0 (fine for the
-demo); DamagedHelmet and AlphaBlendModeTest are CC BY 4.0 and need attribution if they ship.
+**Validation:** the import was checked against the glTF Sample Viewer with the Khronos
+samples BoxTextured, DamagedHelmet, NormalTangentMirrorTest, AlphaBlendModeTest, Lantern
+and AntiqueCamera, in the editor and a packaged `nox_game.exe`. Expected differences:
+AlphaBlendModeTest's blended quads draw opaque, and without an environment map rough
+metals are a little darker (the hemisphere path). The test models were removed from
+`game/assets` in the December 2026 cleanup; only Lantern (CC0) remains, in the demo.
 
 ### The watcher: one writer for the source tree
 
@@ -1259,17 +1258,15 @@ scales movement by `attackMoveScale`; it is over when the Animator's time stops
 moving (game code doesn't know clip lengths). The `Hit` notify is logged until hit
 detection exists. The sword is a `nox.JointAttachment` on `Hand_R`.
 
-**Test assets:** `tools/blocky_knight/make_blocky.py` generates `blocky_knight.gltf`, a
-16-bone box character with Idle, Run and Attack, standing in for a Quaternius character
-(CC0) until one is downloaded. Mixamo was rejected (redistribution).
+**Test assets:** `blocky_knight.gltf` is a generated 16-bone box character with Idle,
+Run and Attack, standing in for a Quaternius character (CC0) until one is downloaded.
+Mixamo was rejected (redistribution). Its generator was never committed
+([Asset provenance](#asset-provenance)).
 
-**Validation scene:** `game/assets/scenes/animation_validation.noxscene`, generated with
-its models by `tools/animation_validation/make_animation_validation.py` (standard library
-only, UUIDs from paths; the model `.meta` files list the sub-assets under those UUIDs,
-which the import keeps by key). A playable knight with a sword and a follow camera, and
-a row showing the bind pose, Idle, Run, a looping Attack, Attack at quarter speed and a
-sword socket on a running knight, under a shadow-casting sun. Checked in the editor and
-a packaged `nox_game.exe`.
+**Validation:** checked with a generated validation scene (bind pose, Idle, Run, a
+looping Attack, quarter speed, a sword socket) in the editor and a packaged
+`nox_game.exe`. The scene was removed in the December 2026 cleanup; its props model
+(`animation_validation/props.gltf`) stays because the demo uses it.
 
 ### Melee attacks (`game.Attack`)
 
@@ -1514,13 +1511,11 @@ need sorting and their own pass.
 | Ambient | **With an environment map:** image-based lighting, the split sum with SH9 diffuse, the prefiltered cube and the BRDF LUT with multi-scatter compensation (`AmbientLightingIbl`, [Environment maps and sky](#environment-maps-and-sky)). **Without one:** the sky / ground hemisphere is the environment: diffuse ambient is the hemisphere at the normal; specular ambient is the hemisphere along the reflection, bent towards the normal as roughness rises (`SpecularDominantDir`, Frostbite), weighted by Karis' analytic split-sum `EnvBrdfApprox` (clamped to 0–1). Either way diffuse gets `(1 - env)`, so a white dielectric in a uniform environment reflects exactly that environment, and occlusion darkens diffuse fully and specular through `SpecularOcclusion` (Lagarde). | The hemisphere path keeps `EnvBrdfApprox` so scenes without a map look exactly as before; its known limit is that the analytic fit loses energy on rough metals (darker than in the glTF viewer). Moving it to the LUT is a backlog item. |
 | Alpha mask | In Mask mode, a pixel whose alpha (texture × vertex colour × tint) is below the cutoff is discarded, in every view mode, in the Masked pipeline only. | |
 
-**Validation scene:** `game/assets/scenes/pbr_validation.noxscene` — a 5 × 5 sphere grid
-(roughness 0.05 → 1 across, metallic 0 → 1 down), a normal-mapped sci-fi panel material
-on a sphere and a cube, an emissive sphere, an alpha-masked fence, a sun and two
-coloured point lights. Its materials, `.meta` files and the scene are generated by
-`tools/pbr_validation/make_pbr_validation.py` (standard library only; UUIDs derived
-from paths, so a re-run produces identical files); the meshes and textures under
-`game/assets/pbr_validation/` are committed.
+**Validation:** checked with a generated scene (a 5 × 5 sphere grid over roughness and
+metallic, a normal-mapped sci-fi panel, an emissive sphere, an alpha-masked fence, a sun
+and two point lights). The scene, its generator and most of its materials were removed
+in the December 2026 cleanup; the four materials the demo uses stay in
+`materials/pbr_validation/`.
 
 ### Frustum culling
 
@@ -1726,9 +1721,9 @@ takes it when `hasEnvironment` is set, else `AmbientLighting`.
 whether the map is loading, loaded, missing (the hemisphere is used) or failed to load
 (`environment_status.hpp`). The cook's errors (not 2:1, unreadable) are in the Console.
 
-**Test maps:** two generated 2048×1024 `.hdr`s: an outdoor sky with a sun and markers on
-the horizon at +X (red) and +Z (green), for checking direction and rotation, and a
-studio with softboxes. The demo uses a CC0 Poly Haven sky (in the asset list).
+**Maps:** the demo uses a CC0 Poly Haven sky (`environments/environment.hdr`,
+[Asset provenance](#asset-provenance)). The two generated test maps (an outdoor sky with
+direction markers, a studio) were removed in the December 2026 cleanup.
 
 ### Shadows
 
@@ -1763,13 +1758,10 @@ or uses an HDRI with the sun clamped (`clampRadiance`).
   computed with the current settings.
 - The **Shadows** row in the Performance panel; `nox_game.exe --shadows on|off`.
 
-**Validation scene:** `game/assets/scenes/shadow_validation.noxscene`, generated with
-its meshes, fence texture and materials by `tools/shadow_validation/make_shadow_validation.py`
-(standard library only, UUIDs from paths): boxes on the ground (contact, no gap), one
-floating 5 cm (a real gap) and one with `castShadows` off, 5 cm poles from 2 to 50 m
-(peter-panning), a pole every 2.5 m out to 60 m (cascade seams and the fade), an
-alpha-masked fence, a ramp and a 200 m ground (acne). Shimmer is checked by panning
-slowly.
+**Validation:** checked with a generated scene (boxes in contact and floating 5 cm,
+thin poles out to 60 m for peter-panning, seams and the fade, an alpha-masked fence, a
+ramp, a 200 m ground for acne); shimmer by panning slowly. The scene was removed in the
+December 2026 cleanup.
 
 **Code** (no D3D12, tested in `engine.tests`): `cascade_math.hpp/.cpp` (splits, the
 light view, stable fit, caster volumes, selection, blend, fade), `shadow_constants.hpp`
@@ -1948,20 +1940,68 @@ Performance panel instead.
 
 ### Packaging
 
-`engine.cooker --package <gameDir> <outDir> [--debug-draw]` (target `game.package`)
-builds a folder that runs on another PC:
+`engine.cooker --package <gameDir> <outDir> [--debug-draw] [--all-assets]` (target
+`game.package`) builds a folder that runs on another PC:
 
-- Every scene is checked first (version 3 or newer, no legacy materials table); a
-  failure stops before anything is written.
-- Every cooked asset (a model's sub-assets and environment maps included), every scene
-  at its relative path, the project file, `nox_game.exe`, the engine DLLs and `game.dll`,
-  the shaders, and the debug-text font with its licence (`.ttf` and `LICENSE-*.txt` at
-  the bin root).
-- Never: `engine.scripting.dll`, other executables, `.pdb` / `.lib` / `.ilk`, sources,
-  `.meta` files or editor resources. `engine.debugdraw.dll` only with `--debug-draw`.
+```
+<outDir>/
+  nox_game.exe, engine DLLs, game.dll, *.hlsl, font + licence
+  project.noxproject
+  scenes/...            every .noxscene, same relative path
+  assets/<uuid>.*       only the referenced assets, cooked
+  manifest.txt          what was cooked, and what pulled each file in
+  .noxpackage           marker
+```
+
+**Only referenced assets ship** (`asset_references.hpp`, `CollectReferencedSources`):
+
+| Decision | Choice | Why / rejected |
+|---|---|---|
+| Roots | Every scene under `game/assets` (all of them are packaged). | A per-build scene list in Project Settings is a follow-up, once there is more than the demo to choose from. |
+| Finding references | Every JSON string in a scene that parses as a valid, non-zero UUID. Entity UUIDs (`entities[].uuid`) and fields that point at an entity (a camera target, a parent) are skipped. | Walking `AssetID` fields by reflection rejected: the packager doesn't load `game.dll`, so game components (clip fields, hitboxes) would be invisible to it. |
+| Following references | `.noxmat` → its five texture slots; any sub-asset of a model (mesh, clip, skeleton, embedded texture or material) → the whole model file; a model → the `.noxmat` assets in its `materialRemap`. | A model is the cook unit ([Models (glTF)](#models-gltf)), so it is cooked whole. |
+| Missing references | A UUID that is neither an asset nor an entity fails the package **before anything is written**, naming the scene, the entity and the field (`demos/demo_arena.noxscene: entity 'Wall' components.nox.Material.material: 5e66… is not an asset`), or the material that points at a missing texture. | A warning rejected: that's how a level with untextured walls shipped once. |
+| Escape hatch | `--all-assets` (`PackageOptions::allAssets`) cooks everything and checks no references, for game code that loads an asset by a UUID no scene contains. | |
+
+`CookAll` is split into `CollectCookSources` (resolve every `.meta`, reject duplicate
+UUIDs) and `CookSources` (cook a given list); `--all` and packaging share both halves.
+
+**Checked before anything is written:**
+- Every scene is version 3 or newer, with no legacy materials table.
+- No broken `.meta` and no duplicate UUID anywhere under `game/assets`.
+- No missing reference (above).
+- Every source file that would ship has a row in the provenance list
+  ([Asset provenance](#asset-provenance)).
+
+**Also in the package:** the project file, `nox_game.exe`, the engine DLLs and
+`game.dll`, the shaders, and the debug-text font with its licence (`.ttf` and
+`LICENSE-*.txt` at the bin root). **Never:** `engine.scripting.dll`, other executables,
+`.pdb` / `.lib` / `.ilk`, sources, `.meta` files, `ASSETS.md` or editor resources.
+`engine.debugdraw.dll` only with `--debug-draw`.
+
 - The output folder must be missing, empty or a previous package (`.noxpackage`
   marker): packaging never deletes a folder it didn't create.
 - Use the release preset for another PC; a Debug package needs the MSVC debug runtime.
+
+### Asset provenance
+
+`game/assets/ASSETS.md` lists every source asset with its origin (author and URL,
+generator script, or "project-original") and its licence, one Markdown table row per
+file. Scenes and `.meta` files aren't listed.
+
+- **Enforced by packaging:** `ParseProvenanceList` reads the first backticked path of each
+  table row (relative to `game/assets`, case-insensitive, `\` or `/`). A source that
+  would be cooked without a row fails the package: `'models/x.glb' is not in ASSETS.md -
+  add its origin and licence before it can ship`. A missing `ASSETS.md` fails too.
+  Unused assets need no row to package, but the rule is still to add one with the asset.
+- This is done by the packager rather than a separate CI script, so it holds on every
+  machine that packages, with or without CI.
+- **Third-party** assets in the demo: Lantern (Khronos glTF Sample Assets, CC0) and the
+  Poly Haven sky *Kloofendal 48d Partly Cloudy (Pure Sky)* (CC0). Everything else is
+  project-original and falls under Nox's own licence.
+- Several generated assets (the blocky knight, the props, the `scifi_panel_*` textures)
+  have no committed generator; the list says so. A regenerated asset gets its script
+  committed with it.
 
 ---
 
@@ -2047,6 +2087,9 @@ document and the roadmap stay in `documentation/`.
 | `build-and-test` | Every push and PR | Test-name check, Debug build (including editor, cooker, runtime), asset cook, CTest, packaging, a check that the package has no editor files, and a 120-frame run of `nox_game.exe --stats` from the package |
 | `nightly-soak` | 02:00 UTC | Soak and ASan |
 | `static-analysis` | 02:00 UTC, or manual | `/analyze`; fails on any warning |
+
+The workflows are in `.github/workflows` but are **not running at the moment**; the
+packaging checks above run locally on every package.
 
 All jobs report to Discord. A runner without a D3D12 device reports the runtime smoke
 test as skipped, never as passed.

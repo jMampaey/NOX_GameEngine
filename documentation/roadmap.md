@@ -39,14 +39,13 @@ the HDR sky, and physics triggers with a first attack are done ([Models (glTF)](
 | | What | Needs first |
 |---|---|---|
 | 1 | [Demo scene](#demo-scene) | — |
-| 2 | [Release packaging and licensing](#release-packaging-and-licensing) | Demo scene's asset list settled |
-| 3 | [Release v0.1.0](#release-v010) | 1, 2 |
+| 2 | [Release v0.1.0](#release-v010) | 1 |
 
 **Why this order:**
 - The attack and the stats overlay (both done) prove "built for hack & slash" and give the article real numbers.
 - The seven correctness fixes from the 2026-11-25 review are done (merged into `engine_design.md`), so the demo is built on them.
 - **Demo scene** last among features: building it surfaces the bugs that actually matter, and those are fixed before the release.
-- **Packaging and licensing** before the tag: today the packager ships every file in `game/assets`, including CC BY models that the demo never shows.
+- **Packaging and licensing** are done: packages hold only the assets the scenes reference, a missing reference fails the package, and every shipped file needs a row in `game/assets/ASSETS.md` ([Packaging](engine_design.md#packaging), [Asset provenance](engine_design.md#asset-provenance)).
 
 **Cut line:** the demo is never cut.
 
@@ -61,14 +60,16 @@ Pick these up between larger items, or fold them into the item noted.
 - [ ] Per-object selection outlines: with several entities selected, outline each one where it overlaps another selected entity (an ID per object in the outline mask instead of one shared bit). Today the selection is outlined as one shape ([Selection outline](engine_design.md#selection-outline)).
 - [ ] Alpha-masked detail that thins out with distance (chain-link fences, foliage): alpha-to-coverage, or mips that preserve alpha coverage in the cooker.
 - [ ] Skinned selection outline: `DrawOutline` takes no joints, so an animated mesh is outlined in its bind pose. Joints per outlined mesh (or the scene pass's queued items) fix it.
-- [ ] HDR sky, validation: compare `pbr_validation.noxscene` (metal spheres, every roughness) with the glTF sample viewer using the same HDRI; check in RenderDoc that the sky pass only touches uncovered pixels ([Environment maps and sky](engine_design.md#environment-maps-and-sky)).
+- [ ] HDR sky, validation: compare a grid of metal spheres at every roughness (the PBR validation scene was removed in the December 2026 cleanup; rebuild a small one) with the glTF sample viewer using the same HDRI; check in RenderDoc that the sky pass only touches uncovered pixels ([Environment maps and sky](engine_design.md#environment-maps-and-sky)).
 - [ ] HDR sky, editor: grey out Sky / Ground Color while an environment map is set (needs an "enabled if" next to `VisibleIf`); a toast when an `.hdr` fails to cook (today: the Console and the Inspector's status line).
 - [ ] Soak test for physics events + triggers + attacks together (one soak file per major system, as the other systems have).
 - [ ] `RenderView::ResetTargets()`: `ResizeView` (`d3d12_renderer_views.cpp`) resets 9 members by hand while `DestroyView` uses `= {}`; one helper so a new target can't be forgotten.
 - [ ] Decide `PoolAllocator`'s fate: no production callers — use it or delete it.
 - [ ] `lighting_common.hlsl`'s `PointLightFalloff`: clamp distance to ≥ 0 like `lighting_math.hpp` (inert today, keeps CPU and GPU identical).
 - [ ] `GameModule::UpdateAttacks` updates at most 16 entities with a `game.Attack` per frame (`attackers[16]`); a 17th attacker silently does nothing. Fine for the demo; revisit with enemy AI.
-- [ ] `tools/pbr_validation/make_pbr_validation.py`: fix its hard-coded paths, broken when the assets moved to `objects/` / `textures/`.
+- [ ] **Scenes for the build:** packaging includes every scene under `game/assets`. A scene list in Project Settings (startup scene plus extras) once there is more than the demo to choose from.
+- [ ] **Generator scripts:** the blocky knight, the props and the `scifi_panel_*` textures have no committed generator (`ASSETS.md` says so). The design doc used to name scripts in `tools/` that were never committed; if an asset is regenerated, commit its script with it.
+- [ ] `game/assets/shadow_validation/`: left over after its scene was removed; nothing references it. Delete.
 - *Known limit, no action:* gizmo on a child of a rotated, non-uniformly scaled parent loses shear. `PhysicsModule::Shutdown` global state (revisit only for a "restart simulation" feature).
 
 ---
@@ -77,7 +78,7 @@ Pick these up between larger items, or fold them into the item noted.
 
 **Goal:** a small playable arena that shows everything in v0.1.0, packaged as `nox_game.exe`. It is the subject of the article and the first test of the engine as a whole.
 
-**Contents:** the skinned, animated character with the third-person camera; an arena with PBR materials, the HDR sky and shadows; a few physics props and a training dummy; the attack ([Melee attacks](engine_design.md#melee-attacks-gameattack); `character_test.noxscene` has a working dummy and crate to copy). Only assets whose licence allows redistribution (listed in the third-party notices); the Khronos samples Lantern (already in `demo_arena.noxscene`) and AntiqueCamera are CC0 and fit as set dressing, and the project's own sci-fi panel material can be used freely. **No CC BY or unverified assets in the demo** — see [Release packaging and licensing](#release-packaging-and-licensing).
+**Contents:** the skinned, animated character with the third-person camera; an arena with PBR materials, the HDR sky and shadows; a few physics props and a training dummy; the attack ([Melee attacks](engine_design.md#melee-attacks-gameattack); `character_test.noxscene` has a working dummy and crate to copy). Only assets whose licence allows redistribution (listed in the third-party notices); the Khronos samples Lantern (already in `demo_arena.noxscene`) and AntiqueCamera are CC0 and fit as set dressing, and the project's own sci-fi panel material can be used freely. **No CC BY or unverified assets in the demo** — packaging enforces it: every shipped file needs a row in `game/assets/ASSETS.md` ([Asset provenance](engine_design.md#asset-provenance)).
 
 **Content to add (makes the demo look like a release, not a test scene):**
 - [x] **A CC0 Poly Haven HDRI** in `game/assets/environments/` for the demo and the validation scene, in place of the generated test maps; also put an environment in the CI smoke-test scene, so `nox_game.exe --frames 120` covers IBL and the sky.
@@ -94,24 +95,6 @@ Colliders visible in Edit mode and the collider offset (found while building the
 
 ---
 
-## Release packaging and licensing
-
-**Goal:** the release package contains only what the demo needs, and every file in it has a known origin and a licence that allows redistribution.
-
-**Why:** `tools/cooker/src/package.cpp` cooks and copies everything under `game/assets`, so today's package would include `model_test.noxscene` with **DamagedHelmet and AlphaBlendModeTest (CC BY 4.0, need attribution)** and **BoxTextured and NormalTangentMirrorTest (licence not confirmed; BoxTextured is marked obsolete upstream)** — none of which the demo shows.
-
-**Steps:**
-- [ ] **Package only referenced assets** (moved from the backlog): the packager starts from the scenes listed for the build (`demo_arena.noxscene`), walks `AssetID` fields by reflection (scenes → models → materials → textures, animations, environments), and cooks / copies only those. Validation and test scenes stay out of release packages. *Test:* packaging a scene that references one model produces a package without an unrelated model in the same folder; a missing reference fails the package with a clear error.
-    - *Fallback if this slips:* move `model_test.noxscene` and its exclusive models (and the other validation scenes) out of `game/assets` into a `test_assets/` folder the packager doesn't scan.
-- [x] **`scifi_panel_*` origin** (`game/assets/textures/scifi_panel_{basecolor,normal,orm,emissive}.png`, added in `a3529d3`): **project-original** — generated procedurally for the PBR validation work (no external source). Its generator wasn't committed; recording that in the provenance list is enough for release.
-- [ ] **Confirm BoxTextured's and NormalTangentMirrorTest's licences** at `KhronosGroup/glTF-Sample-Assets/Models/Models.md` (only needed if they could end up in a package).
-- [ ] **Asset provenance list** in `engine_design.md` (or `game/assets/ASSETS.md`): one line per asset — origin (generator script, author or URL) and licence. All origins are now known: blocky knight, props, tentacle, fence, OBJ primitives and the two test HDRIs are generated by scripts in `tools/`; the `scifi_panel_*` set is project-original (procedurally generated); checkerboard / grid are trivial patterns; Lantern and AntiqueCamera are CC0; the demo sky is Poly Haven's *Kloofendal 48d Partly Cloudy (Pure Sky)* (CC0, https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky); DamagedHelmet and AlphaBlendModeTest are CC BY 4.0.
-- [ ] **Packaging check in CI:** after packaging, compare the package's asset list against the provenance list and fail on any file without an entry — so a new unlicensed asset can't slip into a release unnoticed.
-
-**Done when:** the v0.1.0 package contains only the demo's assets, every one of them is in the provenance list, and CI enforces it.
-
----
-
 ## Release v0.1.0
 
 **Goal:** a public, tagged release people can build, run and read about.
@@ -120,11 +103,11 @@ Colliders visible in Edit mode and the collider offset (found while building the
 - **README:** what Nox is, screenshots / a GIF of the demo, build steps (vcpkg + `CMakePresets.json`), a short architecture overview (from `engine_design.md`), a link to the Doxygen site.
 - **Licence for Nox** (a `LICENSE` file at the repo root — none exists yet). Project-original assets (generated models, textures, HDRIs, the `scifi_panel_*` set) fall under it.
 - **`THIRD_PARTY_NOTICES`** at the repo root, also copied into the release package next to `nox_game.exe`:
-    - *Code, notice required (MIT):* Jolt Physics, EnTT, Dear ImGui, ImGuizmo, nlohmann-json, cgltf.
-    - *Code, no notice required but credited:* miniaudio (public domain / MIT-0), stb (public domain / MIT), MikkTSpace (zlib-style; its header's licence notice must stay intact if the source is redistributed).
-    - *Test-only, not shipped:* doctest (MIT).
-    - *Fonts:* JetBrains Mono (OFL 1.1) and Lucide (ISC, some glyphs MIT) — their licence files already sit next to the fonts; include them in the package too.
-    - *Assets:* only what the package actually contains (from the provenance list) — Lantern (CC0), the Poly Haven HDRI (CC0), and anything else used. Any CC BY asset that ships gets its full attribution line here.
+  - *Code, notice required (MIT):* Jolt Physics, EnTT, Dear ImGui, ImGuizmo, nlohmann-json, cgltf.
+  - *Code, no notice required but credited:* miniaudio (public domain / MIT-0), stb (public domain / MIT), MikkTSpace (zlib-style; its header's licence notice must stay intact if the source is redistributed).
+  - *Test-only, not shipped:* doctest (MIT).
+  - *Fonts:* JetBrains Mono (OFL 1.1) and Lucide (ISC, some glyphs MIT) — their licence files already sit next to the fonts; include them in the package too.
+  - *Assets:* only what the package actually contains (`manifest.txt` in the package, origins from `game/assets/ASSETS.md`) — today Lantern (CC0) and the Poly Haven HDRI (CC0). Any CC BY asset that ships gets its full attribution line here.
 - **Known limitations:** Windows / D3D12 only, OBJ + glTF only, no transparency, double-sided materials or particles yet, and so on.
 - **Version:** tag `v0.1.0` (matches `vcpkg.json`); a CI release job attaches the packaged demo (with `THIRD_PARTY_NOTICES` and licence files) to the GitHub Release.
 - **CI step for `nox docs`** (moved from the backlog), so the published API docs stay at 0 warnings. Copy the `static-analysis` job's structure (zero-warning baseline, `exit 1` on new warnings).
