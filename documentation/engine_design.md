@@ -269,6 +269,10 @@ Content Browser's *Import Settings…* dialog ([Models (glTF)](#models-gltf)).
 `faceSize` (a power of two, default 512), `sampleCount` (prefilter samples per texel,
 default 256), `clampRadiance` (0 = off; caps very bright texels such as the sun, against
 fireflies) and `softenIrradiance` ([Environment maps and sky](#environment-maps-and-sky)).
+Edited in the Content Browser's *Import Settings…* dialog (face size as a list of the allowed sizes,
+so an invalid one can't be picked); Apply sends `AssetWatcher::RequestEnvironmentSettings`
+with an `EnvironmentImportSettings` (`asset_meta.hpp`), which the watcher checks
+(`IsValid`) and writes, and the map re-cooks. Unchanged settings write nothing.
 
 **Editor resources are not assets.** The editor's own files (the icon font and its
 licence) live in `editor/resources/` and are copied next to the editor exe
@@ -854,7 +858,7 @@ and colours (triggers yellow), drawn at once, ignoring the debug-draw settings.
 - **Import:** drop files from Explorer onto the browser, or use *Import…*. Files are
   copied into the current folder; a name clash gets a suffix; every import gets a new
   UUID.
-- **Context menu** on a model or texture: *Import Settings…*; on a model also
+- **Context menu** on a model, texture or environment map: *Import Settings…*; on a model also
   *Extract Materials…* ([Models (glTF)](#models-gltf)).
 - **Navigation:** breadcrumb (with subfolder menus), Back / Forward (also Alt+arrows
   and the mouse side buttons), double-click folders. Selection with click, Ctrl and Shift.
@@ -1724,7 +1728,7 @@ whether the map is loading, loaded, missing (the hemisphere is used) or failed t
 
 **Test maps:** two generated 2048×1024 `.hdr`s: an outdoor sky with a sun and markers on
 the horizon at +X (red) and +Z (green), for checking direction and rotation, and a
-studio with softboxes. A CC0 Poly Haven HDRI for the demo is an open item.
+studio with softboxes. The demo uses a CC0 Poly Haven sky (in the asset list).
 
 ### Shadows
 

@@ -80,9 +80,11 @@ Pick these up between larger items, or fold them into the item noted.
 **Contents:** the skinned, animated character with the third-person camera; an arena with PBR materials, the HDR sky and shadows; a few physics props and a training dummy; the attack ([Melee attacks](engine_design.md#melee-attacks-gameattack); `character_test.noxscene` has a working dummy and crate to copy). Only assets whose licence allows redistribution (listed in the third-party notices); the Khronos samples Lantern (already in `demo_arena.noxscene`) and AntiqueCamera are CC0 and fit as set dressing, and the project's own sci-fi panel material can be used freely. **No CC BY or unverified assets in the demo** — see [Release packaging and licensing](#release-packaging-and-licensing).
 
 **Content to add (makes the demo look like a release, not a test scene):**
-- [ ] **A CC0 Poly Haven HDRI** in `game/assets/environments/` for the demo and the validation scene, in place of the generated test maps; also put an environment in the CI smoke-test scene, so `nox_game.exe --frames 120` covers IBL and the sky.
-- [ ] **A notify on the last frame of a looping clip** (e.g. a footstep on the walk loop), so the demo exercises that rule; logged or a debug marker until audio components exist.
+- [x] **A CC0 Poly Haven HDRI** in `game/assets/environments/` for the demo and the validation scene, in place of the generated test maps; also put an environment in the CI smoke-test scene, so `nox_game.exe --frames 120` covers IBL and the sky.
+- [x] **A notify on the last frame of a looping clip:** `Footstep` on the run loop's last frame, logged with a short debug marker at the feet (`GameModule::OnNotify`) until audio components exist.
 - [ ] *Optional:* a Quaternius (CC0) character in place of the generated blocky knight, if time allows; otherwise the knight ships and the swap stays in *After v0.1.0*.
+
+**Playtest (next):** run the *packaged release build* as a player would and note everything: boot (warnings at startup), movement (camera clipping, falling out, getting stuck), combat (each swing hits once, knockback, health), visuals (shadow seams, sky and lighting, wrong colours), performance (F3, worst frame near many props), ten minutes of play (no crash, no memory growth, no stutter building up), and a clean exit. Each finding is either fixed in the engine before release or listed under *Known limitations*.
 
 **Rules:** bugs found while building the demo are fixed in the engine before release, not worked around in the scene. Anything that would need a backlog feature is noted, not built.
 
