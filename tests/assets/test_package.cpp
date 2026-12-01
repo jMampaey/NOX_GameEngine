@@ -65,6 +65,13 @@ constexpr const char* kEntity  = "e4e4e4e4-4444-4444-8444-444444444444";
 
 constexpr const char* kSceneV4 = R"({"format": "noxscene", "version": 4, "entities": []})";
 
+// The provenance list: both materials, with an origin and a licence
+constexpr const char* kProvenance = "# Assets\n\n"
+                                    "| Path | Origin | Licence |\n"
+                                    "|---|---|---|\n"
+                                    "| `materials/red.noxmat` | test | test |\n"
+                                    "| `materials/Blue.noxmat` | test (case doesn't matter) | test |\n";
+
 std::string MaterialMeta(const char* uuid) {
     return std::string(R"({"uuid": ")") + uuid + R"(", "type": "material", "metaVersion": 1})";
 }
@@ -90,6 +97,7 @@ struct Fixture {
         REQUIRE(WriteText(game / "assets/materials/red.noxmat.meta", MaterialMeta(kRed)));
         REQUIRE(WriteText(game / "assets/materials/blue.noxmat", WriteMaterialSource({INVALID_ASSET, 0x0000FFFF})));
         REQUIRE(WriteText(game / "assets/materials/blue.noxmat.meta", MaterialMeta(kBlue)));
+        REQUIRE(WriteText(game / "assets/ASSETS.md", kProvenance));
         REQUIRE(WriteText(game / "assets/scenes/default.noxscene", kSceneV4));
         REQUIRE(WriteText(game / "assets/scenes/levels/arena.noxscene", SceneUsing(kRed)));
         REQUIRE(WriteText(game / "project.noxproject", R"({"format": "noxsettings", "version": 1})"));
@@ -216,6 +224,47 @@ TEST_SUITE("Packaging") {
         PackageOptions options;
         options.allAssets = true;
         CHECK(f.Package(options));
+    }
+
+    TEST_CASE("The provenance list: the first backticked path of each table row") {
+        const auto paths = ParseProvenanceList("# Assets\r\n"
+                                               "Some text with `code` that is not a row.\r\n"
+                                               "| Path | Origin |\r\n"
+                                               "|---|---|\r\n"
+                                               "| `models/Lantern.glb` | Khronos, `CC0` |\r\n"
+                                               "  | `textures\\grid.png` | project |\n"
+                                               "| `` | empty path |\n");
+        REQUIRE(paths.size() == 2);
+        CHECK(paths[0] == "models/Lantern.glb");
+        CHECK(paths[1] == "textures/grid.png");
+    }
+
+    TEST_CASE("An asset that would ship without a provenance entry fails the package") {
+        Fixture f("package_unlisted");
+        REQUIRE(WriteText(f.game / "assets/ASSETS.md", "| Path |\n|---|\n| `materials/blue.noxmat` |\n"));
+
+        PackageResult result;
+        CHECK_FALSE(f.Package({}, &result));
+        REQUIRE(result.errors.size() == 1);
+        CHECK(result.errors[0].find("materials/red.noxmat") != std::string::npos);
+        CHECK(result.errors[0].find("ASSETS.md") != std::string::npos);
+        CHECK_FALSE(fs::exists(f.out));
+    }
+
+    TEST_CASE("An unlisted asset that doesn't ship is fine") {
+        Fixture f("package_unlisted_unused");
+        REQUIRE(WriteText(f.game / "assets/ASSETS.md", "| Path |\n|---|\n| `materials/red.noxmat` |\n"));
+        CHECK(f.Package()); // blue isn't referenced, so it needs no entry
+    }
+
+    TEST_CASE("No provenance list fails the package") {
+        Fixture         f("package_no_list");
+        std::error_code error;
+        fs::remove(f.game / "assets/ASSETS.md", error);
+        PackageResult result;
+        CHECK_FALSE(f.Package({}, &result));
+        REQUIRE(result.errors.size() == 1);
+        CHECK(result.errors[0].find("ASSETS.md") != std::string::npos);
     }
 
     TEST_CASE("--debug-draw adds engine.debugdraw.dll") {

@@ -17,6 +17,7 @@ namespace {
 
 constexpr const char* kMarkerName   = ".noxpackage";
 constexpr const char* kManifestName = "manifest.txt";
+constexpr const char* kProvenanceName = "ASSETS.md"; // in game/assets
 constexpr const char* kRuntimeExe   = "nox_game.exe";
 constexpr size_t      kMaxSceneSize = 64u * 1024u * 1024u;
 
@@ -107,7 +108,39 @@ std::string ManifestText(const std::vector<CookSource>& sources, const AssetRefe
     return text;
 }
 
+// Source path relative to the asset root, '/' separators, lower case: how
+// the provenance list is matched (Windows paths are case-insensitive)
+std::string RelativeKey(const std::string& path, const std::string& root) {
+    std::string relative = path.size() > root.size() && path.compare(0, root.size(), root) == 0
+                               ? path.substr(root.size() + 1)
+                               : path;
+    std::replace(relative.begin(), relative.end(), '\\', '/');
+    return Lower(relative);
+}
+
 } // namespace
+
+std::vector<std::string> ParseProvenanceList(const std::string& text) {
+    std::vector<std::string> paths;
+    size_t start = 0;
+    while (start < text.size()) {
+        size_t end = text.find('\n', start);
+        if (end == std::string::npos) end = text.size();
+        const std::string line = text.substr(start, end - start);
+        start = end + 1;
+
+        const size_t first = line.find_first_not_of(" \t");
+        if (first == std::string::npos || line[first] != '|') continue; // not a table row
+        const size_t open = line.find('`');
+        if (open == std::string::npos) continue;                        // header / separator
+        const size_t close = line.find('`', open + 1);
+        if (close == std::string::npos || close == open + 1) continue;
+        std::string path = line.substr(open + 1, close - open - 1);
+        std::replace(path.begin(), path.end(), '\\', '/');
+        paths.push_back(std::move(path));
+    }
+    return paths;
+}
 
 bool IsPackagableScene(const std::string& text, std::string* error) {
     const nlohmann::json root = nlohmann::json::parse(text, nullptr, false);
@@ -221,6 +254,28 @@ bool PackageGame(const char* gameDir, const char* binDir, const char* outDir, co
         for (const size_t index : references.needed) toCook.push_back(sources[index]);
     }
     result.skippedAssets = static_cast<uint32_t>(sources.size() - toCook.size());
+
+    // ── Provenance: every file that ships has a known origin and licence ───
+    {
+        std::string listText;
+        if (!ReadWholeFile((assets / kProvenanceName).string().c_str(), &listText, kMaxSceneSize)) {
+            Fail(result, std::string("no ") + kProvenanceName + " in " + assets.string() +
+                             " - list every asset's origin and licence there");
+            return false;
+        }
+        std::vector<std::string> listed = ParseProvenanceList(listText);
+        for (std::string& path : listed) path = Lower(path);
+        std::sort(listed.begin(), listed.end());
+
+        const std::string root = assets.generic_string();
+        for (const CookSource& source : toCook) {
+            const std::string key = RelativeKey(source.path, root);
+            if (!std::binary_search(listed.begin(), listed.end(), key))
+                Fail(result, "'" + key + "' is not in " + kProvenanceName +
+                                 " - add its origin and licence before it can ship");
+        }
+        if (!result.errors.empty()) return false;
+    }
 
     if (!PrepareOutput(out, result)) return false;
 

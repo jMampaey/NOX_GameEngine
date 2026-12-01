@@ -30,6 +30,9 @@
 //   - a scene or material references a UUID that is no asset — a deleted
 //     texture, a material whose .meta was regenerated. The error names the
 //     scene, the entity and the field, or the material.
+//   - a source file that would be cooked has no line in the provenance list,
+//     <gameDir>/assets/ASSETS.md (or the list is missing): every shipped
+//     file needs a known origin and licence. See ParseProvenanceList.
 //
 // What is NOT packaged: engine.scripting.dll (no hot reload, Decision G),
 // the scripting module's temporary game copies, engine.debugdraw.dll unless
@@ -64,6 +67,12 @@ bool PackageGame(const char* gameDir, const char* binDir, const char* outDir, co
 // as it is (format "noxscene", version 3 to NOX_SCENE_VERSION, no
 // top-level materials table). error (optional) says why not.
 bool IsPackagableScene(const std::string& text, std::string* error);
+
+// The source paths listed in ASSETS.md: the first `backticked` text of every
+// Markdown table row ("| `models/Lantern.glb` | Khronos ... | CC0 |"),
+// relative to game/assets with '/' separators. Header and separator rows
+// have no backticks and are skipped. Exposed for the tests.
+std::vector<std::string> ParseProvenanceList(const std::string& text);
 
 // Which build outputs belong in a package (by file name, case-insensitive).
 // Exposed for the tests.
