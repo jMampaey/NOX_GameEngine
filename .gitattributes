@@ -22,3 +22,7 @@
 *.noxscene text eol=lf
 *.noxmat   text eol=lf
 *.meta     text eol=lf
+
+docs/media/** -filter -diff -merge text=auto
+docs/media/*.png binary
+docs/media/*.mp4 binary
