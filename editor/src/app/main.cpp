@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 #include <memory>
+#include <filesystem>
 
 #include "crash_handler.hpp"
 #include "engine_host.hpp"
@@ -27,6 +28,7 @@
 #include "math.hpp"
 #include "skeleton_debug.hpp"
 #include "log.hpp"
+#include "editor_paths.hpp"
 
 using Microsoft::WRL::ComPtr;
 
@@ -216,7 +218,7 @@ struct EditorApp {
 
         // ── EditorUI ──────────────────────────────────────────────────────
         if (!ui.Init(g_hwnd, device.Get(), 2, DXGI_FORMAT_R8G8B8A8_UNORM, srv_heap.Get(), font_cpu, font_gpu,
-                     &host.eventBus, NOX_ASSET_SOURCE_DIR, cookedDir.c_str())) {
+             &host.eventBus, EditorPaths::Current().assetSourceDir.c_str(), cookedDir.c_str())) {
             printf("Failed to init EditorUI\n");
             return false;
         }
@@ -291,7 +293,7 @@ struct EditorApp {
         playController.SetAnimation(&host.animation); // nox.Animator plays in Play mode
         playController.SetEventBus(&host.eventBus);   // collision events while playing
         ui.SetPlayController(&playController);
-        ui.SetSceneDocument(&sceneDocument, NOX_SCENE_DIR);
+        ui.SetSceneDocument(&sceneDocument, EditorPaths::Current().sceneDir.c_str());
         // An old (v1 / v2) default scene: turn its materials table into assets
         // now that the editor has the asset pipeline and the document
         ui.MigrateLegacyMaterials();
@@ -560,7 +562,7 @@ struct EditorApp {
 
 // ── Entry point ───────────────────────────────────────────────────────────
 
-int main() {
+int main(const int argc, char* argv[]) {
     // Install before any DLL loads so crashes in module constructors and
     // hot-reloaded game code are also caught and dumped.
     InstallCrashHandler();
@@ -569,6 +571,26 @@ int main() {
     // so startup logs are captured; declared before the app so it outlives it.
     LogCapture logCapture;
     if (!logCapture.Start()) printf("Warning: log capture unavailable — Console panel will stay empty\n");
+
+    // Where the project is: --project <dir>, a project next to editor.exe (an
+    // engine package), or the repository's game/ (EditorPaths). Before
+    // anything reads a project path.
+    {
+        const std::vector<std::string> args(argv + 1, argv + argc);
+        const EditorPaths::Defaults    defaults{NOX_DEFAULT_PROJECT_DIR, NOX_DEFAULT_STATE_ROOT};
+        const auto hasProjectFile = [](const std::string& dir) {
+            std::error_code error;
+            return std::filesystem::is_regular_file(dir + "/project.noxproject", error);
+        };
+        EditorPaths paths;
+        std::string error;
+        if (!EditorPaths::Resolve(args, ExecutableDirectory(), defaults, hasProjectFile, &paths, &error)) {
+            Log::Error("{} (usage: editor.exe [--project <folder with project.noxproject>])", error);
+            return 1;
+        }
+        EditorPaths::SetCurrent(paths);
+        Log::Info("Project: {} ({})", paths.projectDir, paths.source);
+    }
 
     auto app = std::make_unique<EditorApp>();
     app->logCapture = &logCapture;

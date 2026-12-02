@@ -78,6 +78,7 @@ target_sources(engine.tests PRIVATE
         "${CMAKE_SOURCE_DIR}/editor/src/settings/editor_state.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/scene/editor_camera.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/settings/binding_capture.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/app/editor_paths.cpp"
 
         # game sources under test (pure game logic, no game module): their
         # components (game.Attack, game.Health) are in this executable's

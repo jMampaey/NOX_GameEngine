@@ -27,6 +27,11 @@
 //       and the DLLs from the folder this cooker is in. A reference to a
 //       missing asset fails the package. See package.hpp.
 //
+//   engine.cooker.exe --package-engine <gameDir> <outDir>
+//       Builds a runnable editor folder: editor.exe, nox_game.exe, this cooker,
+//       every DLL and the editor resources from the folder this cooker is in,
+//       and <gameDir> as <outDir>/project. See package.hpp.
+//
 // Exit code 0 on success, 1 on any failure (including duplicate UUIDs).
 //
 // The actual cook logic lives in cooker.cpp and is shared with AssetWatcher
@@ -39,6 +44,7 @@ namespace {
                 "  engine.cooker.exe <source> <cookedDir>\n"
                 "  engine.cooker.exe --all <sourceRoot> <cookedDir>\n"
                 "  engine.cooker.exe --package <gameDir> <outDir> [--debug-draw] [--all-assets]\n"
+                "  engine.cooker.exe --package-engine <gameDir> <outDir>\n"
                 "\n"
                 "Supported sources: .obj  .png  .jpg  .jpeg  .tga  .noxmat  .gltf  .glb  .hdr\n"
                 "Cooked files are named <cookedDir>/<uuid>.<ext>; the UUID lives in\n"
@@ -72,6 +78,9 @@ int main(const int argc, char* argv[]) {
             }
             return PackageGame(argv[2], ExecutableDirectory().c_str(), argv[3], options) ? 0 : 1;
         }
+
+        if (argc == 4 && strcmp(argv[1], "--package-engine") == 0)
+            return PackageEngine(argv[2], ExecutableDirectory().c_str(), argv[3]) ? 0 : 1;
 
         if (argc == 4 && strcmp(argv[1], "--all") == 0)
             return CookAll(argv[2], argv[3]) ? 0 : 1;
