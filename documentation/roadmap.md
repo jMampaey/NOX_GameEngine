@@ -73,20 +73,23 @@ Pick these up between larger items, or fold them into the item noted.
 
 ## Release v0.1.0
 
-**Goal:** a public, tagged release people can build, run and read about.
+**Goal:** a public, tagged release of the **engine** that people can build, try and read about. The demo is the sample project that shows it off, not the product.
 
 **Steps:**
+- [x] **Engine package:** `nox package -Engine` (target `engine.package`, cooker `--package-engine`) builds `package\engine`: editor, runtime, cooker, DLLs, the prebuilt `game.dll` and the sample project, so the editor runs without a build ([Engine package](engine_design.md#engine-package)). The game package moved to `package\game`.
 - **README:** what Nox is, screenshots / a GIF of the demo, build steps (vcpkg + `CMakePresets.json`), a short architecture overview (from `engine_design.md`), a link to the Doxygen site.
 - [x] **Licence for Nox:** MIT, `LICENSE` at the repo root. Project-original assets fall under it.
 - [x] **`THIRD_PARTY_NOTICES.md`** at the repo root: code (Jolt, EnTT, nlohmann-json, miniaudio, stb; editor / tools only: ImGui, ImGuizmo, cgltf, MikkTSpace, doctest), fonts, and the shipped third-party assets (Lantern, the Quaternius character, the Poly Haven sky). Both files ship next to `nox_game.exe` ([Packaging](engine_design.md#packaging)).
   - [ ] Before tagging: check every copyright line against `vcpkg_installed/x64-windows/share/<port>/copyright` (the years were written from memory).
 - **Known limitations:** Windows / D3D12 only, OBJ + glTF only, no transparency, double-sided materials or particles yet, and so on.
-- **Version:** tag `v0.1.0` (matches `vcpkg.json`) and attach the packaged demo (release preset, licence files included) to the GitHub Release. The CI workflows aren't running at the moment, so the zip is built and uploaded by hand.
+- **Version:** tag `v0.1.0` (matches `vcpkg.json`). The release is the source at the tag plus, optionally, a zip of the engine package (release preset, licence files included) so people can try the editor without building. The CI workflows aren't running at the moment, so the zip is built and uploaded by hand.
 - **CI step for `nox docs`** (moved from the backlog), so the published API docs stay at 0 warnings. Copy the `static-analysis` job's structure (zero-warning baseline, `exit 1` on new warnings).
-- **Clean-machine test:** download the release zip on a machine (or VM) without the dev setup, run it, play for 10 minutes. Then a clean clone builds from the README alone.
+- **Clean-machine test**, on a machine (or VM) without the dev setup:
+  - Unzip the engine package, start `editor.exe`: the sample project opens, Play works, a scene edit saves, and the package's own `engine.cooker.exe --package project <out>` produces a game that runs.
+  - A clean clone builds from the README alone and `editor.exe` opens the sample project.
 - **Article** for the dev blog, built around two or three design decisions rather than a feature list — e.g. every subsystem a DLL behind a pure interface, with `game.dll` adding components without engine changes; UUIDs on disk vs. handles at runtime; all-or-nothing loading; editor and runtime as separate executables. The 1,817-test suite and the shadows-share-the-skinning-path design are good supporting material.
 
-**Done when:** the tag exists, the release page has the package, notices and notes, the package runs on a clean machine, a clean clone builds from the README alone, and the article is live.
+**Done when:** the tag exists, the release page has the notes, notices and (optionally) the engine package, the engine package runs on a clean machine, a clean clone builds from the README alone, and the article is live.
 
 ---
 

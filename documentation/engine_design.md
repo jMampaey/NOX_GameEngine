@@ -1961,8 +1961,13 @@ the package). The sword is still a scaled cube.
 
 ### Packaging
 
+Two packages, side by side under `build/<Config>/package/`: `game/` (a shippable game)
+and `engine/` (the editor and tools, for someone trying Nox without building it;
+[Engine package](#engine-package)). `nox package` builds the first, `nox package -Engine`
+the second.
+
 `engine.cooker --package <gameDir> <outDir> [--debug-draw] [--all-assets]` (target
-`game.package`) builds a folder that runs on another PC:
+`game.package`, output `package/game`) builds a folder that runs on another PC:
 
 ```
 <outDir>/
@@ -2005,6 +2010,50 @@ time, so configuring fails if either file is missing. **Never:** `engine.scripti
 - The output folder must be missing, empty or a previous package (`.noxpackage`
   marker): packaging never deletes a folder it didn't create.
 - Use the release preset for another PC; a Debug package needs the MSVC debug runtime.
+
+### Engine package
+
+`engine.cooker --package-engine <gameDir> <outDir>` (target `engine.package`, output
+`package/engine`; `nox package -Engine`) builds the editor as a product: unzip, run
+`editor.exe`, and the sample project opens.
+
+```
+<outDir>/
+  editor.exe, nox_game.exe, engine.cooker.exe
+  every engine DLL, game.dll, *.hlsl, fonts, LICENSE-*.txt
+  resources/            editor resources
+  assets/               empty; the editor cooks into it
+  project/
+    project.noxproject
+    assets/**           the sample project's sources, .meta files and ASSETS.md
+  .noxpackage           marker (engine)
+```
+
+- **Which binaries** (`IsEngineBinary`): the three executables, every DLL except the
+  editor's hot-reload copies (`game_*.dll`), shaders, fonts and `LICENSE-*.txt`. Never
+  `.pdb` / `.lib` / `.ilk`, tests or the soak / ASan executables.
+- **Sources, not cooked assets:** the editor works on sources and cooks on demand, so the
+  project ships as it is in the repo. The prebuilt `game.dll` is the sample's gameplay
+  code; changing it still needs the source build.
+- **Self-contained:** the package's own cooker packages `project/` as a game
+  (`engine.cooker.exe --package project <out>`); a test checks exactly that.
+- Fails if the editor isn't built, and, like the game package, never writes into a folder
+  without its own marker.
+
+**Finding the project** (`EditorPaths`, `editor/src/app/editor_paths.hpp`): the editor no
+longer bakes repo paths in. At startup `EditorPaths::Resolve` picks the first of:
+
+1. `--project <dir>` on the command line (fails with a message if it holds no
+   `project.noxproject`);
+2. `<exe dir>/project/project.noxproject`, the engine package's layout;
+3. the compiled defaults `NOX_DEFAULT_PROJECT_DIR` (the repo's `game/`) and
+   `NOX_DEFAULT_STATE_ROOT`, for a build from source.
+
+From the project dir it derives the asset source dir, the scene dir, the project file and
+the editor state root, logs `Project: <dir> (<source>)`, and stores them behind
+`EditorPaths::Current()`. The old `NOX_PROJECT_ROOT` / `NOX_ASSET_SOURCE_DIR` /
+`NOX_SCENE_DIR` / `NOX_PROJECT_FILE` macros are gone. `Resolve` takes the file-exists check
+as a function pointer, so its 7 tests run without touching the disk.
 
 ### Asset provenance
 

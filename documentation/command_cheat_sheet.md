@@ -14,7 +14,8 @@ Day to day, use `nox.ps1` in the repo root instead of the full commands below. I
 | `nox game` | Build the standalone runtime and start `nox_game.exe` from `bin` |
 | `nox game --frames 120` | Extra arguments go to `nox_game.exe` (`--scene <path>`, `--frames <n>`, `--debug-draw`, `--view-mode <mode>`) |
 | `nox game -ViewMode normals` | Start the game in a debug view mode: `lit`, `unlit`, `lighting-only`, `normals` (same as `--view-mode`; also with `nox package -Run`) |
-| `nox package` | Build a shippable folder in `build\<Config>\package` (`-Run` starts the game from it) |
+| `nox package` | Package the sample game into `build\<Config>\package\game` (`-Run` starts `nox_game.exe` from it) |
+| `nox package -Engine` | Package the engine (editor, runtime, cooker, DLLs, sample project) into `build\<Config>\package\engine` (`-Run` starts the editor from it; `--engine` works too) |
 | `nox test` | Build and run `engine.tests` |
 | `nox test "*wrong magic*"` | Only matching test cases |
 | `nox test -Suite MeshLoader` | Only matching test suites (wildcards allowed; combine with a case pattern) |
@@ -39,7 +40,7 @@ One-time setup so `nox` works from any folder:
 Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 
 # Add the shortcut to your profile: notepad $PROFILE
-function nox { & "C:\Programming\NOX_GameEngine\nox.ps1" @args }
+function nox { & "C:\Programming\GameEngines\nox\nox.ps1" @args }
 ```
 
 Without the profile function, run it as `.\nox.ps1 build` from the repo root.
@@ -112,7 +113,8 @@ Build only what you need with `--target`:
 | `editor` | Editor exe — also builds every DLL it loads |
 | `game` | Hot-reloadable game DLL (rebuild while the editor runs) |
 | `game.runtime` | Standalone runtime, `nox_game.exe` |
-| `game.package` | Shippable folder in `build\<Config>\package` |
+| `game.package` | Packaged sample game in `build\<Config>\package\game` |
+| `engine.package` | Engine package in `build\<Config>\package\engine` (editor + sample project) |
 | `engine.tests` | Unit and integration tests |
 | `engine.soak` | Soak tests (slow) |
 | `engine.asan` | Allocator tests under AddressSanitizer |
@@ -130,12 +132,13 @@ cmake --build --preset debug --target engine.tests engine.soak
 Everything lands in `build/<Config>/bin`; run from there so the DLLs and `assets/` resolve.
 
 ```powershell
-# Editor
+# Editor (finds its project: --project, then <exe>\project, then the repo's game folder)
 .\build\Debug\bin\editor.exe
+.\build\Debug\bin\editor.exe --project C:\path\to\my_game
 
 # Standalone game (the build lays out scenes, cooked assets and the project file in bin)
 .\build\Debug\bin\nox_game.exe
-.\build\Debug\bin\nox_game.exe --scene scenes\debug_showcase.noxscene --frames 120
+.\build\Debug\bin\nox_game.exe --scene scenes\demo_arena.noxscene --frames 120
 
 # Cook all game assets (what CI does)
 .\build\Debug\bin\engine.cooker.exe --all game\assets build\Debug\bin\assets
@@ -143,8 +146,12 @@ Everything lands in `build/<Config>/bin`; run from there so the DLLs and `assets
 # Cook one source file
 .\build\Debug\bin\engine.cooker.exe game\assets\cube.obj build\Debug\bin\assets
 
-# Package the game (use the release preset for another PC)
-.\build\Release\bin\engine.cooker.exe --package game build\Release\package
+# Package the game: only assets the scenes reference, each listed in ASSETS.md
+# (--all-assets cooks everything, --debug-draw ships the debug-draw DLL)
+.\build\Release\bin\engine.cooker.exe --package game build\Release\package\game
+
+# Package the engine (needs a built editor and game.dll)
+.\build\Release\bin\engine.cooker.exe --package-engine game build\Release\package\engine
 ```
 
 ### Tests
@@ -201,6 +208,8 @@ The goal is 0 warnings: document new public API in `shared/include` with `///` i
 
 ## CI
 
+The workflows are in the repo but not running at the moment; `nox ci` runs the same steps locally.
+
 | Job | When | What |
 | --- | --- | --- |
 | `build-and-test` | Every push and PR | Test-name check, Debug build, asset cook, CTest, packaging, `nox_game.exe --frames 120` from the package |
@@ -232,5 +241,9 @@ nox ci
 | CTest reports `BAD_COMMAND` | A test name has a non-ASCII character or `;` (`nox check`) |
 | Analyze build looks clean but isn't | Rebuild with `--clean-first` |
 | Assets missing at runtime | Re-run the cooker with `--all` into `build\<Config>\bin\assets` |
+| Packaging fails: source not listed in `ASSETS.md` | Add a row for that file to `game/assets/ASSETS.md` |
+| Packaging fails: unknown asset UUID | A scene references a deleted asset; the error names the scene, entity and field |
+| `nox package -editor` packages the game | The flag is `-Engine` (or `--engine`) |
+| Engine package: "editor not built" | `nox build editor game` first, or use `nox package -Engine`, which builds them |
 | `nox docs`: "Target engine.docs missing" | Doxygen was installed after configuring: `nox configure` |
 | `nox.ps1` reports parse errors on strings | A non-ASCII character (e.g. an em dash) in a double-quoted string; keep the script ASCII |
