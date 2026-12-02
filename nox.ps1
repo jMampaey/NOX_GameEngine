@@ -10,8 +10,10 @@
     .\nox.ps1 game                  # build + start the standalone game (nox_game.exe)
     .\nox.ps1 game --frames 120     # extra args go to nox_game.exe
     .\nox.ps1 game -ViewMode normals  # debug view mode (lit, unlit, lighting-only, normals)
-    .\nox.ps1 package               # build a shippable folder in build\<Config>\package
+    .\nox.ps1 package               # package the game into build\<Config>\package\game
     .\nox.ps1 package -Run          # ...and start the game from that folder
+    .\nox.ps1 package -Engine       # package the editor + sample project into build\<Config>\package\engine
+    .\nox.ps1 package --engine -Run # (--engine works too) ...and start the editor from there
     .\nox.ps1 targets               # list every buildable target
     .\nox.ps1 test                  # build + run engine.tests
     .\nox.ps1 test "*wrong magic*"  # only matching test cases
@@ -43,8 +45,12 @@ param(
     # test / soak / asan: list test suites instead of running them
     [switch]$ListSuites,
 
-    # package: start nox_game.exe from the package folder afterwards
+    # package: start nox_game.exe (or, with -Engine, editor.exe) from the package folder afterwards
     [switch]$Run,
+
+    # package: package the engine (editor, runtime, cooker, sample project) instead of the game.
+    # '--engine' after 'package' does the same.
+    [switch]$Engine,
 
     # game / package -Run: debug view mode, passed on as --view-mode
     [ValidateSet('lit', 'unlit', 'lighting-only', 'normals')]
@@ -61,7 +67,9 @@ $Root      = $PSScriptRoot
 $Folder    = if ($Config -eq 'release') { 'Release' } else { 'Debug' }
 $BuildDir  = Join-Path $Root "build\$Folder"
 $BinDir    = Join-Path $BuildDir 'bin'
-$PackageDir = Join-Path $BuildDir 'package'
+$PackageRoot      = Join-Path $BuildDir 'package'
+$GamePackageDir   = Join-Path $PackageRoot 'game'
+$EnginePackageDir = Join-Path $PackageRoot 'engine'
 $DocsDir   = Join-Path $BuildDir 'docs'
 $GraphDir  = Join-Path $BuildDir 'graph'
 $DotFile   = Join-Path $GraphDir 'nox.dot'
@@ -227,6 +235,16 @@ function Start-Game([string]$Dir, [string[]]$Arguments) {
     finally { Pop-Location }
 }
 
+# Starts editor.exe from a folder (an engine package). The editor finds the
+# project next to itself (EditorPaths), so this is exactly what a user gets.
+function Start-Editor([string]$Dir, [string[]]$Arguments) {
+    $exe = Join-Path $Dir 'editor.exe'
+    if (-not (Test-Path $exe)) { throw "editor.exe not found in $Dir" }
+    Push-Location $Dir
+    try { & $exe @Arguments }
+    finally { Pop-Location }
+}
+
 function Invoke-Cook {
     Invoke-Native (Join-Path $BinDir 'engine.cooker.exe') @('--all', (Join-Path $Root 'game\assets'), (Join-Path $BinDir 'assets'))
 }
@@ -281,9 +299,13 @@ Usage: .\nox.ps1 <command> [args] [-Config debug|release]
                      nox_game.exe: --scene <path>, --frames <n>, --debug-draw,
                      --view-mode <mode>
                        -ViewMode <m> the same: lit, unlit, lighting-only, normals
-  package [-Run]     Build build\<Config>\package (what you ship); -Run starts
-                     the game from there, args as for 'game'
-                     (use -Config release to run it on another PC)
+  package [-Run]     Package the game into build\<Config>\package\game (what
+                     you ship); -Run starts the game from there, args as for
+                     'game' (use -Config release to run it on another PC)
+  package -Engine    Package the engine into build\<Config>\package\engine:
+                     editor, runtime, cooker, DLLs and the sample project, runs
+                     without the repo; -Run starts the editor from there
+                     ('--engine' works too)
   cook               Cook all game assets into bin\assets
   test [pattern]     Build + run engine.tests
                        pattern       only matching test cases, e.g. "*magic*"
@@ -342,9 +364,19 @@ try {
         }
 
         'package' {
-            Invoke-Build @('game.package')
-            Write-Host "Package: $PackageDir" -ForegroundColor Green
-            if ($Run) { Start-Game $PackageDir $Args_ }
+            # '--engine' (or '-engine' typed after other args) lands in $Args_
+            $rest = @($Args_ | Where-Object { $_ -notin @('--engine', '-engine') })
+            $engineWanted = $Engine -or ($rest.Count -ne $Args_.Count)
+
+            if ($engineWanted) {
+                Invoke-Build @('engine.package')
+                Write-Host "Engine package: $EnginePackageDir" -ForegroundColor Green
+                if ($Run) { Start-Editor $EnginePackageDir $rest }
+            } else {
+                Invoke-Build @('game.package')
+                Write-Host "Game package: $GamePackageDir" -ForegroundColor Green
+                if ($Run) { Start-Game $GamePackageDir $rest }
+            }
         }
 
         'cook' {

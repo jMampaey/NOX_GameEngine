@@ -74,6 +74,40 @@ bool IsPackagableScene(const std::string& text, std::string* error);
 // have no backticks and are skipped. Exposed for the tests.
 std::vector<std::string> ParseProvenanceList(const std::string& text);
 
+// ── Engine package ─────────────────────────────────────────────────────────
+//
+// A folder that runs the editor on a PC without the source tree or a compiler:
+//
+//   <outDir>/
+//     editor.exe, nox_game.exe, engine.cooker.exe   ← from binDir
+//     every engine DLL (scripting and debug draw too), game.dll, third-party DLLs
+//     *.hlsl, fonts, LICENSE-*.txt
+//     resources/                                   ← binDir/resources (editor icons)
+//     assets/                                      ← empty: the editor cooks into it
+//     project/                                     ← gameDir: project.noxproject and
+//                                                    assets/ (sources, .meta, scenes, ASSETS.md)
+//     .noxpackage                                  ← marker, as for a game package
+//
+// The editor finds project/ next to editor.exe (EditorPaths). Levels, assets,
+// materials, settings and game packages can all be made from it; changing
+// game code needs the repository (game.dll is prebuilt). Never: tests, .pdb /
+// .lib / .ilk, game.dll's hot-reload copies, the repository's .nox/ state.
+// Same output-folder safety rule as PackageGame.
+
+struct EnginePackageResult {
+    uint32_t binaries     = 0;       // files copied from binDir's root
+    uint32_t projectFiles = 0;       // files copied into project/
+    std::vector<std::string> errors; // empty on success; each is also logged
+};
+
+// gameDir: the folder with assets/ and project.noxproject (the repo's game/).
+// binDir:  the build output with editor.exe, nox_game.exe, the cooker and the DLLs.
+bool PackageEngine(const char* gameDir, const char* binDir, const char* outDir,
+                   EnginePackageResult* outResult = nullptr);
+
+// Which build outputs belong in an engine package (by file name, case-insensitive).
+bool IsEngineBinary(const std::string& fileName);
+
 // Which build outputs belong in a package (by file name, case-insensitive).
 // Exposed for the tests.
 bool IsPackagedBinary(const std::string& fileName, const PackageOptions& options);

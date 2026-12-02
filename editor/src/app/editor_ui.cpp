@@ -10,10 +10,11 @@
 #include <format>
 #include <thread>
 #include <vector>
+#include <ImGuizmo.h>
 
 #include "editor_icons.hpp"
 #include "editor_theme.hpp"
-#include <ImGuizmo.h>
+#include "editor_paths.hpp"
 #include "log.hpp"
 
 #define WIN32_LEAN_AND_MEAN
@@ -306,7 +307,7 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
     {
         namespace fs = std::filesystem;
         std::error_code error;
-        const fs::path stateDir = fs::path(NOX_PROJECT_ROOT) / ".nox";
+        const fs::path stateDir = fs::path(EditorPaths::Current().stateRoot) / ".nox";
         fs::create_directories(stateDir, error);
         m_iniPath = (stateDir / "imgui.ini").string();
         if (!fs::exists(m_iniPath, error) && fs::exists("imgui.ini", error)) fs::copy_file(
@@ -329,7 +330,7 @@ bool EditorUI::Init(void* hwnd, ID3D12Device* device, const int frame_count, con
 
     // Project settings: committed with the game. A missing file is written
     // with the defaults right away, so there is something to commit.
-    m_projectSettingsPath = NOX_PROJECT_FILE;
+    m_projectSettingsPath = EditorPaths::Current().projectFile;
     {
         const SettingsLoadResult loaded = SettingsFile::Load(m_projectSettingsPath.c_str(), settings,
                                                              SettingsScope::Project);
@@ -1053,7 +1054,7 @@ void EditorUI::SaveUserSettings() {
 }
 
 std::string EditorUI::ProjectStartupScene() const {
-    return ProjectSettings::StartupScenePath(settings, NOX_ASSET_SOURCE_DIR);
+    return ProjectSettings::StartupScenePath(settings, EditorPaths::Current().assetSourceDir);
 }
 
 bool EditorUI::SaveProjectSettings() {

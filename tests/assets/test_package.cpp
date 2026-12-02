@@ -326,4 +326,94 @@ TEST_SUITE("Packaging") {
 
         CHECK_FALSE(PackageGame(nullptr, nullptr, nullptr, {}, &result));
     }
+
+    // ── Engine package ────────────────────────────────────────────────────
+
+    TEST_CASE("Which build outputs are in an engine package") {
+        for (const char* yes : {"editor.exe", "nox_game.exe", "engine.cooker.exe", "EDITOR.EXE", "game.dll",
+                                "engine.scripting.dll", "engine.debugdraw.dll", "engine.renderer.dll", "Jolt.dll",
+                                "mesh_shader.hlsl", "JetBrainsMono-Regular.ttf", "LICENSE-Nox.txt"}) {
+            CAPTURE(yes);
+            CHECK(IsEngineBinary(yes));
+        }
+        for (const char* no : {"engine.tests.exe", "engine.soak.exe", "engine.asan.exe", "game_17.dll", "game.pdb",
+                               "editor.pdb", "game.lib", "game.ilk", "imgui.ini", "notes.txt", "crash.dmp"}) {
+            CAPTURE(no);
+            CHECK_FALSE(IsEngineBinary(no));
+        }
+    }
+
+    TEST_CASE("An engine package holds the editor, the runtime, the cooker, resources and the project") {
+        Fixture f("package_engine");
+        REQUIRE(WriteText(f.bin / "engine.tests.exe", "x"));
+        REQUIRE(WriteText(f.bin / "resources/fonts/lucide.ttf", "x"));
+        REQUIRE(WriteText(f.bin / "assets/stale.noxmtl", "cooked by the build - not packaged"));
+
+        EnginePackageResult result;
+        REQUIRE(PackageEngine(f.game.string().c_str(), f.bin.string().c_str(), f.out.string().c_str(), &result));
+        CHECK(result.errors.empty());
+        CHECK(fs::exists(f.out / ".noxpackage"));
+
+        for (const char* file : {"editor.exe", "nox_game.exe", "engine.cooker.exe", "engine.scripting.dll",
+                                 "engine.debugdraw.dll", "game.dll", "Jolt.dll", "mesh_shader.hlsl",
+                                 "JetBrainsMono-Regular.ttf", "LICENSE-JetBrainsMono.txt", "LICENSE-Nox.txt",
+                                 "resources/fonts/lucide.ttf"}) {
+            CAPTURE(file);
+            CHECK(fs::exists(f.out / file));
+        }
+        for (const char* file : {"engine.tests.exe", "game_17.dll", "game.pdb", "game.lib", "notes.txt",
+                                 "assets/stale.noxmtl"}) {
+            CAPTURE(file);
+            CHECK_FALSE(fs::exists(f.out / file));
+        }
+        CHECK(fs::is_directory(f.out / "assets")); // empty: the editor cooks into it
+
+        // The project, sources and .meta files included: the editor edits it
+        CHECK(fs::exists(f.out / "project/project.noxproject"));
+        CHECK(fs::exists(f.out / "project/assets/ASSETS.md"));
+        CHECK(fs::exists(f.out / "project/assets/materials/red.noxmat"));
+        CHECK(fs::exists(f.out / "project/assets/materials/red.noxmat.meta"));
+        CHECK(fs::exists(f.out / "project/assets/scenes/levels/arena.noxscene"));
+        CHECK(result.projectFiles >= 7);
+    }
+
+    TEST_CASE("The engine package's own cooker can package the project as a game") {
+        Fixture f("package_engine_then_game");
+        REQUIRE(WriteText(f.bin / "resources/fonts/lucide.ttf", "x"));
+        REQUIRE(PackageEngine(f.game.string().c_str(), f.bin.string().c_str(), f.out.string().c_str()));
+
+        const fs::path gameOut = f.dir.root / "game_from_engine";
+        PackageResult  result;
+        REQUIRE(PackageGame((f.out / "project").string().c_str(), f.out.string().c_str(), gameOut.string().c_str(),
+                            {}, &result));
+        CHECK(result.cookedAssets == 1);
+        CHECK(fs::exists(gameOut / "nox_game.exe"));
+        CHECK_FALSE(fs::exists(gameOut / "editor.exe"));
+    }
+
+    TEST_CASE("An engine package needs a built editor") {
+        Fixture         f("package_engine_missing");
+        std::error_code error;
+        fs::remove(f.bin / "editor.exe", error);
+
+        EnginePackageResult result;
+        CHECK_FALSE(PackageEngine(f.game.string().c_str(), f.bin.string().c_str(), f.out.string().c_str(), &result));
+        REQUIRE_FALSE(result.errors.empty());
+        bool namesEditor = false, namesResources = false;
+        for (const std::string& e : result.errors) {
+            namesEditor    = namesEditor || e.find("editor.exe") != std::string::npos;
+            namesResources = namesResources || e.find("resources") != std::string::npos;
+        }
+        CHECK(namesEditor);
+        CHECK(namesResources); // the fixture has no resources/ either
+        CHECK_FALSE(fs::exists(f.out));
+    }
+
+    TEST_CASE("An engine package never deletes a folder it didn't create") {
+        Fixture f("package_engine_refuses");
+        REQUIRE(WriteText(f.bin / "resources/fonts/lucide.ttf", "x"));
+        REQUIRE(WriteText(f.out / "my_notes.txt", "important"));
+        CHECK_FALSE(PackageEngine(f.game.string().c_str(), f.bin.string().c_str(), f.out.string().c_str()));
+        CHECK(fs::exists(f.out / "my_notes.txt"));
+    }
 }

@@ -87,12 +87,26 @@ add_custom_command(TARGET editor POST_BUILD
         "$<TARGET_FILE_DIR:editor>/resources"
 )
 
-# Source assets belong to the game, not the editor: game/assets holds the
-# .obj / .png sources, their committed .meta files, and the scenes.
+# Where the project is when nothing else says so (EditorPaths, rule 3): the
+# repository's game/, with the editor's .nox/ state in the repository root.
+# A packaged editor finds its project next to editor.exe instead, and
+# --project <dir> overrides both. Only these two paths are compiled in; the
+# rest (assets, scenes, project file) are derived at startup.
 target_compile_definitions(editor PRIVATE
-        NOX_PROJECT_ROOT="${CMAKE_SOURCE_DIR}"                 # .nox/ editor state (Phase 21)
-        NOX_ASSET_SOURCE_DIR="${CMAKE_SOURCE_DIR}/game/assets"
+        NOX_DEFAULT_PROJECT_DIR="${CMAKE_SOURCE_DIR}/game"
+        NOX_DEFAULT_STATE_ROOT="${CMAKE_SOURCE_DIR}"
         NOX_ASSET_OUTPUT_DIR="assets"
-        NOX_SCENE_DIR="${CMAKE_SOURCE_DIR}/game/assets/scenes"
-        NOX_PROJECT_FILE="${CMAKE_SOURCE_DIR}/game/project.noxproject"   # project settings (Phase 21)
+)
+
+# ── engine.package ─────────────────────────────────────────────────────────
+# The editor, the runtime, the cooker, every DLL and the sample project in
+# build/<preset>/package/engine, runnable without the repository:
+#   cmake --build --preset release --target engine.package   (or: nox package -Engine)
+# See tools/cooker/src/package.hpp (PackageEngine).
+add_custom_target(engine.package
+        COMMAND $<TARGET_FILE:engine.cooker> --package-engine "${CMAKE_SOURCE_DIR}/game"
+        "${CMAKE_BINARY_DIR}/package/engine"
+        DEPENDS editor game.runtime engine.cooker
+        COMMENT "Packaging the engine into ${CMAKE_BINARY_DIR}/package/engine"
+        VERBATIM
 )
