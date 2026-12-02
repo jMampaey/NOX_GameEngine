@@ -835,4 +835,32 @@ TEST_SUITE("AssetWatcher") {
 
         db.Unsubscribe();
     }
+
+    TEST_CASE("RequestEnvironmentSettings writes an environment's .meta and refuses bad values and other types") {
+        Fixture fx("watch_environment_settings");
+        // Not a real HDR: the cook fails, which doesn't matter here - the .meta is what's tested
+        REQUIRE(WriteText(fx.dir.SrcFile("sky.hdr"), "not an image"));
+        REQUIRE(WriteText(fx.dir.SrcFile("crate.obj"), k_triangleObj));
+        fx.Start();
+        fx.watcher.FlushEvents(&fx.bus);
+        const AssetID id = MetaId(fx.dir.SrcFile("sky.hdr.meta"));
+        REQUIRE(id != INVALID_ASSET);
+
+        const EnvironmentImportSettings wanted{1024, 512, 64.f, false};
+        fx.watcher.RequestEnvironmentSettings("sky.hdr", wanted);
+        fx.watcher.RequestEnvironmentSettings("sky.hdr", {500, 256, 0.f, true}); // faceSize not a power of two
+        fx.watcher.RequestEnvironmentSettings("crate.obj", wanted);              // not an environment
+        fx.Poll();
+
+        REQUIRE(fx.recorder.fileOps.size() == 3);
+        CHECK(fx.recorder.fileOps[0].op == AssetFileOp::ImportSettings);
+        CHECK(fx.recorder.fileOps[0].succeeded);
+        CHECK_FALSE(fx.recorder.fileOps[1].succeeded);
+        CHECK_FALSE(fx.recorder.fileOps[2].succeeded);
+
+        AssetMeta meta;
+        REQUIRE(ReadMeta(fx.dir.SrcFile("sky.hdr.meta").string().c_str(), &meta) == MetaReadResult::Ok);
+        CHECK(meta.id == id); // same identity
+        CHECK(EnvironmentImportSettings::From(meta) == wanted);
+    }
 }

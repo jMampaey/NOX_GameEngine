@@ -10,121 +10,96 @@
 #   support/    shared test helpers (RecordingRenderer, cooked-file writers) — headers only
 #
 # main.cpp (the doctest entry point) stays here and is shared by every target.
-# A new test file goes into the folder that matches it and into the list below.
+# A new test file goes into the folder that matches it; it is picked up
+# automatically (file(GLOB ... CONFIGURE_DEPENDS)), no CMake edit needed.
+
+# The editor's folders, for the editor sources and headers the tests use
+nox_header_dirs(NOX_EDITOR_TEST_INCLUDE_DIRS "${CMAKE_SOURCE_DIR}/editor/src")
 
 add_executable(engine.tests)
 
+# Every test file in the test folders, picked up automatically like the
+# editor's sources: a new test_*.cpp in one of these folders needs no CMake
+# edit. CONFIGURE_DEPENDS: CMake re-globs on the next build. soak/ is not in
+# this list — those tests belong to engine.soak below.
+file(GLOB_RECURSE NOX_UNIT_TEST_SOURCES CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/core/*.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/modules/*.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/resources/*.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/assets/*.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/systems/*.cpp")
+file(GLOB NOX_TEST_SUPPORT_HEADERS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/support/*.hpp")
+
 target_sources(engine.tests PRIVATE
         main.cpp
+        ${NOX_UNIT_TEST_SOURCES}
+        ${NOX_TEST_SUPPORT_HEADERS}     # shared helpers (headers — listed so they show up in the IDE)
 
-        # core
-        core/test_linear_allocator.cpp
-        core/test_pool_allocator.cpp
-        core/test_registry.cpp
-        core/test_event_bus.cpp
-        core/test_math.cpp
-        core/test_log.cpp
-        core/test_file_utils.cpp
-        core/test_reflection.cpp
-        core/test_game_context.cpp
-
-        # modules
-        modules/test_platform_input.cpp      # Phase 28: input events, key names
-        modules/test_input.cpp               # Phase 28: actions, contexts, modifiers
-        modules/test_renderer.cpp
-        modules/test_scene.cpp
-        modules/test_scene_components.cpp
-        modules/test_scripting.cpp
-        modules/test_physics.cpp
-        modules/test_physics_baseline.cpp
-        modules/test_audio.cpp
-
-        # resources
-        resources/test_resource_registry.cpp
-        resources/test_mesh_loader.cpp
-        resources/test_mesh_registry.cpp
-        resources/test_texture.cpp
-        resources/test_material_registry.cpp
-
-        # assets
-        assets/test_obj_handedness.cpp
-        assets/test_winding.cpp
-        assets/test_cooker.cpp
-        assets/test_cooked_assets.cpp
-        assets/test_asset_id.cpp
-        assets/test_asset_meta.cpp
-        assets/test_material_asset.cpp
-        assets/test_asset_scanner.cpp
-        assets/test_asset_watcher.cpp
-        assets/test_package.cpp
-
-        # systems
-        systems/test_scene_serializer.cpp
-        systems/test_scene_serializer_components.cpp
-        systems/test_entity_uuid.cpp
-        systems/test_render_system.cpp
-        systems/test_physics_sync.cpp
-        systems/test_asset_reloader.cpp
-        systems/test_play_controller.cpp
-        systems/test_scene_document.cpp
-        systems/test_scene_edit.cpp
-        systems/test_picking.cpp
-        systems/test_selection_outline.cpp
-        systems/test_component_edit.cpp
-        systems/test_content_browser_model.cpp
-        systems/test_asset_drag_drop.cpp
-        systems/test_material_migration.cpp
-        systems/test_material_editor.cpp
-        systems/test_undo_stack.cpp
-        systems/test_editor_commands.cpp
-        systems/test_structure_commands.cpp
-        systems/test_settings.cpp
-        systems/test_user_settings.cpp
-        systems/test_editor_state.cpp
-        systems/test_settings_window.cpp
-        systems/test_project_settings.cpp
-        systems/test_settings_persistence.cpp
-        systems/test_play_controller_fixed_step.cpp
-        systems/test_play_session.cpp
-        systems/test_input_bindings.cpp      # Phase 28: bindings text, applying it to engine.input
-        systems/test_binding_capture.cpp     # Phase 28: press to bind
-
-        # shared helpers (headers — listed so they show up in the IDE)
-        support/stub_renderer.hpp
-        support/cooked_files.hpp
-        support/test_file_io.hpp
-        support/test_paths.hpp
-        support/settings_test_utils.hpp
+        # Code under test that lives outside tests/ stays listed by hand: only
+        # the pure-logic files. Most editor files need ImGui, ImGuizmo or D3D12,
+        # which the tests don't link, so editor/src can't be globbed. Add a line
+        # here when a new editor or module file gets tests.
 
         # editor sources under test
-        "${CMAKE_SOURCE_DIR}/editor/src/log_capture.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/asset_database.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/asset_watcher.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/recycle_bin.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/asset_reloader.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/play_controller.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/scene_document.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/scene_edit.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/picking.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/selection_outline.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/component_edit.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/content_browser_model.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/asset_drag_drop.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/material_editor.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/material_migration.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/undo_stack.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/editor_commands.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/user_settings.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/editor_state.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/editor_camera.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/binding_capture.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/app/log_capture.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/app/editor_icons.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/scene/billboard_icons.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/scene/billboards.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/scene/gizmo_shapes.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/scene/light_gizmos.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/scene/camera_gizmos.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/scene/collider_shapes.cpp" # Demo scene step 0: colliders in Edit mode
+        "${CMAKE_SOURCE_DIR}/editor/src/scene/selection.cpp"   # Multi-select
+        "${CMAKE_SOURCE_DIR}/editor/src/scene/group_transform.cpp" # Multi-select: the group gizmo's maths
+
+        # engine sources under test (pure CPU code from a module)
+        "${CMAKE_SOURCE_DIR}/engine/renderer/src/debug_text.cpp"
+        "${CMAKE_SOURCE_DIR}/engine/renderer/src/upload_ring.cpp"
+        "${CMAKE_SOURCE_DIR}/engine/renderer/src/light_culling.cpp"
+        "${CMAKE_SOURCE_DIR}/engine/renderer/src/frustum.cpp"
+        "${CMAKE_SOURCE_DIR}/engine/renderer/src/cascade_math.cpp"  # Shadows: cascade splits, fit, caster volumes
+        "${CMAKE_SOURCE_DIR}/editor/src/assets/asset_database.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/assets/asset_watcher.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/assets/recycle_bin.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/assets/asset_reloader.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/scene/play_controller.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/scene/scene_document.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/scene/scene_edit.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/scene/picking.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/scene/selection_outline.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/commands/component_edit.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/assets/content_browser_model.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/assets/asset_drag_drop.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/assets/material_editor.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/assets/material_migration.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/commands/undo_stack.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/commands/editor_commands.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/settings/user_settings.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/settings/editor_state.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/scene/editor_camera.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/settings/binding_capture.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/app/editor_paths.cpp"
+
+        # game sources under test (pure game logic, no game module): their
+        # components (game.Attack, game.Health) are in this executable's
+        # component list too
+        "${CMAKE_SOURCE_DIR}/game/src/attack_logic.cpp"
 )
 
 target_include_directories(engine.tests PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}"          # shared helpers: #include "support/stub_renderer.hpp"
         "${CMAKE_SOURCE_DIR}/engine/core/src"
         "${CMAKE_SOURCE_DIR}/engine/scene/src"
-        "${CMAKE_SOURCE_DIR}/editor/src"
+        "${CMAKE_SOURCE_DIR}/engine/renderer/src" # debug_text, upload_ring, gpu_constants, color_math, light_culling, frustum, mesh_culling, billboard_layout, cascade_math
+        ${STB_INCLUDE_DIRS}                    # stb_truetype.h for debug_text.cpp and billboard_icons.cpp (found in engine/renderer)
+        ${NOX_EDITOR_TEST_INCLUDE_DIRS}        # every editor folder (root CMakeLists.txt, nox_header_dirs)
+        "${CMAKE_SOURCE_DIR}/game/src"            # attack_logic.hpp
+        "${CMAKE_SOURCE_DIR}/game/src/components" # attack.hpp, health.hpp (included by name, as in game.dll)
+)
+
+# The billboard icon atlas tests bake the real icon font, read in place from the source tree
+target_compile_definitions(engine.tests PRIVATE
+        NOX_EDITOR_RESOURCE_DIR="${CMAKE_SOURCE_DIR}/editor/resources"
 )
 
 # engine.cooker.objects provides obj_parser/cooker and their include directory;
@@ -159,30 +134,27 @@ add_dependencies(engine.tests
 # ── Soak tests (run separately — too slow for the test panel) ─────────────
 add_executable(engine.soak)
 
+# Every soak test, picked up automatically like the unit tests
+file(GLOB NOX_SOAK_TEST_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/soak/*.cpp")
+
 target_sources(engine.soak PRIVATE
         main.cpp
-        soak/test_soak.cpp
-        soak/test_integrated_soak.cpp
-        soak/test_hotreload_race.cpp
-        soak/test_asset_soak.cpp
-        soak/test_scene_soak.cpp
-        soak/test_undo_soak.cpp
-        soak/test_settings_soak.cpp
-        soak/test_engine_host_soak.cpp        # Phase 22: boot / play / shutdown, 40 rounds
-        soak/test_input_soak.cpp              # Phase 28: random input, rebinding, DLL reloads
-        "${CMAKE_SOURCE_DIR}/editor/src/asset_database.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/asset_watcher.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/recycle_bin.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/play_controller.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/scene_edit.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/component_edit.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/undo_stack.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/editor_commands.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/material_editor.cpp"  # EditorCommands' material commands call it
-        "${CMAKE_SOURCE_DIR}/editor/src/user_settings.cpp"    # the settings soak registers the editor's settings
-        "${CMAKE_SOURCE_DIR}/editor/src/editor_state.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/editor_camera.cpp"
-        "${CMAKE_SOURCE_DIR}/editor/src/selection_outline.cpp"
+        ${NOX_SOAK_TEST_SOURCES}
+
+        # code under test from outside tests/ (listed by hand, see engine.tests)
+        "${CMAKE_SOURCE_DIR}/editor/src/assets/asset_database.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/assets/asset_watcher.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/assets/recycle_bin.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/scene/play_controller.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/scene/scene_edit.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/commands/component_edit.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/commands/undo_stack.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/commands/editor_commands.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/assets/material_editor.cpp"  # EditorCommands' material commands call it
+        "${CMAKE_SOURCE_DIR}/editor/src/settings/user_settings.cpp"    # the settings soak registers the editor's settings
+        "${CMAKE_SOURCE_DIR}/editor/src/settings/editor_state.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/scene/editor_camera.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/scene/selection_outline.cpp"
 )
 
 # The EngineHost soak boots every module and loads game.dll at runtime
@@ -201,7 +173,7 @@ target_include_directories(engine.soak PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}"
         "${CMAKE_SOURCE_DIR}/engine/core/src"
         "${CMAKE_SOURCE_DIR}/engine/scene/src"
-        "${CMAKE_SOURCE_DIR}/editor/src"
+        ${NOX_EDITOR_TEST_INCLUDE_DIRS}        # every editor folder (root CMakeLists.txt, nox_header_dirs)
 )
 
 # engine.cooker.objects: the asset soak drives the real scanner, watcher and cooker;

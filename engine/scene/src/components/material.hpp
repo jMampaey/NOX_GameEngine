@@ -19,6 +19,7 @@ struct MaterialComponent {
 
 NOX_ENGINE_COMPONENT(MaterialComponent, "nox.Material", 30, material, tintOverride)
 NOX_META(MaterialComponent) {
+    r.Icon("palette");
     r.Meta(&MaterialComponent::material).Asset(AssetType::Material);
     r.Meta(&MaterialComponent::tintOverride).Color().Tooltip("Multiplied with the material's own tint");
 }

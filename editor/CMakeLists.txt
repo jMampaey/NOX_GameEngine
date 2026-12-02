@@ -2,90 +2,31 @@
 
 add_executable(editor)
 
-target_sources(editor PRIVATE
-        src/main.cpp
-        src/editor_ui.cpp
-        src/editor_camera.cpp
-        src/editor_theme.cpp
-        src/editor_theme.hpp
-        src/notifications.cpp
-        src/notifications.hpp
-        src/mouse_capture.cpp
-        src/mouse_capture.hpp
-        src/picking.cpp
-        src/picking.hpp
-        src/scene_gizmo.cpp
-        src/scene_gizmo.hpp
-        src/selection_outline.cpp
-        src/selection_outline.hpp
-        src/debug_showcase.cpp
-        src/debug_showcase.hpp
-        src/asset_database.cpp
-        src/asset_database.hpp
-        src/asset_reloader.cpp
-        src/asset_reloader.hpp
-        src/asset_watcher.cpp
-        src/recycle_bin.cpp
-        src/recycle_bin.hpp
-        src/content_browser_model.cpp
-        src/content_browser_model.hpp
-        src/asset_drag_drop.cpp
-        src/material_editor.cpp
-        src/material_editor.hpp
-        src/material_migration.cpp
-        src/material_migration.hpp
-        src/asset_drag_drop.hpp
-        src/crash_handler.cpp
-        src/crash_handler.hpp
-        src/log_capture.cpp
-        src/log_capture.hpp
-        src/play_controller.cpp
-        src/play_controller.hpp
-        src/scene_document.cpp
-        src/scene_document.hpp
-        src/scene_edit.cpp
-        src/scene_edit.hpp
-        src/undo_stack.cpp
-        src/undo_stack.hpp
-        src/editor_commands.cpp
-        src/editor_commands.hpp
-        src/user_settings.cpp
-        src/user_settings.hpp
-        src/editor_state.cpp
-        src/editor_state.hpp
-        src/reflected_field_ui.cpp
-        src/reflected_field_ui.hpp
-        src/panels/settings_window.cpp
-        src/panels/settings_window.hpp
-        src/panels/input_bindings_editor.cpp    # Phase 28: Project Settings > Project/Input
-        src/panels/input_bindings_editor.hpp
-        src/binding_capture.cpp                 # Phase 28: press to bind
-        src/binding_capture.hpp
-        src/component_edit.cpp
-        src/component_edit.hpp
-        src/component_extensions.cpp
-        src/component_extensions.hpp
-        src/panels/editor_panel.hpp
-        src/panels/panel_utils.hpp
-        src/panels/scene_tree_panel.cpp
-        src/panels/inspector_panel.cpp
-        src/panels/materials_panel.cpp
-        src/panels/materials_panel.hpp
-        src/panels/scene_view_panel.cpp
-        src/panels/game_view_panel.cpp
-        src/panels/game_view_panel.hpp
-        src/panels/play_toolbar.hpp
-        src/panels/performance_panel.cpp
-        src/panels/assets_panel.cpp
-        src/panels/content_browser_panel.cpp
-        src/panels/content_browser_panel.hpp
-        src/panels/console_panel.cpp
-        src/panels/console_panel.hpp
-)
+# Every source under src/, by folder (see the root CMakeLists.txt: headers are
+# included by name, every folder is on the include path):
+#   app/        main, EditorUI, theme, icons, crash handler, console capture, notifications
+#   assets/     asset database, watcher, reloader, Content Browser model, materials
+#   scene/      scene document, scene edits, Play mode, picking, gizmo, outline, camera,
+#               billboards and their icon atlas, light and camera gizmo shapes
+#   commands/   undo stack and the editor's commands
+#   settings/   user settings, editor state, press-to-bind
+#   widgets/    reflected field widgets, entity drag and drop
+#   panels/     common/ viewports/ scene/ assets/ settings/ tools/
+# CONFIGURE_DEPENDS: a new file is picked up on the next build, no CMake edit.
+file(GLOB_RECURSE NOX_EDITOR_SOURCES CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp")
+target_sources(editor PRIVATE ${NOX_EDITOR_SOURCES})
+source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}/src" FILES ${NOX_EDITOR_SOURCES})
 
+# stb_truetype.h (vcpkg's stb) for the billboard icon atlas (scene/billboard_icons.cpp).
+# Same lookup as engine/renderer; a cached result, so it costs nothing twice.
+find_path(STB_INCLUDE_DIRS "stb_image.h")
+
+nox_header_dirs(NOX_EDITOR_INCLUDE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_include_directories(editor PRIVATE
-        "${CMAKE_CURRENT_SOURCE_DIR}/src"
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/panels"
+        ${NOX_EDITOR_INCLUDE_DIRS}
+        ${STB_INCLUDE_DIRS}
 )
 
 # engine.cooker.objects brings cooker.cpp, obj_parser.cpp, asset_meta.cpp,
@@ -136,12 +77,36 @@ add_custom_command(TARGET editor POST_BUILD
         "$<TARGET_FILE_DIR:editor>/assets"
 )
 
-# Source assets belong to the game, not the editor: game/assets holds the
-# .obj / .png sources, their committed .meta files, and the scenes.
+# Editor resources (icon font and its licence) go next to the editor exe, in
+# bin/resources. They are editor content, not game content: no UUIDs, not seen
+# by the asset watcher, never packaged with nox_game.exe. The editor finds them
+# relative to its exe (editor_theme.cpp, billboard_icons.cpp), not the working directory.
+add_custom_command(TARGET editor POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_CURRENT_SOURCE_DIR}/resources"
+        "$<TARGET_FILE_DIR:editor>/resources"
+)
+
+# Where the project is when nothing else says so (EditorPaths, rule 3): the
+# repository's game/, with the editor's .nox/ state in the repository root.
+# A packaged editor finds its project next to editor.exe instead, and
+# --project <dir> overrides both. Only these two paths are compiled in; the
+# rest (assets, scenes, project file) are derived at startup.
 target_compile_definitions(editor PRIVATE
-        NOX_PROJECT_ROOT="${CMAKE_SOURCE_DIR}"                 # .nox/ editor state (Phase 21)
-        NOX_ASSET_SOURCE_DIR="${CMAKE_SOURCE_DIR}/game/assets"
+        NOX_DEFAULT_PROJECT_DIR="${CMAKE_SOURCE_DIR}/game"
+        NOX_DEFAULT_STATE_ROOT="${CMAKE_SOURCE_DIR}"
         NOX_ASSET_OUTPUT_DIR="assets"
-        NOX_SCENE_DIR="${CMAKE_SOURCE_DIR}/game/assets/scenes"
-        NOX_PROJECT_FILE="${CMAKE_SOURCE_DIR}/game/project.noxproject"   # project settings (Phase 21)
+)
+
+# ── engine.package ─────────────────────────────────────────────────────────
+# The editor, the runtime, the cooker, every DLL and the sample project in
+# build/<preset>/package/engine, runnable without the repository:
+#   cmake --build --preset release --target engine.package   (or: nox package -Engine)
+# See tools/cooker/src/package.hpp (PackageEngine).
+add_custom_target(engine.package
+        COMMAND $<TARGET_FILE:engine.cooker> --package-engine "${CMAKE_SOURCE_DIR}/game"
+        "${CMAKE_BINARY_DIR}/package/engine"
+        DEPENDS editor game.runtime engine.cooker
+        COMMENT "Packaging the engine into ${CMAKE_BINARY_DIR}/package/engine"
+        VERBATIM
 )

@@ -49,6 +49,13 @@ namespace SettingsTest {
                 *static_cast<AssetID*>(p) = id;
                 break;
             }
+            case FieldType::EntityRef: { // Phase 29
+                EntityUUID id;
+                id.hi = (static_cast<uint64_t>(rng()) << 32) | rng() | 1u;
+                id.lo = (static_cast<uint64_t>(rng()) << 32) | rng();
+                *static_cast<EntityUUID*>(p) = id;
+                break;
+            }
             case FieldType::Enum: {
                 const uint32_t index = static_cast<uint32_t>(rng() % field.enumInfo->count);
                 std::memcpy(p, &index, field.enumInfo->size);

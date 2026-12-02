@@ -4,24 +4,35 @@
 //
 //   1. Project settings from project.noxproject (next to the exe, or --project)
 //   2. Engine modules through EngineHost, window from the project settings,
-//      input bindings from the project settings (Phase 28)
+//      input bindings and rendering settings from the project settings
 //   3. game.dll loaded directly (Decision G) — before the scene, so its
 //      components are registered when the scene is read (F7)
 //   4. The startup scene (or --scene), then a PlaySession: the game plays
 //      from the first frame
-//   5. Each frame: input, physics + game update, the scene drawn through its
-//      primary camera into a view, the view shown in the window (PresentView)
+//   5. Each frame: input, physics + game update + animation + follow cameras,
+//      the scene drawn through its primary camera into a view, the view shown
+//      in the window (PresentView)
 //
 // Every path is relative to the content root (the folder holding the project
 // file), never to the source tree or the working directory (F10):
 //   <root>/project.noxproject, <root>/scenes/..., <root>/assets/<uuid>.*
 //
 // Command line:
-//   --project <file>   project file; its folder is the content root
-//   --scene <path>     scene to open instead of the startup scene
-//                      (relative to the content root, or absolute)
-//   --frames <n>       exit after n frames, exit code 0 (CI smoke test)
-//   --debug-draw       load engine.debugdraw.dll and show its output
+//   --project <file>          project file; its folder is the content root
+//   --scene <path>            scene to open instead of the startup scene
+//                             (relative to the content root, or absolute)
+//   --frames <n>              exit after n frames, exit code 0 (CI smoke test)
+//   --debug-draw              load engine.debugdraw.dll and show its output
+//   --view-mode <name>        debug view mode: lit (default), base-color,
+//                             lighting-only, normals, roughness, metallic, ao,
+//                             shadow-cascades ("unlit" still means base-color)
+//   --depth-prepass <on|off>  overrides Project Settings > Rendering, for
+//                             measuring and CI
+//   --shadows <on|off>        overrides Project Settings > Rendering > Shadows
+//                             (the other shadow settings stay the project's)
+//   --stats                   start with the stats overlay on (F3 toggles it):
+//                             FPS, CPU / GPU / physics time, draw calls,
+//                             meshes, entities and bodies, top left
 //
 // Exit codes: 0 success, 1 startup failure (the reason is logged).
 
@@ -35,6 +46,8 @@
 #include "scene_assets.hpp"
 #include "scene_serializer.hpp"
 #include "settings.hpp"
+#include "stats_overlay.hpp"
+#include "view_mode.hpp"
 
 #include <cstdlib>
 #include <cstring>
@@ -47,12 +60,35 @@ namespace {
 
 // ── Command line ───────────────────────────────────────────────────────────
 
+// --depth-prepass and --shadows: not given (the project decides), on or off
+enum class SwitchOption { Project, On, Off };
+
 struct Options {
-    std::string projectFile;     // empty: <exe folder>/project.noxproject
-    std::string scene;           // empty: the project's startup scene
-    long long   frames    = -1;  // < 0: run until the window closes
-    bool        debugDraw = false;
+    std::string  projectFile;     // empty: <exe folder>/project.noxproject
+    std::string  scene;           // empty: the project's startup scene
+    long long    frames    = -1;  // < 0: run until the window closes
+    bool         debugDraw = false;
+    bool         stats     = false; // the stats overlay at startup; F3 toggles it
+    ViewMode     viewMode  = ViewMode::Lit;
+    SwitchOption depthPrepass = SwitchOption::Project;
+    SwitchOption shadows      = SwitchOption::Project;
 };
+
+constexpr const char* kUsage =
+    "Usage: nox_game [--project <file>] [--scene <path>] [--frames <n>] [--debug-draw] "
+    "[--view-mode lit|base-color|lighting-only|normals|roughness|metallic|ao|shadow-cascades] "
+    "[--depth-prepass on|off] [--shadows on|off] [--stats]";
+
+// "on" or "off" after a switch argument; false (logged) for anything else
+bool ParseSwitch(const char* argument, const char* value, SwitchOption& out) {
+    if (std::strcmp(value, "on") == 0) out = SwitchOption::On;
+    else if (std::strcmp(value, "off") == 0) out = SwitchOption::Off;
+    else {
+        Log::Error("{}: '{}' is not on or off", argument, value);
+        return false;
+    }
+    return true;
+}
 
 bool ParseOptions(const int argc, char** argv, Options& out) {
     for (int i = 1; i < argc; ++i) {
@@ -70,9 +106,23 @@ bool ParseOptions(const int argc, char** argv, Options& out) {
             }
         } else if (std::strcmp(arg, "--debug-draw") == 0) {
             out.debugDraw = true;
+        } else if (std::strcmp(arg, "--stats") == 0) {
+            out.stats = true;
+        } else if (std::strcmp(arg, "--view-mode") == 0 && !last) {
+            const char* name = argv[++i];
+            if (!ViewModeFromName(name, &out.viewMode)) {
+                Log::Error("--view-mode: unknown mode '{}' (lit, base-color, lighting-only, normals, roughness, "
+                           "metallic, ao or shadow-cascades)",
+                           name);
+                return false;
+            }
+        } else if (std::strcmp(arg, "--depth-prepass") == 0 && !last) {
+            if (!ParseSwitch(arg, argv[++i], out.depthPrepass)) return false;
+        } else if (std::strcmp(arg, "--shadows") == 0 && !last) {
+            if (!ParseSwitch(arg, argv[++i], out.shadows)) return false;
         } else {
             Log::Error("Unknown or incomplete argument '{}'", arg);
-            Log::Info("Usage: nox_game [--project <file>] [--scene <path>] [--frames <n>] [--debug-draw]");
+            Log::Info("{}", kUsage);
             return false;
         }
     }
@@ -111,6 +161,57 @@ bool ClientSize(const HWND hwnd, uint32_t* width, uint32_t* height) {
     return true;
 }
 
+    // ── Cursor ─────────────────────────────────────────────────────────────────
+    // While the game window has focus (and isn't minimized): the cursor is hidden
+    // and kept inside the client area. Mouse look comes from raw input
+    // (engine.input), so the cursor's position doesn't matter. Losing focus
+    // (Alt+Tab) gives it back at once. ShowCursor is a counter: exactly one
+    // FALSE while hidden, one TRUE when released.
+    class CursorLock {
+public:
+    CursorLock() = default;
+    ~CursorLock() { Release(); }
+    CursorLock(const CursorLock&)            = delete;
+    CursorLock& operator=(const CursorLock&) = delete;
+
+    // Once per frame, after PollEvents
+    void Update(const HWND hwnd, const bool wanted) {
+        const bool lock = wanted && hwnd && GetForegroundWindow() == hwnd && !IsIconic(hwnd);
+        if (!lock) {
+            Release();
+            return;
+        }
+        // Every frame: the window may have moved, resized or gone full screen
+        RECT client = {};
+        GetClientRect(hwnd, &client);
+        POINT topLeft = {client.left, client.top}, bottomRight = {client.right, client.bottom};
+        ClientToScreen(hwnd, &topLeft);
+        ClientToScreen(hwnd, &bottomRight);
+        const RECT clip = {topLeft.x, topLeft.y, bottomRight.x, bottomRight.y};
+        ClipCursor(&clip);
+        m_clipped = true;
+        if (!m_hidden) {
+            ShowCursor(FALSE);
+            m_hidden = true;
+        }
+    }
+
+    void Release() {
+        if (m_clipped) {
+            ClipCursor(nullptr);
+            m_clipped = false;
+        }
+        if (m_hidden) {
+            ShowCursor(TRUE);
+            m_hidden = false;
+        }
+    }
+
+private:
+    bool m_hidden  = false;
+    bool m_clipped = false;
+};
+
 // ── The game ───────────────────────────────────────────────────────────────
 
 struct Runtime {
@@ -126,8 +227,10 @@ struct Runtime {
     std::unique_ptr<ScopedModule<IGameModule>> gameModule;
     IGameModule*                                game = nullptr;
 
-    ViewHandle view       = INVALID_VIEW;
-    bool       warnedNoCamera = false;
+    ViewHandle   view           = INVALID_VIEW;
+    bool         warnedNoCamera = false;
+    StatsOverlay stats; // --stats / F3
+    CursorLock   cursor; // Project Settings > Window > lockCursor
 
     // ── Startup ────────────────────────────────────────────────────────────
 
@@ -173,12 +276,31 @@ struct Runtime {
         for (const std::string& warning : warnings) Log::Warning("Input: {}", warning);
         Log::Info("Input: {} action(s)", actions);
 
+        // The project's rendering settings, then --depth-prepass and --shadows if given
+        IRenderer* renderer = host.Renderer();
+        ProjectSettings::ApplyRendering(settings.Get<ProjectRenderingSettings>(), renderer);
+        if (options.depthPrepass != SwitchOption::Project)
+            renderer->SetDepthPrepass(options.depthPrepass == SwitchOption::On);
+        if (options.shadows != SwitchOption::Project) {
+            ShadowSettings shadows = renderer->GetShadowSettings();
+            shadows.enabled        = options.shadows == SwitchOption::On;
+            renderer->SetShadowSettings(shadows);
+        }
+        Log::Info("Depth prepass: {}", renderer->IsDepthPrepassEnabled() ? "on" : "off");
+        const ShadowSettings shadows = renderer->GetShadowSettings();
+        if (shadows.enabled)
+            Log::Info("Shadows: {} cascade(s) of {}, up to {:.0f} m", shadows.cascadeCount, shadows.resolution,
+                      shadows.maxDistance);
+        else
+            Log::Info("Shadows: off");
+
         // The view the scene is drawn into; shown in the window by PresentView
-        view = host.Renderer()->CreateView(host.Width(), host.Height());
+        view = renderer->CreateView(host.Width(), host.Height());
         if (view == INVALID_VIEW) {
             Log::Error("Could not create the game view");
             return false;
         }
+        if (options.viewMode != ViewMode::Lit) Log::Info("View mode: {}", ViewModeLabel(options.viewMode));
         return true;
     }
 
@@ -252,6 +374,10 @@ struct Runtime {
 
         const ProjectPhysicsSettings& physics = settings.Get<ProjectPhysicsSettings>();
         session.SetPhysicsSettings(physics.gravity, physics.stepRate);
+        session.SetCollisionMatrix(ProjectSettings::CollisionMatrixFrom(settings.Get<ProjectCollisionSettings>()));
+        session.SetInput(host.Input()); // follow cameras' Look (Phase 29)
+        session.SetAnimation(&host.animation);
+        session.SetEventBus(&host.eventBus); // collision events
         const uint32_t bodies = session.Begin(host.Scene(), host.Physics());
         Log::Info("Playing ({} physics bodies)", bodies);
         return true;
@@ -272,18 +398,32 @@ struct Runtime {
         QueryPerformanceFrequency(&frequency);
         QueryPerformanceCounter(&previous);
 
-        long long frame = 0;
+        long long frame     = 0;
+        bool      showStats = options.stats;
+        bool      f3WasDown = false;
         while (!platform->ShouldClose()) {
             if (options.frames > 0 && frame >= options.frames) break;
 
             LARGE_INTEGER now;
             QueryPerformanceCounter(&now);
             float dt = static_cast<float>(now.QuadPart - previous.QuadPart) / static_cast<float>(frequency.QuadPart);
+            const float frameMs = dt * 1000.f; // the real frame time, for the stats overlay
             if (dt > 0.1f) dt = 0.1f;
             previous = now;
 
             platform->PollEvents();
+            cursor.Update(hwnd, settings.Get<ProjectWindowSettings>().lockCursor);
             host.UpdateInput(); // this frame's input snapshot, before the game reads it
+
+            // F3: the stats overlay. Read from the keyboard, not an input
+            // action: a debug toggle needs no project binding. Only while the
+            // window has focus; nothing is saved.
+            const bool f3Down = GetForegroundWindow() == hwnd && (GetAsyncKeyState(VK_F3) & 0x8000) != 0;
+            if (f3Down && !f3WasDown) {
+                showStats = !showStats;
+                stats.Reset(); // averages start fresh, not from before it was hidden
+            }
+            f3WasDown = f3Down;
 
             // Window resized (or made full screen): swapchain and view follow.
             // Minimized (0 x 0): nothing to draw.
@@ -305,21 +445,48 @@ struct Runtime {
             renderer->BeginFrame();
             renderer->Clear(0.f, 0.f, 0.f);
 
-            // Physics steps and game.dll's Update
+            // Physics steps, game.dll's Update, animation and the follow cameras
             session.Tick(dt, game);
 
             renderer->BeginView(view);
             if (ApplyCamera(renderer, scene, width, height)) {
-                RenderSystem::Draw(scene, &host.meshes, &host.materials, &host.textures, renderer);
+                renderer->SetViewMode(options.viewMode); // per view: BeginView reset it to Lit
+                RenderSystem::Draw(scene, &host.meshes, &host.materials, &host.textures, renderer,
+                                   &host.animation.Poses(), &host.environments);
                 if (IDebugDraw* debugDraw = host.DebugDraw()) debugDraw->Render(dt);
             }
+            if (showStats) DrawStats(renderer, scene, frameMs);
             renderer->EndView();
 
             renderer->PresentView(view);
             renderer->EndFrame();
             ++frame;
         }
+        cursor.Release(); // the cursor is back before the window goes
         Log::Info("Stopped after {} frame(s)", frame);
+    }
+
+    // ── Stats overlay (--stats, F3) ────────────────────────────────────────
+    // This frame's numbers into the overlay, its lines top left. GPU time,
+    // draw calls and culling are the renderer's last finished frame.
+    void DrawStats(IRenderer* renderer, IScene* scene, const float frameMs) {
+        FrameStats f;
+        f.cpuMs        = frameMs;
+        f.gpuMs        = renderer->GetLastGPUFrameTimeMs();
+        f.physicsMs    = session.LastPhysicsMs();
+        f.physicsSteps = session.LastPhysicsSteps();
+        f.drawCalls    = renderer->GetDrawCallCount();
+        renderer->GetCullingStats(&f.culling);
+        f.entities = scene->GetAllEntities(nullptr, 0);
+        f.bodies   = session.BodyCount();
+        stats.Push(f);
+
+        const float lineHeight = renderer->GetDebugTextLineHeight();
+        if (lineHeight <= 0.f) return; // no debug font: logged once by the renderer
+        constexpr float kMargin = 10.f;
+        for (uint32_t i = 0; i < StatsOverlay::kLineCount; ++i)
+            renderer->DrawScreenText(kMargin, kMargin + lineHeight * static_cast<float>(i), stats.Line(i),
+                                     {1.f, 1.f, 0.6f});
     }
 
     // The scene's primary camera; false (and one warning) if there is none

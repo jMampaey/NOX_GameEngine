@@ -6,6 +6,8 @@
 add_library(engine.core.objects OBJECT)
 
 target_sources(engine.core.objects PRIVATE
+        src/animation/animation_playback.cpp # Skeletal animation, step 2: playback, crossfades, notifies, AnimationPoses
+        src/animation/animation_pose.cpp   # Skeletal animation, step 2: sampling and pose matrices
         src/assets/asset_id.cpp
         src/io/file_utils.cpp
         src/memory/linear_allocator.cpp
@@ -13,6 +15,7 @@ target_sources(engine.core.objects PRIVATE
         src/ecs/registry.cpp
         src/ecs/component_registry.cpp
         src/events/event_bus.cpp
+        src/resources/animation_loader.cpp # Skeletal animation, step 1: .noxskel / .noxanim
         src/resources/material_registry.cpp
         src/resources/mesh_loader.cpp
         src/resources/mesh_registry.cpp
@@ -47,6 +50,10 @@ target_sources(engine.systems.objects PRIVATE
         src/systems/render_system.cpp
         src/systems/physics_sync.cpp
         src/systems/play_session.cpp       # Phase 22: simulating a scene, shared by the editor and game.exe
+        src/systems/stats_overlay.cpp      # nox_game.exe's stats overlay: averaging and text, no GPU
+        src/systems/animation_system.cpp
+        src/systems/skeleton_debug.cpp
+        src/systems/camera_rig.cpp         # Phase 29: nox.ThirdPersonCamera, driven by PlaySession
         src/systems/project_settings.cpp   # Phase 22: moved from editor/src
         src/systems/engine_host.cpp        # Phase 22: module lifetime, shared by every host
         src/systems/input_bindings.cpp     # Phase 28: the project's input bindings as text

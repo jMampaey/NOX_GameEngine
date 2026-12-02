@@ -1,0 +1,63 @@
+{
+  "uuid": "2bc278f1-7662-48bb-9c78-81ba550fad6e",
+  "type": "model",
+  "scale": 0.5,
+  "tangents": "auto",
+  "importMaterials": true,
+  "subAssets": [
+    {
+      "key": "mesh:LanternPole_Body",
+      "uuid": "30435a24-a4d2-4e42-a1ea-aab01daa2262",
+      "type": "mesh"
+    },
+    {
+      "key": "mesh:LanternPole_Chain",
+      "uuid": "80be94ba-daa3-486c-b6ea-bdd34e881064",
+      "type": "mesh"
+    },
+    {
+      "key": "mesh:LanternPole_Lantern",
+      "uuid": "6b15f0c5-dc45-4332-af3e-91d1895039b3",
+      "type": "mesh"
+    },
+    {
+      "key": "texture#0",
+      "uuid": "0b228308-7ef9-42e3-88a0-dc44235c1c0f",
+      "type": "texture",
+      "usage": "color",
+      "flipGreen": false,
+      "label": "LanternPost_Mat · base colour"
+    },
+    {
+      "key": "texture#1",
+      "uuid": "73c92b48-1873-4b6e-b5b6-58a395bb7f5a",
+      "type": "texture",
+      "usage": "data",
+      "flipGreen": false,
+      "label": "LanternPost_Mat · metallic-roughness"
+    },
+    {
+      "key": "texture#2",
+      "uuid": "61d0a1f6-b670-4d7e-9eab-66e395aad99f",
+      "type": "texture",
+      "usage": "normal",
+      "flipGreen": false,
+      "label": "LanternPost_Mat · normal"
+    },
+    {
+      "key": "texture#3",
+      "uuid": "a9851021-7c59-440a-879f-df830db9cd29",
+      "type": "texture",
+      "usage": "color",
+      "flipGreen": false,
+      "label": "LanternPost_Mat · emissive"
+    },
+    {
+      "key": "material:LanternPost_Mat",
+      "uuid": "1363f0f0-2ba1-40a9-bd40-944e3779033e",
+      "type": "material"
+    }
+  ],
+  "importVersion": 2,
+  "metaVersion": 1
+}

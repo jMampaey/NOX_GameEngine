@@ -16,6 +16,9 @@ namespace {
         }
     }
 
+    // Trigger volumes (sensors): one colour for every shape
+    const vec3 kTriggerColor = {1.00f, 0.90f, 0.15f}; // yellow
+
     float MotionBrightness(const MotionType motion) {
         switch (motion) {
             case MotionType::Dynamic:   return 1.00f;
@@ -519,6 +522,7 @@ void DebugDrawModule::DrawLabel(const vec3& position, const char* text, const ve
     record.label.position = position;
     record.label.color    = color;
     record.timeLeft       = options.duration;
+    record.depthTest      = options.depthTest;
 
     // Bounded copy (strncpy would trip C4996 under /WX)
     uint32_t i = 0;
@@ -533,15 +537,17 @@ void DebugDrawModule::DrawLabel(const vec3& position, const char* text, const ve
 void DebugDrawModule::Draw() {
     // The master switch gates every category; the category toggles keep their
     // own state underneath it
+    const bool showLabels = m_settings.enabled && m_settings.labels;
     if (m_renderer && m_settings.enabled) {
         if (m_settings.physics)      RenderPhysics();
         if (m_settings.customShapes) RenderShapes();
+        if (showLabels)              RenderLabels(); // last: text on top of the lines
     }
 
-    // Snapshot labels for the editor views, which draw them later this frame.
-    // Every Draw in a frame takes the same snapshot (nothing ages in between)
+    // Snapshot for GetLabels(). Every Draw in a frame takes the same snapshot
+    // (nothing ages in between)
     m_visibleLabels.clear();
-    if (m_settings.enabled && m_settings.labels)
+    if (showLabels)
         for (const LabelRecord& record : m_labels) m_visibleLabels.push_back(record.label);
 }
 
@@ -595,6 +601,14 @@ void DebugDrawModule::RenderShapes() {
     }
 }
 
+void DebugDrawModule::RenderLabels() {
+    // One call per label: the renderer lays the text out and keeps the glyph
+    // budget. X-ray shows labels through walls, like the custom shapes
+    for (const LabelRecord& record : m_labels)
+        m_renderer->DrawDebugText(record.label.position, record.label.text, record.label.color,
+                                  record.depthTest && !m_settings.customXRay);
+}
+
 void DebugDrawModule::AgeAndCompact(const float deltaTime) {
     // Shapes: keep only those with time left, copying their points to the
     // swap buffer so the survivors stay contiguous and in order
@@ -643,31 +657,41 @@ void DebugDrawModule::RenderPhysics() {
             case MotionType::Kinematic: visible = m_settings.physicsKinematic; break;
         }
         if (!visible) continue;
-
-        m_lineScratch.clear();
-        switch (body.shape) {
-            case ShapeType::Sphere:
-                // halfExtents = (r, r, r). Rotation is applied so rolling is visible.
-                AppendSphere(m_lineScratch, RotationOnly(body.position, body.eulerDegrees), body.halfExtents.x);
-                break;
-            case ShapeType::Capsule: {
-                // halfExtents = (r, halfHeightOfCylinder + r, r)
-                const float r = body.halfExtents.x;
-                AppendCapsule(m_lineScratch, RotationOnly(body.position, body.eulerDegrees), r,
-                              body.halfExtents.y - r);
-                break;
-            }
-            case ShapeType::Box:
-            default:
-                // Unit cube (±1 per axis) scaled by half-extents
-                AppendBox(m_lineScratch, Math::TRS(body.position, body.eulerDegrees, body.halfExtents));
-                break;
-        }
-
-        // Colliders always show through geometry
-        m_renderer->DrawDebugLines(m_lineScratch.data(), static_cast<uint32_t>(m_lineScratch.size()),
-                                   GetPhysicsColor(body.shape, body.motionType), false);
+        DrawBody(body);
     }
+}
+
+void DebugDrawModule::DrawBodies(const DebugBodyInfo* bodies, const uint32_t count) {
+    if (!m_renderer || !bodies) return;
+    for (uint32_t i = 0; i < count; ++i) DrawBody(bodies[i]);
+}
+
+void DebugDrawModule::DrawBody(const DebugBodyInfo& body) {
+    m_lineScratch.clear();
+    switch (body.shape) {
+        case ShapeType::Sphere:
+            // halfExtents = (r, r, r). Rotation is applied so rolling is visible.
+            AppendSphere(m_lineScratch, RotationOnly(body.position, body.eulerDegrees), body.halfExtents.x);
+            break;
+        case ShapeType::Capsule: {
+            // halfExtents = (r, halfHeightOfCylinder + r, r)
+            const float r = body.halfExtents.x;
+            AppendCapsule(m_lineScratch, RotationOnly(body.position, body.eulerDegrees), r,
+                          body.halfExtents.y - r);
+            break;
+        }
+        case ShapeType::Box:
+        default:
+            // Unit cube (±1 per axis) scaled by half-extents
+            AppendBox(m_lineScratch, Math::TRS(body.position, body.eulerDegrees, body.halfExtents));
+            break;
+    }
+
+    // Colliders always show through geometry. Trigger volumes are yellow
+    // whatever their shape: they push nothing, so they shouldn't read as solid.
+    const vec3 color = body.sensor ? kTriggerColor : GetPhysicsColor(body.shape, body.motionType);
+    m_renderer->DrawDebugLines(m_lineScratch.data(), static_cast<uint32_t>(m_lineScratch.size()), color,
+                               false);
 }
 
 // ── Colours ────────────────────────────────────────────────────────────────

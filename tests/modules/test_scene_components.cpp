@@ -1,8 +1,11 @@
 #include <doctest/doctest.h>
 #include "scene_manager.hpp"
 #include "component_layout.hpp"
+#include "animator_component.hpp"
+#include "joint_attachment_component.hpp"
 
 #include <cstring>
+#include <initializer_list>
 
 // Generic component storage in SceneManager (Phase 17, Step 3).
 //
@@ -409,10 +412,15 @@ TEST_SUITE("Scene - native components") {
 
         const ComponentInfo* mesh = registry.Find("nox.Mesh");
         REQUIRE(mesh != nullptr);
-        REQUIRE(mesh->fieldCount == 1);
+        CHECK(mesh->size == sizeof(MeshComponent));
+        REQUIRE(mesh->fieldCount == 2); // mesh + castShadows (Shadows, step 2)
         CHECK(mesh->fields[0].type == FieldType::AssetID);
         CHECK(mesh->fields[0].hasAssetType);
         CHECK(mesh->fields[0].assetType == AssetType::Mesh);
+        const FieldInfo* castShadows = FindField(*mesh, "castShadows");
+        REQUIRE(castShadows != nullptr);
+        CHECK(castShadows->type == FieldType::Bool);
+        CHECK(MeshComponent{}.castShadows); // on by default
 
         const ComponentInfo* showcase = registry.Find("nox.DebugShowcase");
         REQUIRE(showcase != nullptr);
@@ -434,6 +442,7 @@ TEST_SUITE("Scene - native components") {
         REQUIRE(mesh != nullptr);
         CHECK(scene.HasComponent(e, info.id));
         CHECK_FALSE(scene.GetMesh(e, nullptr));
+        CHECK(mesh->castShadows);
 
         // Generic write → typed read
         mesh->mesh = cube;
@@ -601,7 +610,12 @@ TEST_SUITE("Scene - native components") {
         const ComponentInfo* info = registry.Find("nox.RigidBody");
         REQUIRE(info != nullptr);
         CHECK(info->size == sizeof(RigidBodyDesc));
-        REQUIRE(info->fieldCount == 6);
+        REQUIRE(info->fieldCount == 8); // offset: Demo scene, step 0b
+
+        // Step 0b: the collider offset, always shown, zero by default
+        const FieldInfo* offset = FindField(*info, "offset");
+        REQUIRE(offset != nullptr);
+        CHECK(offset->type == FieldType::Vec3);
 
         const FieldInfo* shape = FindField(*info, "shape");
         REQUIRE(shape->type == FieldType::Enum);
@@ -610,16 +624,26 @@ TEST_SUITE("Scene - native components") {
         REQUIRE(motion->type == FieldType::Enum);
         CHECK(std::strcmp(motion->enumInfo->names[1], "Dynamic") == 0); // types.hpp order
 
+        // Phase 29: collision layer, Auto by default and always shown
+        const FieldInfo* layer = FindField(*info, "layer");
+        REQUIRE(layer != nullptr);
+        REQUIRE(layer->type == FieldType::Enum);
+        CHECK(layer->enumInfo->count == 6);
+        CHECK(std::strcmp(layer->enumInfo->names[2], "Character") == 0);
+        CHECK(std::strcmp(layer->enumInfo->names[5], "Auto") == 0);
+
         const FieldInfo* halfExtents = FindField(*info, "halfExtents");
         const FieldInfo* radius      = FindField(*info, "radius");
         const FieldInfo* halfHeight  = FindField(*info, "halfHeight");
         const FieldInfo* mass        = FindField(*info, "mass");
 
         RigidBodyDesc body; // dynamic box
+        CHECK(body.layer == CollisionLayer::Auto);
         CHECK(IsFieldActive(*halfExtents, &body));
         CHECK_FALSE(IsFieldActive(*radius, &body));
         CHECK_FALSE(IsFieldActive(*halfHeight, &body));
         CHECK(IsFieldActive(*mass, &body));
+        CHECK(IsFieldActive(*layer, &body));
 
         body.shape = ShapeType::Capsule;
         CHECK_FALSE(IsFieldActive(*halfExtents, &body));
@@ -631,6 +655,7 @@ TEST_SUITE("Scene - native components") {
         CHECK(IsFieldActive(*radius, &body));
         CHECK_FALSE(IsFieldActive(*halfHeight, &body));
         CHECK_FALSE(IsFieldActive(*mass, &body));
+        CHECK(IsFieldActive(*layer, &body));
     }
 
     TEST_CASE("A generic nox.RigidBody and the typed rigidbody calls agree") {
@@ -663,11 +688,142 @@ TEST_SUITE("Scene - native components") {
         CHECK_FALSE(scene.GetRigidBody(e, nullptr));
     }
 
+    TEST_CASE("nox.CharacterController: authored fields saved, runtime fields transient") {
+        SceneManager scene;
+        scene.Init();
+        ComponentRegistry registry;
+        scene.RegisterComponents(registry);
+
+        const ComponentInfo* info = registry.Find("nox.CharacterController");
+        REQUIRE(info != nullptr);
+        CHECK(info->id == ComponentID<CharacterControllerComponent>()); // the name in types.hpp
+        CHECK(info->size == sizeof(CharacterControllerDesc));
+        CHECK(registry.IsOwnedBy(info->id, ComponentOwner::Engine));
+        REQUIRE(info->fieldCount == 10);
+
+        for (const char* name : {"radius", "height", "maxSlope", "stepHeight", "snapDistance", "gravityScale"}) {
+            CAPTURE(name);
+            const FieldInfo* field = FindField(*info, name);
+            REQUIRE(field != nullptr);
+            CHECK(field->hasRange);
+            CHECK((field->flags & (FieldFlags::Hidden | FieldFlags::Transient)) == 0);
+        }
+        CHECK((FindField(*info, "maxSlope")->flags & FieldFlags::Angle) != 0);
+
+        for (const char* name : {"moveVelocity", "jumpSpeed", "velocity", "grounded"}) {
+            CAPTURE(name);
+            const FieldInfo* field = FindField(*info, name);
+            REQUIRE(field != nullptr);
+            CHECK((field->flags & FieldFlags::Transient) != 0);
+            CHECK((field->flags & FieldFlags::Hidden) != 0); // Transient implies Hidden
+        }
+
+        CharacterControllerDesc good;
+        ValidationError error;
+        CHECK(ValidateComponent(*info, &good, error));
+        CharacterControllerDesc squat;
+        squat.radius = 1.f;
+        squat.height = 1.5f;
+        CHECK_FALSE(ValidateComponent(*info, &squat, error));
+        CHECK(std::strcmp(error.message, "height must be at least twice the radius") == 0);
+    }
+
+    TEST_CASE("A generic nox.CharacterController is reachable through Get<T>") {
+        SceneManager scene;
+        scene.Init();
+        const EntityID e = scene.CreateEntity("Player");
+
+        CharacterControllerComponent* added = scene.Add<CharacterControllerComponent>(e);
+        REQUIRE(added != nullptr);
+        CHECK(added->height == 1.8f);
+        added->moveVelocity = {1.f, 0.f, 2.f};
+        REQUIRE(scene.Get<CharacterControllerComponent>(e) == added); // one storage, EnTT's
+        CHECK(scene.HasComponent(e, HashComponentName("nox.CharacterController")));
+        CHECK(scene.GetEntitiesWith(ComponentID<CharacterControllerComponent>(), nullptr, 0) == 1);
+        CHECK(scene.Remove<CharacterControllerComponent>(e));
+        CHECK_FALSE(scene.Has<CharacterControllerComponent>(e));
+    }
+
+    TEST_CASE("nox.Animator: clip, speed, loop and crossfade saved, playback state transient") {
+        SceneManager scene;
+        scene.Init();
+        ComponentRegistry registry;
+        scene.RegisterComponents(registry);
+
+        const ComponentInfo* info = registry.Find("nox.Animator");
+        REQUIRE(info != nullptr);
+        CHECK(info->id == ComponentID<AnimatorComponent>()); // the name in animator_component.hpp
+        CHECK(info->size == sizeof(AnimatorDesc));
+        CHECK(registry.IsOwnedBy(info->id, ComponentOwner::Engine));
+        REQUIRE(info->fieldCount == 12);
+
+        const FieldInfo* clip = FindField(*info, "clip");
+        REQUIRE(clip != nullptr);
+        CHECK(clip->type == FieldType::AssetID);
+        CHECK(clip->hasAssetType);
+        CHECK(clip->assetType == AssetType::AnimationClip);
+        for (const char* name : {"clip", "speed", "loop", "crossfade"}) {
+            CAPTURE(name);
+            const FieldInfo* field = FindField(*info, name);
+            REQUIRE(field != nullptr);
+            CHECK((field->flags & (FieldFlags::Hidden | FieldFlags::Transient)) == 0);
+        }
+        CHECK(FindField(*info, "speed")->hasRange);
+        CHECK(FindField(*info, "crossfade")->hasRange);
+
+        for (const char* name : {"playing", "time", "started", "fadingOut", "fadingOutTime", "fadingOutLoop",
+                                 "fadeElapsed", "fadeDuration"}) {
+            CAPTURE(name);
+            const FieldInfo* field = FindField(*info, name);
+            REQUIRE(field != nullptr);
+            CHECK((field->flags & FieldFlags::Transient) != 0);
+            CHECK((field->flags & FieldFlags::Hidden) != 0);
+        }
+    }
+
+    TEST_CASE("A generic nox.Animator is reachable through Get<T>") {
+        SceneManager scene;
+        scene.Init();
+        const EntityID e = scene.CreateEntity("Hero");
+
+        AnimatorComponent* added = scene.Add<AnimatorComponent>(e);
+        REQUIRE(added != nullptr);
+        CHECK(added->speed == 1.f);
+        CHECK(added->loop);
+        CHECK_FALSE(added->clip.IsValid());
+        REQUIRE(scene.Get<AnimatorComponent>(e) == added);
+        CHECK(scene.HasComponent(e, HashComponentName("nox.Animator")));
+        CHECK(scene.GetEntitiesWith(ComponentID<AnimatorComponent>(), nullptr, 0) == 1);
+        CHECK(scene.Remove<AnimatorComponent>(e));
+        CHECK_FALSE(scene.Has<AnimatorComponent>(e));
+    }
+
+    TEST_CASE("nox.JointAttachment: a joint name and an offset, reachable through Get<T>") {
+        SceneManager scene;
+        scene.Init();
+        ComponentRegistry registry;
+        scene.RegisterComponents(registry);
+
+        const ComponentInfo* info = registry.Find("nox.JointAttachment");
+        REQUIRE(info != nullptr);
+        CHECK(info->id == ComponentID<JointAttachmentComponent>());
+        CHECK(info->size == sizeof(JointAttachmentDesc));
+        REQUIRE(info->fieldCount == 3);
+        CHECK(FindField(*info, "joint")->type == FieldType::FixedString);
+        CHECK((FindField(*info, "rotation")->flags & FieldFlags::Angle) != 0);
+
+        const EntityID e = scene.CreateEntity("Sword");
+        REQUIRE(scene.Add<JointAttachmentComponent>(e) != nullptr);
+        CHECK(scene.Get<JointAttachmentComponent>(e)->joint[0] == '\0');
+    }
+
     TEST_CASE("Every engine component is now registered, in table order") {
         SceneManager scene;
         scene.Init();
         ComponentRegistry registry;
-        CHECK(scene.RegisterComponents(registry) == 6);
+        // + nox.CharacterController, nox.ThirdPersonCamera (Phase 29), nox.Animator, nox.JointAttachment (Skeletal animation),
+        // nox.Trigger (Physics triggers and a first attack)
+        CHECK(scene.RegisterComponents(registry) == 14);
 
         const EntityID e = scene.CreateEntity("Everything");
         const RigidBodyDesc body;
@@ -693,12 +849,20 @@ TEST_SUITE("Scene - native components") {
         // Each NOX_ENGINE_COMPONENT registers itself (components/*.hpp); the
         // order numbers, not file or link order, decide the sequence
         const std::span<const NativeComponent> natives = NativeComponents();
-        REQUIRE(natives.size() == 6);
+        REQUIRE(natives.size() == 14);
         for (size_t i = 1; i < natives.size(); ++i) CHECK(natives[i - 1].order < natives[i].order);
 
         CHECK(natives[0].id == HashComponentName("nox.Transform"));
         CHECK(natives[0].order == 10);
-        CHECK(natives[5].id == HashComponentName("nox.DebugShowcase"));
+        CHECK(natives[4].id == HashComponentName("nox.Trigger"));             // order 42
+        CHECK(natives[5].id == HashComponentName("nox.CharacterController")); // order 45
+        CHECK(natives[6].id == HashComponentName("nox.Animator"));            // order 47
+        CHECK(natives[7].id == HashComponentName("nox.JointAttachment"));     // order 48
+        CHECK(natives[9].id == HashComponentName("nox.ThirdPersonCamera"));   // order 55
+        CHECK(natives[10].id == HashComponentName("nox.DebugShowcase"));      // order 60
+        CHECK(natives[11].id == HashComponentName("nox.DirectionalLight"));   // order 70
+        CHECK(natives[12].id == HashComponentName("nox.PointLight"));         // order 71
+        CHECK(natives[13].id == HashComponentName("nox.Environment"));        // order 72
 
         // Required = can't be removed; the others can
         SceneManager scene;

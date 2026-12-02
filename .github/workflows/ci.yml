@@ -196,7 +196,7 @@ jobs:
         shell: pwsh
         working-directory: build/Debug/package
         run: |
-          .\nox_game.exe --frames 120 2>&1 | Tee-Object -FilePath runtime.log
+          .\nox_game.exe --frames 120 --stats 2>&1 | Tee-Object -FilePath runtime.log
           $exit = $LASTEXITCODE
           $text = (Get-Content runtime.log -Raw)
           if ($exit -eq 0) {

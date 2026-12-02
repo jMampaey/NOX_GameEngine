@@ -70,13 +70,13 @@ add_custom_command(TARGET game.runtime POST_BUILD
 )
 
 # ── game.package (Phase 22, Step 4) ───────────────────────────────────────
-# A folder that runs on another PC: build/<preset>/package/
-#   cmake --build --preset debug --target game.package
+# A folder that runs on another PC: build/<preset>/package/game/
+#   cmake --build --preset debug --target game.package   (or: nox package)
 # Then copy that folder anywhere and run nox_game.exe in it. See
 # tools/cooker/src/package.hpp for what goes in and what doesn't.
 add_custom_target(game.package
-        COMMAND $<TARGET_FILE:engine.cooker> --package "${CMAKE_SOURCE_DIR}/game" "${CMAKE_BINARY_DIR}/package"
+        COMMAND $<TARGET_FILE:engine.cooker> --package "${CMAKE_SOURCE_DIR}/game" "${CMAKE_BINARY_DIR}/package/game"
         DEPENDS game.runtime engine.cooker
-        COMMENT "Packaging the game into ${CMAKE_BINARY_DIR}/package"
+        COMMENT "Packaging the game into ${CMAKE_BINARY_DIR}/package/game"
         VERBATIM
 )

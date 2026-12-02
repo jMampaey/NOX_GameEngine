@@ -2,6 +2,7 @@
 #include "content_browser_model.hpp"
 #include "scene_manager.hpp"
 #include "support/cooked_files.hpp"
+#include "material_fields.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -447,5 +448,44 @@ TEST_SUITE("CountEntityReferences") {
         // Without a material registry, textures through materials aren't seen
         CHECK(CountEntityReferences(&scene, nullptr, {wood}) == std::vector<uint32_t>{1});
         CHECK(CountEntityReferences(nullptr, &materials, {crate}) == std::vector<uint32_t>{0});
+    }
+
+    TEST_CASE("Counts a texture in any of a material's five slots, once per entity") {
+        TestFiles::ScratchDir cooked("count_references_slots");
+        SceneManager          scene;
+        ComponentRegistry     registry;
+        MaterialRegistry      materials;
+        materials.Init(cooked.root.c_str());
+        scene.Init();
+        scene.RegisterComponents(registry);
+        scene.SetComponentRegistry(&registry);
+
+        // One texture and one material per slot, the texture only in that slot
+        for (uint32_t s = 0; s < MaterialFields::kTextureSlotCount; ++s) {
+            CAPTURE(MaterialFields::kTextureSlots[s].label);
+            const AssetID texture  = MakeId(100 + s);
+            const AssetID material = MakeId(200 + s);
+            MaterialData  data;
+            MaterialFields::Texture(data, s) = texture;
+            REQUIRE(TestFiles::WriteCookedMaterial(cooked.root, material, data));
+            REQUIRE(materials.Load(material));
+
+            const EntityID e = scene.CreateEntity("Slot");
+            scene.SetMaterial(e, material);
+            CHECK(CountEntityReferences(&scene, &materials, {texture}) == std::vector<uint32_t>{1});
+        }
+
+        // An ORM texture in both Metallic / Roughness and Occlusion: one entity, one reference
+        const AssetID orm    = MakeId(300);
+        const AssetID packed = MakeId(301);
+        MaterialData  data;
+        data.metallicRoughnessTexture = orm;
+        data.occlusionTexture         = orm;
+        REQUIRE(TestFiles::WriteCookedMaterial(cooked.root, packed, data));
+        REQUIRE(materials.Load(packed));
+        scene.SetMaterial(scene.CreateEntity("ORM"), packed);
+        CHECK(CountEntityReferences(&scene, &materials, {orm}) == std::vector<uint32_t>{1});
+
+        materials.Shutdown();
     }
 }

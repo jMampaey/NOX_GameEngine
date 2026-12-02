@@ -1,0 +1,268 @@
+{
+  "uuid": "dd49825c-5b27-485c-8d51-fe29013d5119",
+  "type": "model",
+  "scale": 1.0,
+  "tangents": "auto",
+  "importMaterials": true,
+  "subAssets": [
+    {
+      "key": "mesh:Mannequin",
+      "uuid": "28acc86b-7c3c-4b81-b98b-eb465793b82b",
+      "type": "mesh"
+    },
+    {
+      "key": "skeleton:Armature",
+      "uuid": "f22cd68f-46e7-4b21-9814-384b19c777b6",
+      "type": "skeleton"
+    },
+    {
+      "key": "anim:A_TPose",
+      "uuid": "ec4dbff9-b713-4fe6-9581-456a78721ccf",
+      "type": "animation"
+    },
+    {
+      "key": "anim:Crouch_Fwd_Loop",
+      "uuid": "24e56c32-3191-463a-9933-43ad796e64ae",
+      "type": "animation"
+    },
+    {
+      "key": "anim:Crouch_Idle_Loop",
+      "uuid": "337b4e67-3dd1-488a-bfaf-f698c25012e9",
+      "type": "animation"
+    },
+    {
+      "key": "anim:Dance_Loop",
+      "uuid": "008b379f-aedc-4421-9c94-05f590edb47c",
+      "type": "animation"
+    },
+    {
+      "key": "anim:Death01",
+      "uuid": "4f389ddd-6364-4dae-9bf5-ea561e5deedd",
+      "type": "animation"
+    },
+    {
+      "key": "anim:Driving_Loop",
+      "uuid": "bb70e6f9-c013-418a-b237-b4f984e96ab6",
+      "type": "animation"
+    },
+    {
+      "key": "anim:Fixing_Kneeling",
+      "uuid": "c073d91d-80c8-486b-9018-7bc0b331a113",
+      "type": "animation"
+    },
+    {
+      "key": "anim:Hit_Chest",
+      "uuid": "b54718df-489c-4cbc-9215-04e7c74ba6b3",
+      "type": "animation"
+    },
+    {
+      "key": "anim:Hit_Head",
+      "uuid": "087e8de3-af65-4cee-949b-6949ad5f0024",
+      "type": "animation"
+    },
+    {
+      "key": "anim:Idle_Loop",
+      "uuid": "2225d011-98c6-4971-bbff-d0dc2c8f0e9b",
+      "type": "animation"
+    },
+    {
+      "key": "anim:Idle_Talking_Loop",
+      "uuid": "82ed7416-9d1d-4397-b65b-a5661df1d344",
+      "type": "animation"
+    },
+    {
+      "key": "anim:Idle_Torch_Loop",
+      "uuid": "dbb55925-1a2d-4282-bd56-316b6a7bab9e",
+      "type": "animation"
+    },
+    {
+      "key": "anim:Interact",
+      "uuid": "c92aaea2-0217-4316-beec-91c374631f2d",
+      "type": "animation"
+    },
+    {
+      "key": "anim:Jog_Fwd_Loop",
+      "uuid": "c45472a8-bec3-4f72-997d-9e2982a5c1e3",
+      "type": "animation"
+    },
+    {
+      "key": "anim:Jump_Land",
+      "uuid": "ac28e52f-737d-43e8-832e-444aa95fbbe5",
+      "type": "animation"
+    },
+    {
+      "key": "anim:Jump_Loop",
+      "uuid": "2dc58ef5-19b8-4b6e-bd97-25d233df4568",
+      "type": "animation"
+    },
+    {
+      "key": "anim:Jump_Start",
+      "uuid": "ab88f2ee-7627-4ca5-9786-ec829815adb0",
+      "type": "animation"
+    },
+    {
+      "key": "anim:PickUp_Table",
+      "uuid": "0358063e-3a1b-4dff-aa3e-8b41d0b54cd7",
+      "type": "animation"
+    },
+    {
+      "key": "anim:Pistol_Aim_Down",
+      "uuid": "dba78c72-60a0-4fd0-85d7-d00ea91bb9e0",
+      "type": "animation"
+    },
+    {
+      "key": "anim:Pistol_Aim_Neutral",
+      "uuid": "1c7102cd-d82c-47fa-ba2b-1e1fd5512e4d",
+      "type": "animation"
+    },
+    {
+      "key": "anim:Pistol_Aim_Up",
+      "uuid": "7bf48bd9-fd15-4814-a683-e545f5623672",
+      "type": "animation"
+    },
+    {
+      "key": "anim:Pistol_Idle_Loop",
+      "uuid": "3e42d119-b7ef-4a46-a4e7-24c7264fe119",
+      "type": "animation"
+    },
+    {
+      "key": "anim:Pistol_Reload",
+      "uuid": "d524cda4-6b5c-4a4c-8960-3933ea1c0b67",
+      "type": "animation"
+    },
+    {
+      "key": "anim:Pistol_Shoot",
+      "uuid": "8ca775f2-578c-4764-b662-1bc95becf13c",
+      "type": "animation"
+    },
+    {
+      "key": "anim:Punch_Cross",
+      "uuid": "bc8cb51d-8772-4a77-a70f-b8c65f3537f1",
+      "type": "animation"
+    },
+    {
+      "key": "anim:Punch_Jab",
+      "uuid": "9cd87acb-d4ad-4f01-9e95-94c075e02a28",
+      "type": "animation"
+    },
+    {
+      "key": "anim:Push_Loop",
+      "uuid": "59c6872b-bcb9-4f99-b8ec-f3124c22b45b",
+      "type": "animation"
+    },
+    {
+      "key": "anim:Roll",
+      "uuid": "769d1d93-84cb-4894-b3c6-4eebf4e90522",
+      "type": "animation"
+    },
+    {
+      "key": "anim:Sitting_Enter",
+      "uuid": "757eadb7-a5a7-4983-89f6-e06168ad7110",
+      "type": "animation"
+    },
+    {
+      "key": "anim:Sitting_Exit",
+      "uuid": "f265498c-c705-4f72-9aa8-75343586e4ea",
+      "type": "animation"
+    },
+    {
+      "key": "anim:Sitting_Idle_Loop",
+      "uuid": "59aa44a9-70a2-4f0b-b799-1edb903122b8",
+      "type": "animation"
+    },
+    {
+      "key": "anim:Sitting_Talking_Loop",
+      "uuid": "50b49a4b-0153-4917-a859-715452e5d947",
+      "type": "animation"
+    },
+    {
+      "key": "anim:Spell_Simple_Enter",
+      "uuid": "827c7dfd-35b9-47f7-8fd5-b3ab7e34e5d4",
+      "type": "animation"
+    },
+    {
+      "key": "anim:Spell_Simple_Exit",
+      "uuid": "d1bfce78-3378-4663-bd1b-88038b039616",
+      "type": "animation"
+    },
+    {
+      "key": "anim:Spell_Simple_Idle_Loop",
+      "uuid": "4316c097-9423-428a-80d3-7b3836a6be21",
+      "type": "animation"
+    },
+    {
+      "key": "anim:Spell_Simple_Shoot",
+      "uuid": "04fecd6c-ea2b-4a71-bef3-fbf0ee55a5f1",
+      "type": "animation"
+    },
+    {
+      "key": "anim:Sprint_Loop",
+      "uuid": "a9823f33-f081-49ca-8e15-782089b0fb63",
+      "type": "animation"
+    },
+    {
+      "key": "anim:Swim_Fwd_Loop",
+      "uuid": "691f37dd-72f8-4e58-acf1-fd196b104970",
+      "type": "animation"
+    },
+    {
+      "key": "anim:Swim_Idle_Loop",
+      "uuid": "4527e85c-0ebc-479a-8774-cb6cd9f9f852",
+      "type": "animation"
+    },
+    {
+      "key": "anim:Sword_Attack",
+      "uuid": "d16c4952-b366-4c74-bb8d-50cf95fc67c6",
+      "type": "animation"
+    },
+    {
+      "key": "anim:Sword_Idle",
+      "uuid": "756660e8-d1da-4b5e-bb5a-03714dc958b5",
+      "type": "animation"
+    },
+    {
+      "key": "anim:Walk_Formal_Loop",
+      "uuid": "b98673e2-53f8-4ae2-b64b-e1c841482147",
+      "type": "animation"
+    },
+    {
+      "key": "anim:Walk_Loop",
+      "uuid": "e2657f12-64ff-4063-98a0-786ff284d746",
+      "type": "animation"
+    },
+    {
+      "key": "material:M_Main",
+      "uuid": "e4e30f7c-eb98-4b1e-9a32-d2e63c52b723",
+      "type": "material"
+    },
+    {
+      "key": "material:M_Joints",
+      "uuid": "b9dc3916-412c-409a-a322-80f5468806c0",
+      "type": "material"
+    }
+  ],
+  "importVersion": 2,
+  "clips": {
+    "anim:Sword_Attack": {
+      "notifies": [
+        {
+          "time": 0.25,
+          "name": "HitStart"
+        },
+        {
+          "time": 0.8500000238418579,
+          "name": "HitEnd"
+        }
+      ]
+    },
+    "anim:Walk_Loop": {
+      "notifies": [
+        {
+          "time": 1.3333333730697632,
+          "name": "Footstep"
+        }
+      ]
+    }
+  },
+  "metaVersion": 1
+}

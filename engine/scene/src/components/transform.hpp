@@ -14,5 +14,6 @@ struct TransformComponent {
 
 NOX_REQUIRED_ENGINE_COMPONENT(TransformComponent, "nox.Transform", 10, position, rotation, scale)
 NOX_META(TransformComponent) {
+    r.Icon("move-3d");
     r.Meta(&TransformComponent::rotation).Angle();
 }

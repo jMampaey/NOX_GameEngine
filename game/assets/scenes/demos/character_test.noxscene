@@ -1,0 +1,4057 @@
+{
+  "format": "noxscene",
+  "version": 4,
+  "entities": [
+    {
+      "name": "Floor",
+      "uuid": "993955be-5888-4f39-937c-56af8c5187c1",
+      "parent": -1,
+      "order": 0,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, -0.5, -15.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [72.0, 1.0, 72.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [36.0, 0.5, 36.0],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Sign Welcome",
+      "uuid": "1634106f-49e1-459f-9b11-bf0cd848292d",
+      "parent": -1,
+      "order": 1,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.0, 9.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "CHARACTER TEST LEVEL - Debug drawing on",
+          "color": [0.4, 0.85, 1.0, 1.0],
+          "offset": [0.0, 2.2, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Sign Controls",
+      "uuid": "64961c01-5804-4666-ad60-f36482a5f8b3",
+      "parent": -1,
+      "order": 2,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.0, 9.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "WASD/stick move, Shift run, Space jump",
+          "color": [1.0, 1.0, 1.0, 1.0],
+          "offset": [0.0, 1.9, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Sign Speed",
+      "uuid": "0847b35f-f94e-4f68-84c6-63426a5dcf77",
+      "parent": -1,
+      "order": 3,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.0, 1.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "SPEED LANE 20 m (walk 4, run 7 m/s)",
+          "color": [0.4, 0.85, 1.0, 1.0],
+          "offset": [0.0, 3.3, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Gate Start 1",
+      "uuid": "a6f6626b-71d8-4316-98f0-89c71a8e39a0",
+      "parent": -1,
+      "order": 4,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabGate": {
+          "role": "Start",
+          "lane": 1,
+          "halfWidth": 1.5
+        }
+      }
+    },
+    {
+      "name": "Gate Finish 1",
+      "uuid": "15e4afde-597d-41c4-8d96-45cc398cfd10",
+      "parent": -1,
+      "order": 5,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.0, -20.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabGate": {
+          "role": "Finish",
+          "lane": 1,
+          "halfWidth": 1.5
+        }
+      }
+    },
+    {
+      "name": "Lane Stripe 5 m",
+      "uuid": "eade4845-544c-4fd3-bf75-b7e0ffad6e8b",
+      "parent": -1,
+      "order": 6,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.01, -5.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.0, 0.02, 0.08]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "Lane Mark 5 m",
+      "uuid": "d609577e-6b6c-42ce-8ad2-17729b975338",
+      "parent": -1,
+      "order": 7,
+      "components": {
+        "nox.Transform": {
+          "position": [-1.9, 0.0, -5.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "5 m",
+          "color": [1.0, 1.0, 1.0, 1.0],
+          "offset": [0.0, 0.3, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Lane Stripe 10 m",
+      "uuid": "fa227274-727c-411f-b308-0f0ebaff0221",
+      "parent": -1,
+      "order": 8,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.01, -10.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.0, 0.02, 0.08]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "Lane Mark 10 m",
+      "uuid": "c8bcdbf8-6f14-46e2-b82d-b6962ba1ae10",
+      "parent": -1,
+      "order": 9,
+      "components": {
+        "nox.Transform": {
+          "position": [-1.9, 0.0, -10.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "10 m",
+          "color": [1.0, 1.0, 1.0, 1.0],
+          "offset": [0.0, 0.3, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Lane Stripe 15 m",
+      "uuid": "af0c94b3-caef-4a22-ac9d-32b76876a0d1",
+      "parent": -1,
+      "order": 10,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.01, -15.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.0, 0.02, 0.08]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "Lane Mark 15 m",
+      "uuid": "8b2b5909-3247-4abe-8604-08909006f9e9",
+      "parent": -1,
+      "order": 11,
+      "components": {
+        "nox.Transform": {
+          "position": [-1.9, 0.0, -15.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "15 m",
+          "color": [1.0, 1.0, 1.0, 1.0],
+          "offset": [0.0, 0.3, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Sign Slopes",
+      "uuid": "473d0ab8-4c62-44c0-ac24-691dac811eaf",
+      "parent": -1,
+      "order": 12,
+      "components": {
+        "nox.Transform": {
+          "position": [5.0, 0.0, 4.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "SLOPES (maxSlope 50 deg)",
+          "color": [0.4, 0.85, 1.0, 1.0],
+          "offset": [0.0, 2.0, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Slope 10",
+      "uuid": "d1999ef1-3848-4fe1-801f-f328830b46ac",
+      "parent": -1,
+      "order": 13,
+      "components": {
+        "nox.Transform": {
+          "position": [8.9978, 0.2747, 2.0],
+          "rotation": [0.0, 0.0, 10.0],
+          "scale": [6.0, 0.5, 2.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [3.0, 0.25, 1.25],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Sign Slope 10",
+      "uuid": "78f588b9-c93e-45e4-b568-863b692734d6",
+      "parent": -1,
+      "order": 14,
+      "components": {
+        "nox.Transform": {
+          "position": [5.0, 0.0, 2.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "10 deg - walkable",
+          "color": [0.3, 1.0, 0.4, 1.0],
+          "offset": [0.0, 1.2, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Slope 20",
+      "uuid": "4e9d2c57-c098-4b6d-a4c8-316184052a95",
+      "parent": -1,
+      "order": 15,
+      "components": {
+        "nox.Transform": {
+          "position": [8.9046, 0.7911, -1.0],
+          "rotation": [0.0, 0.0, 20.0],
+          "scale": [6.0, 0.5, 2.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [3.0, 0.25, 1.25],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Sign Slope 20",
+      "uuid": "b53d4566-964b-41d0-8c9f-5e6dc1b9aecf",
+      "parent": -1,
+      "order": 16,
+      "components": {
+        "nox.Transform": {
+          "position": [5.0, 0.0, -1.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "20 deg - walkable",
+          "color": [0.3, 1.0, 0.4, 1.0],
+          "offset": [0.0, 1.2, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Slope 30",
+      "uuid": "d22a8a62-65b4-4589-b8ad-c6eca5293a5b",
+      "parent": -1,
+      "order": 17,
+      "components": {
+        "nox.Transform": {
+          "position": [8.7231, 1.2835, -4.0],
+          "rotation": [0.0, 0.0, 30.0],
+          "scale": [6.0, 0.5, 2.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [3.0, 0.25, 1.25],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Sign Slope 30",
+      "uuid": "e5308181-c6f9-48bc-9933-a5c99e321a50",
+      "parent": -1,
+      "order": 18,
+      "components": {
+        "nox.Transform": {
+          "position": [5.0, 0.0, -4.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "30 deg - walkable",
+          "color": [0.3, 1.0, 0.4, 1.0],
+          "offset": [0.0, 1.2, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Slope 40",
+      "uuid": "e3c041be-f008-4304-bb26-d5d9196419e4",
+      "parent": -1,
+      "order": 19,
+      "components": {
+        "nox.Transform": {
+          "position": [8.4588, 1.7369, -7.0],
+          "rotation": [0.0, 0.0, 40.0],
+          "scale": [6.0, 0.5, 2.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [3.0, 0.25, 1.25],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Sign Slope 40",
+      "uuid": "439aff79-239c-457f-9b82-71a35e0345c9",
+      "parent": -1,
+      "order": 20,
+      "components": {
+        "nox.Transform": {
+          "position": [5.0, 0.0, -7.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "40 deg - walkable",
+          "color": [0.3, 1.0, 0.4, 1.0],
+          "offset": [0.0, 1.2, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Slope 45",
+      "uuid": "cd4cd58f-5736-4a18-b045-f6dd26666a1c",
+      "parent": -1,
+      "order": 21,
+      "components": {
+        "nox.Transform": {
+          "position": [8.2981, 1.9445, -10.0],
+          "rotation": [0.0, 0.0, 45.0],
+          "scale": [6.0, 0.5, 2.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [3.0, 0.25, 1.25],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Sign Slope 45",
+      "uuid": "29cee26c-65da-483b-8d56-e05211bb691e",
+      "parent": -1,
+      "order": 22,
+      "components": {
+        "nox.Transform": {
+          "position": [5.0, 0.0, -10.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "45 deg - walkable",
+          "color": [0.3, 1.0, 0.4, 1.0],
+          "offset": [0.0, 1.2, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Slope 50",
+      "uuid": "6d0e7b78-a7c4-49c1-a00b-f9536a433eca",
+      "parent": -1,
+      "order": 23,
+      "components": {
+        "nox.Transform": {
+          "position": [8.1199, 2.1374, -13.0],
+          "rotation": [0.0, 0.0, 50.0],
+          "scale": [6.0, 0.5, 2.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [3.0, 0.25, 1.25],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Sign Slope 50",
+      "uuid": "9e12e819-ef6e-45c7-8801-494177724c56",
+      "parent": -1,
+      "order": 24,
+      "components": {
+        "nox.Transform": {
+          "position": [5.0, 0.0, -13.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "50 deg - at the limit",
+          "color": [1.0, 0.9, 0.3, 1.0],
+          "offset": [0.0, 1.2, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Slope 55",
+      "uuid": "bed7ca14-522e-45d0-a7db-a324a8cccace",
+      "parent": -1,
+      "order": 25,
+      "components": {
+        "nox.Transform": {
+          "position": [7.9255, 2.3141, -16.0],
+          "rotation": [0.0, 0.0, 55.0],
+          "scale": [6.0, 0.5, 2.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [3.0, 0.25, 1.25],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Sign Slope 55",
+      "uuid": "f92af21f-b2f4-41a4-982d-50ffdff93389",
+      "parent": -1,
+      "order": 26,
+      "components": {
+        "nox.Transform": {
+          "position": [5.0, 0.0, -16.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "55 deg - too steep",
+          "color": [1.0, 0.35, 0.35, 1.0],
+          "offset": [0.0, 1.2, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Slope 60",
+      "uuid": "bb175c8c-bbfd-4f56-a291-19e1f7a223df",
+      "parent": -1,
+      "order": 27,
+      "components": {
+        "nox.Transform": {
+          "position": [7.7165, 2.4731, -19.0],
+          "rotation": [0.0, 0.0, 60.0],
+          "scale": [6.0, 0.5, 2.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [3.0, 0.25, 1.25],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Sign Slope 60",
+      "uuid": "abf04acb-3489-4c84-aca1-9e43f73326fb",
+      "parent": -1,
+      "order": 28,
+      "components": {
+        "nox.Transform": {
+          "position": [5.0, 0.0, -19.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "60 deg - too steep",
+          "color": [1.0, 0.35, 0.35, 1.0],
+          "offset": [0.0, 1.2, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Sign Steps",
+      "uuid": "c14aa21f-f8e9-4f2b-83e5-27ea47429478",
+      "parent": -1,
+      "order": 29,
+      "components": {
+        "nox.Transform": {
+          "position": [-6.0, 0.0, 4.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "STEPS (stepHeight 0.35 m)",
+          "color": [0.4, 0.85, 1.0, 1.0],
+          "offset": [0.0, 2.0, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Step 0.10",
+      "uuid": "6a12de8f-ec7b-4eb6-a605-bc1d0599b27b",
+      "parent": -1,
+      "order": 30,
+      "components": {
+        "nox.Transform": {
+          "position": [-8.5, 0.05, 2.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.0, 0.1, 2.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [1.5, 0.05, 1.25],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Sign Step 0.10",
+      "uuid": "6fba26bf-22ca-40da-8c6d-7589e90ff1b2",
+      "parent": -1,
+      "order": 31,
+      "components": {
+        "nox.Transform": {
+          "position": [-6.0, 0.0, 2.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "0.10 m step - walks up",
+          "color": [0.3, 1.0, 0.4, 1.0],
+          "offset": [0.0, 1.2, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Step 0.20",
+      "uuid": "026db6cf-ea7b-46cf-8a4b-d6b5269926f0",
+      "parent": -1,
+      "order": 32,
+      "components": {
+        "nox.Transform": {
+          "position": [-8.5, 0.1, -1.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.0, 0.2, 2.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [1.5, 0.1, 1.25],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Sign Step 0.20",
+      "uuid": "0c5ea43f-dea1-47bd-9f35-0cdaf5afaf22",
+      "parent": -1,
+      "order": 33,
+      "components": {
+        "nox.Transform": {
+          "position": [-6.0, 0.0, -1.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "0.20 m step - walks up",
+          "color": [0.3, 1.0, 0.4, 1.0],
+          "offset": [0.0, 1.2, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Step 0.30",
+      "uuid": "a561559a-c281-4b25-8a1a-0a8ab97931f9",
+      "parent": -1,
+      "order": 34,
+      "components": {
+        "nox.Transform": {
+          "position": [-8.5, 0.15, -4.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.0, 0.3, 2.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [1.5, 0.15, 1.25],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Sign Step 0.30",
+      "uuid": "f0e1eb8e-01e4-4349-9eda-33d14ecf6b71",
+      "parent": -1,
+      "order": 35,
+      "components": {
+        "nox.Transform": {
+          "position": [-6.0, 0.0, -4.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "0.30 m step - walks up",
+          "color": [0.3, 1.0, 0.4, 1.0],
+          "offset": [0.0, 1.2, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Step 0.35",
+      "uuid": "0efbee9c-e1d9-46a7-84ad-88b9a0bcf6dd",
+      "parent": -1,
+      "order": 36,
+      "components": {
+        "nox.Transform": {
+          "position": [-8.5, 0.175, -7.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.0, 0.35, 2.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [1.5, 0.175, 1.25],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Sign Step 0.35",
+      "uuid": "c3cef810-83cb-4035-89de-e492f2edfb37",
+      "parent": -1,
+      "order": 37,
+      "components": {
+        "nox.Transform": {
+          "position": [-6.0, 0.0, -7.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "0.35 m step - at the limit",
+          "color": [1.0, 0.9, 0.3, 1.0],
+          "offset": [0.0, 1.2, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Step 0.40",
+      "uuid": "b73f1927-2ca2-4846-a6bc-cdb30223f437",
+      "parent": -1,
+      "order": 38,
+      "components": {
+        "nox.Transform": {
+          "position": [-8.5, 0.2, -10.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.0, 0.4, 2.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [1.5, 0.2, 1.25],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Sign Step 0.40",
+      "uuid": "10d75ca1-3b08-4b64-9e9d-c7b772f8658b",
+      "parent": -1,
+      "order": 39,
+      "components": {
+        "nox.Transform": {
+          "position": [-6.0, 0.0, -10.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "0.40 m step - blocked",
+          "color": [1.0, 0.35, 0.35, 1.0],
+          "offset": [0.0, 1.2, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Step 0.50",
+      "uuid": "41d3a4a3-3154-4cb0-bb11-42f9071612ef",
+      "parent": -1,
+      "order": 40,
+      "components": {
+        "nox.Transform": {
+          "position": [-8.5, 0.25, -13.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.0, 0.5, 2.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [1.5, 0.25, 1.25],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Sign Step 0.50",
+      "uuid": "31e92aaa-207a-4c68-85b7-19c97ff7c780",
+      "parent": -1,
+      "order": 41,
+      "components": {
+        "nox.Transform": {
+          "position": [-6.0, 0.0, -13.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "0.50 m step - blocked",
+          "color": [1.0, 0.35, 0.35, 1.0],
+          "offset": [0.0, 1.2, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Stairs 0.20 Step 1",
+      "uuid": "d810258a-2a5b-45b5-bde9-72e91cddf906",
+      "parent": -1,
+      "order": 42,
+      "components": {
+        "nox.Transform": {
+          "position": [-9.5, 0.1, -16.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.0, 0.2, 2.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [2.5, 0.1, 1.25],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Stairs 0.20 Step 2",
+      "uuid": "60dae1e4-c894-47d2-a5d0-e244089faff1",
+      "parent": -1,
+      "order": 43,
+      "components": {
+        "nox.Transform": {
+          "position": [-9.675, 0.2, -16.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [4.65, 0.4, 2.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [2.325, 0.2, 1.25],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Stairs 0.20 Step 3",
+      "uuid": "340ef61c-33a6-4db3-b92d-4737dd99a1e0",
+      "parent": -1,
+      "order": 44,
+      "components": {
+        "nox.Transform": {
+          "position": [-9.85, 0.3, -16.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [4.3, 0.6, 2.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [2.15, 0.3, 1.25],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Stairs 0.20 Step 4",
+      "uuid": "88437408-e052-4669-9e4b-37aca24d2f3c",
+      "parent": -1,
+      "order": 45,
+      "components": {
+        "nox.Transform": {
+          "position": [-10.025, 0.4, -16.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.95, 0.8, 2.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [1.975, 0.4, 1.25],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Stairs 0.20 Step 5",
+      "uuid": "3a19830b-555a-4e98-b17c-b3a83e5d8053",
+      "parent": -1,
+      "order": 46,
+      "components": {
+        "nox.Transform": {
+          "position": [-10.2, 0.5, -16.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.6, 1.0, 2.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [1.8, 0.5, 1.25],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Stairs 0.20 Step 6",
+      "uuid": "0047905f-c30b-4def-9301-9267e1a451e5",
+      "parent": -1,
+      "order": 47,
+      "components": {
+        "nox.Transform": {
+          "position": [-10.375, 0.6, -16.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.25, 1.2, 2.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [1.625, 0.6, 1.25],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Sign Stairs 0.20",
+      "uuid": "b47386c7-cb3d-4109-9d83-a86d9f04b77c",
+      "parent": -1,
+      "order": 48,
+      "components": {
+        "nox.Transform": {
+          "position": [-6.0, 0.0, -16.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "stairs 0.20 m risers",
+          "color": [0.3, 1.0, 0.4, 1.0],
+          "offset": [0.0, 1.2, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Stairs 0.30 Step 1",
+      "uuid": "3b369950-509a-48bf-809b-5cf792afaa34",
+      "parent": -1,
+      "order": 49,
+      "components": {
+        "nox.Transform": {
+          "position": [-9.5, 0.15, -19.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.0, 0.3, 2.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [2.5, 0.15, 1.25],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Stairs 0.30 Step 2",
+      "uuid": "f8db5848-c8ae-4a74-aa2f-bb67af6a7944",
+      "parent": -1,
+      "order": 50,
+      "components": {
+        "nox.Transform": {
+          "position": [-9.65, 0.3, -19.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [4.7, 0.6, 2.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [2.35, 0.3, 1.25],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Stairs 0.30 Step 3",
+      "uuid": "697cdcaf-5274-4c83-a499-0d570e33aea9",
+      "parent": -1,
+      "order": 51,
+      "components": {
+        "nox.Transform": {
+          "position": [-9.8, 0.45, -19.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [4.4, 0.9, 2.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [2.2, 0.45, 1.25],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Stairs 0.30 Step 4",
+      "uuid": "29cef413-e2ea-4456-935c-9ea94b58a170",
+      "parent": -1,
+      "order": 52,
+      "components": {
+        "nox.Transform": {
+          "position": [-9.95, 0.6, -19.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [4.1, 1.2, 2.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [2.05, 0.6, 1.25],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Stairs 0.30 Step 5",
+      "uuid": "1dbd13c0-ac76-4291-a853-437149c1fcb4",
+      "parent": -1,
+      "order": 53,
+      "components": {
+        "nox.Transform": {
+          "position": [-10.1, 0.75, -19.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.8, 1.5, 2.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [1.9, 0.75, 1.25],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Stairs 0.30 Step 6",
+      "uuid": "6924b65b-60d8-45c4-8d78-9f286f52ffc7",
+      "parent": -1,
+      "order": 54,
+      "components": {
+        "nox.Transform": {
+          "position": [-10.25, 0.9, -19.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.5, 1.8, 2.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [1.75, 0.9, 1.25],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Sign Stairs 0.30",
+      "uuid": "06eedfa7-e51d-4857-896f-af477ffd8d9a",
+      "parent": -1,
+      "order": 55,
+      "components": {
+        "nox.Transform": {
+          "position": [-6.0, 0.0, -19.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "stairs 0.30 m risers",
+          "color": [0.3, 1.0, 0.4, 1.0],
+          "offset": [0.0, 1.2, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Stairs 0.40 Step 1",
+      "uuid": "2308a5e9-63ae-4aa5-932f-3b44a87da6d3",
+      "parent": -1,
+      "order": 56,
+      "components": {
+        "nox.Transform": {
+          "position": [-9.5, 0.2, -22.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.0, 0.4, 2.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [2.5, 0.2, 1.25],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Stairs 0.40 Step 2",
+      "uuid": "9ef65fac-582b-4e04-ab9c-f1a22681c406",
+      "parent": -1,
+      "order": 57,
+      "components": {
+        "nox.Transform": {
+          "position": [-9.65, 0.4, -22.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [4.7, 0.8, 2.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [2.35, 0.4, 1.25],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Stairs 0.40 Step 3",
+      "uuid": "837a7bf9-a563-4e7a-a75e-c226788a82ab",
+      "parent": -1,
+      "order": 58,
+      "components": {
+        "nox.Transform": {
+          "position": [-9.8, 0.6, -22.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [4.4, 1.2, 2.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [2.2, 0.6, 1.25],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Stairs 0.40 Step 4",
+      "uuid": "32ca439e-532c-4329-960c-8792ffa08087",
+      "parent": -1,
+      "order": 59,
+      "components": {
+        "nox.Transform": {
+          "position": [-9.95, 0.8, -22.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [4.1, 1.6, 2.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [2.05, 0.8, 1.25],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Stairs 0.40 Step 5",
+      "uuid": "0b672197-e927-40a8-b98c-661cf0aa6af0",
+      "parent": -1,
+      "order": 60,
+      "components": {
+        "nox.Transform": {
+          "position": [-10.1, 1.0, -22.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.8, 2.0, 2.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [1.9, 1.0, 1.25],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Stairs 0.40 Step 6",
+      "uuid": "96ac0829-38df-4e1f-9472-003971646211",
+      "parent": -1,
+      "order": 61,
+      "components": {
+        "nox.Transform": {
+          "position": [-10.25, 1.2, -22.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.5, 2.4, 2.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [1.75, 1.2, 1.25],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Sign Stairs 0.40",
+      "uuid": "7216b644-ebd9-44be-90fb-c0e63beb1ee1",
+      "parent": -1,
+      "order": 62,
+      "components": {
+        "nox.Transform": {
+          "position": [-6.0, 0.0, -22.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "stairs 0.40 m risers",
+          "color": [1.0, 0.35, 0.35, 1.0],
+          "offset": [0.0, 1.2, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Sign Ledges",
+      "uuid": "8337f305-a5f5-4553-9e47-36142c7448c9",
+      "parent": -1,
+      "order": 63,
+      "components": {
+        "nox.Transform": {
+          "position": [-15.0, 0.0, 4.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "LEDGES (max jump 1.83 m)",
+          "color": [0.4, 0.85, 1.0, 1.0],
+          "offset": [0.0, 2.6, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Ledge 0.50",
+      "uuid": "2d0723aa-2acf-4cde-96fe-5556a702d39e",
+      "parent": -1,
+      "order": 64,
+      "components": {
+        "nox.Transform": {
+          "position": [-17.0, 0.25, 2.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.0, 0.5, 2.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [1.5, 0.25, 1.25],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Sign Ledge 0.50",
+      "uuid": "74acdd91-a364-4cb9-b3da-1fbf080703ef",
+      "parent": -1,
+      "order": 65,
+      "components": {
+        "nox.Transform": {
+          "position": [-15.0, 0.0, 2.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "0.50 m - jump up",
+          "color": [0.3, 1.0, 0.4, 1.0],
+          "offset": [0.0, 1.2, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Ledge 1.00",
+      "uuid": "ebe724f3-8c7a-4f58-a173-47bb0d8d5288",
+      "parent": -1,
+      "order": 66,
+      "components": {
+        "nox.Transform": {
+          "position": [-17.0, 0.5, -1.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.0, 1.0, 2.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [1.5, 0.5, 1.25],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Sign Ledge 1.00",
+      "uuid": "b104dc3a-76b4-4ecf-b9f1-0b9bf8af827a",
+      "parent": -1,
+      "order": 67,
+      "components": {
+        "nox.Transform": {
+          "position": [-15.0, 0.0, -1.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "1.00 m - jump up",
+          "color": [0.3, 1.0, 0.4, 1.0],
+          "offset": [0.0, 1.6, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Ledge 1.50",
+      "uuid": "edd6ee2f-1b2f-4806-8deb-3e6c4fe26eff",
+      "parent": -1,
+      "order": 68,
+      "components": {
+        "nox.Transform": {
+          "position": [-17.0, 0.75, -4.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.0, 1.5, 2.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [1.5, 0.75, 1.25],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Sign Ledge 1.50",
+      "uuid": "380cac9d-51fc-4022-bb79-da1e4d493342",
+      "parent": -1,
+      "order": 69,
+      "components": {
+        "nox.Transform": {
+          "position": [-15.0, 0.0, -4.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "1.50 m - jump up",
+          "color": [0.3, 1.0, 0.4, 1.0],
+          "offset": [0.0, 2.1, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Ledge 1.75",
+      "uuid": "dafb2513-b3d6-4bc8-b0d6-00021dfa8866",
+      "parent": -1,
+      "order": 70,
+      "components": {
+        "nox.Transform": {
+          "position": [-17.0, 0.875, -7.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.0, 1.75, 2.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [1.5, 0.875, 1.25],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Sign Ledge 1.75",
+      "uuid": "33ae0751-b7c5-4df7-aa24-7bff9a3385a8",
+      "parent": -1,
+      "order": 71,
+      "components": {
+        "nox.Transform": {
+          "position": [-15.0, 0.0, -7.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "1.75 m - jump up",
+          "color": [0.3, 1.0, 0.4, 1.0],
+          "offset": [0.0, 2.35, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Ledge 2.00",
+      "uuid": "5162bc9c-401c-4fdf-8c0a-a7d21b6da566",
+      "parent": -1,
+      "order": 72,
+      "components": {
+        "nox.Transform": {
+          "position": [-17.0, 1.0, -10.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.0, 2.0, 2.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [1.5, 1.0, 1.25],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Sign Ledge 2.00",
+      "uuid": "264633a5-0241-406f-9c77-409becd13b58",
+      "parent": -1,
+      "order": 73,
+      "components": {
+        "nox.Transform": {
+          "position": [-15.0, 0.0, -10.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "2.00 m - jump + step?",
+          "color": [1.0, 0.9, 0.3, 1.0],
+          "offset": [0.0, 2.6, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Ledge 2.50",
+      "uuid": "d287eb62-d163-4abe-b056-b3ad5ead1a42",
+      "parent": -1,
+      "order": 74,
+      "components": {
+        "nox.Transform": {
+          "position": [-17.0, 1.25, -13.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.0, 2.5, 2.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [1.5, 1.25, 1.25],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Sign Ledge 2.50",
+      "uuid": "ef2a054f-3856-4c3a-aecd-75c93a957553",
+      "parent": -1,
+      "order": 75,
+      "components": {
+        "nox.Transform": {
+          "position": [-15.0, 0.0, -13.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "2.50 m - out of reach",
+          "color": [1.0, 0.35, 0.35, 1.0],
+          "offset": [0.0, 3.1, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Sign Gaps",
+      "uuid": "8aa89dab-4073-414f-8000-1924a32ebe74",
+      "parent": -1,
+      "order": 76,
+      "components": {
+        "nox.Transform": {
+          "position": [18.0, 0.0, 8.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "GAP JUMPS (1 m high runway)",
+          "color": [0.4, 0.85, 1.0, 1.0],
+          "offset": [0.0, 2.6, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Gap Ramp",
+      "uuid": "762b1167-6440-4045-91d2-61705608fb56",
+      "parent": -1,
+      "order": 77,
+      "components": {
+        "nox.Transform": {
+          "position": [18.0, 0.2585, 4.0693],
+          "rotation": [15.0, 0.0, 0.0],
+          "scale": [3.0, 0.5, 3.8637]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [1.5, 0.25, 1.9319],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Gap Platform 0",
+      "uuid": "1d26bef6-a8b8-409b-b5a6-45654c77639b",
+      "parent": -1,
+      "order": 78,
+      "components": {
+        "nox.Transform": {
+          "position": [18.0, 0.5, 0.3179],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.0, 1.0, 4.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [1.5, 0.5, 2.0],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Sign Gap 1",
+      "uuid": "96077fbc-c2d7-4baa-a98c-6153bc0f8938",
+      "parent": -1,
+      "order": 79,
+      "components": {
+        "nox.Transform": {
+          "position": [18.0, 1.0, -2.1821],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "gap 1.0 m - walk or run",
+          "color": [0.3, 1.0, 0.4, 1.0],
+          "offset": [0.0, 1.4, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Gap Platform 1",
+      "uuid": "a7e516dc-12a3-445c-9004-2144fafca1eb",
+      "parent": -1,
+      "order": 80,
+      "components": {
+        "nox.Transform": {
+          "position": [18.0, 0.5, -4.1821],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.0, 1.0, 3.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [1.5, 0.5, 1.5],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Sign Gap 2",
+      "uuid": "cf0229a8-fc8b-4d00-92a8-94c141b5767b",
+      "parent": -1,
+      "order": 81,
+      "components": {
+        "nox.Transform": {
+          "position": [18.0, 1.0, -6.6821],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "gap 2.0 m - walk or run",
+          "color": [0.3, 1.0, 0.4, 1.0],
+          "offset": [0.0, 1.4, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Gap Platform 2",
+      "uuid": "e3f46892-c2ab-4314-9a77-d50acc4be57c",
+      "parent": -1,
+      "order": 82,
+      "components": {
+        "nox.Transform": {
+          "position": [18.0, 0.5, -9.1821],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.0, 1.0, 3.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [1.5, 0.5, 1.5],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Sign Gap 3",
+      "uuid": "0a717c0b-20da-479e-b449-5cea38e949c3",
+      "parent": -1,
+      "order": 83,
+      "components": {
+        "nox.Transform": {
+          "position": [18.0, 1.0, -12.1821],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "gap 3.0 m - walk or run",
+          "color": [0.3, 1.0, 0.4, 1.0],
+          "offset": [0.0, 1.4, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Gap Platform 3",
+      "uuid": "d3c31708-e492-4210-be61-b4ed467c0edc",
+      "parent": -1,
+      "order": 84,
+      "components": {
+        "nox.Transform": {
+          "position": [18.0, 0.5, -15.1821],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.0, 1.0, 3.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [1.5, 0.5, 1.5],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Sign Gap 4",
+      "uuid": "c46b3840-5df1-4932-8734-25c1c020117b",
+      "parent": -1,
+      "order": 85,
+      "components": {
+        "nox.Transform": {
+          "position": [18.0, 1.0, -18.6821],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "gap 4.0 m - walk or run",
+          "color": [0.3, 1.0, 0.4, 1.0],
+          "offset": [0.0, 1.4, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Gap Platform 4",
+      "uuid": "114e55d7-bc38-43aa-9199-5acca89e6424",
+      "parent": -1,
+      "order": 86,
+      "components": {
+        "nox.Transform": {
+          "position": [18.0, 0.5, -22.1821],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.0, 1.0, 3.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [1.5, 0.5, 1.5],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Sign Gap 5",
+      "uuid": "a386be64-1b3c-4e77-a223-b5bb495f4fd5",
+      "parent": -1,
+      "order": 87,
+      "components": {
+        "nox.Transform": {
+          "position": [18.0, 1.0, -26.1821],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "gap 5.0 m - run",
+          "color": [1.0, 0.9, 0.3, 1.0],
+          "offset": [0.0, 1.4, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Gap Platform 5",
+      "uuid": "56bb0644-b536-40e5-9731-10e4cfa58d19",
+      "parent": -1,
+      "order": 88,
+      "components": {
+        "nox.Transform": {
+          "position": [18.0, 0.5, -30.1821],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.0, 1.0, 3.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [1.5, 0.5, 1.5],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Sign Gap 6",
+      "uuid": "6bf79fd0-be24-4c85-bc1f-657acea3117a",
+      "parent": -1,
+      "order": 89,
+      "components": {
+        "nox.Transform": {
+          "position": [18.0, 1.0, -34.6821],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "gap 6.0 m - run",
+          "color": [1.0, 0.9, 0.3, 1.0],
+          "offset": [0.0, 1.4, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Gap Platform 6",
+      "uuid": "af43e932-a788-4106-9f94-63c05d8d2130",
+      "parent": -1,
+      "order": 90,
+      "components": {
+        "nox.Transform": {
+          "position": [18.0, 0.5, -39.1821],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.0, 1.0, 3.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [1.5, 0.5, 1.5],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Sign Gap 7",
+      "uuid": "d8eb0af2-e74e-4258-89d8-d7b25de7c46b",
+      "parent": -1,
+      "order": 91,
+      "components": {
+        "nox.Transform": {
+          "position": [18.0, 1.0, -44.1821],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "gap 7.0 m - run",
+          "color": [1.0, 0.9, 0.3, 1.0],
+          "offset": [0.0, 1.4, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Gap Platform 7",
+      "uuid": "89985152-b253-491a-9e67-83f61fb76422",
+      "parent": -1,
+      "order": 92,
+      "components": {
+        "nox.Transform": {
+          "position": [18.0, 0.5, -49.1821],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.0, 1.0, 3.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [1.5, 0.5, 1.5],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Sign Gap Info",
+      "uuid": "870c41f1-e8dd-429b-a1c1-623558aed4a0",
+      "parent": -1,
+      "order": 93,
+      "components": {
+        "nox.Transform": {
+          "position": [21.0, 0.0, 2.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "jump air time 1.22 s: walk 4.9 m, run 8.6 m",
+          "color": [1.0, 1.0, 1.0, 1.0],
+          "offset": [0.0, 1.2, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Sign Tunnels",
+      "uuid": "8277b8f6-2cc9-4db6-b3ee-7281cdc8fa81",
+      "parent": -1,
+      "order": 94,
+      "components": {
+        "nox.Transform": {
+          "position": [-6.0, 0.0, -23.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "CEILINGS (capsule 1.80 m tall)",
+          "color": [0.4, 0.85, 1.0, 1.0],
+          "offset": [0.0, 3.0, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Tunnel 2.20 Roof",
+      "uuid": "510c069b-3bd7-4ebd-b107-15900400758f",
+      "parent": -1,
+      "order": 95,
+      "components": {
+        "nox.Transform": {
+          "position": [-14.0, 2.3, -28.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [2.4, 0.2, 4.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [1.2, 0.1, 2.0],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Tunnel 2.20 Wall L",
+      "uuid": "6fa69bee-c4b3-422d-b64f-f06bf61664fa",
+      "parent": -1,
+      "order": 96,
+      "components": {
+        "nox.Transform": {
+          "position": [-15.05, 1.1, -28.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.3, 2.2, 4.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [0.15, 1.1, 2.0],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Tunnel 2.20 Wall R",
+      "uuid": "e88877b1-3599-4ee4-84c1-1bf4b4bf7436",
+      "parent": -1,
+      "order": 97,
+      "components": {
+        "nox.Transform": {
+          "position": [-12.95, 1.1, -28.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.3, 2.2, 4.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [0.15, 1.1, 2.0],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Sign Tunnel 2.20",
+      "uuid": "60931321-71f6-41f5-a688-44153656835c",
+      "parent": -1,
+      "order": 98,
+      "components": {
+        "nox.Transform": {
+          "position": [-14.0, 0.0, -25.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "ceiling 2.20 m - fits",
+          "color": [0.3, 1.0, 0.4, 1.0],
+          "offset": [0.0, 2.7, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Tunnel 2.00 Roof",
+      "uuid": "d43696a0-9dc6-4f5f-837e-a910885f8367",
+      "parent": -1,
+      "order": 99,
+      "components": {
+        "nox.Transform": {
+          "position": [-10.0, 2.1, -28.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [2.4, 0.2, 4.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [1.2, 0.1, 2.0],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Tunnel 2.00 Wall L",
+      "uuid": "f0c1f8b1-d7e0-4a04-b392-af6d0f559d72",
+      "parent": -1,
+      "order": 100,
+      "components": {
+        "nox.Transform": {
+          "position": [-11.05, 1.0, -28.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.3, 2.0, 4.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [0.15, 1.0, 2.0],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Tunnel 2.00 Wall R",
+      "uuid": "5b4edd9e-b6d4-4b48-b438-306c3ea11cd5",
+      "parent": -1,
+      "order": 101,
+      "components": {
+        "nox.Transform": {
+          "position": [-8.95, 1.0, -28.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.3, 2.0, 4.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [0.15, 1.0, 2.0],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Sign Tunnel 2.00",
+      "uuid": "87f76c16-4be4-45a5-81e1-eb09513b57c5",
+      "parent": -1,
+      "order": 102,
+      "components": {
+        "nox.Transform": {
+          "position": [-10.0, 0.0, -25.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "ceiling 2.00 m - fits",
+          "color": [0.3, 1.0, 0.4, 1.0],
+          "offset": [0.0, 2.5, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Tunnel 1.85 Roof",
+      "uuid": "41143b31-3787-4841-8e7f-353edee94353",
+      "parent": -1,
+      "order": 103,
+      "components": {
+        "nox.Transform": {
+          "position": [-6.0, 1.95, -28.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [2.4, 0.2, 4.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [1.2, 0.1, 2.0],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Tunnel 1.85 Wall L",
+      "uuid": "3b65c9b1-e00e-40b4-bd6e-728680fd5917",
+      "parent": -1,
+      "order": 104,
+      "components": {
+        "nox.Transform": {
+          "position": [-7.05, 0.925, -28.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.3, 1.85, 4.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [0.15, 0.925, 2.0],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Tunnel 1.85 Wall R",
+      "uuid": "35b2ae46-b7ec-4428-bab4-94e4d3faa871",
+      "parent": -1,
+      "order": 105,
+      "components": {
+        "nox.Transform": {
+          "position": [-4.95, 0.925, -28.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.3, 1.85, 4.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [0.15, 0.925, 2.0],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Sign Tunnel 1.85",
+      "uuid": "349adc17-a099-4f0b-bf4a-79713e326d11",
+      "parent": -1,
+      "order": 106,
+      "components": {
+        "nox.Transform": {
+          "position": [-6.0, 0.0, -25.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "ceiling 1.85 m - fits",
+          "color": [0.3, 1.0, 0.4, 1.0],
+          "offset": [0.0, 2.35, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Tunnel 1.75 Roof",
+      "uuid": "ff0f7d0b-4dfc-42c8-a4e4-668d7932f3f7",
+      "parent": -1,
+      "order": 107,
+      "components": {
+        "nox.Transform": {
+          "position": [-2.0, 1.85, -28.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [2.4, 0.2, 4.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [1.2, 0.1, 2.0],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Tunnel 1.75 Wall L",
+      "uuid": "1b447dfe-acc3-4e3a-8ad2-f0e1c5a4dc3d",
+      "parent": -1,
+      "order": 108,
+      "components": {
+        "nox.Transform": {
+          "position": [-3.05, 0.875, -28.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.3, 1.75, 4.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [0.15, 0.875, 2.0],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Tunnel 1.75 Wall R",
+      "uuid": "c458a3fa-6cbd-45d4-908d-fdfde4cc25e2",
+      "parent": -1,
+      "order": 109,
+      "components": {
+        "nox.Transform": {
+          "position": [-0.95, 0.875, -28.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.3, 1.75, 4.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [0.15, 0.875, 2.0],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Sign Tunnel 1.75",
+      "uuid": "ec9f31a5-4561-4ac6-82b2-9eff24d3ff4d",
+      "parent": -1,
+      "order": 110,
+      "components": {
+        "nox.Transform": {
+          "position": [-2.0, 0.0, -25.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "ceiling 1.75 m - blocked",
+          "color": [1.0, 0.35, 0.35, 1.0],
+          "offset": [0.0, 2.25, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Tunnel 1.60 Roof",
+      "uuid": "9aee1fdf-b3df-4206-942b-f817bd6de0b3",
+      "parent": -1,
+      "order": 111,
+      "components": {
+        "nox.Transform": {
+          "position": [2.0, 1.7, -28.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [2.4, 0.2, 4.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [1.2, 0.1, 2.0],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Tunnel 1.60 Wall L",
+      "uuid": "9a892254-659f-4500-96cc-8e01a493d0f2",
+      "parent": -1,
+      "order": 112,
+      "components": {
+        "nox.Transform": {
+          "position": [0.95, 0.8, -28.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.3, 1.6, 4.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [0.15, 0.8, 2.0],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Tunnel 1.60 Wall R",
+      "uuid": "3fa9d2f9-1195-487c-8ef6-b87e941abb8d",
+      "parent": -1,
+      "order": 113,
+      "components": {
+        "nox.Transform": {
+          "position": [3.05, 0.8, -28.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.3, 1.6, 4.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [0.15, 0.8, 2.0],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Sign Tunnel 1.60",
+      "uuid": "0a30b5b0-ce3c-4d83-ad4c-866a1734d86d",
+      "parent": -1,
+      "order": 114,
+      "components": {
+        "nox.Transform": {
+          "position": [2.0, 0.0, -25.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "ceiling 1.60 m - blocked",
+          "color": [1.0, 0.35, 0.35, 1.0],
+          "offset": [0.0, 2.1, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Sign Corridors",
+      "uuid": "fb229872-9f78-4394-b40b-11411c7a6475",
+      "parent": -1,
+      "order": 115,
+      "components": {
+        "nox.Transform": {
+          "position": [9.5, 0.0, -23.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "CORRIDORS (capsule 0.70 m wide)",
+          "color": [0.4, 0.85, 1.0, 1.0],
+          "offset": [0.0, 3.0, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Corridor 1.00 Wall L",
+      "uuid": "6184e6a6-2bf0-4b7b-ad83-828d4c9584bc",
+      "parent": -1,
+      "order": 116,
+      "components": {
+        "nox.Transform": {
+          "position": [4.25, 1.0, -28.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 2.0, 4.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [0.25, 1.0, 2.0],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Corridor 1.00 Wall R",
+      "uuid": "c69ba20d-e235-457a-ad26-0847c8da2035",
+      "parent": -1,
+      "order": 117,
+      "components": {
+        "nox.Transform": {
+          "position": [5.75, 1.0, -28.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 2.0, 4.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [0.25, 1.0, 2.0],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Sign Corridor 1.00",
+      "uuid": "8ad55863-26cc-4737-a370-83fd511645fe",
+      "parent": -1,
+      "order": 118,
+      "components": {
+        "nox.Transform": {
+          "position": [5.0, 0.0, -25.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "1.00 m wide - fits",
+          "color": [0.3, 1.0, 0.4, 1.0],
+          "offset": [0.0, 2.5, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Corridor 0.80 Wall L",
+      "uuid": "5df6e44f-1cd8-4732-a958-1739760226c2",
+      "parent": -1,
+      "order": 119,
+      "components": {
+        "nox.Transform": {
+          "position": [7.35, 1.0, -28.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 2.0, 4.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [0.25, 1.0, 2.0],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Corridor 0.80 Wall R",
+      "uuid": "0addb20d-0612-409f-a785-7df5f5d417ed",
+      "parent": -1,
+      "order": 120,
+      "components": {
+        "nox.Transform": {
+          "position": [8.65, 1.0, -28.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 2.0, 4.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [0.25, 1.0, 2.0],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Sign Corridor 0.80",
+      "uuid": "697c7f2a-29be-42f7-a748-449c825adb59",
+      "parent": -1,
+      "order": 121,
+      "components": {
+        "nox.Transform": {
+          "position": [8.0, 0.0, -25.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "0.80 m wide - fits",
+          "color": [0.3, 1.0, 0.4, 1.0],
+          "offset": [0.0, 2.5, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Corridor 0.72 Wall L",
+      "uuid": "82adf858-ff31-4518-96c9-4f1a009a3ac6",
+      "parent": -1,
+      "order": 122,
+      "components": {
+        "nox.Transform": {
+          "position": [10.39, 1.0, -28.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 2.0, 4.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [0.25, 1.0, 2.0],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Corridor 0.72 Wall R",
+      "uuid": "6d2323d2-b4bb-46e0-a5be-04d3ae1db486",
+      "parent": -1,
+      "order": 123,
+      "components": {
+        "nox.Transform": {
+          "position": [11.61, 1.0, -28.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 2.0, 4.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [0.25, 1.0, 2.0],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Sign Corridor 0.72",
+      "uuid": "a21f8a5e-c96c-4470-b01a-e98dc50d1207",
+      "parent": -1,
+      "order": 124,
+      "components": {
+        "nox.Transform": {
+          "position": [11.0, 0.0, -25.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "0.72 m wide - tight",
+          "color": [1.0, 0.9, 0.3, 1.0],
+          "offset": [0.0, 2.5, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Corridor 0.65 Wall L",
+      "uuid": "b60fd86c-a9f6-491c-99cf-59409be3af5c",
+      "parent": -1,
+      "order": 125,
+      "components": {
+        "nox.Transform": {
+          "position": [13.425, 1.0, -28.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 2.0, 4.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [0.25, 1.0, 2.0],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Corridor 0.65 Wall R",
+      "uuid": "f80f30bf-1a63-42cc-b27a-4f6350d16a57",
+      "parent": -1,
+      "order": 126,
+      "components": {
+        "nox.Transform": {
+          "position": [14.575, 1.0, -28.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 2.0, 4.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [0.25, 1.0, 2.0],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Sign Corridor 0.65",
+      "uuid": "462900d7-bc2d-42ec-8010-0f8eb9eb512e",
+      "parent": -1,
+      "order": 127,
+      "components": {
+        "nox.Transform": {
+          "position": [14.0, 0.0, -25.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "0.65 m wide - blocked",
+          "color": [1.0, 0.35, 0.35, 1.0],
+          "offset": [0.0, 2.5, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Sign Boxes",
+      "uuid": "9056b870-a597-4a37-8437-0c58bcf1bcd1",
+      "parent": -1,
+      "order": 128,
+      "components": {
+        "nox.Transform": {
+          "position": [-8.0, 0.0, 12.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "DYNAMIC BOXES (push them, jump on them)",
+          "color": [0.4, 0.85, 1.0, 1.0],
+          "offset": [0.0, 3.2, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Crate 1",
+      "uuid": "47a42b3f-a59b-43b2-967e-5ac8159e188f",
+      "parent": -1,
+      "order": 129,
+      "components": {
+        "nox.Transform": {
+          "position": [-9.0, 0.4, 14.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.8, 0.8, 0.8]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Dynamic",
+          "halfExtents": [0.4, 0.4, 0.4],
+          "offset": [0.0, 0.0, 0.0],
+          "mass": 1.0,
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Crate 2",
+      "uuid": "b05cdb49-dedf-4d6e-8011-78e515fd3bf8",
+      "parent": -1,
+      "order": 130,
+      "components": {
+        "nox.Transform": {
+          "position": [-8.15, 0.4, 14.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.8, 0.8, 0.8]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Dynamic",
+          "halfExtents": [0.4, 0.4, 0.4],
+          "offset": [0.0, 0.0, 0.0],
+          "mass": 1.0,
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Crate 3",
+      "uuid": "8fb0e704-43ad-4088-918f-9b61024a01dd",
+      "parent": -1,
+      "order": 131,
+      "components": {
+        "nox.Transform": {
+          "position": [-7.3, 0.4, 14.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.8, 0.8, 0.8]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Dynamic",
+          "halfExtents": [0.4, 0.4, 0.4],
+          "offset": [0.0, 0.0, 0.0],
+          "mass": 1.0,
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Crate 4",
+      "uuid": "c791ba23-de82-4d0c-8b14-c37a889cc0b0",
+      "parent": -1,
+      "order": 132,
+      "components": {
+        "nox.Transform": {
+          "position": [-8.575, 1.2, 14.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.8, 0.8, 0.8]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Dynamic",
+          "halfExtents": [0.4, 0.4, 0.4],
+          "offset": [0.0, 0.0, 0.0],
+          "mass": 1.0,
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Crate 5",
+      "uuid": "738e9cd2-217a-4867-8a84-a9aea84d178a",
+      "parent": -1,
+      "order": 133,
+      "components": {
+        "nox.Transform": {
+          "position": [-7.725, 1.2, 14.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.8, 0.8, 0.8]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Dynamic",
+          "halfExtents": [0.4, 0.4, 0.4],
+          "offset": [0.0, 0.0, 0.0],
+          "mass": 1.0,
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Crate 6",
+      "uuid": "f34c8739-3531-4b56-ab03-447db998176f",
+      "parent": -1,
+      "order": 134,
+      "components": {
+        "nox.Transform": {
+          "position": [-8.15, 2.0, 14.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.8, 0.8, 0.8]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Dynamic",
+          "halfExtents": [0.4, 0.4, 0.4],
+          "offset": [0.0, 0.0, 0.0],
+          "mass": 1.0,
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Heavy Crate",
+      "uuid": "af1aceb3-5c2e-428f-b827-c1b655dcc9af",
+      "parent": -1,
+      "order": 135,
+      "components": {
+        "nox.Transform": {
+          "position": [-5.0, 1.0, 14.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [2.0, 2.0, 2.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Dynamic",
+          "halfExtents": [1.0, 1.0, 1.0],
+          "offset": [0.0, 0.0, 0.0],
+          "mass": 50.0,
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Sign Heavy Crate",
+      "uuid": "c4e335a6-357e-44eb-bc9d-afc6cc61aab3",
+      "parent": -1,
+      "order": 136,
+      "components": {
+        "nox.Transform": {
+          "position": [-5.0, 0.0, 14.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "50 kg",
+          "color": [1.0, 1.0, 1.0, 1.0],
+          "offset": [0.0, 2.5, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Loose Box 1",
+      "uuid": "9c3a990a-47e0-4523-b4e6-f763529ee3ee",
+      "parent": -1,
+      "order": 137,
+      "components": {
+        "nox.Transform": {
+          "position": [-12.0, 0.25, 10.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 0.5, 0.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Dynamic",
+          "halfExtents": [0.25, 0.25, 0.25],
+          "offset": [0.0, 0.0, 0.0],
+          "mass": 1.0,
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Loose Box 2",
+      "uuid": "00ca29e9-372b-4acd-8f7c-76193de046a0",
+      "parent": -1,
+      "order": 138,
+      "components": {
+        "nox.Transform": {
+          "position": [-10.8, 0.25, 10.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 0.5, 0.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Dynamic",
+          "halfExtents": [0.25, 0.25, 0.25],
+          "offset": [0.0, 0.0, 0.0],
+          "mass": 1.0,
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Loose Box 3",
+      "uuid": "5cb137b3-2ddb-4a33-b320-dc71625127fe",
+      "parent": -1,
+      "order": 139,
+      "components": {
+        "nox.Transform": {
+          "position": [-9.6, 0.25, 10.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 0.5, 0.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Dynamic",
+          "halfExtents": [0.25, 0.25, 0.25],
+          "offset": [0.0, 0.0, 0.0],
+          "mass": 1.0,
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Loose Box 4",
+      "uuid": "4195a488-1e9a-4d2b-810e-78e1422a2cc4",
+      "parent": -1,
+      "order": 140,
+      "components": {
+        "nox.Transform": {
+          "position": [-8.4, 0.25, 10.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 0.5, 0.5]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Dynamic",
+          "halfExtents": [0.25, 0.25, 0.25],
+          "offset": [0.0, 0.0, 0.0],
+          "mass": 1.0,
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Sign Camera",
+      "uuid": "05e3d7a6-b271-41e5-bdd4-cbf694c2be62",
+      "parent": -1,
+      "order": 141,
+      "components": {
+        "nox.Transform": {
+          "position": [10.0, 0.0, 12.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "CAMERA: walk between the pillars",
+          "color": [0.4, 0.85, 1.0, 1.0],
+          "offset": [0.0, 4.6, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Pillar 1",
+      "uuid": "7c0b56e8-7262-4073-87c6-39d53c9ead69",
+      "parent": -1,
+      "order": 142,
+      "components": {
+        "nox.Transform": {
+          "position": [8.0, 2.0, 9.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.6, 4.0, 0.6]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [0.3, 2.0, 0.3],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Pillar 2",
+      "uuid": "2e1608c4-fa44-484a-9b8c-e76999d2de49",
+      "parent": -1,
+      "order": 143,
+      "components": {
+        "nox.Transform": {
+          "position": [8.0, 2.0, 11.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.6, 4.0, 0.6]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [0.3, 2.0, 0.3],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Pillar 3",
+      "uuid": "abb4e598-1c9e-4c3f-a7f1-1db5f7571bff",
+      "parent": -1,
+      "order": 144,
+      "components": {
+        "nox.Transform": {
+          "position": [8.0, 2.0, 14.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.6, 4.0, 0.6]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [0.3, 2.0, 0.3],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Pillar 4",
+      "uuid": "f6ef57aa-ce6a-4d8f-9990-d27ff1e7b690",
+      "parent": -1,
+      "order": 145,
+      "components": {
+        "nox.Transform": {
+          "position": [10.5, 2.0, 9.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.6, 4.0, 0.6]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [0.3, 2.0, 0.3],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Pillar 5",
+      "uuid": "93578559-32d4-4b3e-9e58-b5ab39973b84",
+      "parent": -1,
+      "order": 146,
+      "components": {
+        "nox.Transform": {
+          "position": [10.5, 2.0, 11.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.6, 4.0, 0.6]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [0.3, 2.0, 0.3],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Pillar 6",
+      "uuid": "05aea701-48b6-4102-9867-f0a48066db78",
+      "parent": -1,
+      "order": 147,
+      "components": {
+        "nox.Transform": {
+          "position": [10.5, 2.0, 14.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.6, 4.0, 0.6]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [0.3, 2.0, 0.3],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Pillar 7",
+      "uuid": "841829b1-6856-4d56-b42f-28a34fde0ce9",
+      "parent": -1,
+      "order": 148,
+      "components": {
+        "nox.Transform": {
+          "position": [13.0, 2.0, 9.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.6, 4.0, 0.6]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [0.3, 2.0, 0.3],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Pillar 8",
+      "uuid": "802ecbf7-8a81-42d9-b99c-bbec8aa7cedf",
+      "parent": -1,
+      "order": 149,
+      "components": {
+        "nox.Transform": {
+          "position": [13.0, 2.0, 11.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.6, 4.0, 0.6]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [0.3, 2.0, 0.3],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Pillar 9",
+      "uuid": "17888811-6cb5-4070-b766-fe3c091c89d4",
+      "parent": -1,
+      "order": 150,
+      "components": {
+        "nox.Transform": {
+          "position": [13.0, 2.0, 14.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.6, 4.0, 0.6]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [0.3, 2.0, 0.3],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Low Roof",
+      "uuid": "51b8cd87-ea71-4107-ba3d-4c6f38ff9620",
+      "parent": -1,
+      "order": 151,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 2.6, 15.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.0, 0.2, 4.0]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [2.5, 0.1, 2.0],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Low Roof Post LB",
+      "uuid": "07934bbf-21a2-4a27-b915-6ea124ba4d5f",
+      "parent": -1,
+      "order": 152,
+      "components": {
+        "nox.Transform": {
+          "position": [-2.3, 1.25, 13.2],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.3, 2.5, 0.3]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [0.15, 1.25, 0.15],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Low Roof Post LF",
+      "uuid": "9eabbe91-3fef-4e2e-b02a-8c375aaa1128",
+      "parent": -1,
+      "order": 153,
+      "components": {
+        "nox.Transform": {
+          "position": [-2.3, 1.25, 16.8],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.3, 2.5, 0.3]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [0.15, 1.25, 0.15],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Low Roof Post RB",
+      "uuid": "d18c263c-0a12-48c8-8080-76a0d303cc23",
+      "parent": -1,
+      "order": 154,
+      "components": {
+        "nox.Transform": {
+          "position": [2.3, 1.25, 13.2],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.3, 2.5, 0.3]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [0.15, 1.25, 0.15],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Low Roof Post RF",
+      "uuid": "36e5beaa-9b4f-4410-be33-c6e7ee03c8a6",
+      "parent": -1,
+      "order": 155,
+      "components": {
+        "nox.Transform": {
+          "position": [2.3, 1.25, 16.8],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.3, 2.5, 0.3]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "15aebce1-e483-404c-a4b7-9ba74557f46e",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Static",
+          "halfExtents": [0.15, 1.25, 0.15],
+          "offset": [0.0, 0.0, 0.0],
+          "layer": "Auto"
+        }
+      }
+    },
+    {
+      "name": "Sign Low Roof",
+      "uuid": "edb912df-4211-4398-8bcc-9290bd4b46ec",
+      "parent": -1,
+      "order": 156,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.0, 15.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "game.LabLabel": {
+          "text": "CAMERA: under a 2.5 m roof",
+          "color": [0.4, 0.85, 1.0, 1.0],
+          "offset": [0.0, 3.1, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Player",
+      "uuid": "10122abd-383c-4db6-a5ce-c1f584083e6f",
+      "parent": -1,
+      "order": 157,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.0, 6.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.CharacterController": {
+          "radius": 0.35,
+          "height": 1.8,
+          "maxSlope": 50.0,
+          "stepHeight": 0.35,
+          "snapDistance": 0.3,
+          "gravityScale": 1.0
+        }
+      }
+    },
+    {
+      "name": "body",
+      "uuid": "e80cf408-3ef5-464b-b1a5-19b34262d265",
+      "parent": 157,
+      "order": 0,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.Mesh": {
+          "mesh": "28acc86b-7c3c-4b81-b98b-eb465793b82b",
+          "castShadows": true
+        },
+        "nox.Animator": {
+          "clip": "2225d011-98c6-4971-bbff-d0dc2c8f0e9b",
+          "speed": 1.0,
+          "loop": true,
+          "crossfade": 0.2
+        },
+        "game.PlayerAnimation": {
+          "idle": "2225d011-98c6-4971-bbff-d0dc2c8f0e9b",
+          "run": "e2657f12-64ff-4063-98a0-786ff284d746",
+          "attack": "d16c4952-b366-4c74-bb8d-50cf95fc67c6",
+          "runThreshold": 0.5,
+          "attackMoveScale": 0.3
+        },
+        "game.Attack": {
+          "hitbox": "e6b30330-b925-41b0-91d7-fe886893f917",
+          "hitboxHalfExtents": [0.06, 0.06, 0.45],
+          "damage": 25.0,
+          "knockback": 4.0,
+          "knockbackUp": 1.5,
+          "hitDynamic": true,
+          "hitEnemies": true,
+          "hitCharacters": false
+        }
+      }
+    },
+    {
+      "name": "sword",
+      "uuid": "87a675bc-0706-40dc-922f-33502ed82ae9",
+      "parent": 158,
+      "order": 0,
+      "components": {
+        "nox.Transform": {
+          "position": [-0.256774, 0.9944153, 0.11211404],
+          "rotation": [29.29204, 0.39672887, 170.04858],
+          "scale": [0.99999976, 0.99999976, 0.9999997]
+        },
+        "nox.JointAttachment": {
+          "joint": "hand_r",
+          "position": [-0.025, 0.08, 0.3],
+          "rotation": [0.0, 0.0, 0.0]
+        }
+      }
+    },
+    {
+      "name": "blade",
+      "uuid": "e6b30330-b925-41b0-91d7-fe886893f917",
+      "parent": 159,
+      "order": 0,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.04, 0.04, 0.8]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "1571ea12-44c6-51cf-9474-c86df5db3b3c",
+          "tintOverride": "FFFFFFFF"
+        }
+      }
+    },
+    {
+      "name": "Camera",
+      "uuid": "3f7c0477-4faa-426f-9fa7-84e84246d619",
+      "parent": -1,
+      "order": 158,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 3.0, 11.0],
+          "rotation": [-15.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.Camera": {
+          "fovYDegrees": 60.0,
+          "nearPlane": 0.1,
+          "farPlane": 1000.0,
+          "primary": true
+        },
+        "nox.ThirdPersonCamera": {
+          "target": "10122abd-383c-4db6-a5ce-c1f584083e6f",
+          "pivotOffset": [0.0, 1.5, 0.0],
+          "distance": 4.0,
+          "minPitch": -60.0,
+          "maxPitch": 70.0,
+          "mouseSensitivity": 0.15,
+          "stickSpeed": 360.0,
+          "stickPitchSpeed": 180.0,
+          "invertY": false,
+          "followLag": 0.08,
+          "returnSpeed": 4.0,
+          "collisionRadius": 0.25
+        }
+      }
+    },
+    {
+      "name": "Sun",
+      "uuid": "5ba1cb8c-0365-4d7b-9967-8e73c3c43511",
+      "parent": -1,
+      "order": 159,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 10.0, 0.0],
+          "rotation": [-50.0, 30.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.DirectionalLight": {
+          "color": "FFE6F4FF",
+          "intensity": 1.0,
+          "castShadows": true,
+          "depthBias": 1.0,
+          "normalBias": 1.0
+        }
+      }
+    },
+    {
+      "name": "Environment",
+      "uuid": "45d9d2cd-19c9-45b1-818c-b1be7f53cd58",
+      "parent": -1,
+      "order": 160,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.Environment": {
+          "skyColor": "FFCCA68C",
+          "groundColor": "FF333840",
+          "ambientIntensity": 0.3,
+          "exposure": -0.5,
+          "environmentMap": "9df5183e-81e8-424a-85f1-81d577fb5f5e",
+          "iblIntensity": 0.75,
+          "skyIntensity": 0.75,
+          "rotation": 0.0,
+          "showSky": true
+        }
+      }
+    },
+    {
+      "name": "Training Dummy",
+      "uuid": "5d0c6f3e-8b1a-4f27-9c4e-2a7d1e9b6c31",
+      "parent": -1,
+      "order": 161,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.9, 4.4],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.6, 1.8, 0.6]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Kinematic",
+          "halfExtents": [0.3, 0.9, 0.3],
+          "offset": [0.0, 0.0, 0.0],
+          "mass": 1.0,
+          "layer": "Enemy"
+        },
+        "game.Health": {
+          "current": 100.0,
+          "max": 100.0,
+          "invulnerable": false
+        },
+        "game.LabLabel": {
+          "text": "DUMMY: attack it (LMB / X)",
+          "color": [1.0, 0.5, 0.4, 1.0],
+          "offset": [0.0, 1.4, 0.0]
+        }
+      }
+    },
+    {
+      "name": "Attack Crate",
+      "uuid": "c3a9e2d4-6f18-4b5c-8e07-91d4b2f6a85e",
+      "parent": -1,
+      "order": 162,
+      "components": {
+        "nox.Transform": {
+          "position": [1.3, 0.4, 4.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.8, 0.8, 0.8]
+        },
+        "nox.Mesh": {
+          "mesh": "50f43bc6-afc3-45a2-b14d-19633300de37",
+          "castShadows": true
+        },
+        "nox.Material": {
+          "material": "b0cd7d86-4c84-4f12-9642-f37f61799f54",
+          "tintOverride": "FFFFFFFF"
+        },
+        "nox.RigidBody": {
+          "shape": "Box",
+          "motion": "Dynamic",
+          "halfExtents": [0.4, 0.4, 0.4],
+          "offset": [0.0, 0.0, 0.0],
+          "mass": 1.0,
+          "layer": "Auto"
+        }
+      }
+    }
+  ]
+}

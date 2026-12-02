@@ -67,6 +67,9 @@ struct InputDll {
 
 InputEvent Down(const KeyCode key) { return {InputEventType::KeyDown, Code(key)}; }
 
+// Move, Look, LookStick, Jump, Run (Phase 29), Attack
+constexpr size_t kDefaultActionCount = 6;
+
 } // namespace
 
 TEST_SUITE("InputBindings - parse") {
@@ -75,7 +78,7 @@ TEST_SUITE("InputBindings - parse") {
         std::vector<std::string> warnings;
         CHECK(InputBindings::Parse(NOX_DEFAULT_INPUT_BINDINGS, &set, &warnings));
         CHECK(warnings.empty());
-        REQUIRE(set.actions.size() == 4);
+        REQUIRE(set.actions.size() == kDefaultActionCount);
 
         const Action* move = FindAction(set, "Move");
         REQUIRE(move != nullptr);
@@ -94,7 +97,15 @@ TEST_SUITE("InputBindings - parse") {
         CHECK(jump->bindings[0].keys[0] == Code(KeyCode::Space));
         CHECK(jump->bindings[1].keys[0] == static_cast<uint32_t>(GamepadButton::A));
 
+        const Action* run = FindAction(set, "Run");
+        REQUIRE(run != nullptr);
+        CHECK(run->type == ActionType::Button);
+        REQUIRE(run->bindings.size() == 2);
+        CHECK(run->bindings[0].keys[0] == Code(KeyCode::Shift));
+        CHECK(run->bindings[1].keys[0] == static_cast<uint32_t>(GamepadButton::LeftStickPress));
+
         CHECK(FindAction(set, "Look") != nullptr);
+        CHECK(FindAction(set, "LookStick") != nullptr); // Phase 29: stick look is per second, mouse per frame
         CHECK(FindAction(set, "Attack") != nullptr);
     }
 
@@ -245,12 +256,13 @@ TEST_SUITE("InputBindings - apply") {
         InputDll dll;
         Set      set;
         REQUIRE(InputBindings::Parse(NOX_DEFAULT_INPUT_BINDINGS, &set));
-        CHECK(InputBindings::Apply(set, dll.input) == 4);
+        CHECK(InputBindings::Apply(set, dll.input) == kDefaultActionCount);
         CHECK(dll.input->IsContextActive(InputContext(InputBindings::kGameplayContext)));
 
-        dll.Frame({Down(KeyCode::Space), Down(KeyCode::W)});
+        dll.Frame({Down(KeyCode::Space), Down(KeyCode::W), Down(KeyCode::Shift)});
         CHECK(dll.input->Pressed(InputAction("Jump")));
         CHECK(dll.input->Axis2D(InputAction("Move")).y == 1.f);
+        CHECK(dll.input->Held(InputAction("Run")));
     }
 
     TEST_CASE("Applying again replaces the old bindings") {
@@ -276,7 +288,7 @@ TEST_SUITE("InputBindings - apply") {
 
         InputDll                 dll;
         std::vector<std::string> warnings;
-        CHECK(ProjectSettings::ApplyInputBindings(settings, dll.input, &warnings) == 4);
+        CHECK(ProjectSettings::ApplyInputBindings(settings, dll.input, &warnings) == kDefaultActionCount);
         CHECK(warnings.empty());
     }
 

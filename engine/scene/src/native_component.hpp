@@ -28,6 +28,11 @@
 //
 //   NOX_REQUIRED_ENGINE_COMPONENT  — every entity has it; can't be removed
 //   NOX_ENGINE_TAG_COMPONENT       — no reflected fields
+//   NOX_ENGINE_COMPONENT_FIELDS    — the struct and its NoxComponentName live
+//                                    in a shared header (types.hpp), so game
+//                                    code and engine.systems can Get<T> it
+//                                    without seeing this folder (Phase 29,
+//                                    nox.CharacterController)
 //
 // Like NOX_COMPONENT, the macros live in headers (everything they define is
 // inline) and must be used at global scope with the type's unqualified name.
@@ -142,4 +147,8 @@ inline std::span<const NativeComponent> NativeComponents() {
 
 #define NOX_ENGINE_TAG_COMPONENT(Type, Name, Order)                                          \
     NOX_TAG_COMPONENT(Type, Name)                                                            \
+    inline const ::native_detail::AutoRegister<Type> NOX_PP_CAT(noxNativeAutoRegister_, Type){Order, false};
+
+#define NOX_ENGINE_COMPONENT_FIELDS(Type, Order, ...)                                        \
+    NOX_COMPONENT_FIELDS(Type, __VA_ARGS__)                                                  \
     inline const ::native_detail::AutoRegister<Type> NOX_PP_CAT(noxNativeAutoRegister_, Type){Order, false};

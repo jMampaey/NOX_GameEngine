@@ -1,0 +1,67 @@
+{
+  "uuid": "c611c756-ed89-4232-ab07-85fd2ba6edc2",
+  "type": "model",
+  "scale": 1.0,
+  "tangents": "auto",
+  "importMaterials": true,
+  "subAssets": [
+    {
+      "key": "mesh:BlockyKnight",
+      "uuid": "0afad368-9210-43d7-8dd2-431c0c2c2e69",
+      "type": "mesh"
+    },
+    {
+      "key": "skeleton:Rig",
+      "uuid": "44fb1aef-1a9a-4e06-ba4c-c9bba5f69766",
+      "type": "skeleton"
+    },
+    {
+      "key": "anim:Idle",
+      "uuid": "e12082ca-392b-472a-82e7-b2846454ceb0",
+      "type": "animation"
+    },
+    {
+      "key": "anim:Run",
+      "uuid": "a5ee205b-91b3-4ddd-b407-0611c22cf388",
+      "type": "animation"
+    },
+    {
+      "key": "anim:Attack",
+      "uuid": "2c7b991e-01d8-47bb-b8bf-a8df06ee0d3f",
+      "type": "animation"
+    },
+    {
+      "key": "material:Knight",
+      "uuid": "8b08efc1-5cd4-4a2e-8b13-45346bc23e3f",
+      "type": "material"
+    }
+  ],
+  "importVersion": 2,
+  "clips": {
+    "anim:Attack": {
+      "notifies": [
+        {
+          "time": 0.30000001192092896,
+          "name": "HitStart"
+        },
+        {
+          "time": 0.44999998807907104,
+          "name": "Hit"
+        },
+        {
+          "time": 0.6000000238418579,
+          "name": "HitEnd"
+        }
+      ]
+    },
+    "anim:Run": {
+      "notifies": [
+        {
+          "time": 0.800000011920929,
+          "name": "Footstep"
+        }
+      ]
+    }
+  },
+  "metaVersion": 1
+}
