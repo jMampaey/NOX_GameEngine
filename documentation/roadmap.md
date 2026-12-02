@@ -38,16 +38,13 @@ the HDR sky, and physics triggers with a first attack are done ([Models (glTF)](
 
 | | What | Needs first |
 |---|---|---|
-| 1 | [Demo scene](#demo-scene) | — |
-| 2 | [Release v0.1.0](#release-v010) | 1 |
+| 1 | [Release v0.1.0](#release-v010) | — |
 
 **Why this order:**
 - The attack and the stats overlay (both done) prove "built for hack & slash" and give the article real numbers.
 - The seven correctness fixes from the 2026-11-25 review are done (merged into `engine_design.md`), so the demo is built on them.
-- **Demo scene** last among features: building it surfaces the bugs that actually matter, and those are fixed before the release.
+- **Demo scene** is done: `demo_arena.noxscene` with the Quaternius character, packaged and playtested as a release build with no findings ([Demo](engine_design.md#demo-demo_arenanoxscene)).
 - **Packaging and licensing** are done: packages hold only the assets the scenes reference, a missing reference fails the package, and every shipped file needs a row in `game/assets/ASSETS.md` ([Packaging](engine_design.md#packaging), [Asset provenance](engine_design.md#asset-provenance)).
-
-**Cut line:** the demo is never cut.
 
 ---
 
@@ -74,42 +71,17 @@ Pick these up between larger items, or fold them into the item noted.
 
 ---
 
-## Demo scene
-
-**Goal:** a small playable arena that shows everything in v0.1.0, packaged as `nox_game.exe`. It is the subject of the article and the first test of the engine as a whole.
-
-**Contents:** the skinned, animated character with the third-person camera; an arena with PBR materials, the HDR sky and shadows; a few physics props and a training dummy; the attack ([Melee attacks](engine_design.md#melee-attacks-gameattack); `character_test.noxscene` has a working dummy and crate to copy). Only assets whose licence allows redistribution (listed in the third-party notices); the Khronos samples Lantern (already in `demo_arena.noxscene`) and AntiqueCamera are CC0 and fit as set dressing, and the project's own sci-fi panel material can be used freely. **No CC BY or unverified assets in the demo** — packaging enforces it: every shipped file needs a row in `game/assets/ASSETS.md` ([Asset provenance](engine_design.md#asset-provenance)).
-
-**Content to add (makes the demo look like a release, not a test scene):**
-- [x] **A CC0 Poly Haven HDRI** in `game/assets/environments/` for the demo and the validation scene, in place of the generated test maps; also put an environment in the CI smoke-test scene, so `nox_game.exe --frames 120` covers IBL and the sky.
-- [x] **A notify on the last frame of a looping clip:** `Footstep` on the run loop's last frame, logged with a short debug marker at the feet (`GameModule::OnNotify`) until audio components exist.
-- [ ] *Optional:* a Quaternius (CC0) character in place of the generated blocky knight, if time allows; otherwise the knight ships and the swap stays in *After v0.1.0*.
-
-**Playtest (next):** run the *packaged release build* as a player would and note everything: boot (warnings at startup), movement (camera clipping, falling out, getting stuck), combat (each swing hits once, knockback, health), visuals (shadow seams, sky and lighting, wrong colours), performance (F3, worst frame near many props), ten minutes of play (no crash, no memory growth, no stutter building up), and a clean exit. Each finding is either fixed in the engine before release or listed under *Known limitations*.
-
-**Rules:** bugs found while building the demo are fixed in the engine before release, not worked around in the scene. Anything that would need a backlog feature is noted, not built.
-
-Colliders visible in Edit mode and the collider offset (found while building the arena) are done: [Colliders in the Scene view](engine_design.md#colliders-in-the-scene-view), [Physics](engine_design.md#physics).
-
-**Done when:** someone else can download the package, run it, walk around and hit things at a stable frame rate without a crash.
-
----
-
 ## Release v0.1.0
 
 **Goal:** a public, tagged release people can build, run and read about.
 
 **Steps:**
 - **README:** what Nox is, screenshots / a GIF of the demo, build steps (vcpkg + `CMakePresets.json`), a short architecture overview (from `engine_design.md`), a link to the Doxygen site.
-- **Licence for Nox** (a `LICENSE` file at the repo root — none exists yet). Project-original assets (generated models, textures, HDRIs, the `scifi_panel_*` set) fall under it.
-- **`THIRD_PARTY_NOTICES`** at the repo root, also copied into the release package next to `nox_game.exe`:
-  - *Code, notice required (MIT):* Jolt Physics, EnTT, Dear ImGui, ImGuizmo, nlohmann-json, cgltf.
-  - *Code, no notice required but credited:* miniaudio (public domain / MIT-0), stb (public domain / MIT), MikkTSpace (zlib-style; its header's licence notice must stay intact if the source is redistributed).
-  - *Test-only, not shipped:* doctest (MIT).
-  - *Fonts:* JetBrains Mono (OFL 1.1) and Lucide (ISC, some glyphs MIT) — their licence files already sit next to the fonts; include them in the package too.
-  - *Assets:* only what the package actually contains (`manifest.txt` in the package, origins from `game/assets/ASSETS.md`) — today Lantern (CC0) and the Poly Haven HDRI (CC0). Any CC BY asset that ships gets its full attribution line here.
+- [x] **Licence for Nox:** MIT, `LICENSE` at the repo root. Project-original assets fall under it.
+- [x] **`THIRD_PARTY_NOTICES.md`** at the repo root: code (Jolt, EnTT, nlohmann-json, miniaudio, stb; editor / tools only: ImGui, ImGuizmo, cgltf, MikkTSpace, doctest), fonts, and the shipped third-party assets (Lantern, the Quaternius character, the Poly Haven sky). Both files ship next to `nox_game.exe` ([Packaging](engine_design.md#packaging)).
+  - [ ] Before tagging: check every copyright line against `vcpkg_installed/x64-windows/share/<port>/copyright` (the years were written from memory).
 - **Known limitations:** Windows / D3D12 only, OBJ + glTF only, no transparency, double-sided materials or particles yet, and so on.
-- **Version:** tag `v0.1.0` (matches `vcpkg.json`); a CI release job attaches the packaged demo (with `THIRD_PARTY_NOTICES` and licence files) to the GitHub Release.
+- **Version:** tag `v0.1.0` (matches `vcpkg.json`) and attach the packaged demo (release preset, licence files included) to the GitHub Release. The CI workflows aren't running at the moment, so the zip is built and uploaded by hand.
 - **CI step for `nox docs`** (moved from the backlog), so the published API docs stay at 0 warnings. Copy the `static-analysis` job's structure (zero-warning baseline, `exit 1` on new warnings).
 - **Clean-machine test:** download the release zip on a machine (or VM) without the dev setup, run it, play for 10 minutes. Then a clean clone builds from the README alone.
 - **Article** for the dev blog, built around two or three design decisions rather than a feature list — e.g. every subsystem a DLL behind a pure interface, with `game.dll` adding components without engine changes; UUIDs on disk vs. handles at runtime; all-or-nothing loading; editor and runtime as separate executables. The 1,817-test suite and the shadows-share-the-skinning-path design are good supporting material.
@@ -120,7 +92,7 @@ Colliders visible in Edit mode and the collider offset (found while building the
 
 ## After v0.1.0
 
-Scheduled once the release is out, alongside the remaining scope of Skeletal animation (a 1D blend space for idle / walk / run, root motion, clip scrubbing and a Content Browser preview in the editor, a Quaternius character in place of the generated one if it didn't make the demo; [Skeletal animation](engine_design.md#skeletal-animation)) and Shadows (point lights, PCSS).
+Scheduled once the release is out, alongside the remaining scope of Skeletal animation (a 1D blend space for idle / walk / run, root motion — `UAL1_Standard_RM.glb` has the root-motion versions of the player's clips — clip scrubbing and a Content Browser preview in the editor; a better melee weapon for the player (the sword is still a scaled cube; Quaternius's CC0 LowPoly Medieval Weapons fit the style); [Skeletal animation](engine_design.md#skeletal-animation)) and Shadows (point lights, PCSS).
 
 | | What |
 |---|---|

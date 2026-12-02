@@ -1256,12 +1256,17 @@ entity with the player's `nox.Animator`, three clips. Idle / run from the contro
 horizontal speed with a ±20 % dead zone around `runThreshold`; Attack plays once and
 scales movement by `attackMoveScale`; it is over when the Animator's time stops
 moving (game code doesn't know clip lengths). The `Hit` notify is logged until hit
-detection exists. The sword is a `nox.JointAttachment` on `Hand_R`.
+detection exists. The sword is a `nox.JointAttachment` on the character's right-hand bone.
 
-**Test assets:** `blocky_knight.gltf` is a generated 16-bone box character with Idle,
-Run and Attack, standing in for a Quaternius character (CC0) until one is downloaded.
-Mixamo was rejected (redistribution). Its generator was never committed
-([Asset provenance](#asset-provenance)).
+**Characters:** the demo's player is Quaternius's *Universal Animation Library*
+(Standard, CC0): `models/UAL1_Standard.glb`, one skinned humanoid with its clips in the
+same file (Nox has no retargeting, so clips must come with the skin). The in-place
+file, not `UAL1_Standard_RM.glb`: there is no root motion yet, and root-motion clips
+would pull the mesh away from the character's capsule. Its attack clip (1.53 s) carries
+`HitStart` / `HitEnd` around the cut, the run clip `Footstep`s. `blocky_knight.gltf`, a
+generated 16-bone box character, stays as the character of `character_test.noxscene`
+(its generator was never committed, [Asset provenance](#asset-provenance)). Mixamo was
+rejected (redistribution).
 
 **Validation:** checked with a generated validation scene (bind pose, Idle, Run, a
 looping Attack, quarter speed, a sword socket) in the editor and a packaged
@@ -1938,6 +1943,22 @@ counts from the newest frame. Physics time comes from `PlaySession::LastPhysicsM
 `LastPhysicsSteps()`, the fixed steps of the last frame. The editor keeps its
 Performance panel instead.
 
+### Demo (`demo_arena.noxscene`)
+
+The v0.1.0 demo and the project's startup scene: an arena with PBR materials (the
+`scifi_panel` set), the Poly Haven sky and a shadowed sun; the Quaternius player with
+the third-person camera and the attack ([Melee attacks](#melee-attacks-gameattack));
+Lantern set dressing, physics props and a training dummy. Every asset it uses is CC0
+or project-original ([Asset provenance](#asset-provenance)).
+
+It was accepted by a playtest of the **packaged release build**, run as a player would:
+boot warnings, movement and camera, combat (one hit per swing, knockback, health),
+visuals, performance (F3), ten minutes of play and a clean exit. Findings fixed on the
+way: the cursor stays hidden and clipped while the window has focus
+(`ProjectWindowSettings::lockCursor`), the package opens the project's startup scene,
+and a material pointing at deleted textures (which led to missing references failing
+the package). The sword is still a scaled cube.
+
 ### Packaging
 
 `engine.cooker --package <gameDir> <outDir> [--debug-draw] [--all-assets]` (target
@@ -1974,8 +1995,10 @@ UUIDs) and `CookSources` (cook a given list); `--all` and packaging share both h
   ([Asset provenance](#asset-provenance)).
 
 **Also in the package:** the project file, `nox_game.exe`, the engine DLLs and
-`game.dll`, the shaders, and the debug-text font with its licence (`.ttf` and
-`LICENSE-*.txt` at the bin root). **Never:** `engine.scripting.dll`, other executables,
+`game.dll`, the shaders, and every `LICENSE-*.txt` at the bin root: the debug-text font's
+licence, Nox's own `LICENSE` (copied as `LICENSE-Nox.txt`) and `THIRD_PARTY_NOTICES.md`
+(as `LICENSE-ThirdPartyNotices.txt`). The root `CMakeLists.txt` copies both at configure
+time, so configuring fails if either file is missing. **Never:** `engine.scripting.dll`, other executables,
 `.pdb` / `.lib` / `.ilk`, sources, `.meta` files, `ASSETS.md` or editor resources.
 `engine.debugdraw.dll` only with `--debug-draw`.
 
@@ -1996,8 +2019,8 @@ file. Scenes and `.meta` files aren't listed.
   Unused assets need no row to package, but the rule is still to add one with the asset.
 - This is done by the packager rather than a separate CI script, so it holds on every
   machine that packages, with or without CI.
-- **Third-party** assets in the demo: Lantern (Khronos glTF Sample Assets, CC0) and the
-  Poly Haven sky *Kloofendal 48d Partly Cloudy (Pure Sky)* (CC0). Everything else is
+- **Third-party** assets in the demo: Lantern (Khronos glTF Sample Assets, CC0), the
+  player from Quaternius's *Universal Animation Library* (CC0) and the Poly Haven sky *Kloofendal 48d Partly Cloudy (Pure Sky)* (CC0). Everything else is
   project-original and falls under Nox's own licence.
 - Several generated assets (the blocky knight, the props, the `scifi_panel_*` textures)
   have no committed generator; the list says so. A regenerated asset gets its script
