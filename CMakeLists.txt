@@ -11,6 +11,16 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 
+# ── Licences (v0.1.0) ──────────────────────────────────────────────────────
+# Nox's licence and the third-party notices go next to the executables, named
+# LICENSE-*.txt like the font's licence, so the packager ships them with
+# nox_game.exe (IsPackagedBinary takes every LICENSE-*.txt from the bin folder).
+# configure_file re-copies them whenever the source file changes.
+configure_file("${CMAKE_SOURCE_DIR}/LICENSE"
+        "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/LICENSE-Nox.txt" COPYONLY)
+configure_file("${CMAKE_SOURCE_DIR}/THIRD_PARTY_NOTICES.md"
+        "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/LICENSE-ThirdPartyNotices.txt" COPYONLY)
+
 # ── Header folders ─────────────────────────────────────────────────────────
 # Sources live in subfolders (shared/include/core, editor/src/panels/scene, ...)
 # but are included by file name only: #include "math.hpp". Every folder that
