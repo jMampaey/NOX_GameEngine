@@ -63,6 +63,7 @@ Pick these up between larger items, or fold them into the item noted.
 - [ ] `RenderView::ResetTargets()`: `ResizeView` (`d3d12_renderer_views.cpp`) resets 9 members by hand while `DestroyView` uses `= {}`; one helper so a new target can't be forgotten.
 - [ ] Decide `PoolAllocator`'s fate: no production callers — use it or delete it.
 - [ ] `lighting_common.hlsl`'s `PointLightFalloff`: clamp distance to ≥ 0 like `lighting_math.hpp` (inert today, keeps CPU and GPU identical).
+- [ ] Flaky test: "Focus loss releases everything held, then reports FocusLost" (`test_platform_input.cpp`) failed once when real focus changed during the run (passes alone). Make the platform tests ignore focus messages they didn't post, or give the fixture a window that can't take focus.
 - [ ] `GameModule::UpdateAttacks` updates at most 16 entities with a `game.Attack` per frame (`attackers[16]`); a 17th attacker silently does nothing. Fine for the demo; revisit with enemy AI.
 - [ ] **Scenes for the build:** packaging includes every scene under `game/assets`. A scene list in Project Settings (startup scene plus extras) once there is more than the demo to choose from.
 - [ ] **Generator scripts:** the blocky knight, the props and the `scifi_panel_*` textures have no committed generator (`ASSETS.md` says so). The design doc used to name scripts in `tools/` that were never committed; if an asset is regenerated, commit its script with it.
