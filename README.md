@@ -16,7 +16,7 @@ The repository includes a **sample project**: a small arena with a playable char
 a third-person camera and a melee attack, to show what the engine does and as a
 starting point for your own game.
 
-![The sample project](docs/media/play-in-editor.mp4)
+https://github.com/user-attachments/assets/05faf4a6-95a3-4364-a649-a9e750efeea1
 
 ## Features
 
