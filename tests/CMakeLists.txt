@@ -7,6 +7,7 @@
 #   assets/     the asset pipeline — OBJ import, cooking, .meta files, AssetID, scanner, watcher
 #   systems/    code that drives a whole scene — serializer, render system, physics sync (Phase 14)
 #   soak/       long-running and concurrency tests (engine.soak target, run separately)
+#   plugins/    test_plugin.cpp, built into the DLLs test_editor_plugins.cpp loads
 #   support/    shared test helpers (RecordingRenderer, cooked-file writers) — headers only
 #
 # main.cpp (the doctest entry point) stays here and is shared by every target.
@@ -79,6 +80,7 @@ target_sources(engine.tests PRIVATE
         "${CMAKE_SOURCE_DIR}/editor/src/scene/editor_camera.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/settings/binding_capture.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/app/editor_paths.cpp"
+        "${CMAKE_SOURCE_DIR}/editor/src/plugins/editor_plugins.cpp"
 
         # game sources under test (pure game logic, no game module): their
         # components (game.Attack, game.Health) are in this executable's
@@ -130,6 +132,22 @@ add_dependencies(engine.tests
         engine.debugdraw
         game
 )
+
+# Editor plugins to load in the tests: the same source built once per case.
+# They go to bin/test_plugins, not bin itself: the engine package copies every
+# DLL it finds directly in bin.
+foreach(case IN ITEMS good refuses wrong_version no_version no_factory)
+    string(TOUPPER "${case}" case_upper)
+    add_library(tests.plugin_${case} SHARED plugins/test_plugin.cpp)
+    target_link_libraries(tests.plugin_${case} PRIVATE engine.interfaces)
+    target_compile_definitions(tests.plugin_${case} PRIVATE TEST_PLUGIN_${case_upper})
+    set_target_properties(tests.plugin_${case} PROPERTIES
+            OUTPUT_NAME "${case}"
+            RUNTIME_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/test_plugins"
+            ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_ARCHIVE_OUTPUT_DIRECTORY}/test_plugins"
+    )
+    add_dependencies(engine.tests tests.plugin_${case})
+endforeach()
 
 # ── Soak tests (run separately — too slow for the test panel) ─────────────
 add_executable(engine.soak)

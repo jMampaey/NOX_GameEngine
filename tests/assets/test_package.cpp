@@ -377,6 +377,22 @@ TEST_SUITE("Packaging") {
         CHECK(result.projectFiles >= 7);
     }
 
+    TEST_CASE("Editor plugins are never packaged") {
+        // bin/plugins is where private plugins are loaded from
+        Fixture f("package_no_plugins");
+        REQUIRE(WriteText(f.bin / "resources/fonts/lucide.ttf", "x"));
+        REQUIRE(WriteText(f.bin / "plugins/private_plugin.dll", "x"));
+
+        const fs::path engineOut = f.dir.root / "engine_package";
+        REQUIRE(PackageEngine(f.game.string().c_str(), f.bin.string().c_str(), engineOut.string().c_str()));
+        REQUIRE(f.Package());
+        for (const fs::path& package : {f.out, engineOut}) {
+            CAPTURE(package.string());
+            CHECK_FALSE(fs::exists(package / "plugins"));
+            CHECK_FALSE(fs::exists(package / "private_plugin.dll"));
+        }
+    }
+
     TEST_CASE("The engine package's own cooker can package the project as a game") {
         Fixture f("package_engine_then_game");
         REQUIRE(WriteText(f.bin / "resources/fonts/lucide.ttf", "x"));

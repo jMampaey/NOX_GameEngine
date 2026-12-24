@@ -172,6 +172,10 @@ namespace {
             if (ImGui::MenuItem("Delete Failed"))
                 n.Push(ToastType::Error, "Delete failed",
                        "meshes/crate.obj - the Recycle Bin operation was " "aborted (a file may be in use)");
+            if (ImGui::MenuItem("Plugin Not Loaded"))
+                n.Push(ToastType::Warning, "Plugin not loaded",
+                       "example.dll - it was built for plugin API version 2, this editor has version 1 - "
+                       "rebuild the plugin");
             if (ImGui::MenuItem("Import Failed"))
                 n.Push(ToastType::Error, "Import failed", "notes.txt - only .obj and .png files can be imported");
             if (ImGui::MenuItem("Rename Refused"))

@@ -23,7 +23,17 @@ Rules for everything on this list:
 
 ---
 
-## Next up: first release (v0.1.0)
+## Next up
+
+| | What | Needs first |
+|---|---|---|
+| 1 | [Editor plugins and remote play controls](#editor-plugins-and-remote-play-controls) | — |
+| 2 | [Game plugins and the stats overlay](#game-plugins-and-the-stats-overlay) | 1 |
+| 3 | [Release v0.1.0](#release-v010) | — |
+
+Items 1 and 2 are for private tools and not part of what v0.1.0 has to prove; the release doesn't depend on them.
+
+### First release (v0.1.0)
 
 The goal of v0.1.0 is one claim, backed by a playable demo and an article:
 **a DLL-based engine with a real editor, built for a hack & slash.** The editor side
@@ -36,11 +46,7 @@ the HDR sky, and physics triggers with a first attack are done ([Models (glTF)](
 [Physics](engine_design.md#physics), [Melee attacks](engine_design.md#melee-attacks-gameattack),
 [stats overlay](engine_design.md#nox_gameexe)).
 
-| | What | Needs first |
-|---|---|---|
-| 1 | [Release v0.1.0](#release-v010) | — |
-
-**Why this order:**
+**What is already in place:**
 - The attack and the stats overlay (both done) prove "built for hack & slash" and give the article real numbers.
 - The seven correctness fixes from the 2026-11-25 review are done (merged into `engine_design.md`), so the demo is built on them.
 - **Demo scene** is done: `demo_arena.noxscene` with the Quaternius character, packaged and playtested as a release build with no findings ([Demo](engine_design.md#demo-demo_arenanoxscene)).
@@ -69,6 +75,77 @@ Pick these up between larger items, or fold them into the item noted.
 - [ ] **Generator scripts:** the blocky knight, the props and the `scifi_panel_*` textures have no committed generator (`ASSETS.md` says so). The design doc used to name scripts in `tools/` that were never committed; if an asset is regenerated, commit its script with it.
 - [ ] `game/assets/shadow_validation/`: left over after its scene was removed; nothing references it. Delete.
 - *Known limit, no action:* gizmo on a child of a rotated, non-uniformly scaled parent loses shear. `PhysicsModule::Shutdown` global state (revisit only for a "restart simulation" feature).
+
+---
+
+## Editor plugins and remote play controls
+
+**Goal:** a private program on the same PC can play, pause, step and stop the Nox editor, and always shows the editor's current state. Nox gets a small, general hook that loads editor plugins; the remote control itself is a private plugin that uses it.
+
+**Split between public and private:**
+
+| Part | Where it lives | Released |
+|---|---|---|
+| Plugin hook: loads plugin DLLs, one interface header | Nox repo | Yes, but it does nothing without a plugin |
+| Remote plugin: named pipe, its thread, the messages | Outside the Nox repo, with the private project | Never |
+
+The game (`nox_game.exe`) gets neither. The plugin knows the hook; nothing in Nox knows the plugin.
+
+**Already there:** `PlayController` has every call this needs (`Play`, `Pause`, `Resume`, `StepOnce`, `Stop`, `Current`), and both toolbars use it, so a remote command and a click do the same thing ([Play mode](engine_design.md#play-mode)).
+
+**Decisions:**
+
+| Decision | Choice | Why / alternative |
+|---|---|---|
+| How a plugin attaches | A DLL in `plugins/` next to `editor.exe`, loaded with `ScopedModule` | Fits the DLL design, and `editor.exe` is the same with or without it. A static library behind a CMake option is simpler, but a local build with the option on would put the plugin in the engine package. |
+| Where the plugin's source lives | Outside the Nox repo | v0.1.0 releases the source at the tag, so a CMake option alone wouldn't keep it private. |
+| Interface | One header without other Nox includes, `shared/include/interfaces/i_editor_plugin.hpp`: `IEditorPlugin` (`Name`, `Start`, `Update`, `Stop`), `IPlayControls` (`Play`, `Pause`, `Step`, `Stop`, `State`), a log function, an API version and the `NOX_EDITOR_PLUGIN` export macro | Follows the [DLL boundary rules](engine_design.md#dll-boundary-rules). The version check refuses a plugin built against an older header instead of crashing. |
+| When `Update` runs | Once per frame, right after `PollEvents` and before `UpdateInputFocus` | The frame then sees the new mode everywhere, as it does when Escape stops Play. |
+| Input after a remote Play | The game gets no input until the Game view is clicked if the editor isn't the active window | That is how input focus works today, and it keeps the cursor free. Alternative: bring the editor to the front on a remote Play. |
+| Play while the editor is busy | Ignored while a popup or dialog is open or a mouse button is held | The toolbar can't be clicked then either. Playing behind "Save changes?" could save or replace the wrong scene. |
+| Turning it off | No `plugins/` folder means no plugins and no message | A user setting can come later if there is ever more than one plugin. |
+
+**Steps:**
+1. [ ] **Hook in Nox:** `EditorPlugins` (`editor/src/plugins/`) loads the DLLs at the end of startup, updates them each frame and stops them first in `Shutdown`; `EditorPlayControls` puts `IPlayControls` over `PlayController`. *Written; waiting for the first build and test run (`EditorPlugins`, `EditorPlayControls`).*
+2. [ ] **Packaging:** neither package copies `plugins/`: both only take files directly in `bin`. *Test written (`Packaging`).* The tests' own plugin DLLs go to `bin/test_plugins` for the same reason.
+3. [ ] **Remote plugin, in the private project:** the pipe server on its own thread, with commands queued for the main thread and state changes sent back. Neither side holds a lock while calling Nox or the pipe. *Tests:* message parsing (half a line, several lines, too long, unknown) and the command table, without a real pipe.
+4. [ ] **Connect the external program,** then check by hand: its buttons, state changes made in the editor itself, a reconnect while playing, and a second editor.
+
+**Failure modes:** a plugin that doesn't load gives a warning toast and a log line, and the editor carries on. A second editor can't open the same pipe: its plugin logs that once and stays idle. While the main thread is blocked (a breakpoint, a Windows file dialog), commands wait until frames continue.
+
+**Done when:** all four controls work from the external program and it follows changes made in the editor; closing the editor takes no longer than before, connected or not; the editor behaves the same without a `plugins/` folder; and neither package nor the Nox repo contains the remote plugin.
+
+---
+
+## Game plugins and the stats overlay
+
+**Goal:** a private program on the same PC can switch the stats overlay (F3) of a running `nox_game.exe` on and off, and always shows whether it is on. It works like the editor's remote play controls: Nox gets a general hook, and the plugin itself stays private.
+
+**Needs first:** the plugin hook of [Editor plugins and remote play controls](#editor-plugins-and-remote-play-controls); its loader is reused.
+
+**As it is now** (`runtime/src/main.cpp`): the overlay is `showStats`, a local variable in `Run()`. `--stats` sets its start value and F3 flips it. `--debug-draw` is something else: it decides at startup whether `engine.debugdraw.dll` is loaded, so it can't be switched while the game runs.
+
+**Decisions to agree before work starts:**
+
+| Decision | Proposal | Why / alternative |
+|---|---|---|
+| When the game loads plugins | Only with `--plugins`, from `game_plugins/` next to `nox_game.exe` | The editor and the game share `bin`, and the editor treats every DLL in `plugins/` as its own. Without the option the game doesn't look for the folder. |
+| Loader in packaged games | Stays in | It does nothing without `--plugins`, and whoever can add a DLL there can replace `game.dll` too. Leaving it out would need a second build of the runtime. |
+| Interface | A header of its own, `i_game_plugin.hpp`, with its own API version | A shared version would refuse editor plugins after a change that is only for the game. |
+| Loading code | Move it out of `EditorPlugins` into one template in `shared/include`, used by both | The runtime may not contain editor code, and a copy would drift. `EditorPlugins` and its tests keep working as they are. |
+| What a plugin can switch | Only the stats overlay: `IStatsOverlayControls` with `SetVisible(bool)` and `IsVisible()` | Every addition raises the API version, so start small. Debug drawing can come later, but only for a game started with `--debug-draw`. |
+| One value | F3, `--stats` and `SetVisible` change the same value, and turning the overlay on resets its averages in every case | The external program then follows F3, and all three behave the same. |
+| When `Update` runs | Every frame right after F3 is read, before the check for a minimized window | That check skips the rest of the frame, so a later call would stop the plugin while the game is minimized. |
+
+**Steps:**
+1. [ ] **Shared loader:** the template, with `EditorPlugins` on top of it. *Tests:* the existing `EditorPlugins` suite passes unchanged.
+2. [ ] **Game hook:** `i_game_plugin.hpp`, `GamePlugins`, `--plugins` (also in the usage text), and the overlay switch moved out of `Run()` into a small class. Plugins start after the scene is loaded and stop first in `Shutdown`. *Tests:* loading, updating and stopping a game plugin; an editor plugin in `game_plugins/` is refused; the switch starts from `--stats`, follows F3 and `SetVisible`, and setting the same value again changes nothing.
+3. [ ] **Packaging:** the existing plugin test also covers `game_plugins/`.
+4. [ ] **Game plugin, in the private project,** then check by hand: the button, F3 on the keyboard, a minimized game, closing the game while connected, and the game without `--plugins`.
+
+**Failure modes:** the game has no toasts, so a plugin that doesn't load gives a log line and the game starts anyway. With `--plugins` but without the folder, one log line says so, because the option was given on purpose.
+
+**Done when:** the button and F3 both switch the overlay and the external program always shows the right state; without `--plugins` the game behaves exactly as before; and neither package contains `game_plugins/`.
 
 ---
 

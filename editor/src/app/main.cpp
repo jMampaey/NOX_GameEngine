@@ -29,6 +29,8 @@
 #include "skeleton_debug.hpp"
 #include "log.hpp"
 #include "editor_paths.hpp"
+#include "editor_play_controls.hpp"
+#include "editor_plugins.hpp"
 
 using Microsoft::WRL::ComPtr;
 
@@ -117,6 +119,8 @@ struct EditorApp {
     InputBindingsEditor bindingsEditor; // Project Settings > Project/Input (Phase 28)
     RenderingSettingsSync renderingSync; // Project Settings > Project/Rendering into the renderer (depth prepass)
     LogCapture*    logCapture = nullptr; // owned by main(), outlives the app
+    EditorPlayControls playControls{playController}; // what plugins see of Play mode
+    EditorPlugins      plugins;                      // DLLs in <editor.exe folder>/plugins, if any
 
     // ── Window state ──────────────────────────────────────────────────────
     uint32_t win_width  = 1280;
@@ -332,6 +336,17 @@ struct EditorApp {
                                   "game.dll could not be loaded - game code and hot reload are unavailable");
         }
 
+        // ── Plugins ───────────────────────────────────────────────────────
+        // Last, so a plugin only ever sees a complete editor. Play can't start
+        // behind an open popup or dialog, or in the middle of a drag: the
+        // toolbar can't be clicked then either.
+        playControls.canStartPlaying = [] {
+            return !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel) &&
+                   !ImGui::IsAnyMouseDown();
+        };
+        for (const EditorPlugins::Problem& problem : plugins.Load(ExecutableDirectory() + "plugins", playControls))
+            ui.notifications.Push(ToastType::Warning, "Plugin not loaded", problem.file + " - " + problem.message);
+
         return true;
     }
 
@@ -355,6 +370,11 @@ struct EditorApp {
             perf_prev = perf_now;
 
             platform->PollEvents();
+
+            // ── Plugins ────────────────────────────────────────────────────
+            // Before anything reads the play mode, so a Play or Stop from a
+            // plugin counts for this whole frame, like Escape below
+            plugins.Update();
 
             // ── Game input (Phase 28) ──────────────────────────────────────
             // Only while playing (or paused) AND the Game view has input
@@ -527,6 +547,9 @@ struct EditorApp {
     }
 
     void Shutdown() {
+        // Plugins first, while everything they can call still works
+        plugins.Shutdown();
+
         // Closing while playing: destroy the bodies and put the authored scene
         // back, while physics and the registries are all still alive
         if (!playController.IsEditing()) playController.Stop();

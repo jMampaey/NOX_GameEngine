@@ -10,6 +10,7 @@ add_executable(editor)
 #               billboards and their icon atlas, light and camera gizmo shapes
 #   commands/   undo stack and the editor's commands
 #   settings/   user settings, editor state, press-to-bind
+#   plugins/    loading plugin DLLs, the play controls they get
 #   widgets/    reflected field widgets, entity drag and drop
 #   panels/     common/ viewports/ scene/ assets/ settings/ tools/
 # CONFIGURE_DEPENDS: a new file is picked up on the next build, no CMake edit.
