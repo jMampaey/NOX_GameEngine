@@ -40,7 +40,7 @@ Copyright (c) 2017 Sean Barrett
 ### Dear ImGui — MIT
 https://github.com/ocornut/imgui — editor UI
 
-Copyright (c) 2014-2025 Omar Cornut
+Copyright (c) 2014-2026 Omar Cornut
 
 ### ImGuizmo — MIT
 https://github.com/CedricGuillemet/ImGuizmo — editor gizmos
