@@ -123,24 +123,24 @@ The game (`nox_game.exe`) gets neither. The plugin knows the hook; nothing in No
 
 **Needs first:** the plugin hook of [Editor plugins and remote play controls](#editor-plugins-and-remote-play-controls); its loader is reused.
 
-**As it is now** (`runtime/src/main.cpp`): the overlay is `showStats`, a local variable in `Run()`. `--stats` sets its start value and F3 flips it. `--debug-draw` is something else: it decides at startup whether `engine.debugdraw.dll` is loaded, so it can't be switched while the game runs.
+**The stats overlay is not debug drawing:** `--stats` starts the game with the overlay on and F3 switches it. `--debug-draw` is something else: it decides at startup whether `engine.debugdraw.dll` is loaded, so it can't be switched while the game runs.
 
-**Decisions to agree before work starts:**
+**Decisions:**
 
-| Decision | Proposal | Why / alternative |
+| Decision | Choice | Why / alternative |
 |---|---|---|
 | When the game loads plugins | Only with `--plugins`, from `game_plugins/` next to `nox_game.exe` | The editor and the game share `bin`, and the editor treats every DLL in `plugins/` as its own. Without the option the game doesn't look for the folder. |
 | Loader in packaged games | Stays in | It does nothing without `--plugins`, and whoever can add a DLL there can replace `game.dll` too. Leaving it out would need a second build of the runtime. |
 | Interface | A header of its own, `i_game_plugin.hpp`, with its own API version | A shared version would refuse editor plugins after a change that is only for the game. |
-| Loading code | Move it out of `EditorPlugins` into one template in `shared/include`, used by both | The runtime may not contain editor code, and a copy would drift. `EditorPlugins` and its tests keep working as they are. |
+| Loading code | One template, `PluginLoader` (`shared/include/core/plugin_loader.hpp`), used by `EditorPlugins` and `GamePlugins` | The runtime may not contain editor code, and a copy would drift. `EditorPlugins` and its tests keep working as they are. |
 | What a plugin can switch | Only the stats overlay: `IStatsOverlayControls` with `SetVisible(bool)` and `IsVisible()` | Every addition raises the API version, so start small. Debug drawing can come later, but only for a game started with `--debug-draw`. |
 | One value | F3, `--stats` and `SetVisible` change the same value, and turning the overlay on resets its averages in every case | The external program then follows F3, and all three behave the same. |
 | When `Update` runs | Every frame right after F3 is read, before the check for a minimized window | That check skips the rest of the frame, so a later call would stop the plugin while the game is minimized. |
 
 **Steps:**
-1. [ ] **Shared loader:** the template, with `EditorPlugins` on top of it. *Tests:* the existing `EditorPlugins` suite passes unchanged.
-2. [ ] **Game hook:** `i_game_plugin.hpp`, `GamePlugins`, `--plugins` (also in the usage text), and the overlay switch moved out of `Run()` into a small class. Plugins start after the scene is loaded and stop first in `Shutdown`. *Tests:* loading, updating and stopping a game plugin; an editor plugin in `game_plugins/` is refused; the switch starts from `--stats`, follows F3 and `SetVisible`, and setting the same value again changes nothing.
-3. [ ] **Packaging:** the existing plugin test also covers `game_plugins/`.
+1. [ ] **Shared loader:** `PluginLoader`, with `EditorPlugins` on top of it. *Written; the existing `EditorPlugins` tests have to pass unchanged.*
+2. [ ] **Game hook:** `i_game_plugin.hpp`, `GamePlugins` and `StatsOverlaySwitch` (`runtime/src/`), and `--plugins`. Plugins start after the scene is loaded and stop first in `Shutdown`. *Written; waiting for the first build and test run (`GamePlugins`, `StatsOverlaySwitch`).*
+3. [ ] **Packaging:** the existing plugin test also covers `game_plugins/`. *Written (`Packaging`).*
 4. [ ] **Game plugin, in the private project,** then check by hand: the button, F3 on the keyboard, a minimized game, closing the game while connected, and the game without `--plugins`.
 
 **Failure modes:** the game has no toasts, so a plugin that doesn't load gives a log line and the game starts anyway. With `--plugins` but without the folder, one log line says so, because the option was given on purpose.

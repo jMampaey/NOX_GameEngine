@@ -7,7 +7,7 @@
 #   assets/     the asset pipeline — OBJ import, cooking, .meta files, AssetID, scanner, watcher
 #   systems/    code that drives a whole scene — serializer, render system, physics sync (Phase 14)
 #   soak/       long-running and concurrency tests (engine.soak target, run separately)
-#   plugins/    test_plugin.cpp, built into the DLLs test_editor_plugins.cpp loads
+#   plugins/    the DLLs that test_editor_plugins.cpp and test_game_plugins.cpp load
 #   support/    shared test helpers (RecordingRenderer, cooked-file writers) — headers only
 #
 # main.cpp (the doctest entry point) stays here and is shared by every target.
@@ -95,6 +95,7 @@ target_include_directories(engine.tests PRIVATE
         "${CMAKE_SOURCE_DIR}/engine/renderer/src" # debug_text, upload_ring, gpu_constants, color_math, light_culling, frustum, mesh_culling, billboard_layout, cascade_math
         ${STB_INCLUDE_DIRS}                    # stb_truetype.h for debug_text.cpp and billboard_icons.cpp (found in engine/renderer)
         ${NOX_EDITOR_TEST_INCLUDE_DIRS}        # every editor folder (root CMakeLists.txt, nox_header_dirs)
+        "${CMAKE_SOURCE_DIR}/runtime/src"         # game_plugins.hpp, stats_overlay_switch.hpp (header-only)
         "${CMAKE_SOURCE_DIR}/game/src"            # attack_logic.hpp
         "${CMAKE_SOURCE_DIR}/game/src/components" # attack.hpp, health.hpp (included by name, as in game.dll)
 )
@@ -133,21 +134,28 @@ add_dependencies(engine.tests
         game
 )
 
-# Editor plugins to load in the tests: the same source built once per case.
-# They go to bin/test_plugins, not bin itself: the engine package copies every
-# DLL it finds directly in bin.
-foreach(case IN ITEMS good refuses wrong_version no_version no_factory)
-    string(TOUPPER "${case}" case_upper)
-    add_library(tests.plugin_${case} SHARED plugins/test_plugin.cpp)
-    target_link_libraries(tests.plugin_${case} PRIVATE engine.interfaces)
-    target_compile_definitions(tests.plugin_${case} PRIVATE TEST_PLUGIN_${case_upper})
-    set_target_properties(tests.plugin_${case} PROPERTIES
-            OUTPUT_NAME "${case}"
+# Plugins to load in the tests. They go to bin/test_plugins, not bin itself:
+# the engine package copies every DLL it finds directly in bin.
+function(nox_test_plugin name source)
+    add_library(tests.plugin_${name} SHARED "${source}")
+    target_link_libraries(tests.plugin_${name} PRIVATE engine.interfaces)
+    set_target_properties(tests.plugin_${name} PROPERTIES
+            OUTPUT_NAME "${name}"
             RUNTIME_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/test_plugins"
             ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_ARCHIVE_OUTPUT_DIRECTORY}/test_plugins"
     )
-    add_dependencies(engine.tests tests.plugin_${case})
+    add_dependencies(engine.tests tests.plugin_${name})
+endfunction()
+
+# Editor plugins: the same source built once per case
+foreach(case IN ITEMS good refuses wrong_version no_version no_factory)
+    string(TOUPPER "${case}" case_upper)
+    nox_test_plugin(${case} plugins/test_plugin.cpp)
+    target_compile_definitions(tests.plugin_${case} PRIVATE TEST_PLUGIN_${case_upper})
 endforeach()
+
+# A plugin for nox_game.exe
+nox_test_plugin(game_good plugins/test_game_plugin.cpp)
 
 # ── Soak tests (run separately — too slow for the test panel) ─────────────
 add_executable(engine.soak)

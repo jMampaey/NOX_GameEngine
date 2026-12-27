@@ -377,11 +377,12 @@ TEST_SUITE("Packaging") {
         CHECK(result.projectFiles >= 7);
     }
 
-    TEST_CASE("Editor plugins are never packaged") {
-        // bin/plugins is where private plugins are loaded from
+    TEST_CASE("Editor and game plugins are never packaged") {
+        // Where private plugins are loaded from: bin/plugins and bin/game_plugins
         Fixture f("package_no_plugins");
         REQUIRE(WriteText(f.bin / "resources/fonts/lucide.ttf", "x"));
         REQUIRE(WriteText(f.bin / "plugins/private_plugin.dll", "x"));
+        REQUIRE(WriteText(f.bin / "game_plugins/private_game_plugin.dll", "x"));
 
         const fs::path engineOut = f.dir.root / "engine_package";
         REQUIRE(PackageEngine(f.game.string().c_str(), f.bin.string().c_str(), engineOut.string().c_str()));
@@ -390,6 +391,8 @@ TEST_SUITE("Packaging") {
             CAPTURE(package.string());
             CHECK_FALSE(fs::exists(package / "plugins"));
             CHECK_FALSE(fs::exists(package / "private_plugin.dll"));
+            CHECK_FALSE(fs::exists(package / "game_plugins"));
+            CHECK_FALSE(fs::exists(package / "private_game_plugin.dll"));
         }
     }
 

@@ -33,12 +33,16 @@
 //   --stats                   start with the stats overlay on (F3 toggles it):
 //                             FPS, CPU / GPU / physics time, draw calls,
 //                             meshes, entities and bodies, top left
+//   --plugins                 load the plugin DLLs in game_plugins/ next to the
+//                             exe (i_game_plugin.hpp); without it the folder is
+//                             ignored
 //
 // Exit codes: 0 success, 1 startup failure (the reason is logged).
 
 #include "engine_host.hpp"
 #include "camera_math.hpp"
 #include "game_context.hpp"
+#include "game_plugins.hpp"
 #include "log.hpp"
 #include "play_session.hpp"
 #include "project_settings.hpp"
@@ -47,6 +51,7 @@
 #include "scene_serializer.hpp"
 #include "settings.hpp"
 #include "stats_overlay.hpp"
+#include "stats_overlay_switch.hpp"
 #include "view_mode.hpp"
 
 #include <cstdlib>
@@ -69,6 +74,7 @@ struct Options {
     long long    frames    = -1;  // < 0: run until the window closes
     bool         debugDraw = false;
     bool         stats     = false; // the stats overlay at startup; F3 toggles it
+    bool         plugins   = false; // load the DLLs in game_plugins/
     ViewMode     viewMode  = ViewMode::Lit;
     SwitchOption depthPrepass = SwitchOption::Project;
     SwitchOption shadows      = SwitchOption::Project;
@@ -77,7 +83,7 @@ struct Options {
 constexpr const char* kUsage =
     "Usage: nox_game [--project <file>] [--scene <path>] [--frames <n>] [--debug-draw] "
     "[--view-mode lit|base-color|lighting-only|normals|roughness|metallic|ao|shadow-cascades] "
-    "[--depth-prepass on|off] [--shadows on|off] [--stats]";
+    "[--depth-prepass on|off] [--shadows on|off] [--stats] [--plugins]";
 
 // "on" or "off" after a switch argument; false (logged) for anything else
 bool ParseSwitch(const char* argument, const char* value, SwitchOption& out) {
@@ -108,6 +114,8 @@ bool ParseOptions(const int argc, char** argv, Options& out) {
             out.debugDraw = true;
         } else if (std::strcmp(arg, "--stats") == 0) {
             out.stats = true;
+        } else if (std::strcmp(arg, "--plugins") == 0) {
+            out.plugins = true;
         } else if (std::strcmp(arg, "--view-mode") == 0 && !last) {
             const char* name = argv[++i];
             if (!ViewModeFromName(name, &out.viewMode)) {
@@ -229,8 +237,11 @@ struct Runtime {
 
     ViewHandle   view           = INVALID_VIEW;
     bool         warnedNoCamera = false;
-    StatsOverlay stats; // --stats / F3
+    StatsOverlay stats;
     CursorLock   cursor; // Project Settings > Window > lockCursor
+
+    StatsOverlaySwitch statsSwitch{stats}; // whether it's shown: --stats, F3, plugins
+    GamePlugins        plugins;            // --plugins
 
     // ── Startup ────────────────────────────────────────────────────────────
 
@@ -380,7 +391,23 @@ struct Runtime {
         session.SetEventBus(&host.eventBus); // collision events
         const uint32_t bodies = session.Begin(host.Scene(), host.Physics());
         Log::Info("Playing ({} physics bodies)", bodies);
+
+        statsSwitch.SetVisible(options.stats);
+        if (options.plugins) LoadPlugins(); // last: a plugin only ever sees a running game
         return true;
+    }
+
+    // A plugin that doesn't load is logged; the game starts anyway
+    void LoadPlugins() {
+        const std::filesystem::path folder = ExecutableDirectory() / "game_plugins";
+        std::error_code             error;
+        if (!std::filesystem::is_directory(folder, error)) {
+            Log::Warning("--plugins: there is no folder {}", folder.string());
+            return;
+        }
+        GamePluginContext context;
+        context.stats = &statsSwitch;
+        plugins.Load(folder.string(), context);
     }
 
     // ── Frame loop ─────────────────────────────────────────────────────────
@@ -398,9 +425,7 @@ struct Runtime {
         QueryPerformanceFrequency(&frequency);
         QueryPerformanceCounter(&previous);
 
-        long long frame     = 0;
-        bool      showStats = options.stats;
-        bool      f3WasDown = false;
+        long long frame = 0;
         while (!platform->ShouldClose()) {
             if (options.frames > 0 && frame >= options.frames) break;
 
@@ -418,12 +443,11 @@ struct Runtime {
             // F3: the stats overlay. Read from the keyboard, not an input
             // action: a debug toggle needs no project binding. Only while the
             // window has focus; nothing is saved.
-            const bool f3Down = GetForegroundWindow() == hwnd && (GetAsyncKeyState(VK_F3) & 0x8000) != 0;
-            if (f3Down && !f3WasDown) {
-                showStats = !showStats;
-                stats.Reset(); // averages start fresh, not from before it was hidden
-            }
-            f3WasDown = f3Down;
+            statsSwitch.UpdateKey(GetForegroundWindow() == hwnd && (GetAsyncKeyState(VK_F3) & 0x8000) != 0);
+
+            // Before the check for a minimized window: that skips the rest of
+            // the frame, and plugins keep running
+            plugins.Update();
 
             // Window resized (or made full screen): swapchain and view follow.
             // Minimized (0 x 0): nothing to draw.
@@ -455,7 +479,7 @@ struct Runtime {
                                    &host.animation.Poses(), &host.environments);
                 if (IDebugDraw* debugDraw = host.DebugDraw()) debugDraw->Render(dt);
             }
-            if (showStats) DrawStats(renderer, scene, frameMs);
+            if (statsSwitch.IsVisible()) DrawStats(renderer, scene, frameMs);
             renderer->EndView();
 
             renderer->PresentView(view);
@@ -509,6 +533,7 @@ struct Runtime {
     // ── Shutdown ───────────────────────────────────────────────────────────
 
     void Shutdown() {
+        plugins.Shutdown(); // first, while everything they can call still works
         session.End();
 
         // game.dll: shut down, its components removed while their infos are
