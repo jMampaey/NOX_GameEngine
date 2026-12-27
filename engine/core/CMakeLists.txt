@@ -57,6 +57,7 @@ target_sources(engine.systems.objects PRIVATE
         src/systems/project_settings.cpp   # Phase 22: moved from editor/src
         src/systems/engine_host.cpp        # Phase 22: module lifetime, shared by every host
         src/systems/input_bindings.cpp     # Phase 28: the project's input bindings as text
+        src/systems/log_capture.cpp        # stdout/stderr for the Console panel and the log file; moved from editor/src
 )
 
 target_link_libraries(engine.systems.objects

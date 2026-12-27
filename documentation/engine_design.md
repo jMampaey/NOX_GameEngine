@@ -189,6 +189,13 @@ compile time) writes tagged lines to stdout. Every module can use it, including
 `game.dll`. In the editor, `LogCapture` feeds stdout into the Console panel and uses
 the tag to set each line's level.
 
+`LogCapture` (engine.systems) also writes every line, with its time and level, to
+`logs/<program>.log` next to the exe. The editor always does, `nox_game.exe` only with
+`--log-file`. The file starts empty on every run, is up to date after a crash, and
+other programs can read it while Nox runs. A second copy of the same program logs a
+warning and goes on without a file. Not in the file: `OutputDebugString`, and output
+of modules built with the static CRT.
+
 ---
 
 ## 3. Assets
@@ -1931,7 +1938,8 @@ camera means a black window and one warning. Exit code 0, or 1 with the reason l
 frames, for CI), `--debug-draw`,
 `--view-mode <lit|base-color|lighting-only|normals|roughness|metallic|ao|shadow-cascades>`,
 `--depth-prepass <on|off>` and `--shadows <on|off>` (override the project settings; the
-other shadow settings stay the project's), `--stats` (start with the stats overlay on).
+other shadow settings stay the project's), `--stats` (start with the stats overlay on),
+`--plugins` (load the DLLs in `game_plugins/`), `--log-file` (write `logs/nox_game.log`).
 
 **Stats overlay:** F3 toggles it (read straight from the keyboard while the window has
 focus, no input action; never saved). Five lines, top left, drawn after the scene:

@@ -4,24 +4,42 @@
 
 #include <io.h>
 #include <fcntl.h>
+#include <share.h>
+
+#define WIN32_LEAN_AND_MEAN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <Windows.h>
 
 #include <algorithm>
 #include <cctype>
 #include <chrono>
 #include <ctime>
+#include <iterator>
+#include <system_error>
 
 // ── Start / Stop ───────────────────────────────────────────────────────────
 
-bool LogCapture::Start() {
+bool LogCapture::Start(const LogCaptureOptions& options) {
     if (m_running) return true;
+    m_options = options;
 
-    if (!StartStream(m_out, stdout, false)) return false;
+    // Before the streams: from then on the reader threads use the file
+    const bool fileReady = m_options.file.empty() || OpenFile();
+
+    if (!StartStream(m_out, stdout, false)) {
+        CloseFile();
+        return false;
+    }
     if (!StartStream(m_err, stderr, true)) {
         StopStream(m_out);
+        CloseFile();
         return false;
     }
 
     m_running = true;
+    if (!fileReady) Log::Warning("The log file can't be opened: another copy is running, or its folder is read-only");
     return true;
 }
 
@@ -31,6 +49,7 @@ void LogCapture::Stop() {
 
     StopStream(m_err);
     StopStream(m_out);
+    CloseFile(); // after the reader threads ended
 }
 
 bool LogCapture::StartStream(Stream& stream, FILE* file, const bool isStderr) {
@@ -104,6 +123,41 @@ void LogCapture::StopStream(Stream& stream) {
     stream.partial.clear();
 }
 
+// ── Log file ───────────────────────────────────────────────────────────────
+
+std::filesystem::path LogCapture::DefaultFile() {
+    wchar_t     path[MAX_PATH] = {};
+    const DWORD length         = GetModuleFileNameW(nullptr, path, MAX_PATH);
+    if (length == 0 || length >= MAX_PATH) return {};
+    const std::filesystem::path exe = path;
+    return exe.parent_path() / "logs" / exe.filename().replace_extension(".log");
+}
+
+bool LogCapture::OpenFile() {
+    std::error_code error; // a folder that can't be created shows up as a file that can't be opened
+    std::filesystem::create_directories(m_options.file.parent_path(), error);
+    // Others may read the file while it's written, but a second copy of the
+    // program can't open it and spoil this one's log
+    m_file = _wfsopen(m_options.file.c_str(), L"wb", _SH_DENYWR);
+    return m_file != nullptr;
+}
+
+void LogCapture::CloseFile() {
+    if (m_file) fclose(m_file);
+    m_file = nullptr;
+}
+
+void LogCapture::WriteToFile(const LogLine& line) {
+    if (!m_file) return;
+    static constexpr const char* kTags[] = {"[DEBUG]", "[INFO]", "[WARN]", "[ERROR]"}; // LogLevel's order
+    static_assert(std::size(kTags) == static_cast<size_t>(LogLevel::Count));
+
+    std::lock_guard lock(m_fileMutex);
+    fprintf(m_file, "[%02d:%02d:%02d.%03d] %s %s\n", line.time.hour, line.time.minute, line.time.second,
+            line.time.millisecond, kTags[static_cast<size_t>(line.level)], line.text.c_str());
+    fflush(m_file); // a crash right after this line doesn't lose it
+}
+
 // ── Reader thread ──────────────────────────────────────────────────────────
 // Never printf from here: that would write into the pipe this thread reads.
 
@@ -149,6 +203,9 @@ void LogCapture::PushLine(std::string&& text, const bool fromStderr) {
     if (!TakeTag(text, line.level)) line.level = Classify(text, fromStderr);
     line.time  = Now();
     line.text  = std::move(text);
+
+    WriteToFile(line);
+    if (!m_options.keepLines) return;
 
     std::lock_guard lock(m_mutex);
     if (m_pending.size() >= kMaxPending) {

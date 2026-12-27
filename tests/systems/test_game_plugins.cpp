@@ -165,4 +165,26 @@ TEST_SUITE("StatsOverlaySwitch") {
         stats.SetVisible(true);
         CHECK(overlay.Shown().frames == 0);
     }
+
+    TEST_CASE("The last frame's numbers are there while the overlay is off") {
+        StatsOverlay       overlay;
+        StatsOverlaySwitch stats(overlay);
+        CHECK(stats.LastFrame().frame == 0);
+
+        FrameStats frame = Frame();
+        frame.gpuMs      = 4.f;
+        frame.physicsMs  = 2.f;
+        frame.drawCalls  = 42;
+        stats.SetLastFrame(frame);
+        CHECK_FALSE(stats.IsVisible());
+        CHECK(stats.LastFrame().frame == 1);
+        CHECK(stats.LastFrame().frameMs == doctest::Approx(10.f));
+        CHECK(stats.LastFrame().gpuMs == doctest::Approx(4.f));
+        CHECK(stats.LastFrame().physicsMs == doctest::Approx(2.f));
+        CHECK(stats.LastFrame().drawCalls == 42);
+        CHECK(overlay.Shown().frames == 0); // measuring doesn't fill the overlay
+
+        stats.SetLastFrame(frame);
+        CHECK(stats.LastFrame().frame == 2); // equal numbers are still a new frame
+    }
 }

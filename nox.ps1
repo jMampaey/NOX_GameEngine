@@ -297,7 +297,7 @@ Usage: .\nox.ps1 <command> [args] [-Config debug|release]
   game [args]        Build the standalone runtime and start it from bin
                      (assets cooked, scenes copied by the build). Args go to
                      nox_game.exe: --scene <path>, --frames <n>, --debug-draw,
-                     --view-mode <mode>, --stats, --plugins
+                     --view-mode <mode>, --stats, --plugins, --log-file
                        -ViewMode <m> the same: lit, unlit, lighting-only, normals
   package [-Run]     Package the game into build\<Config>\package\game (what
                      you ship); -Run starts the game from there, args as for

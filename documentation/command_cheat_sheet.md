@@ -12,7 +12,7 @@ Day to day, use `nox.ps1` in the repo root instead of the full commands below. I
 | `nox targets` | List buildable targets (`nox targets engine` to filter, `-All` for object libraries) |
 | `nox run` | Build the editor and start it from `bin` |
 | `nox game` | Build the standalone runtime and start `nox_game.exe` from `bin` |
-| `nox game --frames 120` | Extra arguments go to `nox_game.exe` (`--scene <path>`, `--frames <n>`, `--debug-draw`, `--view-mode <mode>`, `--stats`, `--plugins`) |
+| `nox game --frames 120` | Extra arguments go to `nox_game.exe` (`--scene <path>`, `--frames <n>`, `--debug-draw`, `--view-mode <mode>`, `--stats`, `--plugins`, `--log-file`) |
 | `nox game -ViewMode normals` | Start the game in a debug view mode: `lit`, `unlit`, `lighting-only`, `normals` (same as `--view-mode`; also with `nox package -Run`) |
 | `nox package` | Package the sample game into `build\<Config>\package\game` (`-Run` starts `nox_game.exe` from it) |
 | `nox package -Engine` | Package the engine (editor, runtime, cooker, DLLs, sample project) into `build\<Config>\package\engine` (`-Run` starts the editor from it; `--engine` works too) |

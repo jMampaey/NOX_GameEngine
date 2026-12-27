@@ -590,10 +590,11 @@ int main(const int argc, char* argv[]) {
     // hot-reloaded game code are also caught and dumped.
     InstallCrashHandler();
 
-    // Tee stdout/stderr into the Console panel. Started before any module loads
+    // Tee stdout/stderr into the Console panel and logs/editor.log. Started before any module loads
     // so startup logs are captured; declared before the app so it outlives it.
     LogCapture logCapture;
-    if (!logCapture.Start()) printf("Warning: log capture unavailable — Console panel will stay empty\n");
+    if (!logCapture.Start({.file = LogCapture::DefaultFile()}))
+        printf("Warning: log capture unavailable — Console panel will stay empty\n");
 
     // Where the project is: --project <dir>, a project next to editor.exe (an
     // engine package), or the repository's game/ (EditorPaths). Before

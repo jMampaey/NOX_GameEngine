@@ -36,6 +36,9 @@
 //   --plugins                 load the plugin DLLs in game_plugins/ next to the
 //                             exe (i_game_plugin.hpp); without it the folder is
 //                             ignored
+//   --log-file                write everything the game prints to
+//                             logs/nox_game.log next to the exe; it starts
+//                             empty on every run
 //
 // Exit codes: 0 success, 1 startup failure (the reason is logged).
 
@@ -44,6 +47,7 @@
 #include "game_context.hpp"
 #include "game_plugins.hpp"
 #include "log.hpp"
+#include "log_capture.hpp"
 #include "play_session.hpp"
 #include "project_settings.hpp"
 #include "render_system.hpp"
@@ -75,6 +79,7 @@ struct Options {
     bool         debugDraw = false;
     bool         stats     = false; // the stats overlay at startup; F3 toggles it
     bool         plugins   = false; // load the DLLs in game_plugins/
+    bool         logFile   = false; // write logs/nox_game.log next to the exe
     ViewMode     viewMode  = ViewMode::Lit;
     SwitchOption depthPrepass = SwitchOption::Project;
     SwitchOption shadows      = SwitchOption::Project;
@@ -83,7 +88,7 @@ struct Options {
 constexpr const char* kUsage =
     "Usage: nox_game [--project <file>] [--scene <path>] [--frames <n>] [--debug-draw] "
     "[--view-mode lit|base-color|lighting-only|normals|roughness|metallic|ao|shadow-cascades] "
-    "[--depth-prepass on|off] [--shadows on|off] [--stats] [--plugins]";
+    "[--depth-prepass on|off] [--shadows on|off] [--stats] [--plugins] [--log-file]";
 
 // "on" or "off" after a switch argument; false (logged) for anything else
 bool ParseSwitch(const char* argument, const char* value, SwitchOption& out) {
@@ -116,6 +121,8 @@ bool ParseOptions(const int argc, char** argv, Options& out) {
             out.stats = true;
         } else if (std::strcmp(arg, "--plugins") == 0) {
             out.plugins = true;
+        } else if (std::strcmp(arg, "--log-file") == 0) {
+            out.logFile = true;
         } else if (std::strcmp(arg, "--view-mode") == 0 && !last) {
             const char* name = argv[++i];
             if (!ViewModeFromName(name, &out.viewMode)) {
@@ -563,8 +570,13 @@ struct Runtime {
 } // namespace
 
 int main(const int argc, char** argv) {
-    Runtime runtime;
+    LogCapture logCapture; // before the runtime, so it outlives it
+    Runtime    runtime;
     if (!ParseOptions(argc, argv, runtime.options)) return 1;
+
+    // The game has no Console panel, so nobody takes the lines out
+    if (runtime.options.logFile && !logCapture.Start({.file = LogCapture::DefaultFile(), .keepLines = false}))
+        Log::Warning("--log-file: the output can't be captured, so there is no log file");
 
     const bool started = runtime.Start();
     if (started) runtime.Run();

@@ -4,8 +4,12 @@
 #include "log_capture.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
+#include <filesystem>
 #include <format>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -38,6 +42,24 @@ bool CaptureMarkedLines(Fn&& fn, std::vector<LogLine>& out) {
     }
     return true;
 }
+
+// A log file in a folder of its own, gone after the test
+struct TempLogFile {
+    std::filesystem::path path = std::filesystem::absolute("test_log_file/capture.log");
+
+    TempLogFile() { Remove(); }
+    ~TempLogFile() { Remove(); }
+
+    [[nodiscard]] std::string Read() const {
+        std::ifstream in(path, std::ios::binary);
+        return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    }
+
+    void Remove() const {
+        std::error_code error;
+        std::filesystem::remove_all(path.parent_path(), error);
+    }
+};
 
 } // namespace
 
@@ -206,5 +228,83 @@ TEST_SUITE("Log capture") {
         std::sort(actual.begin(), actual.end());
         CHECK(allWarnings);
         CHECK(actual == expected);
+    }
+
+    TEST_CASE("The log file has every line with its level, and starts empty") {
+        const TempLogFile file;
+        LogCapture        capture;
+        if (!capture.Start({.file = file.path})) return;
+        Log::Warning("{} first", kMarker);
+        std::fputs("nox-log-test load failed\n", stdout);
+        capture.Stop();
+
+        const std::string first = file.Read();
+        CHECK(first.find("] [WARN] nox-log-test first\n") != std::string::npos);
+        CHECK(first.find("] [ERROR] nox-log-test load failed\n") != std::string::npos);
+
+        std::vector<LogLine> lines;
+        capture.Drain(lines);
+        CHECK(lines.size() >= 2); // the Console panel still gets them
+
+        REQUIRE(capture.Start({.file = file.path}));
+        Log::Info("{} second", kMarker);
+        capture.Stop();
+        const std::string second = file.Read();
+        CHECK(second.find("] [INFO] nox-log-test second\n") != std::string::npos);
+        CHECK(second.find("first") == std::string::npos);
+    }
+
+    TEST_CASE("The log file can be read while it is written") {
+        const TempLogFile file;
+        LogCapture        capture;
+        if (!capture.Start({.file = file.path})) return;
+        Log::Info("{} live", kMarker);
+
+        // A reader thread writes the line, so it may take a moment
+        bool found = false;
+        for (int i = 0; i < 200 && !found; ++i) {
+            found = file.Read().find("nox-log-test live") != std::string::npos;
+            if (!found) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        capture.Stop();
+        CHECK(found);
+    }
+
+    TEST_CASE("A log file that cannot be opened does not stop the capture") {
+        const TempLogFile file;
+        std::filesystem::create_directories(file.path); // a folder with the name of the file
+
+        LogCapture capture;
+        if (!capture.Start({.file = file.path})) return;
+        Log::Info("{} still captured", kMarker);
+        capture.Stop();
+
+        std::vector<LogLine> lines;
+        capture.Drain(lines);
+        const auto has = [&](const std::string_view text, const LogLevel level) {
+            return std::any_of(lines.begin(), lines.end(), [&](const LogLine& line) {
+                return line.level == level && line.text.find(text) != std::string::npos;
+            });
+        };
+        CHECK(has("nox-log-test still captured", LogLevel::Info));
+        CHECK(has("log file can't be opened", LogLevel::Warning));
+    }
+
+    TEST_CASE("Without keepLines there is nothing to drain") {
+        LogCapture capture;
+        if (!capture.Start({.keepLines = false})) return;
+        Log::Info("{} not kept", kMarker);
+        capture.Stop();
+
+        std::vector<LogLine> lines;
+        capture.Drain(lines);
+        CHECK(lines.empty());
+    }
+
+    TEST_CASE("The default log file is in logs next to the program") {
+        const std::filesystem::path file = LogCapture::DefaultFile();
+        CHECK(file.is_absolute());
+        CHECK(file.parent_path().filename() == "logs");
+        CHECK(file.extension() == ".log");
     }
 }

@@ -42,7 +42,6 @@ target_sources(engine.tests PRIVATE
         # here when a new editor or module file gets tests.
 
         # editor sources under test
-        "${CMAKE_SOURCE_DIR}/editor/src/app/log_capture.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/app/editor_icons.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/scene/billboard_icons.cpp"
         "${CMAKE_SOURCE_DIR}/editor/src/scene/billboards.cpp"
