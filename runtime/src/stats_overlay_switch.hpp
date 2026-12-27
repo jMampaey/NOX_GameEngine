@@ -6,7 +6,8 @@
 // ── StatsOverlaySwitch ─────────────────────────────────────────────────────
 //
 // Whether the stats overlay is on: one value for --stats, F3 and plugins, so
-// they can't disagree. Nothing is saved. Main thread only.
+// they can't disagree. It also keeps the newest frame's numbers for plugins,
+// whether or not the overlay is on. Nothing is saved. Main thread only.
 
 class StatsOverlaySwitch final : public IStatsOverlayControls {
 public:
@@ -27,8 +28,19 @@ public:
         m_keyWasDown = down;
     }
 
+    // Once per measured frame, whether or not the overlay is on
+    void SetLastFrame(const FrameStats& frame) {
+        ++m_lastFrame.frame;
+        m_lastFrame.frameMs   = frame.cpuMs;
+        m_lastFrame.gpuMs     = frame.gpuMs;
+        m_lastFrame.physicsMs = frame.physicsMs;
+        m_lastFrame.drawCalls = frame.drawCalls;
+    }
+    [[nodiscard]] GameFrameStats LastFrame() const override { return m_lastFrame; }
+
 private:
-    StatsOverlay& m_overlay;
-    bool          m_visible    = false;
-    bool          m_keyWasDown = false;
+    StatsOverlay&  m_overlay;
+    GameFrameStats m_lastFrame;
+    bool           m_visible    = false;
+    bool           m_keyWasDown = false;
 };

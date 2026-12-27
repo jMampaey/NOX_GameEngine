@@ -479,7 +479,12 @@ struct Runtime {
                                    &host.animation.Poses(), &host.environments);
                 if (IDebugDraw* debugDraw = host.DebugDraw()) debugDraw->Render(dt);
             }
-            if (statsSwitch.IsVisible()) DrawStats(renderer, scene, frameMs);
+            // Without a plugin and with the overlay off, nobody reads the numbers
+            if (plugins.Count() > 0 || statsSwitch.IsVisible()) {
+                const FrameStats measured = MeasureFrame(renderer, scene, frameMs);
+                statsSwitch.SetLastFrame(measured);
+                if (statsSwitch.IsVisible()) DrawStats(renderer, measured);
+            }
             renderer->EndView();
 
             renderer->PresentView(view);
@@ -491,9 +496,9 @@ struct Runtime {
     }
 
     // ── Stats overlay (--stats, F3) ────────────────────────────────────────
-    // This frame's numbers into the overlay, its lines top left. GPU time,
-    // draw calls and culling are the renderer's last finished frame.
-    void DrawStats(IRenderer* renderer, IScene* scene, const float frameMs) {
+    // This frame's numbers, for the overlay and for plugins. GPU time, draw
+    // calls and culling are the renderer's last finished frame.
+    FrameStats MeasureFrame(IRenderer* renderer, IScene* scene, const float frameMs) {
         FrameStats f;
         f.cpuMs        = frameMs;
         f.gpuMs        = renderer->GetLastGPUFrameTimeMs();
@@ -503,7 +508,12 @@ struct Runtime {
         renderer->GetCullingStats(&f.culling);
         f.entities = scene->GetAllEntities(nullptr, 0);
         f.bodies   = session.BodyCount();
-        stats.Push(f);
+        return f;
+    }
+
+    // The numbers into the overlay, its lines top left
+    void DrawStats(IRenderer* renderer, const FrameStats& measured) {
+        stats.Push(measured);
 
         const float lineHeight = renderer->GetDebugTextLineHeight();
         if (lineHeight <= 0.f) return; // no debug font: logged once by the renderer

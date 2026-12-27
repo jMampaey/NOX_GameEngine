@@ -106,8 +106,8 @@ The game (`nox_game.exe`) gets neither. The plugin knows the hook; nothing in No
 | Turning it off | No `plugins/` folder means no plugins and no message | A user setting can come later if there is ever more than one plugin. |
 
 **Steps:**
-1. [ ] **Hook in Nox:** `EditorPlugins` (`editor/src/plugins/`) loads the DLLs at the end of startup, updates them each frame and stops them first in `Shutdown`; `EditorPlayControls` puts `IPlayControls` over `PlayController`. *Written; waiting for the first build and test run (`EditorPlugins`, `EditorPlayControls`).*
-2. [ ] **Packaging:** neither package copies `plugins/`: both only take files directly in `bin`. *Test written (`Packaging`).* The tests' own plugin DLLs go to `bin/test_plugins` for the same reason.
+1. [x] **Hook in Nox:** `EditorPlugins` (`editor/src/plugins/`) loads the DLLs at the end of startup, updates them each frame and stops them first in `Shutdown`; `EditorPlayControls` puts `IPlayControls` over `PlayController`. *Tests:* `EditorPlugins`, `EditorPlayControls`.
+2. [x] **Packaging:** neither package copies `plugins/`: both only take files directly in `bin`. *Test:* `Packaging`. The tests' own plugin DLLs go to `bin/test_plugins` for the same reason.
 3. [ ] **Remote plugin, in the private project:** the pipe server on its own thread, with commands queued for the main thread and state changes sent back. Neither side holds a lock while calling Nox or the pipe. *Tests:* message parsing (half a line, several lines, too long, unknown) and the command table, without a real pipe.
 4. [ ] **Connect the external program,** then check by hand: its buttons, state changes made in the editor itself, a reconnect while playing, and a second editor.
 
@@ -133,14 +133,14 @@ The game (`nox_game.exe`) gets neither. The plugin knows the hook; nothing in No
 | Loader in packaged games | Stays in | It does nothing without `--plugins`, and whoever can add a DLL there can replace `game.dll` too. Leaving it out would need a second build of the runtime. |
 | Interface | A header of its own, `i_game_plugin.hpp`, with its own API version | A shared version would refuse editor plugins after a change that is only for the game. |
 | Loading code | One template, `PluginLoader` (`shared/include/core/plugin_loader.hpp`), used by `EditorPlugins` and `GamePlugins` | The runtime may not contain editor code, and a copy would drift. `EditorPlugins` and its tests keep working as they are. |
-| What a plugin can switch | Only the stats overlay: `IStatsOverlayControls` with `SetVisible(bool)` and `IsVisible()` | Every addition raises the API version, so start small. Debug drawing can come later, but only for a game started with `--debug-draw`. |
+| What a plugin gets | Only the stats overlay: `IStatsOverlayControls` with `SetVisible(bool)`, `IsVisible()` and `LastFrame()`, the newest frame's time, GPU time, physics time and draw calls, also while the overlay is off (API version 2) | Enough for a button and a performance graph. Every addition raises the API version, so keep it small. The game only measures while a plugin runs or the overlay is on. Debug drawing can come later, but only for a game started with `--debug-draw`. |
 | One value | F3, `--stats` and `SetVisible` change the same value, and turning the overlay on resets its averages in every case | The external program then follows F3, and all three behave the same. |
 | When `Update` runs | Every frame right after F3 is read, before the check for a minimized window | That check skips the rest of the frame, so a later call would stop the plugin while the game is minimized. |
 
 **Steps:**
-1. [ ] **Shared loader:** `PluginLoader`, with `EditorPlugins` on top of it. *Written; the existing `EditorPlugins` tests have to pass unchanged.*
-2. [ ] **Game hook:** `i_game_plugin.hpp`, `GamePlugins` and `StatsOverlaySwitch` (`runtime/src/`), and `--plugins`. Plugins start after the scene is loaded and stop first in `Shutdown`. *Written; waiting for the first build and test run (`GamePlugins`, `StatsOverlaySwitch`).*
-3. [ ] **Packaging:** the existing plugin test also covers `game_plugins/`. *Written (`Packaging`).*
+1. [x] **Shared loader:** `PluginLoader`, with `EditorPlugins` on top of it. The `EditorPlugins` tests pass unchanged.
+2. [x] **Game hook:** `i_game_plugin.hpp`, `GamePlugins` and `StatsOverlaySwitch` (`runtime/src/`), and `--plugins`. Plugins start after the scene is loaded and stop first in `Shutdown`. *Tests:* `GamePlugins`, `StatsOverlaySwitch`.
+3. [x] **Packaging:** the existing plugin test also covers `game_plugins/`.
 4. [ ] **Game plugin, in the private project,** then check by hand: the button, F3 on the keyboard, a minimized game, closing the game while connected, and the game without `--plugins`.
 
 **Failure modes:** the game has no toasts, so a plugin that doesn't load gives a log line and the game starts anyway. With `--plugins` but without the folder, one log line says so, because the option was given on purpose.

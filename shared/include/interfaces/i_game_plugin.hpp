@@ -31,13 +31,22 @@
 
 /// Version of everything in this header. Raised on every change to it, so a
 /// plugin built against another version is refused instead of crashing.
-inline constexpr uint32_t NOX_GAME_PLUGIN_API_VERSION = 1;
+inline constexpr uint32_t NOX_GAME_PLUGIN_API_VERSION = 2;
 
 /// Severity of a message a plugin logs.
 enum class GamePluginLogLevel : uint32_t {
     Info,    ///< Normal information.
     Warning, ///< Something needs attention.
     Error    ///< Something failed.
+};
+
+/// What one frame measured, the same numbers the stats overlay is made from.
+struct GameFrameStats {
+    uint64_t frame     = 0;   ///< Goes up by one per measured frame; 0 before the first. Unchanged: no new frame.
+    float    frameMs   = 0.f; ///< The frame's wall-clock time, start to start.
+    float    gpuMs     = 0.f; ///< GPU time of the renderer's last finished frame; 0 if unknown.
+    float    physicsMs = 0.f; ///< CPU time in physics steps; 0 in a frame without a step.
+    uint32_t drawCalls = 0;   ///< Draw calls of the renderer's last finished frame, over every view and pass.
 };
 
 /// The stats overlay (FPS, frame times, draw calls), the same one F3 switches
@@ -52,6 +61,11 @@ public:
     /// Returns whether the overlay is on. Also changes when the player presses F3.
     /// @return True while it is on.
     [[nodiscard]] virtual bool IsVisible() const = 0;
+
+    /// Returns the newest frame's numbers, also while the overlay is off.
+    /// They stay the same while the window is minimized, because nothing is drawn.
+    /// @return The numbers; frame is 0 before the first frame.
+    [[nodiscard]] virtual GameFrameStats LastFrame() const = 0;
 };
 
 /// What the game gives a plugin. Everything stays valid until Stop() returns.
