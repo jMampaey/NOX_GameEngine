@@ -8,7 +8,7 @@
 #   cmake --preset debug -B build/MyGame-Debug -DNOX_GAME_DIR=C:/Programming/MyGame
 #
 # (-B wins over the folder in the preset). The game folder needs:
-#   CMakeLists.txt        builds the target "game" (game.dll)
+#   CMakeLists.txt        nox_add_game(), which builds src/ into game.dll
 #   project.noxproject    the project settings
 #   assets/scenes/        the scenes; the other assets go anywhere in assets/
 #

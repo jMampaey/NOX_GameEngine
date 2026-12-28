@@ -115,11 +115,12 @@ endif()
 add_subdirectory(tools/cooker)
 
 # ── Game (hot-reloadable DLL) ──────────────────────────────────────────────
+include(cmake/nox_add_game.cmake)
 # The binary dir is spelled out: CMake needs that for a folder outside the repo
 add_subdirectory("${NOX_GAME_DIR}" "${CMAKE_BINARY_DIR}/game")
 if(NOT TARGET game)
     message(FATAL_ERROR "${NOX_GAME_DIR}/CMakeLists.txt has no target named 'game'. "
-            "It needs one: add_library(game SHARED)")
+            "It needs one line: nox_add_game()")
 endif()
 
 # ── Standalone runtime (Phase 22): runs the game without the editor ───────
