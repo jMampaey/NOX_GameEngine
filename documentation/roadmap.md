@@ -27,30 +27,16 @@ Rules for everything on this list:
 
 | | What | Needs first |
 |---|---|---|
-| 1 | [Editor plugins and remote play controls](#editor-plugins-and-remote-play-controls) | — |
-| 2 | [Game plugins and the stats overlay](#game-plugins-and-the-stats-overlay) | 1 |
-| 3 | [Release v0.1.0](#release-v010) | — |
+| 1 | [A game in its own repo](#a-game-in-its-own-repo) | — |
+| 2 | [Material editor (Unreal-style)](#material-editor-unreal-style) | — |
+| 3 | [Double-sided materials](#double-sided-materials) | With 2 |
+| 4 | [Prefabs](#prefabs) | — |
 
-Items 1 and 2 are for private tools and not part of what v0.1.0 has to prove; the release doesn't depend on them.
+Still open from finished systems, to pick up alongside these:
 
-### First release (v0.1.0)
-
-The goal of v0.1.0 is one claim, backed by a playable demo and an article:
-**a DLL-based engine with a real editor, built for a hack & slash.** The editor side
-already supports it; what's missing is what the demo and the article's screenshots show:
-one attack that hits. glTF import, the depth prepass, shadows, skeletal animation,
-the HDR sky, and physics triggers with a first attack are done ([Models (glTF)](engine_design.md#models-gltf),
-[Depth prepass](engine_design.md#depth-prepass), [Shadows](engine_design.md#shadows),
-[Skeletal animation](engine_design.md#skeletal-animation),
-[Environment maps and sky](engine_design.md#environment-maps-and-sky),
-[Physics](engine_design.md#physics), [Melee attacks](engine_design.md#melee-attacks-gameattack),
-[stats overlay](engine_design.md#nox_gameexe)).
-
-**What is already in place:**
-- The attack and the stats overlay (both done) prove "built for hack & slash" and give the article real numbers.
-- The seven correctness fixes from the 2026-11-25 review are done (merged into `engine_design.md`), so the demo is built on them.
-- **Demo scene** is done: `demo_arena.noxscene` with the Quaternius character, packaged and playtested as a release build with no findings ([Demo](engine_design.md#demo-demo_arenanoxscene)).
-- **Packaging and licensing** are done: packages hold only the assets the scenes reference, a missing reference fails the package, and every shipped file needs a row in `game/assets/ASSETS.md` ([Packaging](engine_design.md#packaging), [Asset provenance](engine_design.md#asset-provenance)).
+- **[Skeletal animation](engine_design.md#skeletal-animation):** a 1D blend space for idle / walk / run; root motion (`UAL1_Standard_RM.glb` has the root-motion versions of the player's clips); clip scrubbing and a Content Browser preview in the editor.
+- **[Shadows](engine_design.md#shadows):** point lights, PCSS.
+- **A better melee weapon for the player:** the sword is still a scaled cube. Quaternius's CC0 LowPoly Medieval Weapons fit the style.
 
 ---
 
@@ -73,124 +59,15 @@ Pick these up between larger items, or fold them into the item noted.
 - [ ] `GameModule::UpdateAttacks` updates at most 16 entities with a `game.Attack` per frame (`attackers[16]`); a 17th attacker silently does nothing. Fine for the demo; revisit with enemy AI.
 - [ ] **Scenes for the build:** packaging includes every scene under `game/assets`. A scene list in Project Settings (startup scene plus extras) once there is more than the demo to choose from.
 - [ ] **Generator scripts:** the blocky knight, the props and the `scifi_panel_*` textures have no committed generator (`ASSETS.md` says so). The design doc used to name scripts in `tools/` that were never committed; if an asset is regenerated, commit its script with it.
+- [ ] CI step for `nox docs`, so the published API docs stay at 0 warnings. Copy the `static-analysis` job's structure (zero-warning baseline, `exit 1` on new warnings). Only useful once the workflows run again.
 - [ ] `game/assets/shadow_validation/`: left over after its scene was removed; nothing references it. Delete.
 - *Known limit, no action:* gizmo on a child of a rotated, non-uniformly scaled parent loses shear. `PhysicsModule::Shutdown` global state (revisit only for a "restart simulation" feature).
-
----
-
-## Editor plugins and remote play controls
-
-**Goal:** a private program on the same PC can play, pause, step and stop the Nox editor, and always shows the editor's current state. Nox gets a small, general hook that loads editor plugins; the remote control itself is a private plugin that uses it.
-
-**Split between public and private:**
-
-| Part | Where it lives | Released |
-|---|---|---|
-| Plugin hook: loads plugin DLLs, one interface header | Nox repo | Yes, but it does nothing without a plugin |
-| Remote plugin: named pipe, its thread, the messages | Outside the Nox repo, with the private project | Never |
-
-The game (`nox_game.exe`) gets neither. The plugin knows the hook; nothing in Nox knows the plugin.
-
-**Already there:** `PlayController` has every call this needs (`Play`, `Pause`, `Resume`, `StepOnce`, `Stop`, `Current`), and both toolbars use it, so a remote command and a click do the same thing ([Play mode](engine_design.md#play-mode)).
-
-**Decisions:**
-
-| Decision | Choice | Why / alternative |
-|---|---|---|
-| How a plugin attaches | A DLL in `plugins/` next to `editor.exe`, loaded with `ScopedModule` | Fits the DLL design, and `editor.exe` is the same with or without it. A static library behind a CMake option is simpler, but a local build with the option on would put the plugin in the engine package. |
-| Where the plugin's source lives | Outside the Nox repo | v0.1.0 releases the source at the tag, so a CMake option alone wouldn't keep it private. |
-| Interface | One header without other Nox includes, `shared/include/interfaces/i_editor_plugin.hpp`: `IEditorPlugin` (`Name`, `Start`, `Update`, `Stop`), `IPlayControls` (`Play`, `Pause`, `Step`, `Stop`, `State`), a log function, an API version and the `NOX_EDITOR_PLUGIN` export macro | Follows the [DLL boundary rules](engine_design.md#dll-boundary-rules). The version check refuses a plugin built against an older header instead of crashing. |
-| When `Update` runs | Once per frame, right after `PollEvents` and before `UpdateInputFocus` | The frame then sees the new mode everywhere, as it does when Escape stops Play. |
-| Input after a remote Play | The game gets no input until the Game view is clicked if the editor isn't the active window | That is how input focus works today, and it keeps the cursor free. Alternative: bring the editor to the front on a remote Play. |
-| Play while the editor is busy | Ignored while a popup or dialog is open or a mouse button is held | The toolbar can't be clicked then either. Playing behind "Save changes?" could save or replace the wrong scene. |
-| Turning it off | No `plugins/` folder means no plugins and no message | A user setting can come later if there is ever more than one plugin. |
-
-**Steps:**
-1. [x] **Hook in Nox:** `EditorPlugins` (`editor/src/plugins/`) loads the DLLs at the end of startup, updates them each frame and stops them first in `Shutdown`; `EditorPlayControls` puts `IPlayControls` over `PlayController`. *Tests:* `EditorPlugins`, `EditorPlayControls`.
-2. [x] **Packaging:** neither package copies `plugins/`: both only take files directly in `bin`. *Test:* `Packaging`. The tests' own plugin DLLs go to `bin/test_plugins` for the same reason.
-3. [ ] **Remote plugin, in the private project:** the pipe server on its own thread, with commands queued for the main thread and state changes sent back. Neither side holds a lock while calling Nox or the pipe. *Tests:* message parsing (half a line, several lines, too long, unknown) and the command table, without a real pipe.
-4. [ ] **Connect the external program,** then check by hand: its buttons, state changes made in the editor itself, a reconnect while playing, and a second editor.
-
-**Failure modes:** a plugin that doesn't load gives a warning toast and a log line, and the editor carries on. A second editor can't open the same pipe: its plugin logs that once and stays idle. While the main thread is blocked (a breakpoint, a Windows file dialog), commands wait until frames continue.
-
-**Done when:** all four controls work from the external program and it follows changes made in the editor; closing the editor takes no longer than before, connected or not; the editor behaves the same without a `plugins/` folder; and neither package nor the Nox repo contains the remote plugin.
-
----
-
-## Game plugins and the stats overlay
-
-**Goal:** a private program on the same PC can switch the stats overlay (F3) of a running `nox_game.exe` on and off, and always shows whether it is on. It works like the editor's remote play controls: Nox gets a general hook, and the plugin itself stays private.
-
-**Needs first:** the plugin hook of [Editor plugins and remote play controls](#editor-plugins-and-remote-play-controls); its loader is reused.
-
-**The stats overlay is not debug drawing:** `--stats` starts the game with the overlay on and F3 switches it. `--debug-draw` is something else: it decides at startup whether `engine.debugdraw.dll` is loaded, so it can't be switched while the game runs.
-
-**Decisions:**
-
-| Decision | Choice | Why / alternative |
-|---|---|---|
-| When the game loads plugins | Only with `--plugins`, from `game_plugins/` next to `nox_game.exe` | The editor and the game share `bin`, and the editor treats every DLL in `plugins/` as its own. Without the option the game doesn't look for the folder. |
-| Loader in packaged games | Stays in | It does nothing without `--plugins`, and whoever can add a DLL there can replace `game.dll` too. Leaving it out would need a second build of the runtime. |
-| Interface | A header of its own, `i_game_plugin.hpp`, with its own API version | A shared version would refuse editor plugins after a change that is only for the game. |
-| Loading code | One template, `PluginLoader` (`shared/include/core/plugin_loader.hpp`), used by `EditorPlugins` and `GamePlugins` | The runtime may not contain editor code, and a copy would drift. `EditorPlugins` and its tests keep working as they are. |
-| What a plugin gets | Only the stats overlay: `IStatsOverlayControls` with `SetVisible(bool)`, `IsVisible()` and `LastFrame()`, the newest frame's time, GPU time, physics time and draw calls, also while the overlay is off (API version 2) | Enough for a button and a performance graph. Every addition raises the API version, so keep it small. The game only measures while a plugin runs or the overlay is on. Debug drawing can come later, but only for a game started with `--debug-draw`. |
-| One value | F3, `--stats` and `SetVisible` change the same value, and turning the overlay on resets its averages in every case | The external program then follows F3, and all three behave the same. |
-| When `Update` runs | Every frame right after F3 is read, before the check for a minimized window | That check skips the rest of the frame, so a later call would stop the plugin while the game is minimized. |
-
-**Steps:**
-1. [x] **Shared loader:** `PluginLoader`, with `EditorPlugins` on top of it. The `EditorPlugins` tests pass unchanged.
-2. [x] **Game hook:** `i_game_plugin.hpp`, `GamePlugins` and `StatsOverlaySwitch` (`runtime/src/`), and `--plugins`. Plugins start after the scene is loaded and stop first in `Shutdown`. *Tests:* `GamePlugins`, `StatsOverlaySwitch`.
-3. [x] **Packaging:** the existing plugin test also covers `game_plugins/`.
-4. [ ] **Game plugin, in the private project,** then check by hand: the button, F3 on the keyboard, a minimized game, closing the game while connected, and the game without `--plugins`.
-
-**Failure modes:** the game has no toasts, so a plugin that doesn't load gives a log line and the game starts anyway. With `--plugins` but without the folder, one log line says so, because the option was given on purpose.
-
-**Done when:** the button and F3 both switch the overlay and the external program always shows the right state; without `--plugins` the game behaves exactly as before; and neither package contains `game_plugins/`.
-
----
-
-## Release v0.1.0
-
-**Goal:** a public, tagged release of the **engine** that people can build, try and read about. The demo is the sample project that shows it off, not the product.
-
-**Steps:**
-- [x] **Engine package:** `nox package -Engine` (target `engine.package`, cooker `--package-engine`) builds `package\engine`: editor, runtime, cooker, DLLs, the prebuilt `game.dll` and the sample project, so the editor runs without a build ([Engine package](engine_design.md#engine-package)). The game package moved to `package\game`.
-- **README:** what Nox is, screenshots / a GIF of the demo, build steps (vcpkg + `CMakePresets.json`), a short architecture overview (from `engine_design.md`), a link to the Doxygen site.
-- [x] **Licence for Nox:** MIT, `LICENSE` at the repo root. Project-original assets fall under it.
-- [x] **`THIRD_PARTY_NOTICES.md`** at the repo root: code (Jolt, EnTT, nlohmann-json, miniaudio, stb; editor / tools only: ImGui, ImGuizmo, cgltf, MikkTSpace, doctest), fonts, and the shipped third-party assets (Lantern, the Quaternius character, the Poly Haven sky). Both files ship next to `nox_game.exe` ([Packaging](engine_design.md#packaging)).
-  - [ ] Before tagging: check every copyright line against `vcpkg_installed/x64-windows/share/<port>/copyright` (the years were written from memory).
-- **Known limitations:** Windows / D3D12 only, OBJ + glTF only, no transparency, double-sided materials or particles yet, and so on.
-- **Version:** tag `v0.1.0` (matches `vcpkg.json`). The release is the source at the tag plus, optionally, a zip of the engine package (release preset, licence files included) so people can try the editor without building. The CI workflows aren't running at the moment, so the zip is built and uploaded by hand.
-- **CI step for `nox docs`** (moved from the backlog), so the published API docs stay at 0 warnings. Copy the `static-analysis` job's structure (zero-warning baseline, `exit 1` on new warnings).
-- **Clean-machine test**, on a machine (or VM) without the dev setup:
-  - Unzip the engine package, start `editor.exe`: the sample project opens, Play works, a scene edit saves, and the package's own `engine.cooker.exe --package project <out>` produces a game that runs.
-  - A clean clone builds from the README alone and `editor.exe` opens the sample project.
-- **Article** for the dev blog, built around two or three design decisions rather than a feature list — e.g. every subsystem a DLL behind a pure interface, with `game.dll` adding components without engine changes; UUIDs on disk vs. handles at runtime; all-or-nothing loading; editor and runtime as separate executables. The 1,817-test suite and the shadows-share-the-skinning-path design are good supporting material.
-
-**Done when:** the tag exists, the release page has the notes, notices and (optionally) the engine package, the engine package runs on a clean machine, a clean clone builds from the README alone, and the article is live.
-
----
-
-## After v0.1.0
-
-Scheduled once the release is out, alongside the remaining scope of Skeletal animation (a 1D blend space for idle / walk / run, root motion — `UAL1_Standard_RM.glb` has the root-motion versions of the player's clips — clip scrubbing and a Content Browser preview in the editor; a better melee weapon for the player (the sword is still a scaled cube; Quaternius's CC0 LowPoly Medieval Weapons fit the style); [Skeletal animation](engine_design.md#skeletal-animation)) and Shadows (point lights, PCSS).
-
-| | What |
-|---|---|
-| 1 | [A game in its own repo](#a-game-in-its-own-repo) |
-| 2 | [Material editor (Unreal-style)](#material-editor-unreal-style) |
-| 3 | Double-sided materials (with the material editor) |
-| 4 | [Prefabs](#prefabs) |
-
-**Double-sided materials:** a `doubleSided` flag on `.noxmat` (glTF `doubleSided` maps to it, removing the import warning); a cull-none variant of each mesh pipeline, chosen by `MeshPipelineFor`; back faces flip their normal in the pixel shader (`SV_IsFrontFace`). Needed for capes, cloth and foliage. Shadow and depth-prepass pipelines get the same variant.
 
 ---
 
 ## A game in its own repo
 
 **Goal:** the hack & slash gets its own repo with its own `game.dll`, assets, scenes and `project.noxproject`, and Nox can build, run, edit and package it. The `game/` folder in the Nox repo stays: it is the engine's sample project.
-
-**Needs first:** [Release v0.1.0](#release-v010), which ships the sample as it is.
 
 **Why the sample stays:** CI cooks it, the engine package ships it, and `engine.tests` compiles its attack code. Without it, Nox couldn't build or test itself without a second repo.
 
@@ -258,6 +135,12 @@ assets/               with scenes/ and ASSETS.md
 
 ---
 
+## Double-sided materials
+
+A `doubleSided` flag on `.noxmat` (glTF `doubleSided` maps to it, removing the import warning); a cull-none variant of each mesh pipeline, chosen by `MeshPipelineFor`; back faces flip their normal in the pixel shader (`SV_IsFrontFace`). Needed for capes, cloth and foliage. Shadow and depth-prepass pipelines get the same variant.
+
+---
+
 ## Prefabs
 
 **Goal:** reusable entity templates (`.noxprefab` assets) — essential for a hack-and-slash with many enemy types and pickups. Placed instances keep a link to the prefab; edits to the prefab propagate; per-instance overrides are kept.
@@ -287,7 +170,7 @@ Not scheduled yet; ideas that would help the engine and the hack-and-slash game.
 | Editor *Launch Standalone* button | Run the packaged game from the editor | Any time |
 | Autosave + crash recovery of unsaved scenes | The crash handler exists; pair it with an autosave file | Any time |
 | Asset reference counting and unloading | Memory stays bounded when switching scenes | Before levels get large |
-| In-game debug console | Tweak values in `nox_game.exe` (the stats overlay is part of v0.1.0) | Any time; reuses the debug-text pipeline ([Debug text](engine_design.md#debug-text)) |
+| In-game debug console | Tweak values in `nox_game.exe` (the [stats overlay](engine_design.md#nox_gameexe) only shows numbers) | Any time; reuses the debug-text pipeline ([Debug text](engine_design.md#debug-text)) |
 | Animation state machine / graph | Combat combos, hit reactions, locomotion states | After Skeletal animation |
 | Navigation mesh + AI (Recast/Detour) | Enemies that chase the player | Any time |
 | Remap entity references inside a duplicated subtree | A duplicated camera still follows the original target | With Prefabs |

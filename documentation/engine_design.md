@@ -182,6 +182,42 @@ the scene and ImGui are main-thread only. No lock is ever held while dispatching
 The scene belongs to the host, so a reload never rebuilds the scene; it only swaps
 behaviour.
 
+### Plugins
+
+A private tool can control Nox from outside through a plugin: a DLL that isn't part of
+this repo. Nox only has the hooks that load one. There are two, because the editor and
+the game share `bin` and have different things to offer:
+
+| | Editor plugin | Game plugin |
+|---|---|---|
+| Header | `i_editor_plugin.hpp` | `i_game_plugin.hpp` |
+| Folder next to the exe | `plugins/` | `game_plugins/` |
+| Loaded | When the folder is there | Only with `nox_game.exe --plugins` |
+| Can use | `IPlayControls`: play, pause, step, stop, and the current mode | `IStatsOverlayControls`: show or hide the [stats overlay](#nox_gameexe), and `LastFrame()`, the newest frame's numbers |
+| Host class | `EditorPlugins`, `EditorPlayControls` (`editor/src/plugins/`) | `GamePlugins`, `StatsOverlaySwitch` (`runtime/src/`) |
+
+Both hosts use one template, `PluginLoader` (`plugin_loader.hpp`). A plugin derives from
+`IEditorPlugin` or `IGamePlugin` (`Name`, `Start`, `Update`, `Stop`), and exports itself
+with `NOX_EDITOR_PLUGIN` or `NOX_GAME_PLUGIN`. The [DLL boundary rules](#dll-boundary-rules)
+apply.
+
+| Decision | Choice | Why / rejected |
+|---|---|---|
+| How a plugin attaches | A DLL that is loaded at startup | A static library behind a CMake option rejected: a local build with the option on would put private code in the engine package. |
+| Versions | Each header has its own API version, checked before anything is created | A plugin built against an older header is refused instead of crashing. One shared version would refuse editor plugins after a change for the game. |
+| Lifetime | Started last, once everything they use exists, and stopped first in `Shutdown` | |
+| `Update` in the editor | Once a frame, after `PollEvents` and before input focus | The whole frame sees the new mode, as when Escape stops Play. |
+| `Update` in the game | Every frame, before the check for a minimized window | That check skips the rest of the frame, and would stop the plugin with it. |
+| Play while the editor is busy | Ignored while a popup or dialog is open, or a mouse button is held | The toolbar can't be clicked then either. Playing behind "Save changes?" could save the wrong scene. |
+| Input after a remote Play | None until the Game view is clicked, if the editor isn't the active window | That is how input focus works, and it keeps the cursor free. |
+| Overlay on or off | F3, `--stats` and a plugin change one value | A plugin that shows the state then follows F3 too. |
+| Cost without a plugin | The game only measures a frame while a plugin runs or the overlay is on | |
+
+A plugin that doesn't load gives a warning (a toast in the editor, a log line in both),
+and the program goes on without it. Packages never contain either folder: they only take
+files directly in `bin`. Every addition to what a plugin can use raises that API version,
+so both interfaces stay small.
+
 ### Logging
 
 `Log::Debug / Info / Warning / Error` (header-only, `std::format` syntax, checked at
