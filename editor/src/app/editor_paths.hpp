@@ -13,15 +13,16 @@
 //   1. --project <dir> on the command line
 //   2. <editor.exe folder>/project, if it has a project.noxproject
 //      (an engine package)
-//   3. the compiled-in defaults: the repository's game/ (a normal build)
+//   3. the compiled-in defaults: the game this build is for (NOX_GAME_DIR in
+//      CMake), normally the repository's game/
 //
 // From the project folder:
 //   assetSourceDir  <project>/assets           what the asset watcher reads
 //   sceneDir        <project>/assets/scenes    where the file dialogs start
 //   projectFile     <project>/project.noxproject
 //   stateRoot       where .nox/ (dock layout, editor state) goes: the
-//                   repository root for the defaults (as before), else the
-//                   project folder itself
+//                   repository root for its own game/, else the project
+//                   folder itself
 //
 // All paths use '/' and have no trailing slash. Pure: no file is read except
 // the existence check of rule 2 (passed in, so tests needn't touch the disk).

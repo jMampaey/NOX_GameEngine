@@ -106,7 +106,7 @@ assets/               with scenes/ and ASSETS.md
 ```
 
 **Steps:**
-1. [ ] **`NOX_GAME_DIR` in CMake:** the root, `runtime/` and `editor/` use it instead of `game/`. A folder without `project.noxproject` or `CMakeLists.txt` stops the configure with a clear message. The editor's `.nox/` state goes in the game's folder, and stays in the repo root for the sample. *Check:* the sample builds, runs and packages exactly as before.
+1. [ ] **`NOX_GAME_DIR` in CMake:** the root, `runtime/` and `editor/` use it instead of `game/`. A folder without `project.noxproject` or `CMakeLists.txt` stops the configure with a clear message. The editor's `.nox/` state goes in the game's folder, and stays in the repo root for the sample. A build folder belongs to the game it started with, and Nox's tests are only built with the sample. *Written (`cmake/game_dir.cmake`); waiting for the first build.* *Check:* the sample builds, runs and packages exactly as before, and a copy of `game/` outside the repo builds and opens in the editor.
 2. [ ] **`nox_add_game()`** in `cmake/`, with the sample moved over to it first.
 3. [ ] **Presets and `nox.ps1`:** an option that picks the game's presets for `build`, `run`, `game`, `cook` and `package`.
 4. [ ] **Notices for a packaged game:** `THIRD_PARTY_NOTICES.md` also lists the sample's assets, so split off that part. A game then ships Nox's code notices plus its own assets.

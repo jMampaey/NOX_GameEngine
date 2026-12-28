@@ -21,6 +21,10 @@ configure_file("${CMAKE_SOURCE_DIR}/LICENSE"
 configure_file("${CMAKE_SOURCE_DIR}/THIRD_PARTY_NOTICES.md"
         "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/LICENSE-ThirdPartyNotices.txt" COPYONLY)
 
+# ── The game ───────────────────────────────────────────────────────────────
+# NOX_GAME_DIR: the sample project, or a game in a folder of its own
+include(cmake/game_dir.cmake)
+
 # ── Header folders ─────────────────────────────────────────────────────────
 # Sources live in subfolders (shared/include/core, editor/src/panels/scene, ...)
 # but are included by file name only: #include "math.hpp". Every folder that
@@ -105,11 +109,18 @@ add_subdirectory(engine/debugdraw)
 
 # ── Executables ───────────────────────────────────────────────────────────
 add_subdirectory(editor)
-add_subdirectory(tests)
+if(NOX_GAME_IS_SAMPLE) # the tests compile and load the sample's code
+    add_subdirectory(tests)
+endif()
 add_subdirectory(tools/cooker)
 
 # ── Game (hot-reloadable DLL) ──────────────────────────────────────────────
-add_subdirectory(game)
+# The binary dir is spelled out: CMake needs that for a folder outside the repo
+add_subdirectory("${NOX_GAME_DIR}" "${CMAKE_BINARY_DIR}/game")
+if(NOT TARGET game)
+    message(FATAL_ERROR "${NOX_GAME_DIR}/CMakeLists.txt has no target named 'game'. "
+            "It needs one: add_library(game SHARED)")
+endif()
 
 # ── Standalone runtime (Phase 22): runs the game without the editor ───────
 add_subdirectory(runtime)

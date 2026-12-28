@@ -59,14 +59,15 @@ add_dependencies(game.runtime
 #   scenes/              the .noxscene files (scenes aren't cooked, F6)
 #   assets/              cooked <uuid>.noxmesh / .noxtex / .noxmtl
 # Packaging (Step 4) produces the same layout in its own folder.
+# All of it comes from NOX_GAME_DIR (cmake/game_dir.cmake).
 add_custom_command(TARGET game.runtime POST_BUILD
-        COMMAND $<TARGET_FILE:engine.cooker> --all "${CMAKE_SOURCE_DIR}/game/assets"
+        COMMAND $<TARGET_FILE:engine.cooker> --all "${NOX_GAME_DIR}/assets"
         "$<TARGET_FILE_DIR:game.runtime>/assets"
-        COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/game/assets/scenes"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory "${NOX_GAME_DIR}/assets/scenes"
         "$<TARGET_FILE_DIR:game.runtime>/scenes"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/game/project.noxproject"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${NOX_GAME_DIR}/project.noxproject"
         "$<TARGET_FILE_DIR:game.runtime>/project.noxproject"
-        COMMENT "Runtime content: cooking game/assets, copying scenes and project settings"
+        COMMENT "Runtime content: cooking the assets, copying scenes and project settings"
 )
 
 # ── game.package (Phase 22, Step 4) ───────────────────────────────────────
@@ -75,7 +76,7 @@ add_custom_command(TARGET game.runtime POST_BUILD
 # Then copy that folder anywhere and run nox_game.exe in it. See
 # tools/cooker/src/package.hpp for what goes in and what doesn't.
 add_custom_target(game.package
-        COMMAND $<TARGET_FILE:engine.cooker> --package "${CMAKE_SOURCE_DIR}/game" "${CMAKE_BINARY_DIR}/package/game"
+        COMMAND $<TARGET_FILE:engine.cooker> --package "${NOX_GAME_DIR}" "${CMAKE_BINARY_DIR}/package/game"
         DEPENDS game.runtime engine.cooker
         COMMENT "Packaging the game into ${CMAKE_BINARY_DIR}/package/game"
         VERBATIM

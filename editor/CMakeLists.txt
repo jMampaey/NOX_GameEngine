@@ -89,13 +89,19 @@ add_custom_command(TARGET editor POST_BUILD
 )
 
 # Where the project is when nothing else says so (EditorPaths, rule 3): the
-# repository's game/, with the editor's .nox/ state in the repository root.
+# game this build is for (NOX_GAME_DIR). The editor's .nox/ state goes in that
+# game's folder, except for the sample: there it stays in the repository root.
 # A packaged editor finds its project next to editor.exe instead, and
 # --project <dir> overrides both. Only these two paths are compiled in; the
 # rest (assets, scenes, project file) are derived at startup.
+if(NOX_GAME_IS_SAMPLE)
+    set(NOX_STATE_ROOT "${CMAKE_SOURCE_DIR}")
+else()
+    set(NOX_STATE_ROOT "${NOX_GAME_DIR}")
+endif()
 target_compile_definitions(editor PRIVATE
-        NOX_DEFAULT_PROJECT_DIR="${CMAKE_SOURCE_DIR}/game"
-        NOX_DEFAULT_STATE_ROOT="${CMAKE_SOURCE_DIR}"
+        NOX_DEFAULT_PROJECT_DIR="${NOX_GAME_DIR}"
+        NOX_DEFAULT_STATE_ROOT="${NOX_STATE_ROOT}"
         NOX_ASSET_OUTPUT_DIR="assets"
 )
 
@@ -104,10 +110,15 @@ target_compile_definitions(editor PRIVATE
 # build/<preset>/package/engine, runnable without the repository:
 #   cmake --build --preset release --target engine.package   (or: nox package -Engine)
 # See tools/cooker/src/package.hpp (PackageEngine).
-add_custom_target(engine.package
-        COMMAND $<TARGET_FILE:engine.cooker> --package-engine "${CMAKE_SOURCE_DIR}/game"
-        "${CMAKE_BINARY_DIR}/package/engine"
-        DEPENDS editor game.runtime engine.cooker
-        COMMENT "Packaging the engine into ${CMAKE_BINARY_DIR}/package/engine"
-        VERBATIM
-)
+#
+# Only for the sample: it copies game.dll and the project's sources, so with
+# another game it would put that game in a release of the engine.
+if(NOX_GAME_IS_SAMPLE)
+    add_custom_target(engine.package
+            COMMAND $<TARGET_FILE:engine.cooker> --package-engine "${NOX_GAME_DIR}"
+            "${CMAKE_BINARY_DIR}/package/engine"
+            DEPENDS editor game.runtime engine.cooker
+            COMMENT "Packaging the engine into ${CMAKE_BINARY_DIR}/package/engine"
+            VERBATIM
+    )
+endif()
