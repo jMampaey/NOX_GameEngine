@@ -87,7 +87,7 @@ Opening another project already works with `editor.exe --project <dir>` ([Engine
 | Decision | Choice | Why / alternative |
 |---|---|---|
 | How the game is built | By Nox, with a CMake setting `NOX_GAME_DIR`. The default is Nox's own `game/` | One CLion project for engine and game, and nothing changes for CI and releases. Including Nox from the game with `add_subdirectory` breaks every `CMAKE_SOURCE_DIR` in Nox. A prebuilt SDK is a lot more work, because `game.dll` also links `engine.core.objects`, and it would need a rebuild after every engine change. |
-| Build folder | One for each game, through presets such as `game-debug` in `CMakeUserPresets.json` (not in Git) | `bin` holds one `game.dll`, one `assets/` and one `scenes/`. Sharing it would mix two games. |
+| Build folder | One for each game, `build/<game>-Debug`. `nox.ps1` passes it with `-B`; CLion uses a preset in `CMakeUserPresets.json` (not in Git) | `bin` holds one `game.dll`, one `assets/` and one `scenes/`. Sharing it would mix two games. |
 | Code every game needs | A CMake function `nox_add_game()` with the target, the links and the generated component includes | Otherwise each game copies about 50 lines of `game/CMakeLists.txt`, and the copies drift. |
 | `engine.package` | Only exists while `NOX_GAME_DIR` is the sample | It copies `game.dll` and the project. With another game it would put private code and assets in an engine release. |
 | `engine.tests`, `engine.soak`, CI | Always the sample | Nox's tests can't depend on a repo that others don't have. The game gets tests of its own when it has logic worth testing. |
@@ -107,8 +107,8 @@ assets/               with scenes/ and ASSETS.md
 
 **Steps:**
 1. [x] **`NOX_GAME_DIR` in CMake:** `cmake/game_dir.cmake`; the root, `runtime/` and `editor/` use it instead of `game/`. A folder without `project.noxproject` or `CMakeLists.txt` stops the configure with a clear message. The editor's `.nox/` state goes in the game's folder, and stays in the repo root for the sample. A build folder belongs to the game it started with, and Nox's tests are only built with the sample. Done: the sample works as before, and a copy of `game/` outside the repo builds, plays and hot reloads.
-2. [ ] **`nox_add_game()`** (`cmake/nox_add_game.cmake`): builds every source in `src/`, with the generated component includes, so a game's `CMakeLists.txt` is that one line. The sample uses it. *Written; waiting for the first build.*
-3. [ ] **Presets and `nox.ps1`:** an option that picks the game's presets for `build`, `run`, `game`, `cook` and `package`.
+2. [x] **`nox_add_game()`** (`cmake/nox_add_game.cmake`): builds every source in `src/`, with the generated component includes, so a game's `CMakeLists.txt` is that one line. The sample uses it.
+3. [ ] **`nox.ps1`:** in a game's folder, or with `-GameDir`, the commands for building, running, cooking and packaging work for that game. CLion gets a preset with the same build folder ([cheat sheet](command_cheat_sheet.md#a-game-in-its-own-folder)). *Written; waiting for the first run.*
 4. [ ] **Notices for a packaged game:** `THIRD_PARTY_NOTICES.md` also lists the sample's assets, so split off that part. A game then ships Nox's code notices plus its own assets.
 5. [ ] **Create the game repo:** Git LFS set up before the first asset is committed, an empty startup scene and one component. Copy the player and attack code from the sample as a starting point.
 6. [ ] **CI, for Nox:** configure and build a tiny game outside the repo, so `NOX_GAME_DIR` doesn't break unnoticed.

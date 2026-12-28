@@ -45,6 +45,42 @@ function nox { & "C:\Programming\GameEngines\nox\nox.ps1" @args }
 
 Without the profile function, run it as `.\nox.ps1 build` from the repo root.
 
+### A game in its own folder
+
+A folder with `project.noxproject`, `CMakeLists.txt` (one line: `nox_add_game()`), `src/` and `assets/scenes/`. In that folder, or any folder below it, these commands are for that game: `configure`, `build`, `rebuild`, `targets`, `run`, `game`, `package`, `cook` and `clean`. They start with a line that says which game it is.
+
+```powershell
+cd C:\Programming\MyGame
+nox run                                     # the editor, with this game
+nox game                                    # nox_game.exe, with this game
+nox package -Config release                 # what you ship
+
+nox run -GameDir C:\Programming\MyGame      # the same, from any other folder
+```
+
+- The build goes to Nox's `build\MyGame-Debug` or `build\MyGame-Release`. The first one takes long: it builds the engine again.
+- The other commands (`test`, `analyze`, `docs`, ...) and `package -Engine` are for Nox itself. Run them from the Nox folder.
+
+For CLion, put this in `CMakeUserPresets.json` in the Nox folder (not in Git), and enable the profile in *Settings → Build → CMake*. It shares the build folder with `nox`:
+
+```json
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "mygame-debug",
+      "displayName": "MyGame Debug",
+      "inherits": "debug",
+      "binaryDir": "${sourceDir}/build/MyGame-Debug",
+      "cacheVariables": { "NOX_GAME_DIR": "C:/Programming/MyGame" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "mygame-debug", "configurePreset": "mygame-debug" }
+  ]
+}
+```
+
 ## Setup
 
 ### Tools

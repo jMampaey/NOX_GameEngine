@@ -23,6 +23,9 @@
     .\nox.ps1 docs -Open            # generate the Doxygen API docs and open them
     .\nox.ps1 graph -Open           # render the CMake module dependency graph
     .\nox.ps1 build -Config release
+    .\nox.ps1 run -GameDir C:\Programming\MyGame   # build, run, game, package, cook and clean
+                                    # for a game in its own folder. Not needed when you are
+                                    # in that folder already.
 #>
 [CmdletBinding()]
 param(
@@ -35,6 +38,10 @@ param(
 
     [ValidateSet('debug', 'release')]
     [string]$Config = 'debug',
+
+    # The game to work on, in a folder of its own. Default: the game whose folder
+    # you are in, else the sample project (game\)
+    [string]$GameDir,
 
     # targets: also list internal object/interface libraries
     [switch]$All,
@@ -65,6 +72,48 @@ $ErrorActionPreference = 'Stop'
 # ── Paths ──────────────────────────────────────────────────────────────────
 $Root      = $PSScriptRoot
 $Folder    = if ($Config -eq 'release') { 'Release' } else { 'Debug' }
+
+# ── The game ───────────────────────────────────────────────────────────────
+# Nox builds the sample project, or a game in a folder of its own (NOX_GAME_DIR,
+# cmake\game_dir.cmake). Such a game has its own build folder: build\MyGame-Debug.
+
+function Test-Inside([string]$Path, [string]$Parent) {
+    $separator = [System.IO.Path]::DirectorySeparatorChar
+    return ($Path.TrimEnd($separator) + $separator).StartsWith(
+        $Parent.TrimEnd($separator) + $separator, [System.StringComparison]::OrdinalIgnoreCase)
+}
+
+# The folder of the game: -GameDir, else the first folder with a game from the
+# current one upwards. $null for the sample.
+function Find-Game {
+    $here = (Get-Location -PSProvider FileSystem).ProviderPath
+    if ($GameDir) {
+        $dir = [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($here, $GameDir))
+        foreach ($needed in 'project.noxproject', 'CMakeLists.txt') {
+            if (-not (Test-Path -LiteralPath (Join-Path $dir $needed))) { throw "-GameDir: there is no $needed in $dir" }
+        }
+    } else {
+        $dir = $here
+        while ($dir -and -not ((Test-Path -LiteralPath (Join-Path $dir 'project.noxproject')) -and
+                               (Test-Path -LiteralPath (Join-Path $dir 'CMakeLists.txt')))) {
+            $dir = [System.IO.Path]::GetDirectoryName($dir)
+        }
+    }
+    if (-not $dir) { return $null }
+    # Anywhere in the Nox repository means the sample, unless -GameDir says otherwise
+    $sample = if ($GameDir) { Join-Path $Root 'game' } else { $Root }
+    if (Test-Inside $dir $sample) { return $null }
+    return $dir.TrimEnd('\', '/')
+}
+
+try { $OwnGame = Find-Game }
+catch {
+    Write-Host $_.Exception.Message -ForegroundColor Red
+    exit 1
+}
+if ($OwnGame) { $Folder = "$(Split-Path $OwnGame -Leaf)-$Folder" }
+$GameRoot = if ($OwnGame) { $OwnGame } else { Join-Path $Root 'game' }
+
 $BuildDir  = Join-Path $Root "build\$Folder"
 $BinDir    = Join-Path $BuildDir 'bin'
 $PackageRoot      = Join-Path $BuildDir 'package'
@@ -109,7 +158,10 @@ function Initialize-Msvc {
 
 function Invoke-Configure([string]$Preset) {
     if (-not $env:VCPKG_ROOT) { throw 'VCPKG_ROOT is not set (setx VCPKG_ROOT "C:\vcpkg", then open a new terminal).' }
-    Invoke-Native cmake @('--preset', $Preset)
+    $configureArgs = @('--preset', $Preset)
+    # -B wins over the build folder in the preset
+    if ($OwnGame) { $configureArgs += @('-B', $BuildDir, "-DNOX_GAME_DIR=$($OwnGame.Replace('\', '/'))") }
+    Invoke-Native cmake $configureArgs
 }
 
 # Configures only when the build folder doesn't exist yet; CMake re-runs
@@ -179,7 +231,8 @@ function Invoke-Build([string[]]$Targets, [switch]$Clean) {
     Initialize-Build $Config $BuildDir
     Assert-Targets $Targets
 
-    $buildArgs = @('--build', '--preset', $Config)
+    # A build preset always means the sample's folder
+    $buildArgs = if ($OwnGame) { @('--build', $BuildDir) } else { @('--build', '--preset', $Config) }
     if ($Clean) {
         if ($Targets.Count -gt 0) {
             # Clean only these targets and the files built for them. CMake's
@@ -246,7 +299,7 @@ function Start-Editor([string]$Dir, [string[]]$Arguments) {
 }
 
 function Invoke-Cook {
-    Invoke-Native (Join-Path $BinDir 'engine.cooker.exe') @('--all', (Join-Path $Root 'game\assets'), (Join-Path $BinDir 'assets'))
+    Invoke-Native (Join-Path $BinDir 'engine.cooker.exe') @('--all', (Join-Path $GameRoot 'assets'), (Join-Path $BinDir 'assets'))
 }
 
 # Pre-push checks that CI also runs, without building. Returns the number of
@@ -286,7 +339,7 @@ function Invoke-Check {
 
 function Show-Help {
     Write-Host @"
-Usage: .\nox.ps1 <command> [args] [-Config debug|release]
+Usage: .\nox.ps1 <command> [args] [-Config debug|release] [-GameDir <folder>]
 
   configure          Configure the preset (cmake --preset)
   build [targets]    Build everything, or only the given targets
@@ -327,12 +380,25 @@ Usage: .\nox.ps1 <command> [args] [-Config debug|release]
   clean              Delete build\<Config>
 
 Default config: debug
+
+A game in its own folder: configure, build, rebuild, targets, run, game,
+package, cook and clean work for the game whose folder you are in, or for
+-GameDir <folder>. It is built in build\<game>-<Config>. The other commands are
+for Nox itself: run them from the Nox folder.
 "@
 }
 
 # ── Commands ───────────────────────────────────────────────────────────────
 Push-Location $Root
 try {
+    if ($OwnGame -and $Command -ne 'help') {
+        $gameCommands = @('configure', 'build', 'rebuild', 'targets', 'run', 'game', 'package', 'cook', 'clean')
+        if ($Command -notin $gameCommands) {
+            throw "'nox $Command' is for Nox itself, not for the game in $OwnGame. Run it from $Root."
+        }
+        Write-Host "Game: $OwnGame" -ForegroundColor Cyan
+    }
+
     if ($Command -notin @('help', 'clean', 'check')) { Initialize-Msvc }
 
     switch ($Command) {
@@ -368,6 +434,9 @@ try {
             $rest = @($Args_ | Where-Object { $_ -notin @('--engine', '-engine') })
             $engineWanted = $Engine -or ($rest.Count -ne $Args_.Count)
 
+            if ($engineWanted -and $OwnGame) {
+                throw "An engine package holds the sample project, never another game. Run 'nox package -Engine' from $Root."
+            }
             if ($engineWanted) {
                 Invoke-Build @('engine.package')
                 Write-Host "Engine package: $EnginePackageDir" -ForegroundColor Green
