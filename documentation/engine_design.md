@@ -2038,7 +2038,7 @@ UUIDs) and `CookSources` (cook a given list); `--all` and packaging share both h
 
 **Checked before anything is written:**
 - Every scene is version 3 or newer, with no legacy materials table.
-- No broken `.meta` and no duplicate UUID anywhere under `game/assets`.
+- No broken `.meta` and no duplicate UUID anywhere under the game's `assets/`.
 - No missing reference (above).
 - Every source file that would ship has a row in the provenance list
   ([Asset provenance](#asset-provenance)).
@@ -2091,14 +2091,46 @@ longer bakes repo paths in. At startup `EditorPaths::Resolve` picks the first of
 1. `--project <dir>` on the command line (fails with a message if it holds no
    `project.noxproject`);
 2. `<exe dir>/project/project.noxproject`, the engine package's layout;
-3. the compiled defaults `NOX_DEFAULT_PROJECT_DIR` (the repo's `game/`) and
-   `NOX_DEFAULT_STATE_ROOT`, for a build from source.
+3. the compiled defaults `NOX_DEFAULT_PROJECT_DIR` (the game this build is for,
+   [Separate games](#separate-games)) and `NOX_DEFAULT_STATE_ROOT`, for a build from source.
 
 From the project dir it derives the asset source dir, the scene dir, the project file and
 the editor state root, logs `Project: <dir> (<source>)`, and stores them behind
 `EditorPaths::Current()`. The old `NOX_PROJECT_ROOT` / `NOX_ASSET_SOURCE_DIR` /
 `NOX_SCENE_DIR` / `NOX_PROJECT_FILE` macros are gone. `Resolve` takes the file-exists check
 as a function pointer, so its 7 tests run without touching the disk.
+
+### Separate games
+
+A game can live in a folder, and a repository, of its own. Nox builds it: a game has no
+copy of the engine, and isn't a CMake project by itself. `game/` in this repo is the
+sample, and works the same way.
+
+```
+MyGame/
+  CMakeLists.txt        nox_add_game()
+  project.noxproject
+  src/                  gameplay code, with src/components/
+  assets/               with scenes/ and ASSETS.md
+```
+
+| Decision | Choice | Why / rejected |
+|---|---|---|
+| How Nox finds it | The CMake setting `NOX_GAME_DIR` (`cmake/game_dir.cmake`), by default the sample | Engine and game stay one project in the IDE. Including Nox from the game with `add_subdirectory` breaks every `CMAKE_SOURCE_DIR` in Nox. A prebuilt SDK needs a rebuild after every engine change, because `game.dll` links `engine.core.objects`. |
+| Its CMake | `nox_add_game()` (`cmake/nox_add_game.cmake`): every `.cpp` in `src/`, every folder with a header on the include path, the generated component includes, the links | A copy of that in every game would drift. |
+| Build folder | One per game: `build/<game>-Debug`. CMake refuses to use one for another game | `bin` holds one `game.dll`, one `assets/` and one `scenes/`, so two games would mix. |
+| Commands | `nox.ps1` works for the game whose folder it is started in, or for `-GameDir` | |
+| `engine.package`, `engine.tests`, `engine.soak` | Only exist with the sample | The tests use the sample's code. An engine package copies `game.dll` and the project, so it would put somebody's own game in an engine release. |
+| Editor state (`.nox/`) | In the game's folder; for the sample in the repo root | |
+| Which Nox a game needs | The game's own README says so | A Git submodule records it by itself, but gives a second checkout and an extra step for every engine change. |
+| Where code goes | In Nox if another game could use it, else in the game | |
+
+`game.dll` must be built with the same compiler and configuration as the engine; building
+both together takes care of that. A change to both takes two commits, the engine's first.
+
+**Tested** by `nox test-game`: it copies the tiny game in `tests/separate_game` out of the
+repo, packages it and runs it for 60 frames. The game logs one line when its component came
+out of its own scene, and the command looks for that line.
 
 ### Asset provenance
 
@@ -2202,11 +2234,12 @@ document and the roadmap stay in `documentation/`.
 | Job | When | What |
 |---|---|---|
 | `build-and-test` | Every push and PR | Test-name check, Debug build (including editor, cooker, runtime), asset cook, CTest, packaging, a check that the package has no editor files, and a 120-frame run of `nox_game.exe --stats` from the package |
-| `nightly-soak` | 02:00 UTC | Soak and ASan |
+| `nightly-soak` | 02:00 UTC | Soak, ASan and a [separate game](#separate-games) |
 | `static-analysis` | 02:00 UTC, or manual | `/analyze`; fails on any warning |
 
 The workflows are in `.github/workflows` but are **not running at the moment**; the
-packaging checks above run locally on every package.
+packaging checks above run locally on every package, and `nox ci` runs the rest of the
+push job plus the separate game.
 
 All jobs report to Discord. A runner without a D3D12 device reports the runtime smoke
 test as skipped, never as passed.

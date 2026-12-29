@@ -27,10 +27,9 @@ Rules for everything on this list:
 
 | | What | Needs first |
 |---|---|---|
-| 1 | [A game in its own repo](#a-game-in-its-own-repo) | — |
-| 2 | [Material editor (Unreal-style)](#material-editor-unreal-style) | — |
-| 3 | [Double-sided materials](#double-sided-materials) | With 2 |
-| 4 | [Prefabs](#prefabs) | — |
+| 1 | [Material editor (Unreal-style)](#material-editor-unreal-style) | — |
+| 2 | [Double-sided materials](#double-sided-materials) | With 1 |
+| 3 | [Prefabs](#prefabs) | — |
 
 Still open from finished systems, to pick up alongside these:
 
@@ -62,60 +61,6 @@ Pick these up between larger items, or fold them into the item noted.
 - [ ] CI step for `nox docs`, so the published API docs stay at 0 warnings. Copy the `static-analysis` job's structure (zero-warning baseline, `exit 1` on new warnings). Only useful once the workflows run again.
 - [ ] `game/assets/shadow_validation/`: left over after its scene was removed; nothing references it. Delete.
 - *Known limit, no action:* gizmo on a child of a rotated, non-uniformly scaled parent loses shear. `PhysicsModule::Shutdown` global state (revisit only for a "restart simulation" feature).
-
----
-
-## A game in its own repo
-
-**Goal:** the hack & slash gets its own repo with its own `game.dll`, assets, scenes and `project.noxproject`, and Nox can build, run, edit and package it. The `game/` folder in the Nox repo stays: it is the engine's sample project.
-
-**Why the sample stays:** CI cooks it, the engine package ships it, and `engine.tests` compiles its attack code. Without it, Nox couldn't build or test itself without a second repo.
-
-**What ties Nox to its own `game/` today:**
-
-| Where | What |
-|---|---|
-| Root `CMakeLists.txt` | `add_subdirectory(game)` |
-| `runtime/CMakeLists.txt` | Cooks `game/assets`, copies its scenes and project file into `bin`, and packages it (`game.package`) |
-| `editor/CMakeLists.txt` | The default project and state folder, and the project in `engine.package` |
-| `nox.ps1` | `nox cook` cooks `game\assets`; the build folder is always `build\Debug` or `build\Release` |
-
-Opening another project already works with `editor.exe --project <dir>` ([Engine package](engine_design.md#engine-package)). Building its code is what's missing.
-
-**Decisions:**
-
-| Decision | Choice | Why / alternative |
-|---|---|---|
-| How the game is built | By Nox, with a CMake setting `NOX_GAME_DIR`. The default is Nox's own `game/` | One CLion project for engine and game, and nothing changes for CI and releases. Including Nox from the game with `add_subdirectory` breaks every `CMAKE_SOURCE_DIR` in Nox. A prebuilt SDK is a lot more work, because `game.dll` also links `engine.core.objects`, and it would need a rebuild after every engine change. |
-| Build folder | One for each game, `build/<game>-Debug`. `nox.ps1` passes it with `-B`; CLion uses a preset in `CMakeUserPresets.json` (not in Git) | `bin` holds one `game.dll`, one `assets/` and one `scenes/`. Sharing it would mix two games. |
-| Code every game needs | A CMake function `nox_add_game()` with the target, the links and the generated component includes | Otherwise each game copies about 50 lines of `game/CMakeLists.txt`, and the copies drift. |
-| `engine.package` | Only exists while `NOX_GAME_DIR` is the sample | It copies `game.dll` and the project. With another game it would put private code and assets in an engine release. |
-| `engine.tests`, `engine.soak`, CI | Always the sample | Nox's tests can't depend on a repo that others don't have. The game gets tests of its own when it has logic worth testing. |
-| Which engine version a game uses | Two folders next to each other. The game's README names the Nox version it was last built with | A Git submodule records it by itself, but gives a second checkout of Nox and an extra step for every engine change. It can still come later. |
-| Where code goes | If another game could use it, it goes in Nox | Keeps the engine useful for more than one game. |
-
-**Layout of the game repo:**
-
-```
-CMakeLists.txt        nox_add_game()
-project.noxproject
-src/                  gameplay code, with src/components/
-assets/               with scenes/ and ASSETS.md
-.gitattributes        the Git LFS rules, copied from Nox
-.gitignore            with .nox/
-```
-
-**Steps:**
-1. [x] **`NOX_GAME_DIR` in CMake:** `cmake/game_dir.cmake`; the root, `runtime/` and `editor/` use it instead of `game/`. A folder without `project.noxproject` or `CMakeLists.txt` stops the configure with a clear message. The editor's `.nox/` state goes in the game's folder, and stays in the repo root for the sample. A build folder belongs to the game it started with, and Nox's tests are only built with the sample. Done: the sample works as before, and a copy of `game/` outside the repo builds, plays and hot reloads.
-2. [x] **`nox_add_game()`** (`cmake/nox_add_game.cmake`): builds every source in `src/`, with the generated component includes, so a game's `CMakeLists.txt` is that one line. The sample uses it.
-3. [ ] **`nox.ps1`:** in a game's folder, or with `-GameDir`, the commands for building, running, cooking and packaging work for that game. CLion gets a preset with the same build folder ([cheat sheet](command_cheat_sheet.md#a-game-in-its-own-folder)). *Written; waiting for the first run.*
-4. [ ] **Notices for a packaged game:** `THIRD_PARTY_NOTICES.md` is only about code and fonts. A game's own `assets/ASSETS.md` ships as `LICENSE-Assets.txt`. *Written; waiting for the first package.*
-5. [ ] **The game repo:** Whetstone (working title), in a folder next to Nox, with Git LFS set up before the first commit. It starts with a small arena and the sample's player and attack code. *Written; waiting for the first build.*
-6. [ ] **CI, for Nox:** configure and build a tiny game outside the repo, so `NOX_GAME_DIR` doesn't break unnoticed.
-
-**Failure modes:** a change to both engine and game takes two commits, and the engine's comes first. Unlike the plugins, `game.dll` has to be built with the same compiler and configuration as the engine; building both together takes care of that.
-
-**Done when:** the game repo builds from a clean clone next to Nox; the editor opens it, and Play, hot reload, saving a scene and `nox package` work; the sample still builds, tests and packages without any setting; and no Nox package contains anything from the game.
 
 ---
 

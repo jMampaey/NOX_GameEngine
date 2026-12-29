@@ -169,7 +169,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
           # Nothing editor-only may be in a package
-          $pkg = "build\Debug\package"
+          $pkg = "build\Debug\package\game"
           $forbidden = @("editor.exe", "engine.cooker.exe", "engine.scripting.dll", "engine.tests.exe")
           $found = @($forbidden | Where-Object { Test-Path (Join-Path $pkg $_) })
           if ($found.Count -gt 0) {
@@ -194,7 +194,7 @@ jobs:
         id: smoke
         if: steps.package.outcome == 'success'
         shell: pwsh
-        working-directory: build/Debug/package
+        working-directory: build/Debug/package/game
         run: |
           .\nox_game.exe --frames 120 --stats 2>&1 | Tee-Object -FilePath runtime.log
           $exit = $LASTEXITCODE
@@ -376,6 +376,14 @@ jobs:
             echo "asan_ok=true" >> $env:GITHUB_OUTPUT
           }
 
+      # A tiny game outside the repository: builds the engine once more, so it
+      # runs nightly and not on every push. Not run without a D3D12 device.
+      - name: Build, package and run a separate game
+        id: separate_game
+        if: success()
+        shell: pwsh
+        run: .\nox.ps1 test-game
+
       - name: Notify Discord (nightly)
         if: always()
         shell: pwsh
@@ -385,7 +393,8 @@ jobs:
           $buildOk = "${{ steps.build.outcome }}" -eq "success"
           $soakOk  = "${{ steps.soak.outputs.soak_ok }}"  -eq "true"
           $asanOk  = "${{ steps.asan.outputs.asan_ok }}"  -eq "true"
-          $allOk   = $buildOk -and $soakOk -and $asanOk
+          $gameOk  = "${{ steps.separate_game.outcome }}" -eq "success"
+          $allOk   = $buildOk -and $soakOk -and $asanOk -and $gameOk
 
           $commit  = "${{ github.sha }}".Substring(0, 7)
           $runUrl  = "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
@@ -398,15 +407,16 @@ jobs:
           } elseif (-not $allOk) {
             $colour      = 15105570
             $statusEmoji = ":warning:"
-            $statusText  = "Nightly soak/asan failure"
+            $statusText  = "Nightly failure"
             $soakStr     = if ($soakOk)  { ":white_check_mark: passed" } else { ":x: FAILED" }
             $asanStr     = if ($asanOk)  { ":white_check_mark: passed" } else { ":x: FAILED" }
-            $description = "Soak: $soakStr`nASan: $asanStr"
+            $gameStr     = if ($gameOk)  { ":white_check_mark: passed" } else { ":x: FAILED" }
+            $description = "Soak: $soakStr`nASan: $asanStr`nSeparate game: $gameStr"
           } else {
             $colour      = 3066993
             $statusEmoji = ":white_check_mark:"
-            $statusText  = "Nightly soak + asan passed"
-            $description = "All soak and ASan tests passed."
+            $statusText  = "Nightly passed"
+            $description = "All soak and ASan tests passed, and a separate game builds."
           }
 
           $payload = @{

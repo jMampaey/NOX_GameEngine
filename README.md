@@ -89,10 +89,11 @@ More commands and troubleshooting:
 
 ## Making a game with Nox
 
-A project is the `game/` folder:
+A game is a folder like this. The sample is one, in `game/`; yours can be anywhere:
 
 ```
-game/
+MyGame/
+  CMakeLists.txt          one line: nox_add_game()
   project.noxproject      project settings: startup scene, window, input, physics, rendering
   assets/                 models, textures, materials, environment maps, scenes (+ .meta files)
     ASSETS.md             origin and licence of every asset
@@ -100,6 +101,9 @@ game/
     components/           one header per component
 ```
 
+- **Start your own** by copying `game/` to a folder outside this repository. Run
+  `nox.ps1` from that folder and it works for that game, for example
+  `C:\nox\nox.ps1 run`. It gets its own build folder in Nox.
 - **Build the world in the editor.** Scenes, materials and settings are files; game code
   adds behaviour, it doesn't create the level.
 - **Import assets** by dropping `.gltf` / `.glb`, `.obj`, images or `.hdr` skies onto
@@ -117,7 +121,7 @@ game/
   It shows up in the Inspector, saves with the scene and supports undo, with no other
   code. Systems read and write components in `GameModule::Update`. Rebuild `game.dll`
   while the editor runs and it is reloaded in place.
-- **Ship it** with `.\nox.ps1 package -Config release`: a folder with `nox_game.exe`,
+- **Ship it** with `nox.ps1 package -Config release`: a folder with `nox_game.exe`,
   the engine DLLs, your `game.dll`, the scenes and the cooked assets they use.
 
 ## Architecture
@@ -152,7 +156,7 @@ rejected: [`documentation/engine_design.md`](documentation/engine_design.md).
 ## Known limitations
 
 - Windows and Direct3D 12 only.
-- One game project per checkout (`game/`); no project browser yet.
+- No project browser yet: each game has its own build of the editor.
 - Models: glTF (`.gltf` / `.glb`) and OBJ. No FBX.
 - No transparent (blended) materials, double-sided materials or particles yet.
 - No root motion, blend spaces, animation state machines or prefabs yet.

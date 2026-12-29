@@ -18,6 +18,7 @@
     .\nox.ps1 test                  # build + run engine.tests
     .\nox.ps1 test "*wrong magic*"  # only matching test cases
     .\nox.ps1 test -Suite MeshLoader  # only one test suite (wildcards allowed)
+    .\nox.ps1 test-game             # build, package and run a tiny game outside the repo
     .\nox.ps1 analyze               # clean /analyze build + unique warning list
     .\nox.ps1 check                 # pre-push checks (test names), no build
     .\nox.ps1 docs -Open            # generate the Doxygen API docs and open them
@@ -30,7 +31,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('help', 'configure', 'build', 'rebuild', 'targets', 'run', 'game', 'package', 'cook', 'test', 'ctest', 'soak', 'asan', 'analyze', 'check', 'docs', 'graph', 'ci', 'clean')]
+    [ValidateSet('help', 'configure', 'build', 'rebuild', 'targets', 'run', 'game', 'package', 'cook', 'test', 'test-game', 'ctest', 'soak', 'asan', 'analyze', 'check', 'docs', 'graph', 'ci', 'clean')]
     [string]$Command = 'help',
 
     [Parameter(Position = 1, ValueFromRemainingArguments = $true)]
@@ -302,6 +303,47 @@ function Invoke-Cook {
     Invoke-Native (Join-Path $BinDir 'engine.cooker.exe') @('--all', (Join-Path $GameRoot 'assets'), (Join-Path $BinDir 'assets'))
 }
 
+# Games outside the repository (cmake\game_dir.cmake, nox_add_game) aren't touched
+# by the other tests: those only use the sample. This copies the tiny game in
+# tests\separate_game to the temp folder, packages it like any other game and
+# runs it for a second. Without a D3D12 device it packages but can't run.
+function Invoke-TestGame {
+    # Always the same folder: the build folder belongs to it, so a second run is quick
+    $dir = Join-Path ([System.IO.Path]::GetTempPath()) 'NoxTestGame'
+    if (Test-Path -LiteralPath $dir) { Remove-Item -Recurse -Force -LiteralPath $dir }
+    Copy-Item -Recurse (Join-Path $Root 'tests\separate_game') $dir
+
+    & $PSCommandPath package -GameDir $dir -Config $Config
+    if ($LASTEXITCODE -ne 0) { throw 'The separate game does not build or package - see above.' }
+
+    # Its build folder must not be able to make an engine release: that would
+    # hold somebody's own game (editor\CMakeLists.txt)
+    $build = Join-Path $Root "build\NoxTestGame-$Folder"
+    if (Select-String -Path (Join-Path $build 'build.ninja') -Pattern '^build engine\.(package|tests):' -Quiet) {
+        throw 'The build of a separate game has engine.package or engine.tests. Only the sample may have those.'
+    }
+
+    $package = Join-Path $build 'package\game'
+    Push-Location $package
+    try {
+        & (Join-Path $package 'nox_game.exe') --frames 60 --log-file
+        $exit = $LASTEXITCODE
+    }
+    finally { Pop-Location }
+
+    $log = Get-Content (Join-Path $package 'logs\nox_game.log') -Raw
+    if ($exit -ne 0 -and $log -match 'Failed to init renderer|Failed to open window') {
+        Write-Host 'Separate game: built and packaged. Not run: no D3D12 device or desktop here.' -ForegroundColor Yellow
+        return
+    }
+    if ($exit -ne 0) { throw "The separate game stopped with exit code $exit." }
+    # tests\separate_game\src\test_game.cpp prints this when its component is in its scene
+    if ($log -notmatch 'Separate game: everything is there') {
+        throw 'The separate game ran, but without its own game.dll, component or scene.'
+    }
+    Write-Host 'Separate game: built, packaged and run.' -ForegroundColor Green
+}
+
 # Pre-push checks that CI also runs, without building. Returns the number of
 # problems found (0 = ready to push).
 #   Test names: TEST_CASE / TEST_SUITE / SUBCASE / TEST_CASE_FIXTURE names must
@@ -365,6 +407,9 @@ Usage: .\nox.ps1 <command> [args] [-Config debug|release] [-GameDir <folder>]
                        -Suite <s>    only matching test suites, e.g. MeshLoader or "Asset*"
                        -ListSuites   list the test suites instead of running
                      (soak and asan take the same filters)
+  test-game          Build, package and run a tiny game outside the repo, to check
+                     that Nox still works for more than its sample. The first
+                     time builds the engine again
   ctest              Build + run CTest exactly as CI does (soak excluded)
   soak               Build + run the soak tests
   asan               Build + run the ASan allocator tests
@@ -376,7 +421,7 @@ Usage: .\nox.ps1 <command> [args] [-Config debug|release] [-GameDir <folder>]
                      count; -Open opens them in the browser
   graph [-Open]      Render the CMake target dependency graph to
                      build\<Config>\graph\nox_modules.svg; -Open opens it
-  ci                 Check, build, cook and ctest - the push/PR job, locally
+  ci                 Check, build, cook, ctest and test-game: run it before a push
   clean              Delete build\<Config>
 
 Default config: debug
@@ -457,6 +502,8 @@ try {
             Invoke-Build @('engine.tests')
             Invoke-FromBin 'engine.tests.exe' (Get-TestArgs @())
         }
+
+        'test-game' { Invoke-TestGame }
 
         'ctest' {
             Invoke-Build @()
@@ -562,6 +609,7 @@ try {
             Invoke-Build @()
             Invoke-Cook
             Invoke-Native ctest @('--test-dir', $BuildDir, '--output-on-failure', '-j1', '--exclude-regex', 'engine\.soak')
+            Invoke-TestGame
             Write-Host 'Local CI run passed.' -ForegroundColor Green
         }
 

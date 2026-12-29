@@ -1,0 +1,16 @@
+{
+  "format": "noxsettings",
+  "version": 1,
+  "scope": "project",
+  "settings": {
+    "settings.Project.General": {
+      "startupScene": "scenes/test.noxscene"
+    },
+    "settings.Project.Window": {
+      "fullscreen": false,
+      "height": 360,
+      "title": "Nox separate game test",
+      "width": 640
+    }
+  }
+}

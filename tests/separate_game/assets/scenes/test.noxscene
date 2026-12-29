@@ -1,0 +1,45 @@
+{
+  "format": "noxscene",
+  "version": 4,
+  "entities": [
+    {
+      "name": "Camera",
+      "uuid": "c0f1a2d4-3b5e-4f60-8a71-9b2c3d4e5f60",
+      "parent": -1,
+      "order": 0,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 1.0, 5.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.Camera": {
+          "fovYDegrees": 60.0,
+          "nearPlane": 0.1,
+          "farPlane": 100.0,
+          "primary": true
+        }
+      }
+    },
+    {
+      "name": "Marked",
+      "uuid": "d1e2b3c5-4c6f-4071-9b82-ac3d4e5f6071",
+      "parent": -1,
+      "order": 1,
+      "components": {
+        "nox.Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "nox.Material": {
+          "material": "7b0f3c52-6c1e-4a8e-9d53-2f6f0a4b8e11",
+          "tintOverride": "FFFFFFFF"
+        },
+        "separate_game.Marker": {
+          "value": 42
+        }
+      }
+    }
+  ]
+}

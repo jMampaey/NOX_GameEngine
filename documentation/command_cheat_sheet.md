@@ -20,6 +20,7 @@ Day to day, use `nox.ps1` in the repo root instead of the full commands below. I
 | `nox test "*wrong magic*"` | Only matching test cases |
 | `nox test -Suite MeshLoader` | Only matching test suites (wildcards allowed; combine with a case pattern) |
 | `nox test -ListSuites` | List all test suites (also works for `soak` / `asan`) |
+| `nox test-game` | Build, package and run a tiny game outside the repo (`tests/separate_game`), to check that Nox works for more than its sample |
 | `nox ctest` | CTest exactly as CI runs it (soak excluded) |
 | `nox soak` / `nox asan` | The nightly suites |
 | `nox cook` | Cook all game assets into `bin\assets` |
@@ -27,7 +28,7 @@ Day to day, use `nox.ps1` in the repo root instead of the full commands below. I
 | `nox analyze` | Clean `/analyze` build, list unique warnings, exit 1 if any |
 | `nox docs` | Generate the Doxygen API docs and report the warning count (`-Open` opens them) |
 | `nox graph` | Render the CMake module dependency graph (`-Open` opens it) |
-| `nox ci` | Check, build, cook and ctest, like the push/PR job |
+| `nox ci` | Check, build, cook, ctest and test-game: run it before a push |
 | `nox clean` | Delete `build\<Config>` |
 | `nox help` | List all commands |
 
