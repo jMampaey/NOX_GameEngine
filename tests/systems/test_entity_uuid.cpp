@@ -289,6 +289,38 @@ TEST_SUITE("SceneSerializer - entity UUIDs (v4)") {
         for (const EntityID e : All(s.scene)) CHECK(seen.insert(s.scene.GetEntityUUID(e)).second);
     }
 
+    TEST_CASE("Additive load, Regenerate: references in unresolved components follow the copies too") {
+        // What a game component looks like while game.dll isn't loaded
+        SmallScene        s;
+        const std::string a1      = Text(s.scene.GetEntityUUID(s.a1));
+        const std::string outside = Text(s.scene.GetEntityUUID(s.other));
+        const std::string json    = R"({"blade":")" + a1 + R"(","enemy":")" + outside + R"(","label":"a \"quoted\" text","none":null,"speed":1.5})";
+        s.scene.SetUnresolvedComponent(s.group, "game.NotLoaded", json.c_str());
+
+        std::string text;
+        REQUIRE(SceneSerializer::SaveSubtreeToString(text, s.group, &s.scene).ok);
+        EntityID                       copy = INVALID_ENTITY;
+        SceneSerializer::EntityUUIDMap copies;
+        REQUIRE(SceneSerializer::LoadAdditiveFromString(text.data(), text.size(), &s.scene, INVALID_ENTITY, &copy,
+                                                        SceneSerializer::UUIDMode::Regenerate, &copies)
+                    .ok);
+
+        REQUIRE(copies.size() == 4); // Group, A, A1 and B
+        CHECK(copies.at(s.scene.GetEntityUUID(s.group)) == s.scene.GetEntityUUID(copy));
+        const EntityUUID newA1 = copies.at(s.scene.GetEntityUUID(s.a1));
+        CHECK(NameOf(s.scene, s.scene.FindEntityByUUID(newA1)) == "A1");
+
+        std::string expected = json;
+        ReplaceAll(expected, a1, Text(newA1)); // the only difference
+        const char* name   = nullptr;
+        const char* stored = nullptr;
+        REQUIRE(s.scene.GetUnresolvedComponentCount(copy) == 1);
+        REQUIRE(s.scene.GetUnresolvedComponent(copy, 0, &name, &stored));
+        CHECK(std::string(stored) == expected);
+        REQUIRE(s.scene.GetUnresolvedComponent(s.group, 0, &name, &stored));
+        CHECK(std::string(stored) == json); // the original is untouched
+    }
+
     TEST_CASE("Additive load, Keep (undo of a delete): the restored subtree has its old UUIDs") {
         SmallScene s;
         const EntityUUID groupUUID = s.scene.GetEntityUUID(s.group);

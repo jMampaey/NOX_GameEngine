@@ -605,10 +605,11 @@ SceneResult Parse(const char* text, const size_t length, const ComponentRegistry
 // Creates the file's entities. Roots (parent -1) go under `rootParent`, their
 // order offset by rootOrderOffset. Returns the first created root, or
 // INVALID_ENTITY. references (optional) receives where a v1 / v2 file used
-// its materials table.
+// its materials table; copies (optional) each entity's saved and actual UUID.
 EntityID ApplyEntities(const SceneData& data, IScene* scene, const EntityID rootParent,
                        const uint32_t rootOrderOffset, const bool keepUUIDs,
-                       std::vector<SceneSerializer::LegacyMaterials::Reference>* references) {
+                       std::vector<SceneSerializer::LegacyMaterials::Reference>* references,
+                       SceneSerializer::EntityUUIDMap* copies = nullptr) {
     std::vector<EntityID> created;
     created.reserve(data.entities.size());
     EntityID firstRoot = INVALID_ENTITY;
@@ -622,6 +623,7 @@ EntityID ApplyEntities(const SceneData& data, IScene* scene, const EntityID root
         // can't fail — the warning is only there to make a bug visible.
         if (keepUUIDs && e.uuid.IsValid() && !scene->SetEntityUUID(entity, e.uuid))
             Log::Warning("Scene load: '{}' could not keep its UUID; it got a new one", e.name);
+        if (copies && e.uuid.IsValid()) (*copies)[e.uuid] = scene->GetEntityUUID(entity);
 
         if (e.parent >= 0) {
             scene->SetParent(entity, created[static_cast<size_t>(e.parent)]);
@@ -675,6 +677,34 @@ EntityID ApplyEntities(const SceneData& data, IScene* scene, const EntityID root
         }
     }
     return firstRoot;
+}
+
+// ── Entity references in copies ────────────────────────────────────────────
+
+// Replaces every UUID in the text of an unresolved component that is in
+// `copies`. Nothing describes its fields, so every string that is such a UUID
+// counts as a reference; UUIDs are random, so nothing else can match. Done in
+// the text, so the rest stays exactly as it was written.
+uint32_t RemapUUIDText(std::string& json, const SceneSerializer::EntityUUIDMap& copies) {
+    constexpr size_t kLength = EntityUUID::kStringSize - 1; // without the terminator
+
+    uint32_t changed = 0;
+    for (size_t quote = json.find('"'); quote != std::string::npos; quote = json.find('"', quote + 1)) {
+        const size_t begin = quote + 1;
+        if (begin + kLength >= json.size()) break; // no room for a UUID and its closing quote
+        if (json[begin + kLength] != '"') continue;
+
+        EntityUUID uuid;
+        if (!EntityUUID::FromString(json.substr(begin, kLength).c_str(), &uuid)) continue;
+        const auto copy = copies.find(uuid);
+        if (copy == copies.end()) continue;
+
+        char text[EntityUUID::kStringSize];
+        copy->second.ToString(text, sizeof(text));
+        json.replace(begin, kLength, text);
+        ++changed;
+    }
+    return changed;
 }
 
 } // namespace
@@ -736,8 +766,50 @@ SceneResult LoadFromString(const char* text, const size_t length, IScene* scene,
     return Ok();
 }
 
+uint32_t RemapEntityReferences(IScene* scene, const EntityUUIDMap& copies) {
+    if (!scene || copies.empty()) return 0;
+    const ComponentRegistry* registry = scene->GetComponentRegistry();
+
+    uint32_t changed = 0;
+    for (const auto& [original, copy] : copies) {
+        const EntityID entity = scene->FindEntityByUUID(copy);
+        if (entity == INVALID_ENTITY) continue;
+
+        std::vector<ComponentTypeID> types(scene->GetComponentTypes(entity, nullptr, 0));
+        if (!types.empty()) scene->GetComponentTypes(entity, types.data(), static_cast<uint32_t>(types.size()));
+        for (const ComponentTypeID type : types) {
+            const ComponentInfo* info  = registry ? registry->Find(type) : nullptr;
+            void*                value = info ? scene->GetComponentData(entity, type, info->size) : nullptr;
+            if (!value) continue;
+            for (uint32_t i = 0; i < info->fieldCount; ++i) {
+                const FieldInfo& field = info->fields[i];
+                if (field.type != FieldType::EntityRef) continue;
+                auto& reference = *static_cast<EntityUUID*>(FieldPtr(field, value));
+                if (const auto target = copies.find(reference); target != copies.end()) {
+                    reference = target->second;
+                    ++changed;
+                }
+            }
+        }
+
+        for (uint32_t i = 0; i < scene->GetUnresolvedComponentCount(entity); ++i) {
+            const char* name = nullptr;
+            const char* json = nullptr;
+            if (!scene->GetUnresolvedComponent(entity, i, &name, &json)) continue;
+            // Copied first: setting the component invalidates both pointers
+            const std::string component = name;
+            std::string       text      = json;
+            if (const uint32_t count = RemapUUIDText(text, copies)) {
+                scene->SetUnresolvedComponent(entity, component.c_str(), text.c_str());
+                changed += count;
+            }
+        }
+    }
+    return changed;
+}
+
 SceneResult LoadAdditiveFromString(const char* text, const size_t length, IScene* scene, const EntityID parent,
-                                   EntityID* outFirstRoot, const UUIDMode uuids) {
+                                   EntityID* outFirstRoot, const UUIDMode uuids, EntityUUIDMap* outCopies) {
     if (!scene) return Fail("no scene");
 
     SceneData data;
@@ -760,7 +832,13 @@ SceneResult LoadAdditiveFromString(const char* text, const size_t length, IScene
     if (parent != INVALID_ENTITY) scene->GetChildren(parent, nullptr, 0, &existingSiblings);
     else existingSiblings = scene->GetRootEntities(nullptr, scene->GetAllEntities(nullptr, 0));
 
-    const EntityID firstRoot = ApplyEntities(data, scene, parent, existingSiblings, keep, nullptr);
+    EntityUUIDMap  copies;
+    const EntityID firstRoot = ApplyEntities(data, scene, parent, existingSiblings, keep, nullptr, &copies);
+    if (!keep) {
+        RemapEntityReferences(scene, copies);
+        if (outCopies)
+            for (const auto& [original, copy] : copies) (*outCopies)[original] = copy;
+    }
     if (outFirstRoot) *outFirstRoot = firstRoot;
     return Ok();
 }

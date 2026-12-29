@@ -131,7 +131,8 @@ public:
     uint32_t DeleteSubtrees(const std::vector<EntityID>& roots);
 
     // Copies every subtree (new UUIDs), each copy after its original's
-    // siblings, in the order given. Returns the copies (empty on failure).
+    // siblings, in the order given. References between the originals become
+    // references between the copies. Returns the copies (empty on failure).
     std::vector<EntityID> DuplicateAll(const std::vector<EntityID>& roots);
 
     // Moves the entities under `newParent` (INVALID_ENTITY: make them roots),

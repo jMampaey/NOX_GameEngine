@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 /// @file
@@ -166,12 +167,31 @@ namespace SceneSerializer {
     /// What LoadAdditiveFromString() does with the file's entity UUIDs.
     enum class UUIDMode : uint32_t {
         /// Every added entity gets a new UUID: Duplicate and paste, since a copy is a new entity.
+        /// References between the added entities follow along (RemapEntityReferences()).
         Regenerate,
         /// The saved UUIDs are kept: undo restoring deleted entities. Fails
         /// (nothing added) if any of them is already in use in the scene.
         /// Pre-v4 text has no UUIDs, so its entities get new ones either way.
         Keep,
     };
+
+    /// Which entity became which: a UUID in the copied text, and the UUID of the entity made from it.
+    using EntityUUIDMap = std::unordered_map<EntityUUID, EntityUUID, EntityUUIDHash>;
+
+    /// Points copied entities at each other instead of at the originals.
+    ///
+    /// Looks at every entity reference (`EntityUUID` field) of every copy. If
+    /// it points at an original that was copied too, it now points at that
+    /// copy: a copied character attacks with its own sword. A reference to
+    /// anything else is left alone. Works for unresolved components as well.
+    ///
+    /// LoadAdditiveFromString() does this by itself for the entities of one
+    /// text. Call it when several texts were copied as one group, with the
+    /// maps of all of them together.
+    /// @param scene  Scene that holds the copies.
+    /// @param copies Original UUID to copy UUID.
+    /// @return Number of references changed.
+    uint32_t RemapEntityReferences(IScene* scene, const EntityUUIDMap& copies);
 
     /// Adds a file's entities to the scene without clearing it.
     ///
@@ -186,10 +206,12 @@ namespace SceneSerializer {
     /// @param parent Parent for the file's roots, or INVALID_ENTITY to add them as roots.
     /// @param[out] outFirstRoot Optional; receives the first created root entity.
     /// @param uuids  What to do with the saved UUIDs.
+    /// @param[out] outCopies Optional; with UUIDMode::Regenerate, every entity's saved and new
+    ///                       UUID are added to it. What it already holds stays.
     /// @return Success, or what was wrong and where.
     SceneResult LoadAdditiveFromString(const char* text, size_t length, IScene* scene,
                                        EntityID parent = INVALID_ENTITY, EntityID* outFirstRoot = nullptr,
-                                       UUIDMode uuids = UUIDMode::Regenerate);
+                                       UUIDMode uuids = UUIDMode::Regenerate, EntityUUIDMap* outCopies = nullptr);
 
     /// @}
 

@@ -625,7 +625,7 @@ target doesn't break it, and a missing target simply resolves to nothing.
 |---|---|
 | Save / open | Whole scene to and from a file, written atomically (temp file + replace) |
 | Play → Stop | Snapshot to a string on Play, reload it on Stop |
-| Duplicate | Subtree to text, loaded back with **new** UUIDs |
+| Duplicate | Subtree to text, loaded back with **new** UUIDs; references between the copied entities [follow along](#entity-references) |
 | Undo of a delete | Subtree to text, loaded back with the **same** UUIDs |
 | `game.dll` hot reload | Game components to JSON by field name, and back |
 

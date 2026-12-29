@@ -1,5 +1,4 @@
 ﻿#include "scene_edit.hpp"
-#include "scene_serializer.hpp"
 #include "log.hpp"
 
 #include <vector>
@@ -91,7 +90,7 @@ bool IsInSubtree(IScene* scene, const EntityID root, const EntityID entity) {
     return false;
 }
 
-EntityID Duplicate(IScene* scene, const EntityID entity) {
+EntityID Duplicate(IScene* scene, const EntityID entity, SceneSerializer::EntityUUIDMap* copies) {
     if (!scene) return INVALID_ENTITY;
 
     std::string text;
@@ -102,12 +101,30 @@ EntityID Duplicate(IScene* scene, const EntityID entity) {
 
     EntityID copy = INVALID_ENTITY;
     if (const SceneResult loaded = SceneSerializer::LoadAdditiveFromString(text.data(), text.size(), scene,
-                                                                         scene->GetParent(entity), &copy);
+                                                                         scene->GetParent(entity), &copy,
+                                                                         SceneSerializer::UUIDMode::Regenerate, copies);
         !loaded.ok) {
         Log::Error("Duplicate: {}", loaded.message);
         return INVALID_ENTITY;
     }
     return copy;
+}
+
+std::vector<EntityID> DuplicateAll(IScene* scene, const std::vector<EntityID>& roots) {
+    std::vector<EntityID>          result;
+    SceneSerializer::EntityUUIDMap copies;
+    for (const EntityID original : roots) {
+        const EntityID copy = Duplicate(scene, original, &copies);
+        if (copy == INVALID_ENTITY) {
+            for (const EntityID made : result) DeleteSubtree(scene, made);
+            return {};
+        }
+        result.push_back(copy);
+    }
+    // Each copy already refers to its own entities; this does the references
+    // from one copy to another, which needs all of them to exist
+    if (result.size() > 1) SceneSerializer::RemapEntityReferences(scene, copies);
+    return result;
 }
 
 bool AssignMaterial(IScene* scene, const EntityID entity, const AssetID& material) {

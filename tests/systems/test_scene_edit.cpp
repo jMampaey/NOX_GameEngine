@@ -137,6 +137,36 @@ TEST_SUITE("SceneEdit") {
         CHECK(tint == 0xFF00FF00);
     }
 
+    TEST_CASE("Duplicate: references inside the subtree point at the copies, others stay") {
+        // A character with a sword: the copy must use its own sword
+        SceneManager   scene;
+        const EntityID outside   = scene.CreateEntity("Outside");
+        const EntityID character = scene.CreateEntity("Character");
+        const EntityID sword     = scene.CreateEntity("Sword");
+        const EntityID watcher   = scene.CreateEntity("Watcher");
+        scene.SetParent(sword, character);
+        scene.SetParent(watcher, character);
+        scene.SetSiblingOrder(watcher, 1); // after the sword
+        scene.Add<ThirdPersonCameraDesc>(character)->target = scene.GetEntityUUID(sword);     // to a child
+        scene.Add<ThirdPersonCameraDesc>(sword)->target     = scene.GetEntityUUID(character); // to the parent
+        scene.Add<ThirdPersonCameraDesc>(watcher)->target   = scene.GetEntityUUID(outside);
+
+        const EntityID copy = SceneEdit::Duplicate(&scene, character);
+        REQUIRE(copy != INVALID_ENTITY);
+        uint32_t count       = 2;
+        EntityID children[2] = {INVALID_ENTITY, INVALID_ENTITY};
+        scene.GetChildren(copy, children, 2, &count);
+        REQUIRE(count == 2);
+
+        CHECK(scene.Get<ThirdPersonCameraDesc>(copy)->target == scene.GetEntityUUID(children[0]));
+        CHECK(scene.Get<ThirdPersonCameraDesc>(children[0])->target == scene.GetEntityUUID(copy));
+        CHECK(scene.Get<ThirdPersonCameraDesc>(children[1])->target == scene.GetEntityUUID(outside));
+
+        // The originals still refer to each other
+        CHECK(scene.Get<ThirdPersonCameraDesc>(character)->target == scene.GetEntityUUID(sword));
+        CHECK(scene.Get<ThirdPersonCameraDesc>(sword)->target == scene.GetEntityUUID(character));
+    }
+
     TEST_CASE("Duplicate of a root appends a root, of an unknown entity fails") {
         SceneManager   scene;
         const EntityID a = SceneEdit::CreateEntity(&scene, "A");

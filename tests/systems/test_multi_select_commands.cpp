@@ -165,6 +165,37 @@ TEST_SUITE("Multi-select commands - delete and duplicate") {
         CHECK(f.scene.FindEntityByUUID(copyUUID) != INVALID_ENTITY); // redo brings back the same copy
     }
 
+    TEST_CASE("Duplicating a camera together with its target: the new camera follows the new target") {
+        Fixture        f;
+        const EntityID camera = f.commands.CreateEntity("Camera");
+        const EntityID player = f.commands.CreateEntity("Player");
+        f.scene.Add<ThirdPersonCameraDesc>(camera)->target = f.scene.GetEntityUUID(player);
+        f.stack.Clear();
+        const std::string start = f.Text();
+
+        // Both orders: the target is copied after the camera, or before it
+        for (const std::vector<EntityID>& selected : {std::vector{camera, player}, std::vector{player, camera}}) {
+            const std::vector<EntityID> copies = f.commands.DuplicateAll(selected);
+            REQUIRE(copies.size() == 2);
+            const EntityID newCamera = selected[0] == camera ? copies[0] : copies[1];
+            const EntityID newPlayer = selected[0] == camera ? copies[1] : copies[0];
+            CHECK(f.scene.Get<ThirdPersonCameraDesc>(newCamera)->target == f.scene.GetEntityUUID(newPlayer));
+            CHECK(f.scene.Get<ThirdPersonCameraDesc>(camera)->target == f.scene.GetEntityUUID(player));
+
+            const std::string duplicated = f.Text();
+            f.commands.Undo();
+            CHECK(f.Text() == start);
+            f.commands.Redo();
+            CHECK(f.Text() == duplicated); // redo keeps the new references
+            f.commands.Undo();
+        }
+
+        // Only the camera: it keeps following the original
+        const std::vector<EntityID> alone = f.commands.DuplicateAll({camera});
+        REQUIRE(alone.size() == 1);
+        CHECK(f.scene.Get<ThirdPersonCameraDesc>(alone[0])->target == f.scene.GetEntityUUID(player));
+    }
+
     TEST_CASE("Duplicating a selected parent and child copies the subtree once") {
         Fixture f;
         const EntityID parent = f.commands.CreateEntity("Parent");

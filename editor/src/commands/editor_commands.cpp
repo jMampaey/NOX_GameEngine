@@ -701,15 +701,8 @@ std::vector<EntityID> EditorCommands::DuplicateAll(const std::vector<EntityID>& 
         return copy != INVALID_ENTITY ? std::vector<EntityID>{copy} : std::vector<EntityID>{};
     }
 
-    std::vector<EntityID> copies;
-    for (const EntityID original : top) {
-        const EntityID copy = SceneEdit::Duplicate(m_scene, original); // new UUIDs
-        if (copy == INVALID_ENTITY) {
-            for (const EntityID made : copies) SceneEdit::DeleteSubtree(m_scene, made);
-            return {};
-        }
-        copies.push_back(copy);
-    }
+    const std::vector<EntityID> copies = SceneEdit::DuplicateAll(m_scene, top); // new UUIDs
+    if (copies.empty()) return {};
     if (!RecordCreated(copies, "Duplicate " + std::to_string(top.size()) + " entities")) {
         for (const EntityID made : copies) SceneEdit::DeleteSubtree(m_scene, made);
         return {};

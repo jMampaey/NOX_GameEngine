@@ -118,7 +118,6 @@ Not scheduled yet; ideas that would help the engine and the hack-and-slash game.
 | In-game debug console | Tweak values in `nox_game.exe` (the [stats overlay](engine_design.md#nox_gameexe) only shows numbers) | Any time; reuses the debug-text pipeline ([Debug text](engine_design.md#debug-text)) |
 | Animation state machine / graph | Combat combos, hit reactions, locomotion states | After Skeletal animation |
 | Navigation mesh + AI (Recast/Detour) | Enemies that chase the player | Any time |
-| Remap entity references inside a duplicated subtree | A duplicated camera still follows the original target | With Prefabs |
 | Render interpolation for fixed-step bodies and characters | Smooth motion at frame rates above the physics rate | If 60 Hz steps look stuttery |
 | Viewport box select, multi-entity Inspector editing, pivot toggle (centre / primary) | Rounds off [Selection](engine_design.md#selection) | Any time |
 | Extract embedded textures from a model | Edit a `.glb`'s textures in an image editor | When someone needs it |
