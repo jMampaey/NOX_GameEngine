@@ -2046,9 +2046,10 @@ UUIDs) and `CookSources` (cook a given list); `--all` and packaging share both h
 **Also in the package:** the project file, `nox_game.exe`, the engine DLLs and
 `game.dll`, the shaders, and every `LICENSE-*.txt` at the bin root: the debug-text font's
 licence, Nox's own `LICENSE` (copied as `LICENSE-Nox.txt`) and `THIRD_PARTY_NOTICES.md`
-(as `LICENSE-ThirdPartyNotices.txt`). The root `CMakeLists.txt` copies both at configure
-time, so configuring fails if either file is missing. **Never:** `engine.scripting.dll`, other executables,
-`.pdb` / `.lib` / `.ilk`, sources, `.meta` files, `ASSETS.md` or editor resources.
+(as `LICENSE-ThirdPartyNotices.txt`, for code and fonts), and the game's own `ASSETS.md`
+(as `LICENSE-Assets.txt`). The root `CMakeLists.txt` copies them at configure time, so
+configuring fails if one of the first two is missing. **Never:** `engine.scripting.dll`, other executables,
+`.pdb` / `.lib` / `.ilk`, sources, `.meta` files or editor resources.
 `engine.debugdraw.dll` only with `--debug-draw`.
 
 - The output folder must be missing, empty or a previous package (`.noxpackage`

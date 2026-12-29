@@ -1,7 +1,7 @@
 ﻿# Third-party notices
 
-Nox itself is MIT-licensed (see `LICENSE`). It uses the third-party code, fonts and
-assets below, each under its own licence. This file is shipped next to `nox_game.exe`
+Nox itself is MIT-licensed (see `LICENSE`). It uses the third-party code and
+fonts below, each under its own licence. This file is shipped next to `nox_game.exe`
 in every package.
 
 > **Before each release:** check every copyright line below against the file vcpkg
@@ -102,16 +102,7 @@ Its licence file sits next to `lucide.ttf` in `editor/resources/fonts/`.
 
 ---
 
-## Assets in the game package
+## Assets
 
-The full list, with every project-original asset, is `game/assets/ASSETS.md`;
-packaging refuses any shipped asset that has no row there. Third-party assets in the
-v0.1.0 package:
-
-| Asset | Source | Licence |
-|---|---|---|
-| Lantern | Khronos glTF Sample Assets — https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/Lantern | CC0 1.0 |
-| Universal Animation Library (Standard) — player character and animations | Quaternius — https://quaternius.itch.io/universal-animation-library | CC0 1.0 |
-| Kloofendal 48d Partly Cloudy (Pure Sky) | Poly Haven — https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky | CC0 1.0 |
-
-CC0 needs no attribution; they are credited anyway.
+Not in this file: every game has its own. A game lists them, with their origin and
+licence, in its `assets/ASSETS.md`, which is shipped as `LICENSE-Assets.txt`.

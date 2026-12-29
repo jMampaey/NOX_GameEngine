@@ -91,7 +91,7 @@ Opening another project already works with `editor.exe --project <dir>` ([Engine
 | Code every game needs | A CMake function `nox_add_game()` with the target, the links and the generated component includes | Otherwise each game copies about 50 lines of `game/CMakeLists.txt`, and the copies drift. |
 | `engine.package` | Only exists while `NOX_GAME_DIR` is the sample | It copies `game.dll` and the project. With another game it would put private code and assets in an engine release. |
 | `engine.tests`, `engine.soak`, CI | Always the sample | Nox's tests can't depend on a repo that others don't have. The game gets tests of its own when it has logic worth testing. |
-| Which engine version a game uses | *To settle:* Nox as a Git submodule in the game repo | Every game commit then records its engine commit. The price is a second checkout of Nox, or working in the submodule. |
+| Which engine version a game uses | Two folders next to each other. The game's README names the Nox version it was last built with | A Git submodule records it by itself, but gives a second checkout of Nox and an extra step for every engine change. It can still come later. |
 | Where code goes | If another game could use it, it goes in Nox | Keeps the engine useful for more than one game. |
 
 **Layout of the game repo:**
@@ -109,8 +109,8 @@ assets/               with scenes/ and ASSETS.md
 1. [x] **`NOX_GAME_DIR` in CMake:** `cmake/game_dir.cmake`; the root, `runtime/` and `editor/` use it instead of `game/`. A folder without `project.noxproject` or `CMakeLists.txt` stops the configure with a clear message. The editor's `.nox/` state goes in the game's folder, and stays in the repo root for the sample. A build folder belongs to the game it started with, and Nox's tests are only built with the sample. Done: the sample works as before, and a copy of `game/` outside the repo builds, plays and hot reloads.
 2. [x] **`nox_add_game()`** (`cmake/nox_add_game.cmake`): builds every source in `src/`, with the generated component includes, so a game's `CMakeLists.txt` is that one line. The sample uses it.
 3. [ ] **`nox.ps1`:** in a game's folder, or with `-GameDir`, the commands for building, running, cooking and packaging work for that game. CLion gets a preset with the same build folder ([cheat sheet](command_cheat_sheet.md#a-game-in-its-own-folder)). *Written; waiting for the first run.*
-4. [ ] **Notices for a packaged game:** `THIRD_PARTY_NOTICES.md` also lists the sample's assets, so split off that part. A game then ships Nox's code notices plus its own assets.
-5. [ ] **Create the game repo:** Git LFS set up before the first asset is committed, an empty startup scene and one component. Copy the player and attack code from the sample as a starting point.
+4. [ ] **Notices for a packaged game:** `THIRD_PARTY_NOTICES.md` is only about code and fonts. A game's own `assets/ASSETS.md` ships as `LICENSE-Assets.txt`. *Written; waiting for the first package.*
+5. [ ] **The game repo:** Whetstone (working title), in a folder next to Nox, with Git LFS set up before the first commit. It starts with a small arena and the sample's player and attack code. *Written; waiting for the first build.*
 6. [ ] **CI, for Nox:** configure and build a tiny game outside the repo, so `NOX_GAME_DIR` doesn't break unnoticed.
 
 **Failure modes:** a change to both engine and game takes two commits, and the engine's comes first. Unlike the plugins, `game.dll` has to be built with the same compiler and configuration as the engine; building both together takes care of that.

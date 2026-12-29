@@ -166,7 +166,7 @@ What's planned next: [`documentation/roadmap.md`](documentation/roadmap.md).
 
 Nox is released under the [MIT licence](LICENSE), including its project-original
 assets. Third-party code, fonts and assets keep their own licences: see
-[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). Every asset's origin is listed in
+[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for the code and fonts. Every asset's origin is listed in
 [`game/assets/ASSETS.md`](game/assets/ASSETS.md).
 
 The sample project uses CC0 assets by [Quaternius](https://quaternius.com) (the

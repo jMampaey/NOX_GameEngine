@@ -9,7 +9,9 @@ The path is the first `backticked` text of a row, relative to `game/assets`.
 Scenes and `.meta` files are not listed: they hold no third-party content.
 
 *Project-original* assets are made for Nox and fall under Nox's own licence
-(see `LICENSE` at the repository root once it exists).
+(MIT: `LICENSE` in the repository, `LICENSE-Nox.txt` in a package).
+
+This list ships with the game, as `LICENSE-Assets.txt`.
 
 ## Third-party
 

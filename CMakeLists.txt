@@ -25,6 +25,13 @@ configure_file("${CMAKE_SOURCE_DIR}/THIRD_PARTY_NOTICES.md"
 # NOX_GAME_DIR: the sample project, or a game in a folder of its own
 include(cmake/game_dir.cmake)
 
+# Its assets' origins and licences ship too. A game without the list still
+# builds, but the packager refuses it.
+if(EXISTS "${NOX_GAME_DIR}/assets/ASSETS.md")
+    configure_file("${NOX_GAME_DIR}/assets/ASSETS.md"
+            "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/LICENSE-Assets.txt" COPYONLY)
+endif()
+
 # ── Header folders ─────────────────────────────────────────────────────────
 # Sources live in subfolders (shared/include/core, editor/src/panels/scene, ...)
 # but are included by file name only: #include "math.hpp". Every folder that
